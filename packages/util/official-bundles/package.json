@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-official-bundles",
   "description": "Installation-owned lists of official ocean bundles (shipped profile templates, optional, on-demand, and retired bundles) and the plugin manager's protected and presented packages",
-  "version": "1.1.2",
+  "version": "1.1.3",
   "publishConfig": {
     "access": "public"
   },
