@@ -719,7 +719,10 @@ function normalizeLineEndings(content: string): string {
 }
 
 function detectLineEndings(raw: string): LineEndings {
-  const sample = raw.slice(0, 4096)
+  let sample = raw.slice(0, 4096)
+  // A first line longer than the sample leaves nothing to count; the rest of the file decides,
+  // from one character back so a `\r\n` cut at the sample edge is counted whole.
+  if (!sample.includes('\n') && raw.length > sample.length) sample = raw.slice(sample.length - 1)
   const crlfCount = sample.split('\r\n').length - 1
   const lfCount = sample.split('\n').length - 1 - crlfCount
   return crlfCount > lfCount ? 'CRLF' : 'LF'
