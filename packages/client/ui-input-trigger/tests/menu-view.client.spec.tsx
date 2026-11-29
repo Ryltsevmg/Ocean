@@ -3,8 +3,8 @@
  * MenuView rendering spec, props-direct: closed store
  * renders null, groups render in roster order under localized title rows
  * (unknown sources fall back to the raw name) with pending rows as skeleton
- * placeholders, pointer picks route (source, index) back without stealing
- * focus, the highlight is exposed through aria-activedescendant +
+ * placeholders, pointer picks route (source, index) back on the click while
+ * the press keeps focus, the highlight is exposed through aria-activedescendant +
  * aria-selected, and the list height clamps to the space above the composer.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -186,7 +186,7 @@ describe('MenuView', () => {
       'File · README.md',
       'Session · Research',
     ])
-    fireEvent.mouseDown(options[2]!)
+    fireEvent.click(options[2]!)
     expect(onPick).toHaveBeenCalledWith('reference', 2)
   })
 
@@ -204,10 +204,14 @@ describe('MenuView', () => {
     }))
     const chevrons = screen.getAllByRole('button', { name: '进入目录' })
     expect(chevrons).toHaveLength(1)
-    // The chevron drills; the row body still settles the pick untouched.
-    fireEvent.mouseDown(chevrons[0]!)
+    // A click on the chevron drills and never settles the row around it.
+    fireEvent.click(chevrons[0]!)
+    expect(onPick).toHaveBeenCalledOnce()
     expect(onPick).toHaveBeenCalledWith('reference', 0, 'drill')
-    fireEvent.mouseDown(screen.getAllByRole('option')[0]!)
+    onPick.mockClear()
+    // The row body settles the pick untouched.
+    fireEvent.click(screen.getAllByRole('option')[0]!)
+    expect(onPick).toHaveBeenCalledOnce()
     expect(onPick).toHaveBeenCalledWith('reference', 0)
   })
 
@@ -322,12 +326,21 @@ describe('MenuView', () => {
     expect(onDismiss).not.toHaveBeenCalled()
   })
 
-  it('mousedown on a row picks (source, index) and prevents the focus steal', () => {
+  it('a pointer press on a row prevents the focus steal and leaves the pick to the click', () => {
     const { onPick } = mount(openState())
     const options = screen.getAllByRole('option')
-    const notPrevented = fireEvent.mouseDown(options[1]!)
     // fireEvent returns false when preventDefault was called.
-    expect(notPrevented).toBe(false)
+    expect(fireEvent.mouseDown(options[1]!)).toBe(false)
+    expect(onPick).not.toHaveBeenCalled()
+    fireEvent.click(options[1]!)
+    expect(onPick).toHaveBeenCalledOnce()
+    expect(onPick).toHaveBeenCalledWith('command', 1)
+  })
+
+  it('a row activated by a click with no mouse press (keyboard-style detail 0) settles once', () => {
+    const { onPick } = mount(openState())
+    fireEvent.click(screen.getAllByRole('option')[1]!, { detail: 0 })
+    expect(onPick).toHaveBeenCalledOnce()
     expect(onPick).toHaveBeenCalledWith('command', 1)
   })
 
@@ -355,17 +368,20 @@ describe('MenuView', () => {
     expect(screen.getByRole('listbox').contains(nav)).toBe(false)
   })
 
-  it('mousedown on a crumb routes (source, index) without stealing focus; the current step is inert', () => {
+  it('a pointer press on a crumb prevents the focus steal and the click routes (source, index); the current step is inert', () => {
     const { onCrumb } = mount(openState(), new Map([['command', [
       { label: 'Workspace', value: 'root' },
       { label: 'src', value: 'src', current: true },
     ]]]))
     const crumbs = screen.getByRole('navigation', { name: '目录导航' }).querySelectorAll('button')
     expect(fireEvent.mouseDown(crumbs[0]!)).toBe(false)
+    expect(onCrumb).not.toHaveBeenCalled()
+    fireEvent.click(crumbs[0]!)
+    expect(onCrumb).toHaveBeenCalledOnce()
     expect(onCrumb).toHaveBeenCalledWith('command', 0)
     onCrumb.mockClear()
     expect(crumbs[1]!.disabled).toBe(true)
-    fireEvent.mouseDown(crumbs[1]!)
+    fireEvent.click(crumbs[1]!)
     expect(onCrumb).not.toHaveBeenCalled()
   })
 
