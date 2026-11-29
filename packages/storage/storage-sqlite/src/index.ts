@@ -10,7 +10,7 @@ import z from '@deepseek-ai/schemastery'
 import type { DatabaseSync } from 'node:sqlite'
 import { StorageError, UNIT_NAME_RE, storageBackendServiceKey } from '@ocean/ocean-storage'
 import type { KvFacet, KvUnit, KvUnitDescriptor, StorageBackend } from '@ocean/ocean-storage'
-import { openDatabase, recordTableName, type JournalMode } from './schema.ts'
+import { collidingUnit, openDatabase, recordTableName, type JournalMode } from './schema.ts'
 import { SqliteKvUnit } from './unit.ts'
 
 export { STORAGE_SQLITE_SCHEMA_VERSION, type JournalMode } from './schema.ts'
@@ -102,6 +102,7 @@ export class SqliteStorageBackend implements StorageBackend {
   private async materializeUnit(descriptor: KvUnitDescriptor): Promise<SqliteKvUnit> {
     const db = await this.ready
     this.ensureUsable()
+    this.rejectCollidingTables(db, descriptor)
     const row = db.prepare('SELECT version FROM units WHERE name = ?').get(descriptor.name) as
       | { version: number }
       | undefined
@@ -134,6 +135,29 @@ export class SqliteStorageBackend implements StorageBackend {
 
   private ensureUsable(): void {
     if (this.failure !== undefined) throw this.failure
+  }
+
+  /**
+   * Reject a descriptor whose record table would share a physical table with any other unit the
+   * database knows, before this unit is stamped or any table is created.
+   * @param db - Open database handle.
+   * @param descriptor - Validated descriptor being opened.
+   * @throws When another unit name encodes to one of the descriptor's physical tables.
+   */
+  private rejectCollidingTables(db: DatabaseSync, descriptor: KvUnitDescriptor): void {
+    const known = new Set<string>(
+      (db.prepare('SELECT name FROM units').all() as Array<{ name: string }>).map(row => row.name),
+    )
+    for (const name of this.units.keys()) known.add(name)
+    for (const table of descriptor.tables) {
+      const other = collidingUnit(descriptor.name, table, known)
+      if (other !== undefined) {
+        throw new Error(
+          `kv table '${table}' in unit '${descriptor.name}' collides with unit '${other}': both name the physical table ` +
+            `"${recordTableName(descriptor.name, table)}"; rename the unit or the table so the first underscore separates them`,
+        )
+      }
+    }
   }
 
   /**

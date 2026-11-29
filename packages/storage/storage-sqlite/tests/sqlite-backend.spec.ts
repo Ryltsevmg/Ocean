@@ -309,6 +309,40 @@ describe('sqlite backend specifics', () => {
     await backend.close()
   })
 
+  it('rejects a unit whose table maps to a physical table another unit may own, leaving that unit intact', async () => {
+    const backend = backendAt(':memory:')
+    const first = await backend.kv.open({ ...DESCRIPTOR, name: 'a_b', tables: ['c'] })
+    await first.putRecord('c', 'k', { owner: 'a_b' })
+    await first.close()
+    // `u_a_b_c` encodes both (`a_b`, `c`) and (`a`, `b_c`); the second pair must never read the first one's rows.
+    await expect(backend.kv.open({ ...DESCRIPTOR, name: 'a', tables: ['b_c'] })).rejects.toThrow(/'a_b'/)
+    await expect(backend.kv.open({ ...DESCRIPTOR, name: 'a', tables: ['b_c'] })).rejects.toThrow(/collides/)
+    // The rejected name stays unreserved, and the first unit's records survive and reopen.
+    const again = await backend.kv.open({ ...DESCRIPTOR, name: 'a_b', tables: ['c'] })
+    expect((await again.loadAll()).tables.c).toEqual({ k: { owner: 'a_b' } })
+    // Underscores alone are not a collision when no other known unit encodes to the same physical table.
+    await backend.kv.open({ ...DESCRIPTOR, name: 'session_projcache', tables: ['entries'] })
+    await backend.kv.open({ ...DESCRIPTOR, name: 'workspace', tables: ['roots'] })
+    await expect(backend.kv.open({ ...DESCRIPTOR, name: 'session', tables: ['projcache_entries'] })).rejects.toThrow(/collides/)
+    await backend.close()
+  })
+
+  it('rejects the colliding unit whichever of the two opens first', async () => {
+    const backend = backendAt(':memory:')
+    await backend.kv.open({ ...DESCRIPTOR, name: 'a', tables: ['b_c'] })
+    await expect(backend.kv.open({ ...DESCRIPTOR, name: 'a_b', tables: ['c'] })).rejects.toThrow(/collides/)
+    await backend.close()
+  })
+
+  it('rejects a colliding unit known only from the stored units table after reopening the database', async () => {
+    const path = await freshDbPath()
+    const first = backendAt(path)
+    await (await first.kv.open({ ...DESCRIPTOR, name: 'a_b', tables: ['c'] })).close()
+    await first.close()
+    const second = backendAt(path)
+    await expect(second.kv.open({ ...DESCRIPTOR, name: 'a', tables: ['b_c'] })).rejects.toThrow(/collides/)
+  })
+
   it('allows re-open after unit close, and rejects open on a closed backend', async () => {
     const backend = backendAt(':memory:')
     const unit = await backend.kv.open(DESCRIPTOR)
