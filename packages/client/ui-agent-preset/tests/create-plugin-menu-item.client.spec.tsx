@@ -7,7 +7,7 @@ import { allowAllAccess, bindSnapshotSelector } from '@ocean/ocean-client-test-r
 import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { Menu, MenuItemButton } from '@ocean/ocean-client-ui-primitives'
 import { CreatePluginMenuItem } from '../src/client/CreatePluginMenuItem.tsx'
-import type { AgentPresetSettingsState } from '../src/client/settings-store.ts'
+import { AgentPresetSettingsController, type AgentPresetSettingsState } from '../src/client/settings-store.ts'
 import { en } from '../src/client/locales.ts'
 
 afterEach(cleanup)
@@ -19,7 +19,8 @@ function unusedHook(): never {
 
 function view(roster: Partial<AgentPresetSettingsState> = {}, inMenu = false) {
   const agentPresets = createSnapshotStore<AgentPresetSettingsState>({
-    status: 'ready', error: null, options: [{ id: 'standard' }, { id: 'cordis' }], ...roster,
+    status: 'ready', error: null, options: [{ id: 'standard' }, { id: 'cordis' }],
+    selectable: [{ id: 'standard' }, { id: 'cordis' }], ...roster,
   })
   const calls: string[] = []
   const startCreatorDraft = vi.fn(() => { calls.push('start') })
@@ -81,10 +82,25 @@ describe('Create plugin menu item', () => {
     expect(actions.calls).toEqual([])
   })
 
+  it.each([
+    { note: 'as the only preset', presets: [{ id: 'cordis', isDefault: false, hidden: true }] },
+    { note: 'beside Standard', presets: [{ id: 'standard', isDefault: true }, { id: 'cordis', isDefault: false, hidden: true }] },
+  ])('offers no hidden Creator preset $note, as the new-session picker does', async ({ presets }) => {
+    const controller = new AgentPresetSettingsController({
+      remote: { agentPresets: { list: () => Promise.resolve({ ok: true as const, value: { presets } }) } },
+    } as never)
+    await controller.load()
+    const actions = view(controller.store.getSnapshot())
+    expect(item()).toHaveProperty('disabled', true)
+    expect(item().textContent).toContain(en.createPluginMissing)
+    fireEvent.click(item())
+    expect(actions.calls).toEqual([])
+  })
+
   it('disables the same entry when Creator leaves the roster', () => {
     const actions = view()
     const original = item()
-    act(() => { actions.agentPresets.set({ status: 'ready', error: null, options: [{ id: 'standard' }] }) })
+    act(() => { actions.agentPresets.set({ status: 'ready', error: null, options: [{ id: 'standard' }], selectable: [{ id: 'standard' }] }) })
     expect(item()).toBe(original)
     expect(item()).toHaveProperty('disabled', true)
     expect(item().textContent).toContain(en.createPluginMissing)

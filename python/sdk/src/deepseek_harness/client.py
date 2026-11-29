@@ -84,6 +84,9 @@ class HarnessClient:
         with self._lock:
             self._session_parents.clear()
             self._question_tasks.clear()
+            # Delivery queues belong to one process; the previous close() left its terminal error in them.
+            self._notifications = queue.Queue()
+            self._requests = queue.Queue()
             self._closing = False
             self._terminal_error = None
             self._user_question_handler = self.config.on_user_question
@@ -636,9 +639,10 @@ class HarnessClient:
         )
         return (*base, "--profile", self.config.profile, *patches)
 
-    def _unsubscribe_notifications(self, subscription_id: str) -> None:
+    def _unsubscribe_notifications(self, subscription_id: str) -> bool:
+        """Remove the registration; False when the client already settled this subscription."""
         with self._lock:
-            self._notification_subscribers.pop(subscription_id, None)
+            return self._notification_subscribers.pop(subscription_id, None) is not None
 
     def _record_session_relationship_locked(self, notification: Notification) -> None:
         if notification.method != "subagent.started":
@@ -706,10 +710,12 @@ class NotificationSubscription:
         self.close()
 
     def close(self) -> None:
+        """End delivery; a parked next() raises TransportClosedError and later reads keep raising it."""
         if self._closed:
             return
         self._closed = True
-        self._client._unsubscribe_notifications(self._subscription_id)
+        if self._client._unsubscribe_notifications(self._subscription_id):
+            self._notifications.put(TransportClosedError("notification subscription closed"))
 
     def next(self, timeout_seconds: float | None = None) -> Notification:
         """Read one notification, then retain terminal errors; timeout bounds only this wait."""

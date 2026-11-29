@@ -9,7 +9,7 @@
 import { DatabaseSync } from 'node:sqlite'
 import { mkdir, open } from 'node:fs/promises'
 import { dirname, resolve } from 'node:path'
-import { StorageError } from '@ocean/ocean-storage'
+import { StorageError, UNIT_NAME_RE } from '@ocean/ocean-storage'
 
 /**
  * The on-disk physical layout version, stored in `PRAGMA user_version`.
@@ -115,4 +115,24 @@ function configureDatabase(db: DatabaseSync, path: string, journalMode: JournalM
  */
 export function recordTableName(unit: string, table: string): string {
   return `u_${unit}_${table}`
+}
+
+/**
+ * Find another unit that encodes to the same physical table as (`unit`, `table`). Both segments
+ * admit `_`, so `u_a_b_c` names the table of (`a_b`, `c`) and of (`a`, `b_c`) alike; a database
+ * holding both would hand one unit the other's records. The backend rejects the later open.
+ * @param unit - Validated unit name being opened.
+ * @param table - Validated table name being opened.
+ * @param knownUnits - Every unit name the database knows: rows of `units` plus names reserved in this backend.
+ * @returns the first other unit that could own the physical table, or `undefined` when none can.
+ */
+export function collidingUnit(unit: string, table: string, knownUnits: Iterable<string>): string | undefined {
+  const physical = recordTableName(unit, table)
+  for (const other of knownUnits) {
+    if (other === unit) continue
+    const prefix = `u_${other}_`
+    const remainder = physical.startsWith(prefix) ? physical.slice(prefix.length) : ''
+    if (remainder !== '' && UNIT_NAME_RE.test(remainder)) return other
+  }
+  return undefined
 }
