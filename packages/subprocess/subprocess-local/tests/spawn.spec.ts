@@ -1,6 +1,6 @@
 import { logSpillFailure, OutputCollector, type SpillOptions } from '../src/output.ts'
 import { spawn as nodeSpawn, spawnSync as nodeSpawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -64,11 +64,13 @@ function shellArgv(command: string): string[] {
   }
 }
 
-const { failNextClose, failNextUnlink, failNextWrite, failNextOpen, unlinked } = vi.hoisted(() => ({
+const { failNextClose, failNextUnlink, failNextWrite, failNextOpen, fileSizeLimit, unlinked } = vi.hoisted(() => ({
   failNextClose: { value: false },
   failNextUnlink: { value: false },
   failNextWrite: { value: false },
   failNextOpen: { value: false },
+  /** RLIMIT_FSIZE stand-in: bytes a descriptor may hold before further writes fail; the owner test restores `Infinity`. */
+  fileSizeLimit: { value: Number.POSITIVE_INFINITY },
   unlinked: [] as string[],
 }))
 vi.mock('node:fs', async (importOriginal) => {
@@ -97,12 +99,20 @@ vi.mock('node:fs', async (importOriginal) => {
       }
       return actual.openSync(...args)
     },
-    writeSync(...args: Parameters<typeof actual.writeSync>): number {
+    writeSync(
+      fd: number, buffer: NodeJS.ArrayBufferView, offset?: number | null, length?: number | null, position?: number | null,
+    ): number {
       if (failNextWrite.value) {
         failNextWrite.value = false
         throw Object.assign(new Error('simulated ENOSPC on write'), { code: 'ENOSPC' })
       }
-      return actual.writeSync(...args)
+      const limit = fileSizeLimit.value
+      if (limit === Number.POSITIVE_INFINITY) return actual.writeSync(fd, buffer, offset, length, position)
+      // Like RLIMIT_FSIZE: a write crossing the limit stores what fits and reports a short count; a write at the limit fails with EFBIG.
+      const start = offset ?? 0
+      const room = limit - actual.fstatSync(fd).size
+      if (room <= 0) throw Object.assign(new Error('simulated EFBIG on write'), { code: 'EFBIG' })
+      return actual.writeSync(fd, buffer, start, Math.min(length ?? buffer.byteLength - start, room), position)
     },
   }
 })
@@ -604,6 +614,49 @@ describe('OutputCollector', () => {
     expect(third.spillPath).toBeDefined()
   })
 
+  it('readFrom carries an incomplete UTF-8 sequence over to the next read at every split', () => {
+    for (const character of ['Я', '€', '😀']) {
+      const bytes = Buffer.from(`a${character}b`)
+      const width = Buffer.byteLength(character)
+      for (let split = 2; split <= width; split++) {
+        const collector = new OutputCollector(64, 'utf8', undefined)
+        collector.push(bytes.subarray(0, split))
+        const partial = collector.readFrom(0)
+        expect(partial, `${character} split after ${split - 1} of ${width} bytes`).toEqual({ text: 'a', nextOffset: 1, lossy: false })
+        collector.push(bytes.subarray(split))
+        expect(collector.readFrom(partial.nextOffset), `${character} split after ${split - 1} of ${width} bytes`)
+          .toEqual({ text: `${character}b`, nextOffset: bytes.length, lossy: false })
+        collector.seal()
+        expect(collector.readFrom(0), `${character} complete at end of stream`).toEqual({ text: `a${character}b`, nextOffset: bytes.length, lossy: false })
+      }
+    }
+  })
+
+  it('readFrom joins a character pushed one byte at a time', () => {
+    const collector = new OutputCollector(64, 'utf8', undefined)
+    const deltas: string[] = []
+    let cursor = 0
+    for (const byte of Buffer.from('a😀b')) {
+      collector.push(Buffer.of(byte))
+      const read = collector.readFrom(cursor)
+      cursor = read.nextOffset
+      deltas.push(read.text)
+    }
+    expect(deltas.join('')).toBe('a😀b')
+    expect(cursor).toBe(6)
+  })
+
+  it('readFrom flushes an incomplete UTF-8 sequence that ends the stream', () => {
+    const collector = new OutputCollector(64, 'truncated-utf8', undefined)
+    collector.push(Buffer.concat([Buffer.from('a'), Buffer.of(0xd0)]))
+    expect(collector.readFrom(0)).toEqual({ text: 'a', nextOffset: 1, lossy: false })
+
+    collector.seal()
+    expect(collector.readFrom(0)).toEqual({ text: 'a\ufffd', nextOffset: 2, lossy: false })
+    expect(collector.readFrom(1)).toEqual({ text: '\ufffd', nextOffset: 2, lossy: false })
+    expect(collector.finalize()).toEqual({ text: 'a\ufffd', truncated: false })
+  })
+
   it('contains close failures and drops the spill path', () => {
     const collector = new OutputCollector(4, 'closefail', spillOptions(100).options)
     collector.push(Buffer.from('aaaa'))
@@ -710,6 +763,29 @@ describe('OutputCollector', () => {
     expect(out.text).toBe('ccdd')
     expect(out.truncated).toBe(true)
     expect(out.spillPath).toBeUndefined()
+  })
+
+  it('withdraws a spill a file-size limit cut short instead of advertising the incomplete file', () => {
+    const limitDir = mkdtempSync(join(tmpdir(), 'ocean-subprocess-limit-'))
+    const { options, failures } = spillOptions(8_192, limitDir)
+    const collector = new OutputCollector(1_024, 'efbig', options)
+    fileSizeLimit.value = 1_024
+    try {
+      collector.push(Buffer.alloc(4_096, 'x'))
+      const published = collector.readFrom(0).spillPath
+      expect(published).toBeUndefined()
+      expect(readdirSync(limitDir)).toEqual([])
+      expect(failures).toHaveLength(1)
+      expect((failures[0]!.error as NodeJS.ErrnoException).code).toBe('EFBIG')
+      expect(failures[0]!.label).toBe('efbig')
+
+      collector.push(Buffer.from('y'))
+      expect(failures).toHaveLength(1)
+      expect(collector.finalize()).toEqual({ text: `${'x'.repeat(1_023)}y`, truncated: true })
+    } finally {
+      fileSizeLimit.value = Number.POSITIVE_INFINITY
+      rmSync(limitDir, { recursive: true, force: true })
+    }
   })
 
   it('does not unlink a path it never created when the exclusive open fails (EEXIST)', () => {

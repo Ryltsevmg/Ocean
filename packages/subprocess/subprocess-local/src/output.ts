@@ -110,6 +110,41 @@ export function prepareManagedProcessBinding(
   }
 }
 
+/**
+ * Append every byte of `data` to `fd`, resuming after a short write. A
+ * filesystem file-size limit stores what fits and reports a short count
+ * without failing; the resumed write then fails (`EFBIG`), so the caller's
+ * failure handling withdraws the file instead of leaving it truncated.
+ * @param fd - the open spill descriptor.
+ * @param data - the bytes to append.
+ */
+function writeAll(fd: number, data: Buffer): void {
+  let offset = 0
+  while (offset < data.length) {
+    offset += writeSync(fd, data, offset, data.length - offset)
+  }
+}
+
+/**
+ * The number of trailing bytes `bytes` ends inside a UTF-8 sequence of: at
+ * least one and fewer than the lead byte declares. Returns 0 when the last
+ * sequence is complete or already holds a byte that cannot continue it.
+ * @param bytes - the bytes a read is about to decode.
+ * @returns 0 to 3.
+ */
+function incompleteUtf8Tail(bytes: Buffer): number {
+  // The lead byte of an unfinished sequence is within the last three bytes
+  // (a sequence holds at most four); continuation bytes are 0b10xxxxxx.
+  const start = Math.max(0, bytes.length - 3)
+  for (let index = bytes.length - 1; index >= start; index--) {
+    const lead = bytes.readUInt8(index)
+    if ((lead & 0xc0) === 0x80) continue
+    const expected = lead < 0xc0 ? 1 : lead < 0xe0 ? 2 : lead < 0xf0 ? 3 : 4
+    const back = bytes.length - index
+    return back < expected ? back : 0
+  }
+  return 0
+}
 
 /**
  * Collects one stream with a bounded in-memory tail. With spill options, on
@@ -135,6 +170,8 @@ export class OutputCollector {
   private spillDisabled: boolean
   /** Total bytes ever pushed (not just retained). */
   private total = 0
+  /** Set by {@link seal}: no further bytes arrive, so a trailing incomplete UTF-8 sequence is final. */
+  private ended = false
 
   /**
    * @param maxBytes - in-memory tail cap in bytes.
@@ -208,13 +245,13 @@ export class OutputCollector {
         const fd = openSync(file, 'wx', 0o600)
         this.spillFile = file
         this.spillFd = fd
-        for (const prior of this.chunks) writeSync(fd, prior)
+        for (const prior of this.chunks) writeAll(fd, prior)
       }
-      writeSync(this.spillFd, chunk)
+      writeAll(this.spillFd, chunk)
     } catch (error) {
       // ENOENT (spill directory removed by a temp cleaner), EACCES/EPERM,
-      // EMFILE, or ENOSPC: the spill file is a recovery aid, not a
-      // precondition of collection.
+      // EMFILE, ENOSPC, or EFBIG (the resumed write under a file-size limit):
+      // the spill file is a recovery aid, not a precondition of collection.
       this.discardSpill()
       try {
         spill.onFailure(error, this.label)
@@ -255,6 +292,10 @@ export class OutputCollector {
    * pushed since `fromByte`. When `fromByte` has already slid out of the
    * in-memory tail window, the read is `lossy` — it returns the whole
    * retained tail and the gap is only recoverable from the spill file.
+   * A trailing incomplete UTF-8 sequence is carried over to the next read:
+   * `text` stops before its lead byte and `nextOffset` points at that lead
+   * byte. Once {@link seal} declared the stream ended, such a sequence is
+   * final and decodes with the replacement character.
    * @param fromByte - whole-stream offset to resume from (a prior read's `nextOffset`; 0 for the first read).
    * @returns the delta text, the offset for the next read, the `lossy` flag, and the spill path when one was created.
    */
@@ -263,9 +304,10 @@ export class OutputCollector {
     const buffer = Buffer.concat(this.chunks)
     const lossy = fromByte < windowStart
     const slice = lossy ? buffer : buffer.subarray(fromByte - windowStart)
+    const pending = this.ended ? 0 : incompleteUtf8Tail(slice)
     return {
-      text: slice.toString('utf8'),
-      nextOffset: this.total,
+      text: pending === 0 ? slice.toString('utf8') : slice.subarray(0, slice.length - pending).toString('utf8'),
+      nextOffset: this.total - pending,
       lossy,
       ...this.spillFile !== undefined ? { spillPath: this.spillFile } : {},
     }
@@ -280,13 +322,15 @@ export class OutputCollector {
   }
 
   /**
-   * Close the spill file once the stream has ended. A failed close (delayed
-   * writeback fault) stops advertising the spill path — the file may be
-   * missing its tail — while every in-memory read keeps working. Idempotent;
-   * the spawn path seals both collectors at settlement so reads after exit
-   * never point at a still-open file.
+   * End the stream and close the spill file. A trailing incomplete UTF-8
+   * sequence is final from here on and reads decode it with the replacement
+   * character. A failed close (delayed writeback fault) stops advertising
+   * the spill path — the file may be missing its tail — while every in-memory
+   * read keeps working. Idempotent; the spawn path seals both collectors at
+   * settlement so reads after exit never point at a still-open file.
    */
   seal(): void {
+    this.ended = true
     if (this.spillFd === undefined) return
     try {
       closeSync(this.spillFd)
