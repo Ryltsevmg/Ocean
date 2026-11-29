@@ -3,7 +3,7 @@
  * report through clientModuleHost.rebuilt, and everything dies with the fiber.
  */
 import { EventEmitter } from 'node:events'
-import type { ServerResponse, IncomingMessage } from 'node:http'
+import { ServerResponse, type IncomingMessage } from 'node:http'
 import { mkdtempSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -87,6 +87,17 @@ function fakeHttpServer(routes: WebRoute[]): WebServer {
     port: 0,
   }
   return fake as WebServer
+}
+
+/** A real response recording the writeHead/write/end calls the route makes on it. */
+function recordedResponse(request: IncomingMessage) {
+  const response = new ServerResponse(request)
+  return {
+    response,
+    writeHead: vi.spyOn(response, 'writeHead'),
+    write: vi.spyOn(response, 'write'),
+    end: vi.spyOn(response, 'end'),
+  }
 }
 
 async function mount(clientModuleHost: FakeHost, webServer: WebServer) {
@@ -347,13 +358,9 @@ it('refuses the stream when Connection rejects the request', async () => {
   ctx.provide('connection', { requestRejection: () => 403 } as never)
   const fiber = ctx.plugin({ inject, Config, apply }, { pollIntervalMs: POLL_MS })
   await fiber.await()
-  const response = Object.assign(new EventEmitter(), {
-    writeHead: vi.fn(), write: vi.fn(), destroy: vi.fn(), end: vi.fn(),
-  })
-  await routes[0]!.handler(
-    { method: 'GET', headers: { origin: 'https://evil.example' } } as IncomingMessage,
-    response as unknown as ServerResponse,
-  )
+  const request = { method: 'GET', headers: { origin: 'https://evil.example' } } as IncomingMessage
+  const response = recordedResponse(request)
+  await routes[0]!.handler(request, response.response)
   expect(response.writeHead).toHaveBeenCalledWith(403)
   expect(response.write).not.toHaveBeenCalled()
   expect(response.end).toHaveBeenCalledOnce()
@@ -367,10 +374,9 @@ it('refuses the stream without a Connection service', async () => {
   ctx.provide('webServer', fakeHttpServer(routes))
   const fiber = ctx.plugin({ inject, Config, apply }, { pollIntervalMs: POLL_MS })
   await fiber.await()
-  const response = Object.assign(new EventEmitter(), {
-    writeHead: vi.fn(), write: vi.fn(), destroy: vi.fn(), end: vi.fn(),
-  })
-  await routes[0]!.handler({ method: 'GET', headers: {} } as IncomingMessage, response as unknown as ServerResponse)
+  const request = { method: 'GET', headers: {} } as IncomingMessage
+  const response = recordedResponse(request)
+  await routes[0]!.handler(request, response.response)
   expect(response.writeHead).toHaveBeenCalledWith(401)
   expect(response.write).not.toHaveBeenCalled()
   expect(response.end).toHaveBeenCalledOnce()
