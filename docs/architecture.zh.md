@@ -8,7 +8,7 @@
 
 [Cordis](cordis-primer.zh.md) 插件向 ocean 的共享上下文贡献服务、类型化事件和可逆副作用。每个产品组件——包括模型适配器、工具注册表、会话日志和 agent loop（智能体循环）——都是可通过配置替换的插件。
 
-通过挂载插件扩展 ocean，而不是修改特权内核。注册项在其插件卸载时撤销。
+通过挂载插件扩展 ocean，而不是修改特权内核。[注册项在其插件卸载时撤销](adr/0006-reversible-registrations.md)。
 
 ## Profile 与组合包
 
@@ -40,7 +40,7 @@ ocean --profile web --dump-config
 
 ## 应用启动
 
-受支持的 Node 应用通过具名 `ocean` profile 启动。随附 profile 为 `web`、`headless`、`sdk`、`sdk-minimal` 和 `acp`，可通过 `ocean --profile <name>` 或 `ocean <name>` 选择。`plugin` 表示管理命令；同名 profile 必须用 `--profile plugin` 选择。TypeScript SDK 会解析其同版本 `ocean` 依赖并选择 `sdk`；自定义插件组合继续由 profile 与有序 patch 文件表达，而不是另一个可执行文件或内联应用树。`sdk-minimal` 是位于同一 launcher 后的仓库自有独立组合包，而不是由调用方提供的 Cordis 配置树。
+[受支持的 Node 应用通过具名 `ocean` profile 启动](adr/0004-launch-through-ocean-profiles.md)。随附 profile 为 `web`、`headless`、`sdk`、`sdk-minimal` 和 `acp`，可通过 `ocean --profile <name>` 或 `ocean <name>` 选择。`plugin` 表示管理命令；同名 profile 必须用 `--profile plugin` 选择。TypeScript SDK 会解析其同版本 `ocean` 依赖并选择 `sdk`；自定义插件组合继续由 profile 与有序 patch 文件表达，而不是另一个可执行文件或内联应用树。`sdk-minimal` 是位于同一 launcher 后的仓库自有独立组合包，而不是由调用方提供的 Cordis 配置树。
 
 Vendored CLI、仅用于构建和测试的可执行文件以及进程内直接挂载插件都不属于 Harness 应用启动器。[`verify-application-entrypoints`](../scripts/verify-application-entrypoints.ts)将每个包 bin、可执行源码、根 demo 以及根脚本 `start:web` 与 `dev:web` 归入显式类别，并拒绝任何绕过 `ocean` 的 Node 应用路径。
 

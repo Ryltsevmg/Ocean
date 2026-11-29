@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/i18n/README.md
 /bilingual-documentation:
-  en: fe81afb0dc63007c
-  zh: 4cf5aef0471fa23a
+  en: c1db7e8d7cf083cc
+  zh: af891ceaa378b99f
 /bilingual-documentation/the-pairing-contract:
   en: a969f4cbdfdc0ca5
   zh: b17d987a17b69f09

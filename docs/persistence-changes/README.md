@@ -48,7 +48,7 @@ The [record template](../../.agents/skills/ocean-doc-writing/templates/persisten
 <a id="compatibility-rules"></a>
 ## Compatibility rules
 
-Every detected structural change requires an acknowledgement. Keep the Session version when older readers preserve the required meaning of accepted data, safely ignore optional features while retaining opaque records, or refuse unsupported required data before execution, mutation, or recovery truncation. New readers must preserve historical meaning and readability. Bump only when unsafe interpretation cannot be prevented by an effective discriminator. Unknown fields or values count only when existing readers actually handle them safely; type differences alone cannot establish that behavior.
+[Every detected structural change requires an acknowledgement](../adr/0009-session-format-compatibility.md). Keep the Session version when older readers preserve the required meaning of accepted data, safely ignore optional features while retaining opaque records, or refuse unsupported required data before execution, mutation, or recovery truncation. New readers must preserve historical meaning and readability. Bump only when unsafe interpretation cannot be prevented by an effective discriminator. Unknown fields or values count only when existing readers actually handle them safely; type differences alone cannot establish that behavior.
 
 | Detected change | Recording requirement |
 |---|---|

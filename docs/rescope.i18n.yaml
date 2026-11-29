@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/rescope.md
 /vendored-package-rescope:
-  en: 0f888d27bfba43e0
-  zh: 6db1a04ec86512bc
+  en: 6566477d3ff1e5cf
+  zh: cf71c6d6f5b528d1
 /vendored-package-rescope/name-mapping:
   en: 50a68b9b3724eff8
   zh: 9facad930deeb014

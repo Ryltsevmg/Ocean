@@ -8,7 +8,7 @@ Read this before changing anything under `packages/`. It assumes you know Cordis
 
 [Cordis](cordis-primer.md) plugins contribute services, typed events, and reversible effects to ocean's shared context. Every product component—including model adapters, tool registries, session logs, and agent loops—is a configuration-replaceable plugin.
 
-Extend ocean by mounting plugins, not patching a privileged core. Registrations unwind when their plugin unloads.
+Extend ocean by mounting plugins, not patching a privileged core. [Registrations unwind when their plugin unloads](adr/0006-reversible-registrations.md).
 
 ## Profiles and bundles
 
@@ -40,7 +40,7 @@ Composition mechanics are in [app-boot](../packages/boot/app-boot/README.md#prof
 
 ## Application launch
 
-Supported Node applications launch through named `ocean` profiles. The shipped profiles are `web`, `headless`, `sdk`, `sdk-minimal`, and `acp`, selected with `ocean --profile <name>` or `ocean <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `ocean` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.
+[Supported Node applications launch through named `ocean` profiles](adr/0004-launch-through-ocean-profiles.md). The shipped profiles are `web`, `headless`, `sdk`, `sdk-minimal`, and `acp`, selected with `ocean --profile <name>` or `ocean <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `ocean` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.
 
 Vendored CLIs, build-only and test-only executables, and direct in-process plugin mounting are not Harness application launchers. [`verify-application-entrypoints`](../scripts/verify-application-entrypoints.ts) keeps every package bin, executable source, root demo, and the root `start:web` and `dev:web` scripts in an explicit class and rejects a Node application path that bypasses `ocean`.
 
