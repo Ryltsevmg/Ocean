@@ -70,6 +70,7 @@ Open the file for the reasoning: `Context` explains the forces, `Decision` state
 2. Replace every placeholder. Set `status: accepted` only when the same pull request lands the change; otherwise leave `proposed`. Write the frontmatter lines exactly as the table above names them, because the search patterns depend on that spelling.
 3. To supersede, create the new record with the old id in `supersedes`, and in the old record set the new id in `superseded-by` and `status` to `superseded`. Do that in the same pull request as the new record.
 4. State the resulting behavior on the owning architecture, subsystems, or package README page and link the ADR from it in the same pull request; the ADR holds the why, the page holds the what.
-5. Run `pnpm run test:docs`.
+5. A pull request that changes, retires, or contradicts an accepted record updates that record in the same pull request: a changed decision follows step 3, a clarification that leaves the decision unchanged appends the dated section described below. An accepted record whose `Decision` no longer matches the repository is a defect, not history.
+6. Run `pnpm run test:docs`.
 
 Never rewrite `Context`, `Decision`, or `Alternatives considered` of an `accepted` record. A clarification that leaves the decision unchanged appends a dated `## Amendment YYYY-MM-DD` section; a changed decision is a new record that supersedes the old one.
