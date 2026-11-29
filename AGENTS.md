@@ -178,7 +178,7 @@ Comments and docs state complete contracts and context, not reasoning transcript
 
 Docs accompany every code change: update affected README and JSDoc contracts together. Routine bilingual work follows [docs/AGENTS.md](docs/AGENTS.md); only explicit user invocation may run `ocean-translate-docs`. Current-state prose, one physical line per paragraph, one home per fact, and word budgets live there.
 
-**Durable decisions get an ADR**: a choice that is hard to reverse, surprising without context, or a real trade-off is recorded in `docs/adr/` ([when and how](docs/adr/README.md)); architecture and subsystems pages state what the code does and link the ADR for why; the pull request that changes or retires it updates the record.
+**Durable decisions:** consult and maintain [ADRs](docs/adr/README.md) when changing or retiring recorded decisions; record qualifying new decisions and update their current-state documentation in the same change.
 
 ## Editing these instructions
 

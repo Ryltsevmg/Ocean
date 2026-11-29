@@ -33,7 +33,7 @@ Every record opens with this frontmatter; [TEMPLATE.md](TEMPLATE.md) carries the
 | Field | Content |
 |---|---|
 | `status` | `proposed`, `accepted`, `superseded`, or `deprecated`; see [Statuses](#statuses) |
-| `date` | `YYYY-MM-DD` when the decision was made |
+| `date` | Decision date as `YYYY-MM-DD`, or `unknown` when the date cannot be established |
 | `area` | One package group name from [packages/README.md](../../packages/README.md), or `architecture`, `testing`, `docs`, `process` for cross-cutting choices |
 | `decides` | One sentence stating what was chosen; this line is the registry entry |
 | `supersedes` | List of the `ADR-NNNN` ids this record replaces; `[]` when it replaces none |
@@ -56,7 +56,7 @@ A `proposed` record becomes `accepted` in the same pull request that lands the c
 
 Each pattern reads the frontmatter only; the `[0-9]*.md` shell glob skips this page and the template.
 
-- The whole registry, one line per record with its status and decision: `grep -nE "^status:|^decides:" docs/adr/[0-9]*.md`.
+- The whole registry, status and decision lines with filenames: `grep -HnE "^status:|^decides:" docs/adr/[0-9]*.md`.
 - Every record for one area: `grep -l "^area: session$" docs/adr/[0-9]*.md`; replace `session` with the area name. The `$` keeps `session` from matching `session-query`.
 - Records still open or current: `grep -nE "^status: (proposed|accepted)" docs/adr/[0-9]*.md`.
 - The replacement chain of a record: `grep -nE "^supersedes:.*ADR-0003|^superseded-by:.*ADR-0003" docs/adr/[0-9]*.md`.
@@ -67,10 +67,10 @@ Open the file for the reasoning: `Context` explains the forces, `Decision` state
 ## Write, supersede, amend
 
 1. Copy the template to the next number: `cp docs/adr/TEMPLATE.md docs/adr/NNNN-slug.md`.
-2. Replace every placeholder. Set `status: accepted` only when the same pull request lands the change; otherwise leave `proposed`. Write the frontmatter lines exactly as the table above names them, because the search patterns depend on that spelling.
+2. Replace every placeholder. Set `status: accepted` when the decision is already implemented or the same pull request implements it; otherwise leave `proposed`. For a retrospective record, link the evidence for current behavior and the rationale; use `date: unknown` if the decision date is not established. Write frontmatter as specified above, because the search patterns depend on its spelling.
 3. To supersede, create the new record with the old id in `supersedes`, and in the old record set the new id in `superseded-by` and `status` to `superseded`. Do that in the same pull request as the new record.
 4. State the resulting behavior on the owning architecture, subsystems, or package README page and link the ADR from it in the same pull request; the ADR holds the why, the page holds the what.
-5. A pull request that changes, retires, or contradicts an accepted record updates that record in the same pull request: a changed decision follows step 3, a clarification that leaves the decision unchanged appends the dated section described below. An accepted record whose `Decision` no longer matches the repository is a defect, not history.
+5. A pull request that changes or retires an accepted decision updates its record in the same pull request. For a replacement, follow step 3; for a retirement without replacement, set `status: deprecated` and append a dated explanation. An accepted record whose decision and amendments no longer match the repository is a defect, not history.
 6. Run `pnpm run test:docs`.
 
-Never rewrite `Context`, `Decision`, or `Alternatives considered` of an `accepted` record. A clarification that leaves the decision unchanged appends a dated `## Amendment YYYY-MM-DD` section; a changed decision is a new record that supersedes the old one.
+Never rewrite `Context`, `Decision`, or `Alternatives considered` of an `accepted` record. A clarification that leaves the decision unchanged appends a dated `## Amendment YYYY-MM-DD` section; read amendments together with the original. A changed decision needs a new record that supersedes the old one.
