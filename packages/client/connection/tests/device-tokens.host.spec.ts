@@ -1,6 +1,6 @@
 /** Device credential persistence and independent revocation. */
 import { expect, it, vi } from 'vitest'
-import { DeviceLoginCapacityError, DeviceTokens } from '../src/device-tokens.ts'
+import { DeviceLoginCapacityError, DevicePairingCapacityError, DeviceTokens } from '../src/device-tokens.ts'
 import { RecordCredentials } from './browser-credentials.ts'
 
 it('persists verifiers, rejects the wrong secret and revokes only the selected device', async () => {
@@ -193,4 +193,114 @@ it('rotates an active device without changing its identity or preserving old log
 
   await devices.revoke(laptop.id)
   expect(await devices.rotate(laptop.id)).toBeUndefined()
+})
+
+it('exchanges a pairing grant for one device once and keeps only its hash', async () => {
+  const store = new RecordCredentials()
+  const devices = new DeviceTokens(store)
+  const grant = await devices.createPairing('Phone', 60_000)
+  expect(JSON.stringify(store.record)).not.toContain(grant.secret.split('.')[1])
+  const paired = await new DeviceTokens(store).redeemPairing(grant.secret)
+  if (paired === undefined) throw new Error('the grant was refused')
+  expect(await devices.verify(paired.token)).toBe(paired.id)
+  expect(await devices.list()).toEqual([{ id: paired.id, label: 'Phone', revoked: false }])
+  expect(await devices.redeemPairing(grant.secret)).toBeUndefined()
+  expect(JSON.stringify(store.record)).not.toContain(grant.secret.split('.')[1])
+})
+
+it('refuses expired, wrong, malformed, and unknown pairing grants without creating a device', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+  try {
+    const store = new RecordCredentials()
+    const devices = new DeviceTokens(store)
+    const grant = await devices.createPairing('Phone', 100)
+    const wrong = `${grant.secret.slice(0, 37)}${'A'.repeat(43)}`
+    expect(await devices.redeemPairing(wrong)).toBeUndefined()
+    expect(await devices.redeemPairing('not-a-grant')).toBeUndefined()
+    expect(await devices.redeemPairing(`${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}${grant.secret.slice(36)}`)).toBeUndefined()
+    clock.mockReturnValue(1_100)
+    expect(await devices.redeemPairing(grant.secret)).toBeUndefined()
+    expect(await devices.list()).toEqual([])
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('bounds pending pairing grants and frees expired ones', async () => {
+  const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000)
+  try {
+    const devices = new DeviceTokens(new RecordCredentials())
+    for (let index = 0; index < 16; index += 1) await devices.createPairing(`Device ${index}`, 100)
+    await expect(devices.createPairing('One more', 100)).rejects.toBeInstanceOf(DevicePairingCapacityError)
+    clock.mockReturnValue(1_100)
+    await expect(devices.createPairing('After expiry', 100)).resolves.toMatchObject({ expiresAt: 1_200 })
+  } finally {
+    clock.mockRestore()
+  }
+})
+
+it('rejects a non-positive pairing lifetime before writing', async () => {
+  const store = new RecordCredentials()
+  await expect(new DeviceTokens(store).createPairing('Phone', 0)).rejects.toThrow('invalid pairing lifetime')
+  expect(store.record).toBeUndefined()
+})
+
+it('reports a pairing write the provider did not keep', async () => {
+  const store = new RecordCredentials()
+  const devices = new DeviceTokens(store)
+  vi.spyOn(store, 'modifyRecord').mockResolvedValue(undefined)
+  await expect(devices.createPairing('Phone', 60_000)).rejects.toThrow('pairing grant did not commit')
+})
+
+it('reports a redemption the provider did not keep', async () => {
+  const store = new RecordCredentials()
+  const devices = new DeviceTokens(store)
+  const grant = await devices.createPairing('Phone', 60_000)
+  const kept = structuredClone(store.record)
+  vi.spyOn(store, 'modifyRecord').mockImplementation(async (_key, update) => {
+    await update(kept)
+    return kept
+  })
+  await expect(devices.redeemPairing(grant.secret)).rejects.toThrow('pairing redemption did not commit')
+})
+
+it('keeps scopes on a created device, lists them, and reports them on its login', async () => {
+  const store = new RecordCredentials()
+  const devices = new DeviceTokens(store)
+  const limited = await devices.issue('Phone', ['sessions:read', 'files:read'])
+  const full = await devices.issue('Laptop')
+  expect(await devices.list()).toEqual([
+    { id: limited.id, label: 'Phone', revoked: false, scopes: ['sessions:read', 'files:read'] },
+    { id: full.id, label: 'Laptop', revoked: false },
+  ])
+  expect(JSON.stringify(store.record)).not.toContain('"scopes":null')
+  const origin = 'https://ocean.example'
+  const limits = { lifetimeMs: 60_000, maxSessionsPerDevice: 2 }
+  const login = await devices.exchange(limited.token, origin, limits)
+  const fullLogin = await devices.exchange(full.token, origin, limits)
+  expect((await new DeviceTokens(store).readSession(login ?? '', origin))?.scopes).toEqual(['sessions:read', 'files:read'])
+  expect(await devices.readSession(fullLogin ?? '', origin)).not.toHaveProperty('scopes')
+})
+
+it('carries a pairing grant\'s scopes to the device it creates and omits them when none were chosen', async () => {
+  const devices = new DeviceTokens(new RecordCredentials())
+  const narrow = await devices.createPairing('Phone', 60_000, ['sessions:read'])
+  const broad = await devices.createPairing('Tablet', 60_000)
+  const first = await devices.redeemPairing(narrow.secret)
+  const second = await devices.redeemPairing(broad.secret)
+  const listed = await devices.list()
+  expect(listed.find(device => device.id === first?.id)?.scopes).toEqual(['sessions:read'])
+  expect(listed.find(device => device.id === second?.id)).not.toHaveProperty('scopes')
+})
+
+it('refuses an empty or unknown scope list when reading the stored registry', async () => {
+  const store = new RecordCredentials()
+  const devices = new DeviceTokens(store)
+  const { token } = await devices.issue('Phone', ['sessions:read'])
+  const record = structuredClone(store.record) as { payload: { devices: { scopes?: unknown }[] } }
+  record.payload.devices[0]!.scopes = ['not-a-scope']
+  store.record = record as typeof store.record
+  await expect(devices.verify(token)).rejects.toThrow('invalid remote device credential record')
+  record.payload.devices[0]!.scopes = []
+  await expect(devices.verify(token)).rejects.toThrow('invalid remote device credential record')
 })

@@ -299,6 +299,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Streams one background job\'s observation record over the generated Remote namespace; the roster stays on the session control stream.',
   },
   {
+    key: 'deviceController',
+    pkg: 'api-device-controller',
+    title: 'Host device-administration Remote controller',
+    mode: 'core',
+    note: 'Projects the Connection device registry onto the owner-only Remote namespace: the inventory read and the revocation that also releases the device\'s live transports.',
+  },
+  {
     key: 'credentialsController',
     pkg: 'api-settings-controller',
     title: 'Host credential-surface Remote controller',
@@ -332,6 +339,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Session interactive terminal Remote controller',
     mode: 'core',
     note: 'Owns user terminal processes, default shell resolution and bounded screen recovery through the subprocess provider and typed Remote transport.',
+  },
+  {
+    key: 'portForwardController',
+    pkg: 'api-port-forward-controller',
+    title: 'Host loopback port forwarding Remote controller',
+    mode: 'core',
+    note: 'Carries one TCP connection to a port on the Host\'s own loopback over one Remote stream per connection; the Client names a port, never an address.',
   },
   {
     key: 'workspaceController',

@@ -6,12 +6,13 @@ import type {} from '@ocean/ocean-credentials'
 // Activates the webServer Context merge used below.
 import type { WebRoute } from '@ocean/ocean-host-webserver'
 import { API_PATH } from './api-path.ts'
-import { CONNECT_PATH, DEVICE_BOOTSTRAP_PATH } from './connect-protocol.ts'
+import { CONNECT_PATH, DEVICE_BOOTSTRAP_PATH, DEVICE_PAIR_PATH } from './connect-protocol.ts'
 import { bridge } from './http-bridge.ts'
 import { isLoopbackHostname } from './loopback-hostname.ts'
 import { assertTrustedAuthority } from './api-request-trust.ts'
 import { DeviceTokens } from './device-tokens.ts'
 import { DeviceBootstrap } from './device-bootstrap.ts'
+import { DevicePairingPassword } from './device-pairing-password.ts'
 import { listenDeviceAdmin } from './device-admin.ts'
 import { loadDeviceHostIdentity } from './device-host-identity.ts'
 import { DeviceLogin } from './device-login.ts'
@@ -52,6 +53,7 @@ export { Peer } from './peer.ts'
 export type { PeerOptions } from './peer.ts'
 export type { ConnectionWebSocket, ConnectionWebSocketFactory } from './connect-protocol.ts'
 export { CONNECT_PATH, type ConnectionInteractions } from './connect-protocol.ts'
+export type { DeviceScope } from './device-scopes.ts'
 export {
   clientRequestSchema,
   rpcErrorSchema,
@@ -63,6 +65,7 @@ export {
 export { HostConnectionService } from './rpc-host.ts'
 export { DeviceBootstrap } from './device-bootstrap.ts'
 export type { DeviceId, DeviceMetadata } from './device-tokens.ts'
+export { pairingPassword } from './device-pairing-password.ts'
 
 export { API_PATH } from './api-path.ts'
 
@@ -126,15 +129,17 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
   if (proxy !== undefined && (proxy.protocol !== 'https:' || proxy.username || proxy.password)) {
     throw new Error('client-connection: deviceProxyUrl must be HTTPS and contain no credentials')
   }
-  const deviceLogin = !resolved.allowOwnerLogin ? new DeviceLogin(new DeviceTokens(ctx.credentials), {
-    trustedHosts,
-    identity: await loadDeviceHostIdentity(ctx.credentials, ctx.root),
-    ...(proxy === undefined ? {} : { proxyOrigin: proxy.origin }),
-    lifetimeMs: (resolved.deviceSessionLifetimeSeconds ?? cookieMaxAgeDays * 86_400) * 1000,
-    maxSessionsPerDevice: resolved.maxDeviceSessions,
-    maxExchangesPerWindow: resolved.maxDeviceExchangesPerWindow,
-    exchangeWindowMs: resolved.deviceExchangeWindowMs,
-  }) : undefined
+  const deviceLogin = !resolved.allowOwnerLogin ? new DeviceLogin(
+    new DeviceTokens(ctx.credentials), new DevicePairingPassword(ctx.credentials), {
+      trustedHosts,
+      identity: await loadDeviceHostIdentity(ctx.credentials, ctx.root),
+      ...(proxy === undefined ? {} : { proxyOrigin: proxy.origin }),
+      lifetimeMs: (resolved.deviceSessionLifetimeSeconds ?? cookieMaxAgeDays * 86_400) * 1000,
+      maxSessionsPerDevice: resolved.maxDeviceSessions,
+      maxExchangesPerWindow: resolved.maxDeviceExchangesPerWindow,
+      maxPairingPasswordAttemptsPerWindow: resolved.maxPairingPasswordAttemptsPerWindow,
+      exchangeWindowMs: resolved.deviceExchangeWindowMs,
+    }) : undefined
   let closeAdmin: (() => Promise<void>) | undefined
   const connection = new HostConnectionService(
     ctx,
@@ -150,9 +155,23 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
     closeAdmin = await listenDeviceAdmin(resolved.deviceAdminSocket, async (command) => {
       switch (command.action) {
         case 'list': return deviceLogin.tokens.list()
-        case 'create': return deviceLogin.tokens.issue(command.label)
+        case 'create': return deviceLogin.tokens.issue(command.label, command.scopes)
+        case 'pair': {
+          const grant = await deviceLogin.tokens.createPairing(command.label,
+            (command.ttlSeconds ?? resolved.devicePairingTtlSeconds) * 1000, command.scopes)
+          return {
+            grant: grant.secret,
+            expiresAt: grant.expiresAt,
+            ...resolved.deviceProxyUrl === undefined ? {} : { address: resolved.deviceProxyUrl },
+          }
+        }
         case 'revoke': return connection.revokeDevice(command.id)
         case 'rotate': return (await connection.rotateDevice(command.id)) ?? null
+        case 'password': {
+          if (command.password === null) await deviceLogin.passwords.clear()
+          else await deviceLogin.passwords.set(command.password)
+          return { set: command.password !== null }
+        }
       }
     })
   }
@@ -190,6 +209,10 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
         connection.authorizeConnect(req, res)
       },
     }), 'client-connection: /connect route')
+    if (deviceLogin !== undefined) webCtx.effect(() => webCtx.webServer.register({
+      kind: 'exact', path: DEVICE_PAIR_PATH,
+      handler: async (req, res) => { await deviceLogin.pair(req, res, webCtx.webServer) },
+    }), 'client-connection: /connect/pair route')
     if (deviceLogin !== undefined) webCtx.effect(() => webCtx.webServer.register({
       kind: 'exact', path: DEVICE_BOOTSTRAP_PATH,
       resource: async (request) => {

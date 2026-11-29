@@ -16,7 +16,10 @@ import { bridge } from './http-bridge.ts'
 import { isRemoteAuthority, isTrustedApiRequest } from './api-request-trust.ts'
 import { API_PATH } from './api-path.ts'
 import type { BrowserAuth } from './browser-auth.ts'
-import { deviceRegistryKey, type DeviceId, type DeviceSession, type DeviceSessionKey } from './device-tokens.ts'
+import { DEVICE_SCOPES, type DeviceScope } from './device-scopes.ts'
+import {
+  deviceRegistryKey, type DeviceId, type DeviceMetadata, type DeviceSession, type DeviceSessionKey,
+} from './device-tokens.ts'
 import type { DeviceLogin } from './device-login.ts'
 import { Peer } from './peer.ts'
 import { resolveDeviceTransportLimits } from './host-config.ts'
@@ -322,6 +325,15 @@ export class HostConnectionService extends Service implements HostConnectionHand
   }
 
   /**
+   * Read the durable device inventory for an owner-facing administrative surface.
+   * @returns Every device's identity, label, revocation state, and stored scopes, without credential material.
+   */
+  async listDevices(): Promise<readonly DeviceMetadata[]> {
+    if (this.deviceLogin === undefined || this.disposed) throw new Error('client-connection: device login is unavailable')
+    return this.deviceLogin.tokens.list()
+  }
+
+  /**
    * Durably revoke a device and finish the cleanup of its live transport Peers.
    * @param id - Device selected by the local administrator.
    * @returns Whether the device was found and is now revoked.
@@ -371,6 +383,18 @@ export class HostConnectionService extends Service implements HostConnectionHand
       && session !== undefined && other !== undefined && !this.invalidatingDevices.has(session.deviceId)
       && session.expiresAt > Date.now() && other.expiresAt > Date.now()
       && session.deviceId === other.deviceId && session.origin === other.origin && session.verifier === other.verifier
+  }
+
+  /**
+   * Read the rights of the device behind a live login.
+   * @param deviceId - Device the Peer's principal names.
+   * @returns Its scopes, every scope for a device created before scopes, or undefined while no login of it is live.
+   */
+  deviceScopes(deviceId: string): readonly DeviceScope[] | undefined {
+    for (const lease of this.deviceLeases.values()) {
+      if (lease.session.deviceId === deviceId && lease.active) return lease.session.scopes ?? DEVICE_SCOPES
+    }
+    return undefined
   }
 
   private async invalidateDevice<T>(id: DeviceId, mutate: () => Promise<T>): Promise<T> {

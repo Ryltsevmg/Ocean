@@ -3,6 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import AgentRegistry from '@ocean/ocean-agent'
+import BrowserUseRegistry from '@ocean/ocean-browser-use'
 import SystemPrompt from '@ocean/ocean-system-prompt'
 import ToolRuntime from '@ocean/ocean-tools'
 import * as NativeToolExecutor from '@ocean/ocean-tool-executor-native'
@@ -33,13 +34,17 @@ function execution(agent = true): ToolRunContext {
   }
 }
 
-function fakeContext(providerName?: string, options: { attachments?: boolean; emptyStore?: boolean; approval?: 'allowed-once' | 'rejected' | 'absent' } = {}) {
+function fakeContext(providerName?: string, options: { attachments?: boolean; emptyStore?: boolean; approval?: 'allowed-once' | 'rejected' | 'policy-denied' | 'absent' } = {}) {
   const registered = new Map<string, ToolDefinition>()
   const saveImages = vi.fn(async (inputs: { data: Uint8Array }[]) => options.emptyStore
     ? []
     : inputs.map(input => ({ attachmentId: 'att-1', mediaType: 'image/png' as const, bytes: input.data.byteLength, width: 10, height: 10 })))
   const attachments = options.attachments === false ? undefined : { saveImages }
-  const approvalRequest = vi.fn(async (_request: { readonly toolName: string }) => options.approval ?? 'allowed-once')
+  const approvalRequest = vi.fn(async (_request: { readonly toolName: string }) => {
+    if (options.approval === 'rejected') return { outcome: 'rejected' as const, deniedBy: 'answerer' as const }
+    if (options.approval === 'policy-denied') return { outcome: 'rejected' as const, deniedBy: 'policy' as const }
+    return { outcome: options.approval ?? 'allowed-once' }
+  })
   const approval = options.approval === 'absent' ? undefined : { request: approvalRequest }
   const browserUse = {
     providerName,
@@ -191,7 +196,7 @@ describe('requester edge paths', () => {
 })
 
 describe('process transport', () => {
-  it('creates the registry when absent and exercises the default IPC transport', async () => {
+  it('uses the shared registry and exercises the default IPC transport', async () => {
     const originalSend = Object.getOwnPropertyDescriptor(process, 'send')?.value as typeof process.send
     const originalConnected = process.connected
     const directory = await mkdtemp(join(tmpdir(), 'ocean-desktop-transport-'))
@@ -203,10 +208,10 @@ describe('process transport', () => {
       ctx.loader.builtins.include = Include
       Object.assign(ctx.loader.builtins, {
         agents: AgentRegistry, systemPrompt: SystemPrompt, tools: ToolRuntime,
-        toolExecutor: NativeToolExecutor, desktop: plugin,
+        toolExecutor: NativeToolExecutor, browserUse: BrowserUseRegistry, desktop: plugin,
       })
       const config = join(directory, 'cordis.yml')
-      await writeFile(config, '- name: cordis:agents\n- name: cordis:systemPrompt\n- name: cordis:tools\n- name: cordis:toolExecutor\n- name: cordis:desktop\n')
+      await writeFile(config, '- name: cordis:agents\n- name: cordis:systemPrompt\n- name: cordis:tools\n- name: cordis:toolExecutor\n- name: cordis:browserUse\n- name: cordis:desktop\n')
       ctx.baseUrl = pathToFileURL(directory).href + '/'
       await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
       await ctx.loader.await()
@@ -388,6 +393,16 @@ describe('input tools and enforced confirmation', () => {
     installDesktopBrowserAgent(absent.ctx as never, channel().transport, { confirmActions: true })
     await expect(absent.registered.get('browser_fill')!.execute({ ref: 'e1', text: 'x' }, execution()))
       .rejects.toMatchObject({ code: 'BROWSER_APPROVAL_UNAVAILABLE' })
+  })
+
+  it('does not blame the person when a never policy rejected the ask', async () => {
+    const disabled = fakeContext(undefined, { approval: 'policy-denied' })
+    installDesktopBrowserAgent(disabled.ctx as never, channel().transport, { confirmActions: true })
+    await expect(disabled.registered.get('browser_click')!.execute({ ref: 'e1' }, execution()))
+      .rejects.toMatchObject({
+        code: 'BROWSER_APPROVAL_UNAVAILABLE',
+        message: 'Approval prompts are disabled in this session, so this browser action was not performed.',
+      })
   })
 })
 

@@ -651,6 +651,12 @@ importers:
       '@electron/notarize':
         specifier: 2.5.0
         version: 2.5.0(supports-color@9.4.0)
+      '@ocean/ocean-api-port-forward-controller':
+        specifier: workspace:*
+        version: link:../../packages/api/port-forward-controller
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../packages/api/remote-access
       '@ocean/ocean-app-boot':
         specifier: workspace:*
         version: link:../../packages/boot/app-boot
@@ -696,6 +702,9 @@ importers:
       '@ocean/ocean-plugin-manager':
         specifier: workspace:*
         version: link:../../packages/boot/plugin-manager
+      '@ocean/ocean-typert-registry':
+        specifier: workspace:*
+        version: link:../../packages/typert/registry
       '@ocean/ocean-util-file-drag':
         specifier: workspace:*
         version: link:../../packages/util/file-drag
@@ -1152,6 +1161,34 @@ importers:
         specifier: workspace:*
         version: link:../../interaction/user-approval
 
+  packages/api/device-controller:
+    dependencies:
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-api-gateway':
+        specifier: workspace:*
+        version: link:../gateway
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../remote-access
+      '@ocean/ocean-client-connection':
+        specifier: workspace:*
+        version: link:../../client/connection
+      '@ocean/ocean-typert-registry':
+        specifier: workspace:*
+        version: link:../../typert/registry
+
   packages/api/gateway:
     dependencies:
       '@deepseek-ai/schemastery':
@@ -1244,6 +1281,31 @@ importers:
         specifier: workspace:*
         version: link:../../typert/registry
 
+  packages/api/port-forward-controller:
+    dependencies:
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-api-gateway':
+        specifier: workspace:*
+        version: link:../gateway
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../remote-access
+      '@ocean/ocean-client-connection':
+        specifier: workspace:*
+        version: link:../../client/connection
+      '@ocean/ocean-typert-registry':
+        specifier: workspace:*
+        version: link:../../typert/registry
+
   packages/api/remote-access:
     dependencies:
       '@ocean/ocean-typert-protocol':
@@ -1296,12 +1358,18 @@ importers:
       '@ocean/ocean-agent-team':
         specifier: workspace:*
         version: link:../../team/agent-team
+      '@ocean/ocean-api-device-controller':
+        specifier: workspace:*
+        version: link:../device-controller
       '@ocean/ocean-api-gateway':
         specifier: workspace:*
         version: link:../gateway
       '@ocean/ocean-api-job-controller':
         specifier: workspace:*
         version: link:../job-controller
+      '@ocean/ocean-api-port-forward-controller':
+        specifier: workspace:*
+        version: link:../port-forward-controller
       '@ocean/ocean-api-session-controller':
         specifier: workspace:*
         version: link:../session-controller
@@ -1635,6 +1703,9 @@ importers:
       '@ocean/ocean-api-gateway':
         specifier: workspace:*
         version: link:../gateway
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../remote-access
       '@ocean/ocean-brand':
         specifier: workspace:*
         version: link:../../util/brand
@@ -1644,6 +1715,9 @@ importers:
       '@ocean/ocean-client-store':
         specifier: workspace:*
         version: link:../../client/store
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
       '@ocean/ocean-fs':
         specifier: workspace:*
         version: link:../../fs/fs
@@ -2198,6 +2272,9 @@ importers:
       '@ocean/ocean-bash-sandbox':
         specifier: workspace:*
         version: link:../../shell/bash-sandbox
+      '@ocean/ocean-browser-use':
+        specifier: workspace:*
+        version: link:../../browser-use/browser-use
       '@ocean/ocean-command-compact':
         specifier: workspace:*
         version: link:../../compaction/command-compact
@@ -2724,12 +2801,18 @@ importers:
       '@ocean/ocean-agent-tool-presentation':
         specifier: workspace:*
         version: link:../../core/agent-tool-presentation
+      '@ocean/ocean-api-device-controller':
+        specifier: workspace:*
+        version: link:../../api/device-controller
       '@ocean/ocean-api-gateway':
         specifier: workspace:*
         version: link:../../api/gateway
       '@ocean/ocean-api-job-controller':
         specifier: workspace:*
         version: link:../../api/job-controller
+      '@ocean/ocean-api-port-forward-controller':
+        specifier: workspace:*
+        version: link:../../api/port-forward-controller
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -2880,6 +2963,9 @@ importers:
       '@ocean/ocean-client-ui-settings-agent-loop':
         specifier: workspace:*
         version: link:../../client/ui-settings-agent-loop
+      '@ocean/ocean-client-ui-settings-devices':
+        specifier: workspace:*
+        version: link:../../client/ui-settings-devices
       '@ocean/ocean-client-ui-settings-general':
         specifier: workspace:*
         version: link:../../client/ui-settings-general
@@ -2973,6 +3059,9 @@ importers:
       '@ocean/ocean-deliverable-file-references':
         specifier: workspace:*
         version: link:../../deliverables/deliverable-file-references
+      '@ocean/ocean-error':
+        specifier: workspace:*
+        version: link:../../util/error
       '@ocean/ocean-file-reference':
         specifier: workspace:*
         version: link:../../context/file-reference
@@ -3150,6 +3239,9 @@ importers:
       open:
         specifier: ^11.0.2
         version: 11.0.4
+      uqr:
+        specifier: ^0.1.3
+        version: 0.1.3
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~
@@ -4304,6 +4396,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -4325,6 +4420,9 @@ importers:
       '@ocean/ocean-client-ui-workspace':
         specifier: workspace:*
         version: link:../ui-workspace
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -4928,6 +5026,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -4976,6 +5077,9 @@ importers:
       '@ocean/ocean-remote-mock':
         specifier: workspace:*
         version: link:../../test-support/remote-mock
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
       clsx:
         specifier: ^2.0.0
         version: 2.1.1
@@ -5136,9 +5240,15 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-client-store':
         specifier: workspace:*
         version: link:../store
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
       '@ocean/ocean-util-code-language':
         specifier: workspace:*
         version: link:../../util/code-language
@@ -5579,6 +5689,45 @@ importers:
       '@ocean/ocean-client-ui-plugin-manager':
         specifier: workspace:*
         version: link:../ui-plugin-manager
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../ui-renderer
+      '@ocean/ocean-client-ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../ui-slots
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+
+  packages/client/ui-settings-devices:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-api-device-controller':
+        specifier: workspace:*
+        version: link:../../api/device-controller
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
+      '@ocean/ocean-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
       '@ocean/ocean-client-ui-primitives':
         specifier: workspace:*
         version: link:../ui-primitives
@@ -6058,6 +6207,9 @@ importers:
       '@ocean/ocean-client-store':
         specifier: workspace:*
         version: link:../store
+      '@ocean/ocean-client-ui-commands':
+        specifier: workspace:*
+        version: link:../ui-commands
       '@ocean/ocean-client-ui-dockkit':
         specifier: workspace:*
         version: link:../ui-dockkit
@@ -6212,6 +6364,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -6356,6 +6511,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -6404,6 +6562,9 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
@@ -22076,6 +22237,9 @@ packages:
     peerDependencies:
       browserslist: '>= 4.21.0'
 
+  uqr@0.1.3:
+    resolution: {integrity: sha512-0rjE8iEJe4YmT9TOhwsZtqCMRLc5DXZUI2UEYUUg63ikBkqqE5EYWaI0etFe/5KUcmcYwLih2RND1kq+hrUJXA==}
+
   uri-js@4.4.1:
     resolution: {integrity: sha512-7rKUyy33Q1yc98pQ1DAmLtwX109F7TIfWlW1Ydo8Wl1ii1SeHieeh0HHfPeL2fMXK6z0s8ecKs9frCuLJvndBg==}
 
@@ -29611,6 +29775,8 @@ snapshots:
       browserslist: 4.28.7
       escalade: 3.2.0
       picocolors: 1.1.1
+
+  uqr@0.1.3: {}
 
   uri-js@4.4.1:
     dependencies:

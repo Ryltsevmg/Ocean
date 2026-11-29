@@ -29,7 +29,7 @@ Host 与 Client 共享的消费方从 `./protocol` 导入线路常量、品牌�
 
 `./client` 导入在 Node 中选择独立的 `lib/client.node.js` ESM bundle，在浏览器中选择 `lib/client.browser.js` loader factory。Web Host 仍以逻辑 URL `/plugins/.../client.js` 提供浏览器导出。非页面 Cordis 树应导入 Client 入口；独立的包根入口是 Host 入口。
 
-静态桌面页面可以通过 `__OCEAN_TRANSPORT__.streamBaseUrl` 提供其所拥有 Host 的 HTTP origin。Gateway 将该 origin 用于 WebSocket，HTTP 传输仍独立选择。桌面载体负责认证；仅设置 origin 不会授予访问权限。
+静态桌面页面可以通过 `__OCEAN_TRANSPORT__.streamBaseUrl` 提供其所拥有 Host 的 HTTP origin。Gateway 将该 origin 用于 WebSocket，HTTP 传输仍独立选择。桌面载体负责认证；仅设置 origin 不会授予访问权限。页面还可以设置 `onConnectionLost`，在一次失败尝试之后的第三次连续重试时插件调用它，此后每第十次重试再调用一次，浏览器离线时从不调用；以及 `onRouteChanged`，载体在更改 `streamBaseUrl` 后调用其监听器，监听器随即立即重连，而不是等待下一次重试。载体用这一对钩子把页面迁到同一 Host 的另一个路由。
 
 一元 RPC 请求使用 JSON。Host handler 可以返回已经从 JSON 兼容结果值中分离的字节附件，每个附件标明其相对于结果的路径。Connection 将这些值写为 multipart 部分。JSON `metadata` 部分包含带 `null` 占位值的 RPC 响应信封，以及记录各路径、codec 和部分标识符的附件表。路径使用字符串键与数字数组下标，不保留任何业务字段名。Client 校验信封、`rpcId`、附件表和各部分，再将每个字节值恢复为以 `ArrayBuffer` 为底层缓冲区的视图。没有附件的结果（包括 base64 字符串）与失败仍使用 JSON。逻辑 RPC 载体直接返回解码后的原生值。Connection 不识别二进制字段，也不依赖 Typert；拥有结果协议的 handler 在返回前执行按类型或按运行时值的投影。不支持二进制参数、事件和二进制流式结果。
 
@@ -70,17 +70,29 @@ HTTP RPC 和 WebSocket 升级在准入时验证登录 Cookie，并为每个传�
 
 设备传输租约在登录到期时结束。持久注册表的变更通知会触发对活动租约的重新验证。登录失效或凭据读取失败时，Peer 会结束，其 HTTP 响应或 WebSocket 会关闭。凭据提供方的通知是异步的，不确认清理已完成。
 
-注册表列表仅包含设备标识、标签和撤销状态。轮换令牌会保留设备标识，并在同一次持久写入中清除之前的登录。已撤销设备无法轮换令牌。
+注册表列表仅包含设备标识、标签、撤销状态以及授予设备的权限范围。在权限范围出现之前创建的设备没有权限列表，因此持有全部权限，这与早期版本对所有设备的允许一致。权限只能收窄：设备获得其权限范围的并集，绝不会更多，因此扩大设备权限意味着创建另一个设备并撤销旧的。轮换令牌会保留设备标识，并在同一次持久写入中清除之前的登录。已撤销设备无法轮换令牌。
 
 Host 管理方法从撤销或轮换开始时拒绝受影响设备的答复和新传输，并在持久操作后等待其 Peer 释放。释放失败时操作会报错，已提交的注册表更改仍然有效。管理员可检查设备状态或再次轮换以取得新的令牌。
 
-在设备模式下，可通过 `deviceAdminSocket` 在 Unix 上启用本地管理监听器。请使用绝对路径，且其所在目录必须已存在、归服务器用户所有，并禁止组用户和其他用户访问。监听器通过 Unix socket 接收 JSON 格式的创建、列出、轮换和撤销命令。已有监听器不会被替换。 关闭期间，监听器先停止接收命令，再等待已接纳操作完成，随后 Connection 服务才释放资源。管理失败分别报告 `durableOutcome` 和 `liveCleanup`，不包含凭据详情。活动管理监听器仅支持 Unix。独立的 `deviceBootstrapOnly` 组合在 Windows 等平台上提供 `ctx.deviceBootstrap.issue()` 和 `list()`，不创建网络监听器，也不撤销或轮换活动设备。正在运行的 Host 在凭据监视器同步后看到引导写入；配置为 `watch: false` 的提供方需要重新加载。
+在设备模式下，可通过 `deviceAdminSocket` 在 Unix 上启用本地管理监听器。请使用绝对路径，且其所在目录必须已存在、归服务器用户所有，并禁止组用户和其他用户访问。监听器通过 Unix socket 接收 JSON 格式的创建、配对、设置配对密码、列出、轮换和撤销命令。已有监听器不会被替换。 关闭期间，监听器先停止接收命令，再等待已接纳操作完成，随后 Connection 服务才释放资源。管理失败分别报告 `durableOutcome` 和 `liveCleanup`，不包含凭据详情。活动管理监听器仅支持 Unix。独立的 `deviceBootstrapOnly` 组合在 Windows 等平台上提供 `ctx.deviceBootstrap.issue()`、`list()` 和 `setPairingPassword()`，不创建网络监听器，也不撤销或轮换活动设备。正在运行的 Host 在凭据监视器同步后看到引导写入；配置为 `watch: false` 的提供方需要重新加载。
 
 设备客户端在 POST `/connect` 上发送 `Ocean-Device-Protocol: 1`。版本缺失或不受支持时，在写入登录记录前返回 409，并在响应头中给出支持的版本。通过验证的设备令牌各自拥有独立的交换预算，由 `maxDeviceExchangesPerWindow` 和 `deviceExchangeWindowMs` 配置。无效令牌不会消耗其他设备的预算，即使客户端共享代理或网络地址。预算耗尽时，端点返回 429 和 `Retry-After`。
 
 登录成功时返回 `Ocean-Device-Host` 和 `Ocean-Device-Epoch`。前者标识凭据主目录，服务器重启后保持不变。后者在每次启动 Host 时改变。携带有效会话 Cookie 向 `/connect` 发送 HEAD 请求，可获取这两个值和支持的协议版本，无需签发新会话。不携带 Cookie 且带有协议头的 HEAD 请求经过相同的 HTTPS 和 Origin 检查后，可在提交凭据前获取 Host 标识。恢复已保存连接时，客户端在发送令牌前比对 Host 标识，并在换取会话的请求中附上预期标识。标识不一致时，Host 返回 HTTP 412，不签发会话。 首次注册信任用户选择的 HTTPS 源及其已验证的 TLS 证书，此时尚无既有 Host 标识可供比较。恢复已保存的连接时，必须在发送令牌前核对固定的标识。
 
 GET `/connect/bootstrap` 返回已登录设备 Peer 对应的 JSON 注入表，响应不可缓存。打包客户端使用该表初始化自己的应用文档。
+
+设备的权限范围决定其活动登录可调用的 Remote 操作：`sessions:read`、`sessions:write`、`files:read`、`files:write`、`terminal:operate` 和 `settings:manage`，它们到操作的映射见[网关](../../api/gateway/README.zh.md)。`create` 和 `pair` 接受 `scopes`（命令行上可重复使用 `--scope`）；不指定时设备持有全部权限。登录不再有效的设备不报告任何权限，因此即使陈旧的 Peer 比登录存活更久，网关也会拒绝其调用。
+
+`DeviceClient.probe(signal)` 通过 `HEAD /connect` 读取 Host 标识，不发送任何凭据，因此调用方可以在首次登录前固定标识或说明某个地址背后是哪台机器。当回复不是兼容的设备端点时报告 `DEVICE_IDENTITY_INVALID`，对拒绝的分类与登录一致。
+
+管理命令 `pair` 创建一次性配对授权，新设备用它换取自己的设备令牌，因此无需手动输入或复制令牌。授权在设备注册表中只保存哈希，有效期为 `devicePairingTtlSeconds`（默认 600 秒；命令可指定 30 至 3600 秒），只能使用一次。Host 同时最多保留 16 个未过期授权，超出时报告 `DEVICE_PAIRING_CAPACITY`。客户端向 POST `/connect/pair` 发送请求，以授权作为持有者令牌并附带 `Ocean-Device-Protocol: 1`。Host 应用与 `/connect` 相同的 HTTPS 和 Origin 检查，所有授权在每个时间窗口内共用一份尝试预算（`maxDeviceExchangesPerWindow`、`deviceExchangeWindowMs`），然后在一次凭据写入中消耗授权并创建设备。成功时返回 `200`，正文为 `{ id, token }`，并带有 Host 标识头。未知、已过期和已使用的授权都返回 `401`。新令牌随后与其他令牌一样通过 `/connect` 登录，`rotate` 和 `revoke` 对它同样有效。
+
+授权通过两种链接之一到达设备，`@ocean/ocean-client-connection/device` 导出的 `parsePairing` 把任一形式解析为 `PairingLink { address, label?, secret }`：`parsePairingLink` 读取 Desktop 形式 `ocean://pair?host=<https-address>&label=<name>#<grant>`，要求 `host` 和 `label`；`parsePairingUrl` 读取浏览器形式 `https://<host>/<mount>#pair=<grant>`，不携带标签。两种形式都要求 HTTPS 地址不含凭据、查询参数和自身片段；授权为 `<uuid>.<43 个 base64url 字符>`。其他任何文本都返回 `undefined`。Desktop 和 `ocean connect` 接受任一形式；在浏览器中打开浏览器形式链接的设备通过其设备登录页完成配对，该页面归 [`frontend-static`](../../host/frontend-static/README.zh.md)所有。`DeviceClient.pair` 把未知、已过期或已使用的授权报告为 `DEVICE_PAIRING_REJECTED`（401），把没有该路由的 Host 报告为 `DEVICE_PAIRING_UNSUPPORTED`（404 或 405）。
+
+Host 也可以接受可重复使用的配对密码，代替一次性授权。`ocean remote-device password` 通过管理套接字（`{ action: 'password', password }`，`null` 表示清除）或 `ctx.deviceBootstrap.setPairingPassword()` 设置或清除它；密码去除首尾空白后必须为 8 至 256 个字符，Host 只在 `client-connection/pairing-password` 凭据记录中保存加盐的 scrypt 校验值。设备在同一个 POST `/connect/pair` 上用 `Ocean-Device-Pairing: password` 选择该模式：Authorization 持有者令牌是 UTF-8 密码的 base64url 编码，`Ocean-Device-Label` 以 1 至 128 个可打印 ASCII 字符命名设备，可选的 `Ocean-Device-Host` 与 `/connect` 一样固定 Host 标识。方法、HTTPS 与 Origin、协议版本（409）和 Host 标识（412）检查与授权配对相同；标签、持有者令牌或模式值格式错误时返回 400。密码尝试共用所有调用方的一份预算，即 `deviceExchangeWindowMs` 窗口内的 `maxPairingPasswordAttemptsPerWindow`（默认 5），并且在检查密码之前计数，因此正确密码同样消耗预算；预算耗尽时返回 429 和 `Retry-After`，授权配对的预算不受影响。正确密码得到 `200`、`{ id, token }`、标识头和全部权限；错误密码得到 `401`；未设置密码得到带标识头的 `404`，因此客户端能区分未配置的 Host 和旧版 Host。选择该模式的请求的每个响应都带有 `Ocean-Device-Pairing: password`：不支持密码配对的 Host 会忽略该头，把持有者令牌当作授权读取并回答 `401`，正是这个缺失的头让客户端把该 Host 报告为不支持，而不是把密码报告为错误。凭据存储故障返回 503，不含记录详情。
+
+`DeviceClient.pairWithPassword({ password, label, signal?, expectedHostId? })` 发送该请求并返回与 `pair` 相同的 `PairedDevice`。由于密码可重复使用，知道 Host 标识的客户端（通过 `expectedHostId` 或先前的 `probe`）会先用匿名的 `HEAD /connect` 核对标识，再让密码离开设备，并把它作为 `Ocean-Device-Host` 前置条件发送。它把错误密码报告为 `DEVICE_PAIRING_REJECTED`，把未设置密码报告为 `DEVICE_PAIRING_PASSWORD_UNSET`，把没有标明该模式的 Host 报告为 `DEVICE_PAIRING_UNSUPPORTED`。
 
 设备准入在容量耗尽时返回 503。`maxDeviceTransports` 限制整个 Host 上等待验证的请求与活动 HTTP 或 WebSocket 传输的总数。`maxDeviceTransportsPerDevice` 限制单台设备所有登录中的活动传输数量。租约开始释放时立即失去回答事件的权限，但其容量名额保留至 Peer 清理完成。
 
@@ -123,6 +135,7 @@ Node 客户端从 `@ocean/ocean-client-connection/device` 导入 `DeviceClient`�
 - **明文 HTTP 监听器会在传输中暴露 bearer cookie**：此类部署无法给浏览器 cookie 加 `Secure`；若把同一 authority 暴露到网络上，会话 cookie 可能泄露；在 Web 载体（[`ocean-host-webserver`](../../host/webserver/README.zh.md)）上配置 TLS 即可让 cookie 带上 `Secure` 并只经 TLS 发送。
 - **未使用的 API Peer 可以保留到 Host 退出**：调用方从未建立 WebSocket 时，其轻量记录不受建联期限或空闲回收约束。Cookie 过期仍拒绝新请求。其生命周期 socket 关闭或 Host 重启后，API 调用方必须通过 `/connect` 重新接入。
 - **所有者浏览器认证没有服务器端 logout 操作**：清除浏览器 cookie 会结束单个浏览器会话；删除 owner 凭据记录并重启 `ocean` 会撤销全部会话。
+- **密码配对授予全部权限，且只校验标签的长度和 ASCII 范围**：通过密码配对的设备持有全部六项权限，与不带 `scopes` 的 `create` 相同；`Ocean-Device-Label` 只检查去除首尾空白后为 1 至 128 个可打印 ASCII 字符，不做其他校验。需要更少权限的设备应改用带指定权限的 `create` 或 `pair` 创建。
 
 
 <a id="dev-note"></a>

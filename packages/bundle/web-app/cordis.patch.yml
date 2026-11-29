@@ -23,6 +23,28 @@
   config:
     approvalTimeoutMs: !!js "ctx.get('profileContext')?.name === 'serve' ? 120000 : 0"
 
+# An interactive surface keeps approvals. Full access lifts the sandbox, but an
+# action that asks before running still asks the person in front of it; the
+# base row pairs Full access with `never`, which suits the automation profiles
+# where nobody can answer. This restates the whole table because a patch
+# replaces the targeted row's config.
+- id: approval
+  config:
+    policy: ask
+
+- id: permission
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: ask
+
 # ── surface-specific values the base deliberately omits ─────────────────────
 
 - id: system-prompt
@@ -136,10 +158,23 @@
     # the roster rides the session control stream above.
     - id: job-controller
       name: '@ocean/ocean-api-job-controller'
+
+    # The owner-facing device inventory and revocation. Both methods read and
+    # write the Connection device registry, so the row is limited to profiles
+    # that mount Connection; a Host that mounts it without a device registry
+    # answers `devices/unavailable` instead of failing to load.
+    - id: device-controller
+      name: '@ocean/ocean-api-device-controller'
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
     # Workspace file service: bounded read, directory listing, and the
     # agent-write change feed inside the session workspace root.
     - id: terminal-controller
       name: '@ocean/ocean-api-terminal-controller'
+    # One Typert stream is one TCP connection to a port on this Host's loopback,
+    # so a Client reaches a service the Host runs through the Gateway's device
+    # policy rather than a direct socket.
+    - id: port-forward-controller
+      name: '@ocean/ocean-api-port-forward-controller'
     - id: workspace-files
       name: '@ocean/ocean-api-workspace-files'
 
@@ -223,6 +258,8 @@
         serverMode: !!js "ctx.get('profileContext')?.name === 'serve'"
         printUrl: true
         publicUrl: !!js ctx.webStartup.publicUrl
+        tailscaleServePort: !!js ctx.webStartup.tailscaleServePort
+        tailscaleCommand: !!js ctx.webStartup.tailscaleCommand
         surfaceContext: true
 
     # Model context for an agent that inspects or extends the harness serving
@@ -509,6 +546,9 @@
     # Host serves the namespace.
     - id: ui-settings-shell
       name: '@ocean/ocean-client-ui-settings-shell'
+
+    - id: ui-settings-devices
+      name: '@ocean/ocean-client-ui-settings-devices'
 
     - id: ui-settings-agent-loop
       name: '@ocean/ocean-client-ui-settings-agent-loop'

@@ -207,7 +207,7 @@ export interface Config {
 ## `@ocean/ocean-api-gateway`
 
 - `inject`: `typert` · `remoteAccess`
-- `source`: [`packages/api/gateway/src/index.ts:160`](../packages/api/gateway/src/index.ts)
+- `source`: [`packages/api/gateway/src/index.ts:161`](../packages/api/gateway/src/index.ts)
 
 ```ts config-catalog
 /** Gateway transport configuration. */
@@ -515,10 +515,14 @@ export interface ConnectionConfig {
   maxDeviceTransportsPerDevice?: number
   /** Maximum credential exchanges per authenticated device per window. */
   maxDeviceExchangesPerWindow?: number
+  /** Maximum password pairing attempts across all callers per exchange window; wrong and right attempts both count. Default: 5. */
+  maxPairingPasswordAttemptsPerWindow?: number
   /** Window for device credential exchange attempts in milliseconds. */
   deviceExchangeWindowMs?: number
   /** Absolute local administrator socket in an owner-only directory. */
   deviceAdminSocket?: string
+  /** Lifetime in seconds of a pairing link created without an explicit lifetime. Default: 600. */
+  devicePairingTtlSeconds?: number
   /** Absolute browser and API cookie lifetime in days. Default: 30. */
   cookieMaxAgeDays?: number
   /** Lifetime of new device logins in seconds. Defaults to cookieMaxAgeDays converted to seconds. */
@@ -3941,7 +3945,7 @@ export interface WebRuntimeConfig {
 ## `@ocean/ocean-web-app`
 
 - `inject`: `webServer`
-- `source`: [`packages/bundle/web-app/src/index.ts:55`](../packages/bundle/web-app/src/index.ts)
+- `source`: [`packages/bundle/web-app/src/index.ts:56`](../packages/bundle/web-app/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: composed deployment settings plus per-invocation command-line values. */
@@ -3965,6 +3969,13 @@ export interface Config {
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * Tailscale HTTPS port that forwards to this loopback listener through `tailscale serve`.
+   * The mapping is created on activation and removed on disposal. Requires a loopback bind.
+   */
+  tailscaleServePort?: number
+  /** Tailscale executable that creates and removes that mapping; `tailscale` when absent. */
+  tailscaleCommand?: string
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-web-app -->
@@ -4156,6 +4167,8 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | --- | --- | --- |
 | `@ocean/ocean-acp-app` | `cmdlineArgs` | [`packages/bundle/acp-app/src/index.ts`](../packages/bundle/acp-app/src/index.ts) |
 | `@ocean/ocean-agent` | `sessionProjections` | [`packages/core/agent/src/index.ts`](../packages/core/agent/src/index.ts) |
+| `@ocean/ocean-api-device-controller` | `connection` · `typert` | [`packages/api/device-controller/src/index.ts`](../packages/api/device-controller/src/index.ts) |
+| `@ocean/ocean-api-port-forward-controller` | `typert` | [`packages/api/port-forward-controller/src/index.ts`](../packages/api/port-forward-controller/src/index.ts) |
 | `@ocean/ocean-api-remote-access` | — | [`packages/api/remote-access/src/index.ts`](../packages/api/remote-access/src/index.ts) |
 | `@ocean/ocean-api-remotes` | `typertGateway` | [`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts) |
 | `@ocean/ocean-authorization` | `credentials` | [`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts) |
@@ -4196,6 +4209,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@ocean/ocean-client-ui-session` | — | [`packages/client/ui-session/src/index.ts`](../packages/client/ui-session/src/index.ts) |
 | `@ocean/ocean-client-ui-settings` | — | [`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-agent-loop` | — | [`packages/client/ui-settings-agent-loop/src/index.ts`](../packages/client/ui-settings-agent-loop/src/index.ts) |
+| `@ocean/ocean-client-ui-settings-devices` | — | [`packages/client/ui-settings-devices/src/index.ts`](../packages/client/ui-settings-devices/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-general` | — | [`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-plugin-inventory` | — | [`packages/client/ui-settings-plugin-inventory/src/index.ts`](../packages/client/ui-settings-plugin-inventory/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-plugins` | — | [`packages/client/ui-settings-plugins/src/index.ts`](../packages/client/ui-settings-plugins/src/index.ts) |

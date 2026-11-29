@@ -50,7 +50,7 @@ ocean --profile web --no-open --port 8080
 
 ### 远程 Host 与设备命令
 
-本 bundle 还提供 `serve`、`connect` 和 `remote-device`。这些配置禁用配置文件与客户端模块监听。`serve` 要求设备认证，输出不含凭据的 URL，并且不打开浏览器；非回环监听器必须使用 TLS。`connect` 和 `remote-device` 不启动本地 Web 监听器及其依赖的 HTTP 和 Session UI 插件。本地 bootstrap 可在 Windows、macOS 和 Linux 上创建和列出设备；轮换与撤销需要运行中 Host 的 Unix 管理套接字。[CLI 指南](../../../apps/cli/README.zh.md) 说明参数、凭据主目录选择及令牌处理。
+本 bundle 还提供 `serve`、`connect` 和 `remote-device`。这些配置禁用配置文件与客户端模块监听。`serve` 要求设备认证，输出不含凭据的 URL，并且不打开浏览器；非回环监听器必须使用 TLS。`connect` 和 `remote-device` 不启动本地 Web 监听器及其依赖的 HTTP 和 Session UI 插件。本地 bootstrap 可在 Windows、macOS 和 Linux 上创建和列出设备；轮换与撤销需要运行中 Host 的 Unix 管理套接字。`create` 和 `pair` 接受可重复的 `--scope`，把设备收窄到指定权限。`pair` 输出供 Desktop 使用的 `link` 和供浏览器或 `ocean connect --pair` 使用的 `web` 地址；两者花费同一个一次性授权，`--qr` 会在 stderr 追加 `web` 的 QR 码。[CLI 指南](../../../apps/cli/README.zh.md) 说明参数、凭据主目录选择、令牌处理及配对链接的使用。
 
 ### 配置
 
@@ -64,6 +64,8 @@ ocean --profile web --no-open --port 8080
 | `printUrl` | `true` | 启动时打印 `ocean web:` URL 行 |
 | `surfaceContext` | `true` | 把 `OCEAN_WEB_URL` 暴露给 agent 的 shell 命令 |
 | `publicUrl` | 未设置 | 对外公告的 HTTP(S) 应用根；否则公告绑定地址 URL |
+
+本 bundle 把完全权限与 `ask` 审批策略配对，因此受门控的操作——GitHub 或 GitLab 写入，以及任何运行前询问的工具——会到达使用 GUI 的人。基础层把同一沙箱与 `never` 配对，适合没有可以回答问题的人的 headless、ACP 与 SDK 配置。由于补丁条目会替换目标的整个 `config`，本层重新声明完整预设表；当基础表新增了本副本缺少的预设时，`tests/permission-presets.spec.ts` 会失败。
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#oceanocean-web-app)列出了本运行时插件接受的字段及其 JSDoc。随发行版交付的组合插入 `schedule` 服务行与 `ui-schedule` 任务页面行，时钟读数与四个提醒工具则属于 `standard`、`cordis` 与 `ptc` 三个 preset。这三个 preset 的 `tool-subagent` 与 `tool-subagent-fork` 两行都 deny 这四个工具，因此被委派子 agent 的作用域不会列出它们。
 
@@ -89,6 +91,8 @@ ocean --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --publi
 `--public-url` 公告浏览器使用的 HTTP(S) 根——打印与打开的启动 URL、`OCEAN_WEB_URL`，以及 agent 运行时上下文中的 Web GUI URL。公告不授予任何信任：浏览器可见的 authority 还必须用 `--trusted-host` 点名。该 flag 不配置监听器、路由或 cookie 作用域，因为外部链路归代理所有：[在反向代理之后发布 Web UI](../../../docs/user/guide/public-deployments.zh.md)列出了这样的部署必须提供什么。
 
 无论是公告 URL 还是浏览器信任栅栏都不保护端口本身，因此请把端口限制在可信代理或网络内。
+
+`ocean serve --tailscale-serve` 用 Tailscale 代替代理。它从 `tailscale status --json` 读取本节点的 MagicDNS 名称，让监听器保持在回环地址的纯 HTTP 上，将 `https://<node>.<tailnet>.ts.net/` 作为 `--public-url` 公告并信任该名称，监听器就绪后运行 `tailscale serve --bg --https=<port> http://127.0.0.1:<监听端口>`。TLS 由 Tailscale 用自己的证书终结。`--tailscale-serve-port` 可选择其他 HTTPS 端口（默认 443），该端口会出现在公告的 URL 中。该端口已被其他 `tailscale serve` 站点或 TCP 转发占用时，启动会在不做任何更改的情况下失败，因此不会替换已有映射；请改用空闲的 `--tailscale-serve-port`，或自行释放该端口。该 flag 与 `--public-url`、`--tls-cert`、`--tls-key` 以及非回环的 `--host` 互斥。`tailscale` 缺失、未运行、未启用 MagicDNS 或 HTTPS 证书，或无权配置 serve（在 Linux 上用 `tailscale set --operator=$USER` 授权）时，启动会连同原因一起失败。Host 停止时会移除该映射；移除失败时，Host 会记录可清除它的 `tailscale serve --https=<port> off` 命令。默认可执行文件是 `PATH` 中的 `tailscale`。`--tailscale-command <path>` 可指定其他可执行文件，例如运行 `sudo -n /usr/bin/tailscale "$@"` 的包装脚本：当节点的 serve 配置已经在提供某个目录或文件路径时，Tailscale 只允许 root 修改该配置，因此普通的 operator 账号需要这样的包装脚本。它也可用于指定 macOS 和 Windows 上的 Tailscale 可执行文件。
 
 打印的 URL 包含进程凭据，只应与预期用户分享。`printUrl: false` 无论是否配置 `--public-url` 都会抑制该行，凭据也绝不会出现在模型上下文或 `OCEAN_WEB_URL` 中。
 

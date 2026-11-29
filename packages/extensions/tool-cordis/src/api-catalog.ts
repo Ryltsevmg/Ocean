@@ -374,10 +374,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'agent', description: 'the live agent whose policy is changing.' }, { name: 'policy', description: 'the new effective policy.' }],
       },
       {
-        signature: 'async request(req: ApprovalRequest): Promise<ApprovalOutcome>',
+        signature: 'async request(req: ApprovalRequest): Promise<ApprovalDecision>',
         description: 'Ask the composed answerers to decide one readonly same-process request. The service borrows the request, agent, session, and live signal directly. The request requires an open turn because the audit pair must be enclosed by the durable log\'s commit/replay boundary; an idle ask rejects before appending anything. The answerer phase always produces an outcome: an aborted signal yields `\'cancelled\'`, a missing or throwing answerer yields `\'unavailable\'` (fail closed), and a rogue non-vocabulary return value is normalized to `\'unavailable\'`. A failure that prevents either audit append from committing still rejects because returning an unlogged decision would violate the pair. Session contains post-commit observer failures, so an authoritative append cannot reject the request or suppress its matching audit event.',
         parameters: [{ name: 'req', description: 'the pending decision (agent, tool identity, reason, signal).' }],
-        returns: 'the closed outcome; `\'allowed-once\'` is the only grant.',
+        returns: 'the closed outcome plus, for `\'rejected\'`, which branch settled it; `\'allowed-once\'` is the only grant.',
         throws: ['when no turn is open or either audit event fails before the session append commit point.'],
       },
       {
@@ -759,6 +759,26 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Whether the Peers share a live device login.',
       },
       {
+        signature: 'deviceScopes?(deviceId: string): readonly DeviceScope[] | undefined',
+        description: 'Read the rights of the device behind a live login.',
+        parameters: [{ name: 'deviceId', description: 'Device the Peer\'s principal names.' }],
+        returns: 'Its scopes, every scope for a device created before scopes, or undefined without a live login.',
+      },
+      {
+        signature: 'listDevices(): Promise<readonly DeviceMetadata[]>',
+        description: 'Read the durable device inventory for an owner-facing administrative surface.',
+        parameters: [],
+        returns: 'Every device\'s identity, label, revocation state, and stored scopes, without credential material.',
+        throws: ['{Error} when the Host runs without device login.'],
+      },
+      {
+        signature: 'revokeDevice(id: DeviceId): Promise<boolean>',
+        description: 'Revoke one device durably and finish the cleanup of its live transport Peers.',
+        parameters: [{ name: 'id', description: 'Device identifier as `listDevices` reported it.' }],
+        returns: 'Whether the device was found and is now revoked.',
+        throws: ['{Error} when the Host runs without device login, or when the durable write and live cleanup disagree.'],
+      },
+      {
         signature: 'authorizeIndex(request: ConnectionIndexRequest, response: ConnectionIndexResponse): boolean',
         description: 'Authenticate one frontend index request, owning a token redirect or 401. The cookie this mints is `Secure` when the mounted Web carrier serves TLS, which only that listener\'s protocol decides.',
         parameters: [{ name: 'request', description: 'root or configured-index HTTP request.' }, { name: 'response', description: 'response owned when the result is false.' }],
@@ -990,9 +1010,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Uses the selected credential provider\'s serialization and file-access policy.',
     methods: [
       {
-        signature: 'issue(label: string): Promise<{ id: DeviceId; token: string }>',
+        signature: 'issue(label: string, scopes?: readonly DeviceScope[]): Promise<{ id: DeviceId; token: string }>',
         description: 'Create a device in the local credential home without exposing a listener.',
-        parameters: [{ name: 'label', description: 'User-visible name for the device.' }],
+        parameters: [{ name: 'label', description: 'User-visible name for the device.' }, { name: 'scopes', description: 'Rights the device receives; absent grants every scope.' }],
         returns: 'The device identifier and its token, shown once after the write commits.',
       },
       {
@@ -1000,6 +1020,33 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read local device metadata without credential material.',
         parameters: [],
         returns: 'The credential provider\'s current device inventory.',
+      },
+      {
+        signature: 'setPairingPassword(password: string | null): Promise<void>',
+        description: 'Set or clear the pairing password in the local credential home.',
+        parameters: [{ name: 'password', description: 'New pairing password, 8 to 256 characters after trimming; `null` removes it.' }],
+        throws: ['When the password is outside the rule (`DEVICE_PAIRING_PASSWORD_INVALID`), or the provider fails.'],
+      },
+    ],
+  },
+  {
+    key: 'deviceController',
+    summary: 'Host service backing the generated `ctx.remote.devices` namespace.',
+    description: 'Host service backing the generated `ctx.remote.devices` namespace.',
+    methods: [
+      {
+        signature: '@Remote(\'list\') async list(): Promise<readonly DeviceRecord[]>',
+        description: 'List every device the Host\'s registry holds, revoked ones included, so an owner can tell an active device from one that is already out.',
+        parameters: [],
+        returns: 'the inventory in registry order, without credential material.',
+        throws: ['RemoteError `devices/unavailable` when this Host runs without a device registry.'],
+      },
+      {
+        signature: '@Remote(\'revoke\') async revoke(request: DeviceRevokeRequest): Promise<DeviceRevokeValue>',
+        description: 'Revoke one device through the Connection registry, which also closes the device\'s live transports: the next login attempt is refused, and a Peer that is already connected loses its leases. The id is resolved against the registry first so an unknown device reports its own failure instead of reading as an already-revoked one.',
+        parameters: [{ name: 'request', description: 'device to revoke, as `list` reported it.' }],
+        returns: 'the receipt for a device that is now revoked.',
+        throws: ['RemoteError `devices/not-found` for an id the registry does not hold, or `devices/unavailable` when this Host runs without a device registry.'],
       },
     ],
   },
@@ -1922,6 +1969,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
         returns: 'the first registry with a successful response, or null when disabled or neither responds successfully; results are cached.',
         throws: ['rejects when the service has been unloaded.'],
+      },
+    ],
+  },
+  {
+    key: 'portForwardController',
+    summary: 'Host service backing the generated `ctx.remote.portForward` namespace.',
+    description: 'Host service backing the generated `ctx.remote.portForward` namespace.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) open(request: PortForwardRequest, signal: AbortSignal): RemoteStream<PortForwardFrame, PortForwardInput>',
+        description: 'Connect `127.0.0.1:<port>` on this Host and relay bytes both ways. The stream reports `connected`, then every byte the port sends as base64 `data` frames as they arrive, and ends with `end` when the port closes its end or `failed` when the connection is refused or breaks. Client `data` items are written to the socket in order, waiting for the socket to drain before the next item whenever the port reads slowly; a Client `end` item, or the Client ending its uplink, half-closes the socket. Cancelling the stream destroys the socket.',
+        parameters: [{ name: 'request', description: 'loopback port of this Host.' }, { name: 'signal', description: 'carrier cancellation; destroys the socket.' }],
+        returns: 'the downlink frames in wire order.',
+        throws: ['RemoteError `port-forward/invalid-port` for a port outside 1…65535.'],
       },
     ],
   },
@@ -5474,12 +5535,24 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
   {
-    name: 'DeviceId',
-    declaration: 'export type DeviceId = z.infer<typeof deviceId>;',
+    name: 'DeviceMetadata',
+    declaration: 'export interface DeviceMetadata {\n    readonly id: DeviceId;\n    readonly label: string;\n    readonly revoked: boolean;\n    readonly scopes?: readonly DeviceScope[];\n}',
   },
   {
-    name: 'DeviceMetadata',
-    declaration: 'export interface DeviceMetadata {\n    readonly id: DeviceId;\n    readonly label: string;\n    readonly revoked: boolean;\n}',
+    name: 'DeviceRecord',
+    declaration: 'export interface DeviceRecord {\n    readonly id: DeviceId;\n    readonly label: string;\n    readonly revoked: boolean;\n    readonly scopes?: readonly DeviceScope[];\n}',
+  },
+  {
+    name: 'DeviceRevokeRequest',
+    declaration: 'export interface DeviceRevokeRequest {\n    readonly id: DeviceId;\n}',
+  },
+  {
+    name: 'DeviceRevokeValue',
+    declaration: 'export interface DeviceRevokeValue {\n    readonly id: DeviceId;\n    readonly revoked: true;\n}',
+  },
+  {
+    name: 'DeviceScope',
+    declaration: 'export type DeviceScope = typeof DEVICE_SCOPES[number];',
   },
   {
     name: 'DiffCallView',
@@ -6574,6 +6647,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
+    name: 'PortForwardFailureCode',
+    declaration: 'export type PortForwardFailureCode = \'refused\' | \'unreachable\' | \'limit\';',
+  },
+  {
+    name: 'PortForwardFrame',
+    declaration: 'export type PortForwardFrame = {\n    readonly type: \'connected\';\n    readonly port: number;\n} | {\n    readonly type: \'data\';\n    readonly data: string;\n} | {\n    readonly type: \'end\';\n} | {\n    readonly type: \'failed\';\n    readonly code: PortForwardFailureCode;\n    readonly message: string;\n};',
+  },
+  {
+    name: 'PortForwardInput',
+    declaration: 'export type PortForwardInput = {\n    readonly type: \'data\';\n    readonly data: string;\n} | {\n    readonly type: \'end\';\n};',
+  },
+  {
+    name: 'PortForwardRequest',
+    declaration: 'export interface PortForwardRequest {\n    readonly port: number;\n}',
+  },
+  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -6859,7 +6948,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RemoteAccessPolicy',
-    declaration: 'export interface RemoteAccessPolicy<P extends Principal> {\n    readonly globalActions?: ReadonlySet<RemoteAccessAction>;\n    bindings(principal: P): readonly RemoteAccessBinding[];\n    explain?(request: RemoteAccessRequest<P>): string | undefined;\n}',
+    declaration: 'export interface RemoteAccessPolicy<P extends Principal> {\n    readonly globalActions?: ReadonlySet<RemoteAccessAction> | PrincipalActions<P>;\n    bindings(principal: P): readonly RemoteAccessBinding[];\n    explain?(request: RemoteAccessRequest<P>): string | undefined;\n}',
   },
   {
     name: 'RemoteAccessRequest',

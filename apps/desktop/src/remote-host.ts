@@ -27,7 +27,11 @@ export class RemoteDesktopHost {
     const identity = await client.login(token, signal, expectedHostId)
     try {
       const injections = await client.bootstrap(signal)
-      assertRemoteBootstrapRelease(injections, release)
+      const hostRelease = assertRemoteBootstrapRelease(injections, release)
+      if (hostRelease.commit !== release.commit) {
+        console.warn(`ocean desktop: remote Host ${client.transportCredentials().address} runs ${hostRelease.version} from commit `
+          + `${hostRelease.commit ?? 'unknown'}; this app was built from ${release.commit ?? 'unknown'}`)
+      }
       return new RemoteDesktopHost(client, client.transportCredentials().address, identity.id, injections)
     } catch (error) {
       try { await client.logout(AbortSignal.timeout(5_000)) } catch (cleanupError) {
@@ -35,6 +39,16 @@ export class RemoteDesktopHost {
       }
       throw error
     }
+  }
+
+  /**
+   * Open an authenticated socket route beneath the Host's current route.
+   * @param path - Logical socket route relative to the Host.
+   * @param connect - Transport factory that keeps redirects disabled.
+   * @returns The connecting socket owned by the caller.
+   */
+  openSocket<Socket>(path: string, connect: (url: URL, cookie: string) => Socket): Socket {
+    return this.client.openSocket(path, connect)
   }
 
   /** Main-process credentials for HTTP and WebSocket forwarding. */

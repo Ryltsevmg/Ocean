@@ -28,10 +28,14 @@ export interface ConnectionConfig {
   maxDeviceTransportsPerDevice?: number
   /** Maximum credential exchanges per authenticated device per window. */
   maxDeviceExchangesPerWindow?: number
+  /** Maximum password pairing attempts across all callers per exchange window; wrong and right attempts both count. Default: 5. */
+  maxPairingPasswordAttemptsPerWindow?: number
   /** Window for device credential exchange attempts in milliseconds. */
   deviceExchangeWindowMs?: number
   /** Absolute local administrator socket in an owner-only directory. */
   deviceAdminSocket?: string
+  /** Lifetime in seconds of a pairing link created without an explicit lifetime. Default: 600. */
+  devicePairingTtlSeconds?: number
   /** Absolute browser and API cookie lifetime in days. Default: 30. */
   cookieMaxAgeDays?: number
   /** Lifetime of new device logins in seconds. Defaults to cookieMaxAgeDays converted to seconds. */
@@ -50,8 +54,10 @@ export const Config: z<ConnectionConfig> = z.object({
   maxDeviceTransports: z.natural().min(1).default(256),
   maxDeviceTransportsPerDevice: z.natural().min(1).default(32),
   maxDeviceExchangesPerWindow: z.natural().min(1).default(60),
+  maxPairingPasswordAttemptsPerWindow: z.natural().min(1).default(5),
   deviceExchangeWindowMs: z.natural().min(1).default(10_000),
   deviceAdminSocket: z.string(),
+  devicePairingTtlSeconds: z.natural().min(30).max(3_600).default(600),
   cookieMaxAgeDays: z.natural().min(1).default(30),
   deviceSessionLifetimeSeconds: z.natural().min(1).max(31_536_000),
   maxRequestBodyBytes: z.natural().min(1).default(DEFAULT_MAX_REQUEST_BODY_BYTES),

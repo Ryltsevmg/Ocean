@@ -1,6 +1,7 @@
 import { describe, expect, it, vi, afterEach } from 'vitest'
 import { Context, symbols } from '@deepseek-ai/cordis'
-import { apply as applyConnection, inject as connectionInject } from '@ocean/ocean-client-connection'
+import { apply as applyConnection, inject as connectionInject, type DeviceScope } from '@ocean/ocean-client-connection'
+import { DEVICE_SCOPES } from '@ocean/ocean-client-connection/device'
 import RemoteAccessService, {
   type RemoteAccessAction,
   type RemoteAccessBinding,
@@ -27,6 +28,7 @@ import TypertRegistry from '@ocean/ocean-typert-registry'
 import { z } from 'zod'
 import TypertGatewayService, { type TypertRemoteEventDispatch } from '@ocean/ocean-api-gateway'
 import { callResources, eventResources } from '../src/access.ts'
+import { actionsOfScopes, DEVICE_SCOPE_ACTIONS, scopeRefusalReason } from '../src/device-scope-actions.ts'
 import { provideBrowserCredentials } from './browser-credentials.ts'
 import { ownerPeer, peerFor } from './peer.ts'
 
@@ -243,17 +245,17 @@ function strictCodec(name: string, create: () => z.ZodType): InvocationParameter
   return { mode: 'strict', typeSymbol: `@fixture/access#${name}`, create }
 }
 
-/** Give each listed fixture method a strict descriptor with these parameters. */
-function registerStrict(ctx: Context, methods: Readonly<Record<string, readonly InvocationParameterDescriptor[]>>): void {
+/** Give each listed method of one fixture namespace a strict descriptor with these parameters. */
+function registerStrict(ctx: Context, methods: Readonly<Record<string, readonly InvocationParameterDescriptor[]>>, namespace = 'accessFixture'): void {
   ctx.typert.register({
     package: '@fixture/gateway-access-strict',
     face: 'host',
     schemas: [],
     model: { services: [], events: [], objects: [] },
     invocations: Object.entries(methods).map(([method, parameters]) => ({
-      id: `@fixture/gateway-access-strict#accessFixture/${method}`,
+      id: `@fixture/gateway-access-strict#${namespace}/${method}`,
       service: 'accessFixture',
-      namespace: 'accessFixture',
+      namespace,
       method,
       invocation: { kind: 'direct' },
       parameters,
@@ -262,12 +264,94 @@ function registerStrict(ctx: Context, methods: Readonly<Record<string, readonly 
   })
 }
 
+/** Provide a Connection whose live logins hold the given scopes, by device identifier. */
+function holdScopes(ctx: Context, held: Record<string, readonly DeviceScope[]>): void {
+  ctx.provide('connection', { deviceScopes: (deviceId: string) => held[deviceId] } as never)
+}
+
+const DEVICE = '6ace72c7-0fd3-4337-99af-761f403dceda'
+const deviceOf = (deviceId: string): PrincipalMap['remote-device'] => ({
+  kind: 'remote-device', deviceId: deviceId as PrincipalMap['remote-device']['deviceId'],
+})
+
+it('lets each scope allow exactly its own actions and a device hold their union', async () => {
+  const { ctx } = await setup()
+  holdScopes(ctx, { [DEVICE]: ['sessions:read'], other: ['files:read', 'terminal:operate'], none: [] })
+  const decide = (deviceId: string, action: RemoteAccessAction) =>
+    ctx.remoteAccess.decide({ principal: deviceOf(deviceId), action, resources: [GLOBAL, shelf('scope')] }).kind
+  expect(decide(DEVICE, 'session/list')).toBe('allow')
+  expect(decide(DEVICE, 'event:api-session/status')).toBe('allow')
+  for (const action of ['session/prompt', 'workspaceFiles/read', 'terminal/create', 'settings/update'] as const) {
+    expect(decide(DEVICE, action), action).toBe('deny')
+  }
+  expect(decide('other', 'workspaceFiles/read')).toBe('allow')
+  expect(decide('other', 'terminal/create')).toBe('allow')
+  expect(decide('other', 'session/list')).toBe('deny')
+  for (const action of ['session/list', 'session/prompt', 'settings/describe'] as const) expect(decide('none', action)).toBe('deny')
+  const snapshot = ctx.remoteAccess.snapshotFor(deviceOf(DEVICE))
+  if (snapshot.owner) throw new Error('device should have an explicit access snapshot')
+  expect(snapshot.grants.find(row => row.resource.kind === 'global')?.allResources).not.toContain('session/prompt')
+  expect(ctx.remoteAccess.snapshotFor(deviceOf('none'))).toEqual({ type: 'baseline', owner: false, grants: [] })
+})
+
+it('denies every action once no login of the device is live, and without a Connection', async () => {
+  const { ctx } = await setup()
+  const decide = () => ctx.remoteAccess.decide({ principal: deviceOf(DEVICE), action: 'session/list', resources: [GLOBAL] }).kind
+  expect(decide()).toBe('deny')
+  const held: Record<string, readonly DeviceScope[]> = {}
+  holdScopes(ctx, held)
+  expect(decide()).toBe('deny')
+  held[DEVICE] = ['sessions:read']
+  expect(decide()).toBe('allow')
+})
+
+it('lists the union of every scope in full and without a repeat', () => {
+  const union = new Set(DEVICE_SCOPES.flatMap(scope => DEVICE_SCOPE_ACTIONS[scope]))
+  expect(DEVICE_SCOPES.flatMap(scope => DEVICE_SCOPE_ACTIONS[scope])).toHaveLength(union.size)
+  expect([...union].sort()).toEqual([
+    'session/list', 'session/search', 'session/create', 'session/rename', 'session/prompt', 'session/cancel',
+    'session/page', 'session/events', 'session/follow', 'session/state', 'session/wait', 'session/attachment',
+    'session/observeEvent', 'session/observeState', 'session/observeProjections', 'session/projections',
+    'workspaceFiles/list', 'workspaceFiles/read', 'workspaceFiles/readBytes', 'workspaceFiles/stat',
+    'workspaceFiles/search', 'workspaceFiles/changes', 'fileUploads/upload',
+    'terminal/list', 'terminal/create', 'terminal/close', 'terminal/attach', 'portForward/open',
+    'workspace/follow', 'workspace/create', 'workspace/initializeDefault', 'directoryPicker/list',
+    'session/control', 'session/modelCatalog', 'session/selectModel', 'session/initializeDefaultModel',
+    'settings/describe', 'settings/update', 'settings/replace', 'settings/mutate', 'event:settings/document-updated',
+    'credentials/describe', 'credentials/set', 'credentials/unset', 'event:credentials/reference-updated',
+    'llm/listProviders', 'llm/listConfigurableProviders',
+    'userQuestions/attachWait', 'userQuestions/answer',
+    'event:api-session/activity', 'event:api-session/added', 'event:api-session/error',
+    'event:api-session/removed', 'event:api-session/status',
+    'session/fork', 'session/updateQueue', 'workspace/rename', 'workspace/delete', 'workspace/insertBefore',
+    'workspace/insertSessionBefore', 'workspace/archiveSession', 'workspace/unarchiveSession',
+    'workspace/pinSession', 'workspace/unpinSession',
+    'officeKit/render', 'officeKit/generation', 'directoryPicker/createDirectory',
+    'terminal/environment', 'terminal/shells', 'terminal/watch', 'terminal/retain', 'terminal/rename',
+    'llm/discoverModels', 'permissionPresets/catalog', 'event:llm/adapters-updated', 'event:credentials/record-updated',
+    'commands/execute',
+    'pluginInventory/list', 'pluginRegistryProbe/fastest',
+    'pluginManager/listBundles', 'pluginManager/listPlugins', 'pluginManager/readBundleDetail', 'pluginManager/inspect',
+    'pluginManager/listVersions', 'pluginManager/listPublishedCatalog', 'pluginManager/registries', 'pluginManager/setBundleEnabled',
+    'pluginManager/setPluginEnabled', 'pluginManager/installBundle', 'pluginManager/installPublishedBundle',
+    'pluginManager/updateBundle', 'pluginManager/removeBundle', 'pluginManager/waitForInstall', 'pluginManager/cancelInstall',
+    'event:plugin-manager/changed', 'event:plugin-manager/install-log', 'event:plugin-manager/install-state',
+    'event:plugin-manager/update-state',
+    'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
+    'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
+    'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
+    'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
+    'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
+    'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
+    'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
+  ].sort())
+  expect(actionsOfScopes(['files:write']).has('fileUploads/upload')).toBe(true)
+})
+
 it('grants device session actions across resources and denies unlisted actions', async () => {
   const { ctx } = await setup()
-  const principal: PrincipalMap['remote-device'] = {
-    kind: 'remote-device',
-    deviceId: '6ace72c7-0fd3-4337-99af-761f403dceda' as PrincipalMap['remote-device']['deviceId'],
-  }
+  holdScopes(ctx, { [DEVICE]: DEVICE_SCOPES })
+  const principal = deviceOf(DEVICE)
   const resources = [GLOBAL, shelf('scope')]
   const snapshot = ctx.remoteAccess.snapshotFor(principal)
   if (snapshot.owner) throw new Error('device should have an explicit access snapshot')
@@ -288,6 +372,68 @@ it('grants device session actions across resources and denies unlisted actions',
   })
   expect(ctx.remoteAccess.decide({ principal, action: 'accessFixture/open', resources })).toEqual({
     kind: 'deny', reason: 'no-allow',
+  })
+})
+
+/** Each action the scope map lists under one scope, with that scope. */
+const MAPPED_ACTIONS: ReadonlyArray<readonly [action: RemoteAccessAction, scope: DeviceScope]> = [
+  ['session/fork', 'sessions:write'], ['session/updateQueue', 'sessions:write'], ['workspace/rename', 'sessions:write'],
+  ['workspace/delete', 'sessions:write'], ['workspace/insertBefore', 'sessions:write'], ['workspace/insertSessionBefore', 'sessions:write'],
+  ['workspace/archiveSession', 'sessions:write'], ['workspace/unarchiveSession', 'sessions:write'],
+  ['workspace/pinSession', 'sessions:write'], ['workspace/unpinSession', 'sessions:write'],
+  ['commands/execute', 'sessions:write'],
+  ['officeKit/render', 'files:read'], ['officeKit/generation', 'files:read'],
+  ['directoryPicker/createDirectory', 'files:write'],
+  ['terminal/environment', 'terminal:operate'], ['terminal/shells', 'terminal:operate'], ['terminal/watch', 'terminal:operate'],
+  ['terminal/retain', 'terminal:operate'], ['terminal/rename', 'terminal:operate'],
+  ['llm/discoverModels', 'settings:manage'], ['permissionPresets/catalog', 'settings:manage'],
+  ['event:llm/adapters-updated', 'settings:manage'], ['event:credentials/record-updated', 'settings:manage'],
+  ['pluginInventory/list', 'settings:manage'], ['pluginRegistryProbe/fastest', 'settings:manage'],
+  ['pluginManager/listBundles', 'settings:manage'], ['pluginManager/listPlugins', 'settings:manage'],
+  ['pluginManager/readBundleDetail', 'settings:manage'], ['pluginManager/inspect', 'settings:manage'],
+  ['pluginManager/listVersions', 'settings:manage'], ['pluginManager/listPublishedCatalog', 'settings:manage'],
+  ['pluginManager/registries', 'settings:manage'], ['pluginManager/setBundleEnabled', 'settings:manage'],
+  ['pluginManager/setPluginEnabled', 'settings:manage'], ['pluginManager/installBundle', 'settings:manage'],
+  ['pluginManager/installPublishedBundle', 'settings:manage'], ['pluginManager/updateBundle', 'settings:manage'],
+  ['pluginManager/removeBundle', 'settings:manage'], ['pluginManager/waitForInstall', 'settings:manage'],
+  ['pluginManager/cancelInstall', 'settings:manage'],
+  ['event:plugin-manager/changed', 'settings:manage'], ['event:plugin-manager/install-log', 'settings:manage'],
+  ['event:plugin-manager/install-state', 'settings:manage'], ['event:plugin-manager/update-state', 'settings:manage'],
+  ...([
+    'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
+    'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
+    'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
+  ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:read'] as const),
+  ...([
+    'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
+    'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
+    'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
+    'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
+  ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:write'] as const),
+]
+
+describe('device scope refusal reason', () => {
+  it.each(MAPPED_ACTIONS)('allows %s to a device holding every scope and refuses it with %s to a device lacking that scope', async (action, scope) => {
+    const { ctx } = await setup()
+    holdScopes(ctx, { [DEVICE]: DEVICE_SCOPES, lacking: DEVICE_SCOPES.filter(held => held !== scope) })
+    const decide = (deviceId: string) => ctx.remoteAccess.decide({ principal: deviceOf(deviceId), action, resources: [GLOBAL] })
+    expect(decide(DEVICE)).toEqual({ kind: 'allow' })
+    expect(decide('lacking')).toEqual({ kind: 'deny', reason: `scope:${scope}` })
+  })
+
+  it('keeps the plugin version exemptions owner-only for a device holding every scope', async () => {
+    const { ctx } = await setup()
+    holdScopes(ctx, { [DEVICE]: DEVICE_SCOPES })
+    for (const action of ['pluginManager/listVersionExemptions', 'pluginManager/setVersionExemption'] as const) {
+      expect(ctx.remoteAccess.decide({ principal: deviceOf(DEVICE), action, resources: [GLOBAL] }), action).toEqual({
+        kind: 'deny', reason: 'no-allow',
+      })
+    }
+  })
+
+  it('leaves no-allow for an action no scope lists', () => {
+    expect(scopeRefusalReason('settings/openSettingsDocument')).toBeUndefined()
+    expect(scopeRefusalReason('session/fork')).toBe('scope:sessions:write')
   })
 })
 
@@ -324,6 +470,17 @@ describe('Gateway access checks', () => {
     hold(GLOBAL)
     await expect(call(ctx, guest, 'open')).resolves.toBe('test-guest')
     expect(fixture.principals).toEqual([GUEST])
+  })
+
+  it('refuses a device call with the scope that lists its action before the method runs', async () => {
+    const { ctx } = await setup()
+    holdScopes(ctx, { [DEVICE]: ['sessions:read'] })
+    registerStrict(ctx, { environment: [] }, 'terminal')
+    await expect(ctx.typertGateway.invoke({ peer: peerFor(ctx, deviceOf(DEVICE)), namespace: 'terminal', method: 'environment', args: {} })).rejects.toMatchObject({
+      code: 'remote-access/denied',
+      message: 'remote access: terminal/environment: access denied (scope:terminal:operate)',
+      details: { action: 'terminal/environment', reason: 'scope:terminal:operate' },
+    })
   })
 
   it('hands remoteAccess the endpoint action, the resolved resources, and the call arguments', async () => {

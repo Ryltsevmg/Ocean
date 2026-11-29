@@ -144,6 +144,8 @@ export const SERVICE_PAGE: Record<string, string> = {
   workspaceChanges: 'deliverables.md',
   terminalController: 'workspace.md',
   directoryPickerController: 'workspace.md',
+  deviceController: 'credentials.md',
+  portForwardController: 'typert.md',
 }
 
 /**
@@ -298,6 +300,10 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PrincipalMap: 'typert.md',
   DeviceId: 'credentials.md',
   DeviceMetadata: 'credentials.md',
+  DeviceScope: 'credentials.md',
+  DeviceRecord: 'credentials.md',
+  DeviceRevokeRequest: 'credentials.md',
+  DeviceRevokeValue: 'credentials.md',
   RemoteAccessResource: 'typert.md',
   RemoteAccessResourceKind: 'typert.md',
   RemoteStream: 'typert.md',
@@ -486,6 +492,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ToolCallId: 'core.md',
   SessionLogSnapshot: 'session-query.md',
   SessionSurfaceSnapshot: 'session-query.md',
+  ApprovalDecision: 'approval.md',
+  ApprovalDeniedBy: 'approval.md',
   ApprovalOutcome: 'approval.md',
   ApprovalPolicy: 'approval.md',
   ApprovalRequest: 'approval.md',
@@ -1027,6 +1035,9 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   AgentTerminalRequest: 'Agent terminal allocation fields are owned by packages/api/terminal-controller/README.md',
   TerminalScreenRequest: 'Browser terminal screen reads are owned by packages/api/terminal-controller/README.md',
   TerminalScreenPage: 'Browser terminal screen reads are owned by packages/api/terminal-controller/README.md',
+  PortForwardRequest: 'Host port forward arguments are owned by packages/api/port-forward-controller/README.md',
+  PortForwardFrame: 'Host port forward stream frames are owned by packages/api/port-forward-controller/README.md',
+  PortForwardInput: 'Host port forward uplink items are owned by packages/api/port-forward-controller/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

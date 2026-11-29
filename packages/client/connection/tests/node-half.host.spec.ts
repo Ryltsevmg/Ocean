@@ -2,6 +2,9 @@
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { createServer, request as httpRequest } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
@@ -9,7 +12,9 @@ import type { AddressInfo } from 'node:net'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AttachmentStore } from '@ocean/ocean-attachment'
 import { HostConnectionService } from '../src/rpc-host.ts'
+import { DevicePairingPassword } from '../src/device-pairing-password.ts'
 import { DeviceTokens, deviceId, deviceRegistryKey } from '../src/device-tokens.ts'
+import { DEVICE_SCOPES } from '../src/device-scopes.ts'
 import { credentialKey, type CredentialProvider } from '@ocean/ocean-credentials'
 import type { IndexInjection, WebServer, WebRoute, WebResourceRoute, WebUpgradeRoute } from '@ocean/ocean-host-webserver'
 import {
@@ -138,6 +143,19 @@ async function mounted(
   }
 }
 
+/** Post one command to the mounted Host's administrator socket and resolve its decoded reply. */
+function adminCommand(socketPath: string, command: unknown): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ socketPath, path: '/', method: 'POST' }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+      res.on('end', () => { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) })
+    })
+    req.once('error', reject)
+    req.end(JSON.stringify(command))
+  })
+}
+
 /** Exchange a service's process token for one authority-bound Cookie header. */
 function browserCookie(connection: HostConnectionHandle, authority: string): string {
   const url = new URL(connection.authenticatedUrl(`http://${authority}`))
@@ -164,9 +182,98 @@ describe('connection node half', () => {
       const device = await bootstrap.issue('Windows laptop')
       expect(await bootstrap.list()).toEqual([{ id: device.id, label: 'Windows laptop', revoked: false }])
       expect(await new DeviceTokens(ctx.credentials).verify(device.token)).toBe(device.id)
+      await bootstrap.setPairingPassword('correct horse')
+      expect(await new DevicePairingPassword(ctx.credentials).verify('correct horse')).toBe(true)
+      await expect(bootstrap.setPairingPassword('short')).rejects.toMatchObject({ code: 'DEVICE_PAIRING_PASSWORD_INVALID' })
+      await bootstrap.setPairingPassword(null)
+      expect(await new DevicePairingPassword(ctx.credentials).isSet()).toBe(false)
     } finally {
       await fiber.dispose()
       expect(ctx.get('deviceBootstrap')).toBeUndefined()
+    }
+  })
+
+  it('creates a pairing grant through the administrator socket and redeems it on the Host route', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-pair-'))
+    const socketPath = join(directory, 'admin.sock')
+    const host = await mounted({ allowOwnerLogin: false, trustedHosts: ['ocean.example'], deviceAdminSocket: socketPath }, 'https:')
+    try {
+      const admin = (command: unknown): Promise<unknown> => adminCommand(socketPath, command)
+      const created = await admin({ action: 'pair', label: 'Phone', ttlSeconds: 60, scopes: ['sessions:read'] }) as { result: { grant: string; expiresAt: number } }
+      expect(created.result.grant).toHaveLength(80)
+      expect(created.result).not.toHaveProperty('address')
+      const defaulted = await admin({ action: 'pair', label: 'Tablet' }) as { result: { expiresAt: number } }
+      expect(defaulted.result.expiresAt - Date.now()).toBeGreaterThan(590_000)
+      const route = host.routes.find(candidate => candidate.path === '/connect/pair')
+      if (route === undefined) throw new Error('missing pairing route')
+      const reply = fakeResponse()
+      await route.handler(fakePost({
+        host: 'ocean.example', 'ocean-device-protocol': '1', authorization: `Bearer ${created.result.grant}`,
+      }, '/connect/pair', null), reply.response)
+      expect(reply.state.status).toBe(200)
+      const paired = JSON.parse(String(reply.state.body)) as { id: string; token: string }
+      expect(await new DeviceTokens(host.ctx.credentials).verify(paired.token)).toBe(paired.id)
+      expect((await new DeviceTokens(host.ctx.credentials).list()).find(device => device.id === paired.id)?.scopes).toEqual(['sessions:read'])
+      const issued = await admin({ action: 'create', label: 'Tablet', scopes: ['files:read', 'terminal:operate'] }) as { result: { id: string } }
+      expect((await new DeviceTokens(host.ctx.credentials).list()).find(device => device.id === issued.result.id)?.scopes)
+        .toEqual(['files:read', 'terminal:operate'])
+    } finally {
+      await host.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('sets the pairing password through the administrator socket and redeems it on the Host route', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-pair-'))
+    const socketPath = join(directory, 'admin.sock')
+    const host = await mounted({ allowOwnerLogin: false, trustedHosts: ['ocean.example'], deviceAdminSocket: socketPath }, 'https:')
+    try {
+      const admin = (command: unknown): Promise<unknown> => adminCommand(socketPath, command)
+      expect(await admin({ action: 'password', password: 'correct horse' })).toEqual({ result: { set: true } })
+      expect(await admin({ action: 'password', password: 'short' })).toEqual({ error: 'invalid command' })
+      const route = host.routes.find(candidate => candidate.path === '/connect/pair')
+      if (route === undefined) throw new Error('missing pairing route')
+      const passwordPairing = (): IncomingMessage => fakePost({
+        host: 'ocean.example', 'ocean-device-protocol': '1', 'ocean-device-pairing': 'password', 'ocean-device-label': 'Phone',
+        authorization: `Bearer ${Buffer.from('correct horse').toString('base64url')}`,
+      }, '/connect/pair', null)
+      const issued = fakeResponse()
+      await route.handler(passwordPairing(), issued.response)
+      expect(issued.state.status).toBe(200)
+      expect(issued.state.headers).toMatchObject({ 'ocean-device-pairing': 'password', 'cache-control': 'no-store' })
+      const paired = JSON.parse(String(issued.state.body)) as { id: string; token: string }
+      const devices = await new DeviceTokens(host.ctx.credentials).list()
+      expect(devices.find(device => device.id === paired.id)).toEqual({ id: paired.id, label: 'Phone', revoked: false })
+      expect(await admin({ action: 'password', password: null })).toEqual({ result: { set: false } })
+      const cleared = fakeResponse()
+      await route.handler(passwordPairing(), cleared.response)
+      expect(cleared.state.status).toBe(404)
+    } finally {
+      await host.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('adds the configured public HTTPS address to a pairing reply', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-pair-'))
+    const socketPath = join(directory, 'admin.sock')
+    const host = await mounted({
+      allowOwnerLogin: false, trustedHosts: ['ocean.example'], deviceAdminSocket: socketPath, deviceProxyUrl: 'https://ocean.example/mount/',
+    }, 'http:')
+    try {
+      const reply = await new Promise<{ result: { address?: string } }>((resolve, reject) => {
+        const req = httpRequest({ socketPath, path: '/', method: 'POST' }, (res) => {
+          const chunks: Buffer[] = []
+          res.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+          res.on('end', () => { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as { result: { address?: string } }) })
+        })
+        req.once('error', reject)
+        req.end(JSON.stringify({ action: 'pair', label: 'Phone' }))
+      })
+      expect(reply.result.address).toBe('https://ocean.example/mount/')
+    } finally {
+      await host.dispose()
+      await rm(directory, { recursive: true, force: true })
     }
   })
 
@@ -223,6 +330,51 @@ describe('connection node half', () => {
       finish.resolve(undefined)
       await pending
       mutation.mockRestore()
+      await host.dispose()
+    }
+  })
+
+  it('reports the scopes of a device while its login is live, and every scope for a device without any', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const limited = await tokens.issue('Phone', ['sessions:read'])
+    const full = await tokens.issue('Laptop')
+    const limits = { lifetimeMs: 60_000, maxSessionsPerDevice: 1 }
+    const admit = async (token: string) => {
+      const login = await tokens.exchange(token, 'https://localhost', limits)
+      return host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+    }
+    try {
+      expect(host.connection.deviceScopes?.(limited.id)).toBeUndefined()
+      const phone = await admit(limited.token)
+      const laptop = await admit(full.token)
+      if ('rejection' in phone || 'rejection' in laptop) throw new Error('device admission failed')
+      expect(host.connection.deviceScopes?.(limited.id)).toEqual(['sessions:read'])
+      expect(host.connection.deviceScopes?.(full.id)).toEqual(DEVICE_SCOPES)
+      await phone.release()
+      expect(host.connection.deviceScopes?.(limited.id)).toBeUndefined()
+      await laptop.release()
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it('lists the durable device inventory without credential material, revoked devices included', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const limited = await tokens.issue('Phone', ['sessions:read'])
+    const full = await tokens.issue('Laptop')
+    try {
+      expect(await host.connection.listDevices()).toEqual([
+        { id: limited.id, label: 'Phone', revoked: false, scopes: ['sessions:read'] },
+        { id: full.id, label: 'Laptop', revoked: false },
+      ])
+      await host.connection.revokeDevice(limited.id)
+      expect(await host.connection.listDevices()).toEqual([
+        { id: limited.id, label: 'Phone', revoked: true, scopes: ['sessions:read'] },
+        { id: full.id, label: 'Laptop', revoked: false },
+      ])
+    } finally {
       await host.dispose()
     }
   })
@@ -1316,6 +1468,7 @@ describe('connection transport leases and device administration', () => {
       const absent = deviceId.parse(randomUUID())
       await expect(service.revokeDevice(absent)).rejects.toThrow('device login is unavailable')
       await expect(service.rotateDevice(absent)).rejects.toThrow('device login is unavailable')
+      await expect(service.listDevices()).rejects.toThrow('device login is unavailable')
     } finally { await host.dispose() }
   })
 
@@ -1343,6 +1496,7 @@ describe('connection transport leases and device administration', () => {
       const service = serviceOf(host.connection)
       await expect(service.revokeDevice(device.id)).rejects.toThrow('device login is unavailable')
       await expect(service.rotateDevice(device.id)).rejects.toThrow('device login is unavailable')
+      await expect(service.listDevices()).rejects.toThrow('device login is unavailable')
     } finally { await host.dispose() }
   })
 
