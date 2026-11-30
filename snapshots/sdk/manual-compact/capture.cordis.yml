@@ -1,3 +1,7 @@
+- id: session-log-deepseek
+  config:
+    enabled: true
+
 - insert:
     - id: compact-request-capture
       name: './capture-requests.mjs'
