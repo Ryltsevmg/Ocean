@@ -1965,6 +1965,33 @@ describe('Client Typert API', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
+  it('aborts cooperative listener work when the Host resets event access', async () => {
+    const { ctx, client, carrier, run, call } = await eventBench()
+    const target = ctx.extend()
+    ctx.typert.contexts.registerClient('agent', {
+      identity: candidate => candidate === target ? agentId('agent-reset') : undefined,
+      resolve: id => id === 'agent-reset' ? target : undefined,
+    })
+    const entered = Promise.withResolvers<AbortSignal>()
+    target.remote.$on('fixture/approval', async (request) => {
+      const signal = request.signal as AbortSignal
+      entered.resolve(signal)
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) resolve()
+        else signal.addEventListener('abort', () => { resolve() }, { once: true })
+      })
+      return 'allowed'
+    })
+    try {
+      carrier.emit(approvalFrame('event-reset', 'agent-reset', 'wait'))
+      const signal = await entered.promise
+      carrier.fail(new RemoteError('gateway/cancelled', 'Remote event access changed', {}))
+      await expect(run.done).rejects.toMatchObject({ code: 'gateway/cancelled', message: 'Remote event access changed', details: {} })
+      expect(signal.aborted).toBe(true)
+      expect(call).not.toHaveBeenCalled()
+    } finally { await client.dispose() }
+  })
+
   it('cancels pending listener work when the generation ends', async () => {
     const { ctx, client, carrier, run, call } = await eventBench()
     const target = ctx.extend()

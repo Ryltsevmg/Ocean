@@ -29,6 +29,28 @@ declare module '@ocean/ocean-session-projection/types' {
   }
 }
 
+/** Opaque identity of a currently pending forwarded interaction. */
+export type PendingInteractionId = Branded<'pending-interaction-id'>
+
+/** An interaction identity visible to an authorized Peer, without request content. */
+export interface PendingInteractionEntry {
+  readonly id: PendingInteractionId
+  readonly sessionId: SessionId
+  readonly kind: 'approval' | 'question'
+}
+
+/** Passive interaction baseline or inventory change. */
+export type PendingInteractionFrame =
+  | { readonly type: 'baseline'; readonly entries: readonly PendingInteractionEntry[] }
+  | { readonly type: 'added'; readonly entry: PendingInteractionEntry }
+  | { readonly type: 'removed'; readonly id: PendingInteractionId }
+
+declare module '@ocean/ocean-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    'pending-interactions/snapshot-unstable': { readonly endpoint: string }
+  }
+}
+
 /** Persisted hints used to summarize a cold Session. */
 export interface SessionListMetadata {
   /** Whether the folded prefix contains no turn. */
@@ -616,8 +638,8 @@ export interface SessionState {
   readonly running: boolean
   readonly queue: readonly SessionQueuedItem[] | null
   /**
-   * Pending Remote requests sampled when this state was read. A pending change alone does not
-   * trigger `observeState`; `wait` refreshes on its own interval.
+   * Pending Remote requests sampled when this state was read. Pending changes invalidate
+   * `observeState`; concurrent changes can coalesce before the next read.
    */
   readonly pendingInput: readonly SessionPendingInput[]
 }

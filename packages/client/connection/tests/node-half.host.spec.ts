@@ -323,8 +323,13 @@ describe('connection node half', () => {
     })
     const pending = action === 'revoke' ? host.connection.revokeDevice(device.id) : host.connection.rotateDevice(device.id)
     try {
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+      expect(host.connection.devicePeerScopes(first.peer)).toBeUndefined()
+      expect(host.connection.devicePeerScopes(second.peer)).toBeUndefined()
       await committed.promise
       expect(host.connection.sharesDeviceSession?.(first.peer, second.peer)).toBe(false)
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+      expect(host.connection.devicePeerScopes(first.peer)).toBeUndefined()
       expect(await host.connection.admitTransport(req, true)).toEqual({ rejection: 401 })
     } finally {
       finish.resolve(undefined)
@@ -355,6 +360,97 @@ describe('connection node half', () => {
       expect(host.connection.deviceScopes?.(limited.id)).toBeUndefined()
       await laptop.release()
     } finally {
+      await host.dispose()
+    }
+  })
+
+  it('reports scopes only from unexpired live logins before expiry timers run', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const device = await tokens.issue('Phone', ['sessions:read'])
+      const otherDevice = await tokens.issue('Laptop')
+      const origin = 'https://localhost'
+      const open = async (token: string, lifetimeMs: number) => {
+        const login = await tokens.exchange(token, origin, { lifetimeMs, maxSessionsPerDevice: 2 })
+        return host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+      }
+      const first = await open(device.token, 1_000)
+      const second = await open(device.token, 2_000)
+      const other = await open(otherDevice.token, 3_000)
+      if ('rejection' in first || 'rejection' in second || 'rejection' in other) throw new Error('device admission failed')
+      const now = Date.now()
+      vi.setSystemTime(now + 1_000)
+      expect(first.peer.signal.aborted).toBe(false)
+      expect(host.connection.deviceScopes?.(device.id)).toEqual(['sessions:read'])
+      vi.setSystemTime(now + 2_000)
+      expect(second.peer.signal.aborted).toBe(false)
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+      expect(host.connection.deviceScopes?.(otherDevice.id)).toEqual(DEVICE_SCOPES)
+      await Promise.all([first.release(), second.release(), other.release()])
+    } finally {
+      vi.useRealTimers()
+      await host.dispose()
+    }
+  })
+
+  it('does not report scopes from an already disposed device Peer', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const device = await tokens.issue('Phone')
+    const login = await tokens.exchange(device.token, 'https://localhost', { lifetimeMs: 60_000, maxSessionsPerDevice: 1 })
+    const request = fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` })
+    const lease = await host.connection.admitTransport(request, true)
+    if ('rejection' in lease) throw new Error('device admission failed')
+    try {
+      expect(host.connection.deviceScopes?.(device.id)).toEqual(DEVICE_SCOPES)
+      await lease.peer.dispose()
+      expect(lease.peer.signal.aborted).toBe(true)
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+    } finally {
+      await lease.release()
+      await host.dispose()
+    }
+  })
+
+  it('reads scopes only from the exact live device Peer', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const device = await tokens.issue('Phone', ['sessions:read'])
+      const legacy = await tokens.issue('Laptop')
+      const open = async (token: string, lifetimeMs: number) => {
+        const login = await tokens.exchange(token, 'https://localhost', { lifetimeMs, maxSessionsPerDevice: 2 })
+        return host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+      }
+      const first = await open(device.token, 1_000)
+      const second = await open(device.token, 2_000)
+      const other = await open(legacy.token, 3_000)
+      if ('rejection' in first || 'rejection' in second || 'rejection' in other) throw new Error('device admission failed')
+      const scopes = host.connection.devicePeerScopes?.bind(host.connection)
+      if (scopes === undefined) throw new Error('devicePeerScopes unavailable')
+      const forged = host.connection.createPeer({ principal: first.peer.principal })
+      try {
+        expect(scopes(first.peer)).toEqual(['sessions:read'])
+        expect(scopes(second.peer)).toEqual(['sessions:read'])
+        expect(scopes(other.peer)).toEqual(DEVICE_SCOPES)
+        expect(scopes(forged)).toBeUndefined()
+        expect(scopes(host.connection.browserPeer)).toBeUndefined()
+        vi.setSystemTime(Date.now() + 1_000)
+        expect(first.peer.signal.aborted).toBe(false)
+        expect(scopes(first.peer)).toBeUndefined()
+        expect(scopes(second.peer)).toEqual(['sessions:read'])
+        await second.peer.dispose()
+        expect(scopes(second.peer)).toBeUndefined()
+        expect(scopes(other.peer)).toEqual(DEVICE_SCOPES)
+      } finally {
+        await forged.dispose()
+        await Promise.all([first.release(), second.release(), other.release()])
+      }
+    } finally {
+      vi.useRealTimers()
       await host.dispose()
     }
   })
@@ -1626,10 +1722,12 @@ describe('connection transport leases and device administration', () => {
       const rotating = service.rotateDevice(device.id)
       await vi.waitFor(() => { expect(gates).toHaveLength(2) })
       expect(service.sharesDeviceSession(first.peer, second.peer)).toBe(false)
+      expect(service.deviceScopes(device.id)).toBeUndefined()
       gates[0]?.resolve(undefined)
       expect(await revoking).toBe(true)
       expect(first.peer.signal.aborted).toBe(true)
       expect(second.peer.signal.aborted).toBe(true)
+      expect(service.deviceScopes(device.id)).toBeUndefined()
       gates[1]?.resolve(undefined)
       expect(await rotating).toBeUndefined()
       expect(await tokens.verify(device.token)).toBeUndefined()

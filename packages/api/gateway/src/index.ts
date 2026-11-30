@@ -12,12 +12,14 @@ import type {
   ConnectionRpcAttachment,
   ConnectionRpcHandler,
 } from '@ocean/ocean-client-connection'
-import type { RemoteAccessDecision } from '@ocean/ocean-api-remote-access'
+import type { RemoteAccessAction } from '@ocean/ocean-api-remote-access'
 import { callResources, eventResources } from './access.ts'
 import { Deque } from '@ocean/ocean-deque'
 import type { WebUpgradeRoute } from '@ocean/ocean-host-webserver'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
 import type {} from '@ocean/ocean-cmdline'
+import type { SessionId } from '@ocean/ocean-session/types'
+import { brandString } from '@ocean/ocean-brand'
 import z from '@deepseek-ai/schemastery'
 export type { TypertGatewayFaultDetails } from './remote-error-codes.ts'
 import {
@@ -38,6 +40,7 @@ import {
 import type {
   InvokeRemoteRequest,
   PendingRemoteEventInfo,
+  PendingInteractionInfo,
   TypertGateway,
   TypertGatewayErrorCode,
   TypertGatewayWireStream,
@@ -61,6 +64,7 @@ import {
   projectRemoteEventRequest,
   restoreRemoteEventRejection,
   type RemoteEventCancellationFrame,
+  type RemoteEventAgentId,
   type RemoteEventClientId,
   type RemoteEventEmitFrame,
   type RemoteEventHostInfo,
@@ -73,6 +77,7 @@ import {
 export type {
   InvokeRemoteRequest,
   PendingRemoteEventInfo,
+  PendingInteractionInfo,
   TypertGateway,
   TypertGatewayErrorCode,
   TypertGatewayWireStream,
@@ -103,6 +108,7 @@ interface PreparedInvocation {
   readonly args: readonly unknown[]
   readonly method: (...args: never[]) => unknown
   readonly invocation: GatewayInvocation
+  readonly authorize: () => void
 }
 
 /** Carrier inputs `GatewayInvocation.uplink()` decodes on first use. */
@@ -129,10 +135,18 @@ interface RemoteEventClient {
   readonly queue: RemoteEventQueue
   readonly signal: AbortSignal
   readonly deliveries: Map<RemoteEventId, PendingRemoteEvent>
+  readonly reservations: Map<RemoteEventId, PendingRemoteEvent>
   /** The stream's Peer principal: only the owner answers scoped waterfalls and receives every broadcast. */
   readonly principal: Principal
   /** Owner streams may answer all forwarded waterfalls. Device deliveries have explicit event rules. */
   readonly answers: boolean
+}
+
+interface PendingEventObserver {
+  readonly agentId: RemoteEventAgentId | undefined
+  readonly listener: () => unknown
+  revision: number
+  dirty: boolean
 }
 
 interface PendingRemoteEvent {
@@ -140,6 +154,7 @@ interface PendingRemoteEvent {
   readonly source: TypertRemoteEventInvocation
   readonly frame: RemoteEventInvocationFrame
   readonly deliveries: Set<RemoteEventClient>
+  readonly reservations: Set<RemoteEventClient>
   readonly expiresAt?: number
   releaseContext: () => void
   releaseSignal: () => void
@@ -237,6 +252,10 @@ export class TypertGatewayService extends Service implements TypertGateway {
   private remoteEvents: RegisteredRemoteEventSource | undefined
   private readonly remoteEventClients = new Map<RemoteEventClientId, RemoteEventClient>()
   private readonly pendingRemoteEvents = new Map<RemoteEventId, PendingRemoteEvent>()
+  private readonly pendingEventListeners = new Set<PendingEventObserver>()
+  private pendingEventNotificationScheduled = false
+  private pendingEventRevision = 0
+  private readonly pendingEventLifetime = new AbortController()
 
   /**
    * Register the Gateway against the active Typert registry.
@@ -249,9 +268,10 @@ export class TypertGatewayService extends Service implements TypertGateway {
     super(ctx, 'typertGateway')
     const resolved = TypertGatewayService.Config(config)
     this.approvalTimeoutMs = resolved.approvalTimeoutMs
+    ctx.effect(() => () => { this.pendingEventLifetime.abort() }, 'api-gateway: pending event lifetime')
     ctx.remoteAccess.registerPolicy('remote-device', {
       // A live login's scopes; no live login means the device was revoked or its login ended, so nothing is allowed.
-      globalActions: principal => actionsOfScopes(this.ctx.get('connection')?.deviceScopes?.(principal.deviceId) ?? []),
+      globalActions: (_principal, peer) => actionsOfScopes(peer === undefined ? [] : this.ctx.get('connection')?.devicePeerScopes?.(peer) ?? []),
       bindings: () => [],
       explain: request => scopeRefusalReason(request.action),
     })
@@ -362,6 +382,78 @@ export class TypertGatewayService extends Service implements TypertGateway {
   }
 
   /**
+   * Read the identities of pending forwarded interactions without payloads.
+   * @returns Detached identities and event names of pending forwarded interactions.
+   */
+  getPendingInteractions(): readonly PendingInteractionInfo[] {
+    const now = Date.now()
+    return [...this.pendingRemoteEvents.values()]
+      .filter(({ expiresAt }) => expiresAt === undefined || expiresAt > now)
+      .map(({ frame, expiresAt }) => ({ id: frame.eventId, sessionId: frame.agentId, event: frame.event,
+        ...(expiresAt === undefined ? {} : { expiresAt }) }))
+  }
+
+  /**
+   * Observe one Agent's pending inventory in the calling Context's lifetime.
+   * @param agentId - Agent whose inventory is observed.
+   * @param listener - Called after an inventory change.
+   * @returns Current revision and an idempotent disposer.
+   */
+  onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void } {
+    const observer: PendingEventObserver = { agentId, listener, revision: 0, dirty: false }
+    const dispose = this.ctx.effect(() => {
+      this.pendingEventListeners.add(observer)
+      return () => { this.pendingEventListeners.delete(observer); observer.dirty = false }
+    }, 'api-gateway: pending event observer')
+    return { get revision() { return observer.revision }, dispose: () => { void dispose() } }
+  }
+
+  /** Observe all pending inventory changes.
+   * @param listener - Called after coalesced changes.
+   * @returns Current revision and an idempotent disposer.
+   */
+  onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void } {
+    const observer: PendingEventObserver = { agentId: undefined, listener, revision: this.pendingEventRevision, dirty: false }
+    const dispose = this.ctx.effect(() => {
+      this.pendingEventListeners.add(observer)
+      return () => { this.pendingEventListeners.delete(observer); observer.dirty = false }
+    }, 'api-gateway: all pending event observer')
+    return { get revision() { return observer.revision }, signal: this.pendingEventLifetime.signal, dispose: () => { void dispose() } }
+  }
+
+  private invalidatePendingRemoteEvents(agentId: RemoteEventAgentId): void {
+    this.pendingEventRevision++
+    let changed = false
+    for (const observer of this.pendingEventListeners) {
+      if (observer.agentId !== undefined && observer.agentId !== agentId) continue
+      observer.revision++
+      observer.dirty = true
+      changed = true
+    }
+    if (!changed || this.pendingEventNotificationScheduled) return
+    this.pendingEventNotificationScheduled = true
+    queueMicrotask(() => {
+      this.pendingEventNotificationScheduled = false
+      for (const observer of [...this.pendingEventListeners]) {
+        if (!observer.dirty || !this.pendingEventListeners.has(observer)) continue
+        observer.dirty = false
+        try {
+          const returned = observer.listener()
+          void Promise.resolve(returned).catch((error: unknown) => { this.reportPendingObserverFailure(error) })
+        } catch (error) {
+          this.reportPendingObserverFailure(error)
+        }
+      }
+    })
+  }
+
+  private reportPendingObserverFailure(error: unknown): void {
+    try { this.ctx.logger.warn('Pending event observer failed', error) } catch (_error) {
+      // Reporting must not disrupt event settlement or other observers.
+    }
+  }
+
+  /**
    * Register the sole application-selected forwarded-event source.
    * @param source - stream factory installed by the Remote assembly.
    * @param host - stable Host facts included in each Client generation's opening frame.
@@ -395,6 +487,20 @@ export class TypertGatewayService extends Service implements TypertGateway {
     }
   }
 
+  private authorizePeer(
+    peer: PeerScope,
+    action: RemoteAccessAction,
+    resources: readonly RemoteAccessResource[],
+    args?: Readonly<Record<string, unknown>>,
+  ): void {
+    const decision = this.ctx.remoteAccess.decideForPeer(peer, { action, resources, ...(args === undefined ? {} : { args }) })
+    const scopes = peer.principal.kind === 'remote-device' ? this.ctx.get('connection')?.devicePeerScopes?.(peer) : undefined
+    if (decision.kind === 'deny' || (peer.principal.kind === 'remote-device' && (scopes === undefined || (action !== 'remoteAccess/follow' && !actionsOfScopes(scopes).has(action))))) {
+      const reason = decision.kind === 'deny' ? decision.reason : scopeRefusalReason(action) ?? 'no-allow'
+      throw new RemoteError('remote-access/denied', `remote access: ${action}: access denied (${reason})`, { action, reason })
+    }
+  }
+
   private dispatchDeviceInteraction(endpoint: string, payload: unknown, peer: PeerScope): ConnectionRpcResult {
     try {
       assertPeerLive(peer, endpoint)
@@ -405,6 +511,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
       if (!isObject(input) || !isPlainObject(input) || typeof input.sessionId !== 'string' || input.sessionId.length === 0) {
         throw new TypertGatewayError('gateway/arguments-invalid', endpoint, 'device interaction requires a session ID')
       }
+      this.authorizePeer(peer, endpoint as `${string}/${string}`, [{ kind: 'session', id: brandString<SessionId>(input.sessionId) }])
       const approval = endpoint.startsWith('deviceApproval/')
       const now = Date.now()
       const pending = [...this.pendingRemoteEvents.values()].filter(({ frame }) =>
@@ -489,6 +596,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
     }
 
     try {
+      prepared.authorize()
       return await Reflect.apply(prepared.method, prepared.receiver, prepared.args) as unknown
     } catch (error) {
       if (prepared.invocation.signal.aborted) throw remoteCancelled(prepared.endpoint, error)
@@ -524,6 +632,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
     }
     let source: unknown
     try {
+      prepared.authorize()
       source = Reflect.apply(prepared.method, prepared.receiver, prepared.args) as unknown
     } catch (error) {
       await prepared.invocation.close()
@@ -539,7 +648,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
         { field: 'result' },
       )
     }
-    return cancellableStream(source, prepared.endpoint, prepared.invocation)
+    return cancellableStream(source, prepared.endpoint, prepared.invocation, prepared.authorize)
   }
 
   private async dispatchRpc(
@@ -581,6 +690,13 @@ export class TypertGatewayService extends Service implements TypertGateway {
           const pending = client.deliveries.get(result.eventId)
           if (pending === undefined) return { ok: true, value: undefined }
           const { event, request } = pending.frame
+          const action = event === 'approval/request' ? 'deviceApproval/answer' : 'deviceQuestion/answer'
+          this.authorizePeer(peer, action, [{ kind: 'session', id: brandString<SessionId>(pending.frame.agentId) }])
+          if (this.ctx.get('connection')?.sharesDeviceSession?.(peer, client.peer) !== true
+            || client.deliveries.get(result.eventId) !== pending || this.pendingRemoteEvents.get(pending.id) !== pending
+            || (pending.expiresAt !== undefined && pending.expiresAt <= Date.now())) {
+            return { ok: true, value: undefined }
+          }
           if (event === 'user-questions/request' && result.outcome.kind === 'rejected') {
             const { code } = result.outcome.error
             const message = code === 'ASK_CANCELLED' ? 'the user cancelled ask_user_question'
@@ -665,14 +781,50 @@ export class TypertGatewayService extends Service implements TypertGateway {
       queue: new RemoteEventQueue(),
       signal: lifetime,
       deliveries: new Map(),
+      reservations: new Map(),
       principal: peer.principal,
       answers: peer.principal.kind === 'owner',
     }
     this.remoteEventClients.set(clientId, client)
-    for (const pending of this.pendingRemoteEvents.values()) this.deliverRemoteEvent(pending, client)
     try {
+      for (const pending of this.pendingRemoteEvents.values()) this.deliverRemoteEvent(pending, client)
+      if (lifetime.aborted) return
       yield { ...REMOTE_EVENT_STREAM_READY, clientId, host: registration.host }
-      yield* client.queue.iterate(lifetime)
+      for await (const entry of client.queue.iterate(lifetime)) {
+        if (entry.access !== undefined && peer.principal.kind === 'remote-device') {
+          try { this.authorizePeer(peer, entry.access.action, entry.access.resources) } catch (error) {
+            if (remoteErrorOf(error)?.code === 'remote-access/denied') {
+              if (entry.frame.type === 'cancel') {
+                throw new RemoteError('gateway/cancelled', 'Remote event access changed', {})
+              }
+              if (entry.frame.type === 'waterfall') {
+                const pending = client.reservations.get(entry.frame.eventId)
+                if (pending !== undefined && pending.frame === entry.frame) this.removeRemoteEventReservation(pending, client)
+              }
+              continue
+            }
+            throw error
+          }
+        }
+        // oxlint-disable-next-line typescript/no-unnecessary-condition -- the lifetime can abort while the iterator awaits.
+        if (lifetime.aborted) return
+        if (entry.frame.type === 'waterfall') {
+          const pending = this.pendingRemoteEvents.get(entry.frame.eventId)
+          if (pending === undefined || pending.frame !== entry.frame || client.reservations.get(pending.id) !== pending) {
+            const stale = client.reservations.get(entry.frame.eventId)
+            if (stale !== undefined && stale.frame === entry.frame) this.removeRemoteEventReservation(stale, client)
+            continue
+          }
+          if (pending.expiresAt !== undefined && pending.expiresAt <= Date.now()) {
+            this.settleRemoteEvent(pending, { kind: 'next' })
+            continue
+          }
+          this.removeRemoteEventReservation(pending, client)
+          pending.deliveries.add(client)
+          client.deliveries.set(pending.id, pending)
+        }
+        yield entry.frame
+      }
     } finally {
       this.removeRemoteEventClient(client)
     }
@@ -713,13 +865,19 @@ export class TypertGatewayService extends Service implements TypertGateway {
           resolved = true
         }
         if (resources === undefined) continue
-        if (this.ctx.remoteAccess.decide({ principal: client.principal, action: `event:${frame.event}`, resources }).kind === 'deny') continue
+        const decision = this.ctx.remoteAccess.decideForPeer(client.peer, { action: `event:${frame.event}`, resources })
+        if (decision.kind === 'deny') continue
+        if (client.principal.kind === 'remote-device') {
+          client.queue.push(wire, { action: `event:${frame.event}`, resources: resources.map(resource => ({ ...resource })) })
+          continue
+        }
       }
       client.queue.push(wire)
     }
   }
 
   private startRemoteEvent(source: TypertRemoteEventInvocation): void {
+    let pending: PendingRemoteEvent | undefined
     try {
       assertRemoteEventName(source)
       if (!isRemoteEventAgentId(source.context.agentId)) {
@@ -735,7 +893,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
         const dispose = source.context.value.effect(
           () => () => {
             this.cancelRemoteEvent(
-              pending,
+              event,
               new Error('typert gateway: Remote event Agent Context was released'),
             )
           },
@@ -749,14 +907,14 @@ export class TypertGatewayService extends Service implements TypertGateway {
       const signals = new Set(projected.signal === undefined ? [] : [projected.signal])
       const abort = (): void => {
         const reason: unknown = [...signals].find(signal => signal.aborted)?.reason
-        this.cancelRemoteEvent(pending, reason instanceof Error
+        this.cancelRemoteEvent(event, reason instanceof Error
           ? reason
           : new Error('typert gateway: Remote event was cancelled', { cause: reason }))
       }
       let timeout: ReturnType<typeof setTimeout> | undefined
       const expiresAt = source.event === 'approval/request' && this.approvalTimeoutMs > 0
         ? Date.now() + this.approvalTimeoutMs : undefined
-      const pending: PendingRemoteEvent = {
+      const event: PendingRemoteEvent = {
         id,
         source,
         frame: {
@@ -767,6 +925,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
           request: projected.request,
         },
         deliveries: new Set(),
+        reservations: new Set(),
         ...(expiresAt === undefined ? {} : { expiresAt }),
         releaseContext,
         releaseSignal: () => {
@@ -774,30 +933,45 @@ export class TypertGatewayService extends Service implements TypertGateway {
           for (const signal of signals) signal.removeEventListener('abort', abort)
         },
       }
-      this.pendingRemoteEvents.set(id, pending)
+      pending = event
+      this.pendingRemoteEvents.set(id, event)
+      this.invalidatePendingRemoteEvents(event.frame.agentId)
       if (expiresAt !== undefined) {
         timeout = setTimeout(() => {
-          this.settleRemoteEvent(pending, { kind: 'next' })
+          this.settleRemoteEvent(event, { kind: 'next' })
         }, Math.max(0, expiresAt - Date.now())).unref()
       }
       for (const signal of signals) signal.addEventListener('abort', abort, { once: true })
       if ([...signals].some(signal => signal.aborted)) abort()
       else {
         for (const client of this.remoteEventClients.values()) {
-          this.deliverRemoteEvent(pending, client)
+          this.deliverRemoteEvent(event, client)
         }
       }
     } catch (error) {
-      source.reject(error)
+      if (pending === undefined) source.reject(error)
+      else this.cancelRemoteEvent(pending, error)
     }
   }
 
   private deliverRemoteEvent(pending: PendingRemoteEvent, client: RemoteEventClient): void {
     if (!client.answers && !(client.principal.kind === 'remote-device'
       && (pending.frame.event === 'approval/request' || pending.frame.event === 'user-questions/request'))) return
-    pending.deliveries.add(client)
-    client.deliveries.set(pending.id, pending)
-    client.queue.push(pending.frame)
+    if (client.principal.kind === 'remote-device') {
+      try {
+        const action = pending.frame.event === 'approval/request' ? 'deviceApproval/list' : 'deviceQuestion/list'
+        this.authorizePeer(client.peer, action, [{ kind: 'session', id: brandString<SessionId>(pending.frame.agentId) }])
+      } catch (error) {
+        if (remoteErrorOf(error)?.code === 'remote-access/denied') return
+        throw error
+      }
+    }
+    if (client.signal.aborted || this.remoteEventClients.get(client.id) !== client
+      || this.pendingRemoteEvents.get(pending.id) !== pending) return
+    pending.reservations.add(client)
+    client.reservations.set(pending.id, pending)
+    const action = pending.frame.event === 'approval/request' ? 'deviceApproval/list' : 'deviceQuestion/list'
+    client.queue.push(pending.frame, { action, resources: [{ kind: 'session', id: brandString<SessionId>(pending.frame.agentId) }] })
   }
 
   private receiveRemoteEventResult(
@@ -820,9 +994,14 @@ export class TypertGatewayService extends Service implements TypertGateway {
       })
     } else if (result.outcome.kind === 'rejected') {
       this.cancelRemoteEvent(pending, restoreRemoteEventRejection(result.outcome.error))
-    } else if (pending.deliveries.size === 0) {
+    } else if (pending.deliveries.size === 0 && pending.reservations.size === 0) {
       this.settleRemoteEvent(pending, { kind: 'next' })
     }
+  }
+
+  private removeRemoteEventReservation(pending: PendingRemoteEvent, client: RemoteEventClient): void {
+    pending.reservations.delete(client)
+    client.reservations.delete(pending.id)
   }
 
   private removeRemoteEventDelivery(pending: PendingRemoteEvent, client: RemoteEventClient): void {
@@ -833,6 +1012,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
   private removeRemoteEventClient(client: RemoteEventClient): void {
     this.remoteEventClients.delete(client.id)
     for (const pending of [...client.deliveries.values()]) this.removeRemoteEventDelivery(pending, client)
+    for (const pending of [...client.reservations.values()]) this.removeRemoteEventReservation(pending, client)
     client.queue.end()
   }
 
@@ -848,16 +1028,18 @@ export class TypertGatewayService extends Service implements TypertGateway {
   }
 
   private finishRemoteEvent(pending: PendingRemoteEvent): void {
-    this.pendingRemoteEvents.delete(pending.id)
+    if (this.pendingRemoteEvents.delete(pending.id)) this.invalidatePendingRemoteEvents(pending.frame.agentId)
     pending.releaseSignal()
     pending.releaseContext()
     const clients = new Set(pending.deliveries)
     for (const client of clients) this.removeRemoteEventDelivery(pending, client)
+    for (const client of [...pending.reservations]) this.removeRemoteEventReservation(pending, client)
     const cancellation: RemoteEventCancellationFrame = {
       type: 'cancel',
       eventId: pending.id,
     }
-    for (const client of clients) client.queue.push(cancellation)
+    const action = pending.frame.event === 'approval/request' ? 'deviceApproval/list' : 'deviceQuestion/list'
+    for (const client of clients) client.queue.push(cancellation, { action, resources: [{ kind: 'session', id: brandString<SessionId>(pending.frame.agentId) }] })
   }
 
   private closeRemoteEvents(reason: unknown): void {
@@ -899,6 +1081,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
     assertExactArguments(request.args, descriptor, endpoint)
     const validated = validateArguments(descriptor, request.args, endpoint)
     // Access precedes lookup resolution, so a refused call activates nothing.
+    let authorize = (): void => {}
     if (request.peer.principal.kind !== 'owner') {
       const resources = callResources(
         this.ctx.typert,
@@ -907,19 +1090,15 @@ export class TypertGatewayService extends Service implements TypertGateway {
         validated,
         request.signal ?? NEVER_ABORTED_SIGNAL,
       )
-      const decision: RemoteAccessDecision = resources === undefined
-        ? { kind: 'deny', reason: 'resource-invalid' }
-        : this.ctx.remoteAccess.decide({
-          principal: request.peer.principal,
-          action: `${descriptor.namespace}/${descriptor.method}`,
-          resources,
-          args: validated,
+      if (resources === undefined) {
+        throw new RemoteError('remote-access/denied', `remote access: ${endpoint}: access denied (resource-invalid)`, {
+          action: endpoint, reason: 'resource-invalid',
         })
-      if (decision.kind === 'deny') {
-        throw new RemoteError('remote-access/denied', `remote access: ${endpoint}: access denied (${decision.reason})`, {
-          action: endpoint,
-          reason: decision.reason,
-        })
+      }
+      this.authorizePeer(request.peer, `${descriptor.namespace}/${descriptor.method}`, resources, validated)
+      // oxlint-disable-next-line typescript/no-unnecessary-condition -- other packages merge non-owner kinds into PrincipalMap.
+      if (request.peer.principal.kind === 'remote-device') {
+        authorize = () => { this.authorizePeer(request.peer, `${descriptor.namespace}/${descriptor.method}`, resources, validated) }
       }
     }
     const receiverContext = await this.resolveReceiverContext(descriptor, validated, endpoint)
@@ -970,6 +1149,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
       args,
       method: method as (...args: never[]) => unknown,
       invocation,
+      authorize,
     }
   }
 
@@ -1284,15 +1464,23 @@ type RemoteEventWireFrame =
   | RemoteEventInvocationFrame
   | RemoteEventCancellationFrame
 
+type QueuedRemoteEvent = {
+  readonly frame: RemoteEventWireFrame
+  readonly access?: {
+    readonly action: RemoteAccessAction
+    readonly resources: readonly RemoteAccessResource[]
+  }
+}
+
 /** Pull-driven queue owned by one connected Client event generation. */
 class RemoteEventQueue {
-  private readonly frames = new Deque<RemoteEventWireFrame>()
+  private readonly frames = new Deque<QueuedRemoteEvent>()
   private waiter: (() => void) | undefined
   private closed = false
 
-  push(frame: RemoteEventWireFrame): void {
+  push(frame: RemoteEventWireFrame, access?: QueuedRemoteEvent['access']): void {
     if (this.closed) return
-    this.frames.pushBack(frame)
+    this.frames.pushBack({ frame, ...(access === undefined ? {} : { access }) })
     this.waiter?.()
   }
 
@@ -1308,12 +1496,12 @@ class RemoteEventQueue {
    * @param signal - Client generation lifetime.
    * @returns the queued wire frames in push order.
    */
-  async *iterate(signal: AbortSignal): AsyncGenerator<RemoteEventWireFrame> {
+  async *iterate(signal: AbortSignal): AsyncGenerator<QueuedRemoteEvent> {
     const abort = (): void => { this.end() }
     signal.addEventListener('abort', abort, { once: true })
     try {
       while (true) {
-        while (this.frames.size > 0 && !signal.aborted) yield this.frames.popFront() as RemoteEventWireFrame
+        while (this.frames.size > 0 && !signal.aborted) yield this.frames.popFront() as QueuedRemoteEvent
         if (this.closed || signal.aborted) return
         await new Promise<void>((resolve) => { this.waiter = resolve })
         this.waiter = undefined
@@ -1417,6 +1605,7 @@ async function *cancellableStream(
   source: Iterable<unknown> | AsyncIterable<unknown>,
   endpoint: string,
   invocation: GatewayInvocation,
+  authorize: () => void,
 ): AsyncGenerator {
   const { signal } = invocation
   const asyncFactory: unknown = Reflect.get(source, Symbol.asyncIterator)
@@ -1436,7 +1625,9 @@ async function *cancellableStream(
       const aborted = new Promise<never>((_resolve, reject) => { rejectAbort = reject })
       // next() can abort and throw synchronously before the race subscribes.
       void aborted.catch(() => undefined)
+      authorize()
       const next = await Promise.race([Promise.resolve(iterator.next()), aborted])
+      authorize()
       rejectAbort = undefined
       if (next.done === true) return
       yield next.value

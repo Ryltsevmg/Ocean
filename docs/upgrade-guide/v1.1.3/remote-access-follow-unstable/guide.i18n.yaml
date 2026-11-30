@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.3/remote-access-follow-unstable/guide.md
+/:
+  en: 3228dc24008abfb8
+  zh: ca1de8592afbee87
+/remote-access-followers-can-terminate-on-an-unstable-snapshot:
+  en: db53eaa14b45eb7f
+  zh: 8a8182ff3c0c0316
+/remote-access-followers-can-terminate-on-an-unstable-snapshot/change:
+  en: edbdb253b0de08aa
+  zh: aef7a0fe187a6504
+/remote-access-followers-can-terminate-on-an-unstable-snapshot/migration:
+  en: b471b25427013ef9
+  zh: 22c8934e9ce54056

@@ -101,7 +101,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
   private disposed = false
   private deviceRegistryVersion = 0
   private pendingDeviceAdmissions = 0
-  private readonly invalidatingDevices = new Map<DeviceId, { count: number }>()
+  private readonly invalidatingDevices = new Map<string, { count: number }>()
   private readonly deviceLeases = new Map<PeerScope, { session: DeviceSession; active: boolean; release: () => Promise<void> }>()
   private readonly interceptors = new Map<string, ConnectionRpcInterceptor>()
   private readonly fetchRoutes = new Map<string, RegisteredFetchRoute>()
@@ -386,13 +386,30 @@ export class HostConnectionService extends Service implements HostConnectionHand
   }
 
   /**
+   * Read scopes from this exact live device Peer.
+   * @param peer - Transport Peer whose lease grants the scopes.
+   * @returns Its scopes, all scopes for a legacy device, or undefined when its lease is unavailable or invalid.
+   */
+  devicePeerScopes(peer: PeerScope): readonly DeviceScope[] | undefined {
+    const lease = this.deviceLeases.get(peer)
+    if (peer.principal.kind !== 'remote-device' || lease === undefined || peer.principal.deviceId !== lease.session.deviceId
+      || !lease.active || peer.signal.aborted || this.invalidatingDevices.has(lease.session.deviceId)
+      || lease.session.expiresAt <= Date.now()) return undefined
+    return lease.session.scopes ?? DEVICE_SCOPES
+  }
+
+  /**
    * Read the rights of the device behind a live login.
    * @param deviceId - Device the Peer's principal names.
-   * @returns Its scopes, every scope for a device created before scopes, or undefined while no login of it is live.
+   * @returns Its scopes, every scope for a device created before scopes, or undefined during revocation or
+   * rotation or without a live, unexpired transport Peer.
    */
   deviceScopes(deviceId: string): readonly DeviceScope[] | undefined {
-    for (const lease of this.deviceLeases.values()) {
-      if (lease.session.deviceId === deviceId && lease.active) return lease.session.scopes ?? DEVICE_SCOPES
+    if (this.invalidatingDevices.has(deviceId)) return undefined
+    for (const [peer, lease] of this.deviceLeases) {
+      if (lease.session.deviceId === deviceId && lease.active && !peer.signal.aborted && lease.session.expiresAt > Date.now()) {
+        return lease.session.scopes ?? DEVICE_SCOPES
+      }
     }
     return undefined
   }

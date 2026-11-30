@@ -1,6 +1,9 @@
 /** Typed shell copy for every shipped language owned by the Electron shell. */
 
 export const en = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: 'An approval is waiting.',
+  sessionNotificationQuestion: 'A question is waiting.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'Connect to remote Host…',
   remoteLocalMenu: 'Use local Host',
@@ -268,6 +271,9 @@ export const en = {
 export type DesktopMessages = { readonly [Key in keyof typeof en]: string }
 
 export const zh = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: '有一项审批等待处理。',
+  sessionNotificationQuestion: '有一个问题等待回答。',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: '连接远程 Host…',
   remoteLocalMenu: '使用本地 Host',
@@ -533,6 +539,9 @@ export const zh = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: '承認が必要です。',
+  sessionNotificationQuestion: '回答が必要な質問があります。',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'リモート Host に接続…',
   remoteLocalMenu: 'ローカル Host を使用',
@@ -798,6 +807,9 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: 'Hay una aprobación pendiente.',
+  sessionNotificationQuestion: 'Hay una pregunta pendiente.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'Conectar a un Host remoto…',
   remoteLocalMenu: 'Usar Host local',
@@ -1063,6 +1075,9 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: 'Une approbation est en attente.',
+  sessionNotificationQuestion: 'Une question est en attente.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'Se connecter à un Host distant…',
   remoteLocalMenu: 'Utiliser le Host local',
@@ -1328,6 +1343,9 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: 'Eine Genehmigung steht aus.',
+  sessionNotificationQuestion: 'Eine Frage wartet auf Antwort.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'Mit einem entfernten Host verbinden…',
   remoteLocalMenu: 'Lokalen Host verwenden',
@@ -1593,6 +1611,9 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: 'Ожидается подтверждение.',
+  sessionNotificationQuestion: 'Ожидается ответ на вопрос.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'Подключиться к удалённому Host…',
   remoteLocalMenu: 'Использовать локальный Host',
@@ -1858,6 +1879,9 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: 'Há uma aprovação pendente.',
+  sessionNotificationQuestion: 'Há uma pergunta pendente.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: 'Conectar a um Host remoto…',
   remoteLocalMenu: 'Usar Host local',
@@ -2122,6 +2146,9 @@ export const pt = {
 } satisfies DesktopMessages
 
 export const ko = {
+  sessionNotificationTitle: 'Ocean',
+  sessionNotificationApproval: '승인 요청이 대기 중입니다.',
+  sessionNotificationQuestion: '답변할 질문이 있습니다.',
   remoteWindowTitle: 'Ocean — {host}',
   remoteConnectMenu: '원격 Host에 연결…',
   remoteLocalMenu: '로컬 Host 사용',

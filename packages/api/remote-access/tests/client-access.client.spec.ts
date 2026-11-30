@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { HostObservable, RootStandardSourceContribution } from '@ocean/ocean-client-ui-slots'
-import type { TypertRemoteContribution, TypertResource } from '@ocean/ocean-typert-protocol'
+import { RemoteError, type TypertRemoteContribution, type TypertResource } from '@ocean/ocean-typert-protocol'
 import type { RemoteAccessFrame, RemoteAccessGrant } from '../src/types.ts'
 import { ClientAccessState, parseInjectedBaseline, type Baseline } from '../src/client/state.ts'
 import { mountAccess } from '../src/client/mount.ts'
@@ -295,6 +295,19 @@ describe('remote-access Client mount', () => {
     await vi.waitFor(() => { expect(value(globalList)).toBe(false) })
     expect(report).toHaveBeenCalledWith('access snapshot stream failed; reload the page to reconnect', failure)
     await access.dispose()
+  })
+
+  it('clears non-owner access and reports reload after an unstable snapshot failure', async () => {
+    const access = await mounted(GRANTED)
+    const report = vi.spyOn(access.ctx.logger, 'error').mockImplementation(() => undefined)
+    const failure = new RemoteError('remote-access/snapshot-unstable', 'Remote access snapshot could not stabilize; reload to retry.', {})
+    const globalList = access.global('session/list')
+    try {
+      expect(value(globalList)).toBe(true)
+      access.stream().fail(failure)
+      await vi.waitFor(() => { expect(value(globalList)).toBe(false) })
+      expect(report).toHaveBeenCalledWith('access snapshot stream failed; reload the page to reconnect', failure)
+    } finally { await access.dispose() }
   })
 
   it('keeps the owner\'s answers when its stream fails terminally', async () => {

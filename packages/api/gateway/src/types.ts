@@ -5,7 +5,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import type { PeerScope, RemoteUplinkWindow, TypertResourceReader } from '@ocean/ocean-typert-protocol'
-import type { RemoteEventAgentId, RemoteEventHostInfo } from './stream-protocol.ts'
+import type { RemoteEventAgentId, RemoteEventHostInfo, RemoteEventId } from './stream-protocol.ts'
 
 /** One Remote method request after a carrier has decoded its envelope. */
 export interface InvokeRemoteRequest {
@@ -150,6 +150,14 @@ export interface PendingRemoteEventInfo {
   readonly agentId: RemoteEventAgentId
 }
 
+/** Detached identity and event metadata of a pending forwarded interaction. */
+export interface PendingInteractionInfo {
+  readonly id: RemoteEventId
+  readonly sessionId: RemoteEventAgentId
+  readonly event: string
+  readonly expiresAt?: number
+}
+
 /** Host dispatcher consumed by Connection adapters. */
 export interface TypertGateway {
   /** Carrier adapter shared by WebSocket and in-process transports. */
@@ -163,6 +171,29 @@ export interface TypertGateway {
 
   /** @returns detached metadata for all unsettled forwarded events in arrival order. */
   getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
+
+  /**
+   * Read the identities of pending forwarded interactions without payloads.
+   * @returns Detached identities and event names of pending forwarded interactions.
+   */
+  getPendingInteractions(): readonly PendingInteractionInfo[]
+
+  /**
+   * Observe one Agent's pending inventory in the calling Context's lifetime.
+   * Revision changes synchronously with the inventory; callbacks coalesce and request a reread.
+   * Listener failures are reported without affecting event settlement.
+   * @param agentId - Agent whose pending inventory is observed.
+   * @param listener - Called after an inventory change.
+   * @returns Current revision and an idempotent subscription disposer.
+   */
+  onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+
+  /**
+   * Observe all pending inventory changes in the calling Context's lifetime.
+   * @param listener - Called after coalesced changes.
+   * @returns Current revision and an idempotent disposer.
+   */
+  onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
 
   /**
    * Register the application-selected forwarded-event source.

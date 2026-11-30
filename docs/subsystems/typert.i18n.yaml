@@ -3,8 +3,8 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/subsystems/typert.md
 /typert-remote-calls:
-  en: 85aae19e46f3ef09
-  zh: 4693501e3efba635
+  en: 3a39a77bcf99dc1a
+  zh: bcb30c01a01a6bb4
 /typert-remote-calls/lookup-and-context-declarations:
   en: 8725fa62f36364d7
   zh: 0f2ff4bdf13ff55b

@@ -34,11 +34,11 @@ Connection 可用时，Host 入口会在 Connection 共享的 `/api` FetchHandle
 
 设备 Peer 可通过设置控制器读取和保存 Host 配置，并接收配置变更通知。设置响应会隐藏声明为秘密的字段。设备可以列出 Host 上已注册和可配置的模型提供商，也可以保存和移除凭据引用，并读取其状态和掩码预览。使用原生编辑器打开设置文档需要 owner 权限。
 
-设备 Peer 可以列出并搜索 Session 的工作区，通过组合配置的文件系统提供方读取文件元数据、受限的文本或字节，并订阅文件系统变更。
+设备 Peer 可以列出并搜索 Session 的工作区，通过组合配置的文件系统提供方读取文件元数据、受限的文本或字节，并订阅文件系统变更。设备调用使用该 Peer 的本地有效租约，并在异步解析后重新检查。批准和问题列表及事件投递需要 `sessions:read`；回答需要 `sessions:write`。其他非所有者策略在初始准入时获得准确的 Peer；其排队的广播不会再次检查。如果此前已投递事件的取消不再获准，事件流会重置而不泄露事件身份；客户端监听器的清理需要响应中止信号。事件离开 Gateway 队列前的检查无法撤回已交给传输层的帧。持久化的外部登出可能先于异步租约重新验证完成。
 
 资源从已校验参数中读取：Typert 编译 codec 会移除未声明的对象字段，SRC fallback 只检查 JSON 安全性而不移除字段；lookup 与 Context 身份保持 wire 值。对每个资源种类，方法 `@Remote({ resources })` 或 `@RemoteScope(key, { resources })` options 中的读取函数优先；它以方法的位置参数调用（lookup 位为 wire 身份，取消参数位为调用的 signal），从根 Service 实例的类元数据读取。否则 provider 经 `resource` 声明了该种类的每个 lookup 参数贡献其 wire 身份，省略的可选 lookup 参数不贡献；Host Context adapter 声明了该种类的 Context 方法贡献其 Context 身份，在解析 Context 之前直接从参数读取。再否则使用该种类在 `typert.resources` 中登记的默认字段或同步 resolver。字段规则读取同名顶层参数，没有时读取第一个对象参数的同名字段。resolver 以 `{ args, parameters }` 调用一次：命名的已校验 wire 值，以及包含 `name`、`wire` 的有序参数描述。两种默认规则均返回单个身份或 `undefined`，数组无效。显式读取函数可以返回多个身份。resolver 或读取函数抛错、读取函数返回空列表、或某个身份（含 Context 身份）不是非空字符串时，解析结果为 `invalid`；不指明任何资源的调用只访问 `global` 资源，指明了资源的调用只访问这些资源。转发事件携带其条目声明的每个资源，因此在事件路径上读取函数返回 `undefined` 同样使解析结果为 `invalid`，而没有读取函数的条目访问 `global`。
 
-`getPendingRemoteEvents()` 按到达顺序返回当前未结算转发事件的独立元数据，仅含事件名和 Agent ID。它不暴露请求正文，不改变事件生命周期，也不提供变化通知。
+`getPendingRemoteEvents()` 按到达顺序返回当前未结算转发事件的独立元数据，仅含事件名和 Agent ID。`onPendingRemoteEventsChanged()` 在调用 Context 的生命周期内观察一个 Agent：清单变化时修订号同步变化，回调可合并并重新读取清单。`getPendingInteractions()` 和 `onPendingInteractionsChanged()` 使用不透明事件身份公开所有 Agent 的同一清单。这些操作均不暴露请求正文，也不改变事件生命周期。
 
 支持取消的 Remote 方法会把 `signal: AbortSignal` 声明为最后一个 Host 参数。signal 是 descriptor 元数据，而不是 wire 参数：Connection 将它提供给 Gateway，Gateway 则在已解码的业务参数之后注入它。SRC 识别这个保留的末位参数名，严格生成还要求它具有全局 `AbortSignal` 类型。
 
@@ -62,7 +62,7 @@ Host 组合可通过 `registerRemoteEvents()` 注册唯一的应用事件 source
 
 `./device` 入口导出 Node socket 工厂以及共享的 `RemoteStreamMuxClient`、`RemoteStreamCarrierError` 和 `ClientUplinkQueue`，不加载 Gateway 插件。`./stream-protocol` 导出为原生桌面调用方提供共享的 Remote 流帧格式和解析器。它们与浏览器客户端使用同一个经过认证的 WebSocket 端点。
 
-通过认证的设备使用 Gateway 的设备策略。该策略允许设备活动登录的权限范围之并集，通过 `ctx.connection.deviceScopes(deviceId)` 读取，此外不允其他操作：`sessions:read` 覆盖会话列出、搜索、分页、历史、状态、跟随、投影、模型目录和会话事件，以及目标视图、定时的目录、列表、查看、历史和投递限额、后台任务的列表与跟随流、技能列表、Agent 预设名册与文档、消息反馈，以及目标、定时和 Agent 预设事件；`sessions:write` 覆盖会话创建、重命名、分叉、发送提示、队列更新、取消、控制、模型选择、斜杠命令（如权限预设切换）、工具审批答复，以及工作区重命名、删除、排序、归档和固定；`files:read` 覆盖工作区列出、读取、统计、搜索、变更、目录选择器列出和 Office 文档渲染；`files:write` 覆盖上传、工作区创建和目录选择器中的目录创建；`terminal:operate` 覆盖终端列出、创建、关闭、连接、环境与 shell 发现、监视、保留、重命名和端口转发；`settings:manage` 覆盖设置、凭据、提供商列出、模型发现、权限预设目录、插件清单、插件管理器的包、插件、注册表、安装、更新和移除操作，以及设置文档、凭据、LLM 适配器和插件管理器变更与安装事件。读取和授予插件版本豁免（`pluginManager/listVersionExemptions`、`pluginManager/setVersionExemption`）仍归所有者：没有权限范围列出它们，因此设备得到 `no-allow`。被拒绝的调用对每个列出该操作的权限报告 `scope:<name>`，多个以 `|` 连接；没有权限列出的操作报告 `no-allow`。在权限范围出现之前创建的设备持有全部权限。没有活动登录的设备不持有任何权限，因此比登录存活更久的 Peer 无法操作。未列出的操作仍会被拒绝。
+通过认证的设备使用 Gateway 的设备策略。该策略允许该 Peer 活动租约的权限范围之并集，通过 `ctx.connection.devicePeerScopes(peer)` 读取，此外不允其他操作：`sessions:read` 覆盖会话列出、搜索、分页、历史、状态、跟随、投影、模型目录和会话事件，以及目标视图、定时的目录、列表、查看、历史和投递限额、后台任务的列表与跟随流、技能列表、Agent 预设名册与文档、消息反馈，以及目标、定时和 Agent 预设事件；`sessions:write` 覆盖会话创建、重命名、分叉、发送提示、队列更新、取消、控制、模型选择、斜杠命令（如权限预设切换）、工具审批答复，以及工作区重命名、删除、排序、归档和固定；`files:read` 覆盖工作区列出、读取、统计、搜索、变更、目录选择器列出和 Office 文档渲染；`files:write` 覆盖上传、工作区创建和目录选择器中的目录创建；`terminal:operate` 覆盖终端列出、创建、关闭、连接、环境与 shell 发现、监视、保留、重命名和端口转发；`settings:manage` 覆盖设置、凭据、提供商列出、模型发现、权限预设目录、插件清单、插件管理器的包、插件、注册表、安装、更新和移除操作，以及设置文档、凭据、LLM 适配器和插件管理器变更与安装事件。读取和授予插件版本豁免（`pluginManager/listVersionExemptions`、`pluginManager/setVersionExemption`）仍归所有者：没有权限范围列出它们，因此设备得到 `no-allow`。被拒绝的调用对每个列出该操作的权限报告 `scope:<name>`，多个以 `|` 连接；没有权限列出的操作报告 `no-allow`。在权限范围出现之前创建的设备持有全部权限。没有活动登录的设备不持有任何权限，因此比登录存活更久的 Peer 无法操作。未列出的操作仍会被拒绝。
 
 已认证设备可以通过 `deviceApproval/list` 和 `deviceApproval/answer` 列出并回答待处理的工具审批。两种操作都需要 Session ID。答复可授权一次执行或拒绝请求。第一个有效答复会完成待处理请求并取消未完成的投递。
 
