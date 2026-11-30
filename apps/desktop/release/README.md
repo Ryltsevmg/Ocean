@@ -2,7 +2,7 @@
 
 English | [中文](README.zh.md)
 
-Reference: offline verification and remaining installation requirements. This directory does not enable automatic updates or publish releases.
+Reference: offline verification and the remaining requirements for an installer with publisher authentication. Ordinary Linux releases use the AppImage updater described in the [Desktop README](../README.md#linux-archives-and-release-updates); this directory documents the stricter path that is not wired into that updater.
 
 ## Current implementation
 
@@ -10,7 +10,7 @@ Reference: offline verification and remaining installation requirements. This di
 
 The verifier accepts an artifact path separately because download caches may use temporary names. Its result is a point-in-time integrity check, not authorization to install or a guarantee against subsequent file replacement. An installer must protect its staging directory and reverify the bytes it consumes. A checksum file alone is not proof of publisher identity. The tests use a publicly known RFC 8032 key solely as a fixture; it must never be trusted in a released client.
 
-The manual GitHub package workflow targets native `ubuntu-24.04` x64 or `ubuntu-24.04-arm` ARM64 runners, checks native architecture, and retains unsigned archives, checksums, and source/run metadata for review. Both architectures require separate successful dispatches. Hosted ARM64 access, native package contents, and packaged UI execution remain qualification requirements. Build evidence is informational and is not a signed attestation. No workflow creates signing keys or publishes artifacts as a release.
+The manual GitHub package workflow targets native `ubuntu-24.04` x64 or `ubuntu-24.04-arm` ARM64 runners, checks native architecture, and retains unsigned archives, checksums, and source/run metadata for review. Both architectures require separate successful dispatches. Hosted ARM64 access, native package contents, and packaged UI execution remain qualification requirements. Build evidence is informational and is not a signed attestation. The separate [Ocean Linux release](../../../.github/workflows/ocean-release-linux.yml) workflow publishes an unsigned AppImage and its update feed when an operator explicitly enables publication; it creates no signing keys.
 
 Run the offline tests with `node --test apps/desktop/scripts/ocean-release-signing.test.mjs apps/desktop/scripts/ocean-release-manifest.test.mjs apps/desktop/scripts/ocean-linux-update-policy.test.mjs apps/desktop/scripts/ocean-linux-archive-policy.test.mjs` from the repository root. Existing Electron update/task-drain tests remain independently required; this test does not exercise installation.
 
@@ -47,9 +47,11 @@ This policy has no filesystem or process effects and is not an installer. Persis
 
 This is not a tar parser or extractor. The future adapter must reject unsupported headers, validate effective PAX/GNU paths without first sanitizing traversal, and identify any top-level archive wrapper explicitly. Use a new private staging directory, never an existing installation or profile; reject pre-existing components and enforce actual streamed byte limits. Do not restore archive ownership, setuid/setgid bits or untrusted metadata. Validate the full plan before writes, create directories/files without following links, verify interpreter content/permissions and runtime layout, and create only planned aliases last. Same-user races, staging ownership, immutable verified archive consumption, interruption cleanup and atomic activation remain the adapter's responsibility.
 
-## Installation requirements not implemented here
+## AppImage update path and future installer
 
-Linux packages are currently tar archives and deliberately excluded from the inherited publisher. The inherited `electron-updater` integration does not turn those archives into an installer. Do not embed a GitHub personal access token in a client to fetch private releases. Distribution needs an approved HTTPS endpoint or a separately designed authenticated download service, plus an independently approved signing identity and key custody. Existing `OCEAN_DOWNLOAD_ORIGIN` alone is insufficient for Linux installation.
+The ordinary Linux release is an AppImage. Its `app-update.yml` names the fixed GitHub feed release, and electron-updater's `AppImageUpdater` replaces the running AppImage after checking the channel YAML's SHA-512. This path is unsigned: HTTPS and the digest protect transport and integrity, not publisher identity. It does not use the detached Ed25519 manifest or the transaction policy below. Do not embed a GitHub personal access token in a client to fetch private releases.
+
+The staging, launcher, rollback, and signature machinery below remains the design for an installer that must prove publisher identity or survive an interrupted binary switch without relying on electron-updater. It is not implemented by the AppImage path.
 
 A future installer must stage versioned directories beside the installed application, verify the signed manifest and archive again, reject unsafe archive paths, hardlinks, special files and unsupported symlinks, enforce expanded-size limits, validate the expected executable/runtime layout, and leave the running installation untouched. Installation must be explicit. Reuse the existing main-process task authorization, admission lock, drain, and graceful shutdown flow; unknown status, active work without approval, a failed drain, or shutdown failure must stop installation. No automatic installation on ordinary quit.
 
@@ -64,6 +66,6 @@ The sequence floor must be durable and independently stored by the installer; a 
 - Reconcile the current feature commit with remote main without dropping the branding, navigation, or feedback changes; run focused tests plus the final build/type checks.
 - Qualify both hosted architectures and independently verify the packaged runtime, native dependencies, permissions, launch, tray, task protection, and offline plugin paths.
 - Choose version, channels, distribution URL, signing identity, and key custody. Keep secrets outside repository files, logs, client bundles, and untrusted CI jobs.
-- Complete and test the Linux staging/install/recovery implementation, including interruption at every journal step, concurrent update attempts, low disk space, tampering, replay, wrong architecture, active tasks, unknown task state, and data migration compatibility.
-- Test a signed update from the actually installed older Ocean build on an isolated profile. This also establishes the bootstrap path for existing unsigned installations; they cannot gain a trusted updater solely by publishing metadata.
+- Install the AppImage on an isolated profile, confirm the update check reads the channel YAML, and test a signed release workflow run on both architectures. The staging/install/recovery implementation below remains separate work.
+- Test an AppImage update from the actually installed older Ocean build on an isolated profile. This also establishes the bootstrap path for existing unsigned installations; only the AppImage carries the update source.
 - Publish only after approval and verification. Retain release notes, immutable source SHA, artifact digests, detached signatures, and rollback instructions. A published candidate is not automatically a stable release.

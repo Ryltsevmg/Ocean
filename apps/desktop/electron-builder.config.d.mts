@@ -38,6 +38,16 @@ export interface DesktopElectronBuilderConfig {
     readonly sign: boolean
     readonly writeUpdateInfo: boolean
   }
+  readonly appImage: {
+    readonly artifactName: string
+  }
+  readonly linux: {
+    readonly executableName: 'ocean'
+    readonly icon: string
+    readonly desktop: { readonly entry: { readonly StartupWMClass: 'ocean' } }
+    readonly category: 'Development'
+    readonly target: readonly string[]
+  }
   readonly win: {
     readonly target: readonly string[]
     readonly forceCodeSigning: boolean

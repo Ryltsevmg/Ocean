@@ -10,7 +10,7 @@ description: "将完整 Desktop 安装包与更新清单发布到选定下载服
 
 将完整 Desktop 安装包与更新清单发布到选定下载服务。本参考文档说明部署标识、上传凭据、固定下载和审计记录。打包配置与签名操作由独立文档维护。
 
-**对 Ocean 不生效：**本文提到的下载 origin、COS bucket、凭据与 CDN 服务由上游方运营。Ocean 不拥有这些设施，也不通过它们发布任何版本。Ocean 当前有效的打包路径是 [Ocean 认证说明](../../../.github/AGENTS.md#ocean-qualification)中手动触发的未签名 Linux 工作流；macOS 与 Windows 发布仍属于上游时代的流程。本文仅作为该流程的历史记录保留。
+**对 Ocean 不生效：**本文提到的下载 origin、COS bucket、凭据与 CDN 服务由上游方运营。Ocean 不拥有这些设施，也不通过它们发布任何版本。Ocean 当前有效的打包路径是手动触发的未签名 Linux 工作流，以及 [Ocean Linux 发布](../../../.github/workflows/ocean-release-linux.yml)更新源版本（见 [Ocean 认证说明](../../../.github/AGENTS.md#ocean-qualification)）；macOS 与 Windows 发布仍属于上游时代的流程。本文仅作为该流程的历史记录保留。
 
 ## 目录
 

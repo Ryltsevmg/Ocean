@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { loadDesktopPackageEnvironment, localMacOSPackageEnvironment, validateDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
+import { linuxReleasePackageEnvironment, loadDesktopPackageEnvironment, localLinuxPackageEnvironment, localMacOSPackageEnvironment, validateDesktopPackageEnvironment } from '../scripts/desktop-package-environment.mjs'
 import { resolveWindowsPackageSettings } from '../scripts/windows-package-settings.mjs'
 
 const WINDOWS = { platform: 'win32', arch: 'x64' } as const
@@ -386,5 +386,45 @@ it.each(['', '0', '9', 'invalid'])('rejects unsupported workflow ZIP choice %j',
     await writeFile(join(directory, '.env.macos'), '')
     expect(() => loadDesktopPackageEnvironment('darwin', { PACKAGE_MACOS_ZIP_COMPRESSION_LEVEL: level }, directory))
       .toThrow('workflow ZIP compression must be 3 or 7')
+  })
+})
+
+
+describe('Linux packaging environment', () => {
+  const parent = {
+    PATH: 'build-tools', HTTPS_PROXY: 'http://proxy.example:8080',
+    OCEAN_DESKTOP_APP_ID: 'com.example.release', OCEAN_DESKTOP_UNSIGNED: '1',
+    OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'production', OCEAN_DESKTOP_UPDATE_CHANNEL: 'stable',
+    OCEAN_DESKTOP_LINUX_UPDATE_URL: 'https://updates.example.com/ocean/linux',
+    OCEAN_DESKTOP_MANDATORY_UPDATE_CONFIG: 'invalid-json', CSC_LINK: 'missing.p12',
+    DOWNLOAD_PROD_COS_SECRET_KEY: 'unused-secret',
+  }
+
+  it('selects local unsigned defaults without release settings', () => {
+    expect(localLinuxPackageEnvironment(parent)).toEqual({
+      PATH: parent.PATH, HTTPS_PROXY: parent.HTTPS_PROXY,
+      OCEAN_DESKTOP_APP_ID: 'app.ocean.chat', OCEAN_DESKTOP_UNSIGNED: '1',
+    })
+  })
+
+  it('keeps only Linux release settings and defaults the app id, deployment and channel', () => {
+    expect(linuxReleasePackageEnvironment(parent)).toEqual({
+      PATH: parent.PATH, HTTPS_PROXY: parent.HTTPS_PROXY,
+      OCEAN_DESKTOP_APP_ID: 'com.example.release', OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      OCEAN_DESKTOP_UPDATE_CHANNEL: 'stable', OCEAN_DESKTOP_UNSIGNED: '0',
+      OCEAN_DESKTOP_LINUX_UPDATE_URL: 'https://updates.example.com/ocean/linux',
+    })
+    expect(linuxReleasePackageEnvironment({})).toMatchObject({
+      OCEAN_DESKTOP_APP_ID: 'app.ocean.chat', OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'production',
+      OCEAN_DESKTOP_UPDATE_CHANNEL: 'nightly', OCEAN_DESKTOP_UNSIGNED: '0',
+    })
+  })
+
+  it('validates a Linux release without Windows or macOS signing configuration', () => {
+    const environment = linuxReleasePackageEnvironment({})
+    expect(() => { validateDesktopPackageEnvironment(environment, { platform: 'linux', arch: 'x64' }) }).not.toThrow()
+    expect(() => { validateDesktopPackageEnvironment(localLinuxPackageEnvironment({}), { platform: 'linux', arch: 'x64' }, { unsigned: true }) }).not.toThrow()
+    expect(loadDesktopPackageEnvironment('linux', { OCEAN_DESKTOP_UNSIGNED: '1' }, 'missing-settings', { unsigned: true }))
+      .toMatchObject({ OCEAN_DESKTOP_UNSIGNED: '1' })
   })
 })

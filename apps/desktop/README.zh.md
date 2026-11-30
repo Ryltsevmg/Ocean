@@ -285,6 +285,8 @@ Windows 卸载程序会随应用一起删除 Electron 用户数据目录（`%APP
 
 Windows 下载完成后的更新确认说明应用会在安装期间关闭、完成后自动打开，并提示期间不要重复启动。安装器携带 `--updated` 重启应用并直接打开工作区时，壳会将主窗口前置并聚焦一次，不启用永久置顶。启动进入欢迎页时会清除此请求，使后续登录保留正常的激活行为。普通启动和其他平台不执行此前置步骤。
 
+在 Linux 上，只有发布安装的 AppImage 会自更新。electron-updater 下载下一个 AppImage，校验渠道 YAML 的 SHA-512，在任务收尾后替换固定路径上的运行文件并启动新文件。tar.gz 归档是可移植副本，不包含更新源；Linux 包不包含强制更新策略。关闭待处理的 Linux 更新检查不是取消操作；下一次检查拥有自己的操作。
+
 macOS 在安装准备阶段等待产品主窗口退出全屏，再显示重启确认。取消确认后窗口保持普通模式；原生切换期间销毁窗口会在任务停止前取消安装。如果 macOS 未在五秒内报告切换完成，安装准备会报错且不停止 Host；本地化错误提示要求退出全屏后重试。安装失败后的恢复使用普通窗口。
 
 普通更新弹窗使用产品窗口内、隔离的壳静态源 WebContentsView，检查结果加载不会抬升独立的原生窗口。工作区 Host 尚未就绪时，该文档仍可使用。视图挂载期间拦截产品键盘输入，关闭时释放监听和视图。Windows 顶栏位于视图覆盖范围外，其中的原生及产品 Web 控件仍可操作。点击顶栏可切换侧栏、创建或复用空 Session，并改变底层页面。“关于”或 CLI 命令管理等应用菜单操作可替换并取消当前普通提示，但不代表批准安装，也不会清除强更策略。视图挂载期间仍阻断产品键盘快捷键和编辑按键转发。
@@ -424,13 +426,16 @@ node apps/desktop/node_modules/pnpm/bin/pnpm.mjs --dir apps/desktop run test:upd
 
 ## Ocean fork 发布隔离
 
-此桌面应用使用 Ocean 品牌，产品布局不变。生产更新元数据要求显式设置 `OCEAN_DOWNLOAD_ORIGIN`，不会继承任何 DeepSeek 更新地址。打包和发布流程拒绝使用 DeepSeek 下载基础设施。本地无签名构建不包含更新源。上游许可证和第三方声明仍保留在仓库中。
+此桌面应用使用 Ocean 品牌，产品布局不变。macOS 和 Windows 生产更新元数据要求显式设置 `OCEAN_DOWNLOAD_ORIGIN`；Linux 发布使用 `OCEAN_DESKTOP_LINUX_UPDATE_URL`，默认指向固定 GitHub `desktop-linux` 更新源。不会继承任何 DeepSeek 更新地址。打包和发布流程拒绝使用 DeepSeek 下载基础设施。本地无签名构建不包含更新源。上游许可证和第三方声明仍保留在仓库中。
 
-## 本地 Linux 归档
+<a id="linux-archives-and-release-updates"></a>
+## Linux 归档与发布更新
 
-Ocean 在架构匹配的 Linux 主机上添加 Linux arm64/x64 构建目标。运行 `pnpm --filter @ocean/ocean-desktop package:linux:arm64:dir`（或对应的 x64 命令）生成未打包的应用目录；省略 `:dir` 则生成 tar.gz 归档。Linux 构建是本地无签名产物，不包含更新源，也不会发布版本。Chromium 沙箱设置不变。上游命令安装界面尚不支持 Linux；可直接调用随包提供的 CLI 启动器。原生依赖和真实桌面行为仍需在目标主机上验证。
+Ocean 在架构匹配的 Linux 主机上添加 Linux arm64/x64 构建目标。运行 `pnpm --filter @ocean/ocean-desktop package:linux:arm64:dir`（或对应的 x64 命令）生成未打包的应用目录；省略 `:dir` 则生成本地 tar.gz 归档。本地构建无签名，不包含更新源。Chromium 沙箱设置不变。上游命令安装界面尚不支持 Linux；可直接调用随包提供的 CLI 启动器。
 
-离线签名验证和剩余 Linux 安装要求见 [Ocean Linux 发布准备](release/README.zh.md)。这些准备工作不会为现有安装启用更新器。
+发布构建使用 `package:linux:x64:release` 或 `package:linux:arm64:release`。它会在带版本的 tar.gz 归档旁生成不带版本号的 `ocean-linux-<arch>.AppImage`，并写入 electron-updater 的 AppImage 更新器所需的 `app-update.yml`。固定文件名使更新器替换文件后启动器路径保持不变。默认更新源是固定 GitHub 版本 `desktop-linux`；`OCEAN_DESKTOP_LINUX_UPDATE_URL` 可指定另一个 HTTPS 发布目录。`nightly-linux.yml` / `stable-linux.yml`（以及 `-arm64` 变体）给出 AppImage 及其 SHA-512。批准更新后，更新器会下载并校验摘要，替换正在运行的 AppImage 并重启。只有 AppImage 会自更新；tar.gz 是可移植副本。Linux 包不包含强制更新策略。
+
+手动 [Ocean Linux 发布](../../.github/workflows/ocean-release-linux.yml) 工作流在原生主机上构建两种架构，并可将产物发布到更新源版本。Linux 包无签名：HTTPS 和渠道摘要保护传输与完整性，不证明发布者身份。[Ocean Linux 发布准备](release/README.zh.md) 中的离线签名辅助函数和事务策略仍可用于未来需要发布者认证的安装器。
 
 ## 工作区优先启动
 
