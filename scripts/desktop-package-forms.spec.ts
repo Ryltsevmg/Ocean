@@ -20,6 +20,10 @@ it('offers only the two native Linux architectures and dispatches the unsigned p
     build_version: {
       description: 'Extended build version (empty packages the checkout product version)', type: 'string', required: false, default: '',
     },
+    docker_image: {
+      description: 'Also build the ocean serve image from the npm registry (fails E404 until @ocean/ocean is published there)',
+      type: 'boolean', required: false, default: false,
+    },
   })
   expect(workflow.jobs.package.env.OCEAN_ARCH).toBe('${{ inputs.architecture }}')
   expect(workflow.jobs.package.env.OCEAN_BUILD_VERSION).toBe('${{ inputs.build_version }}')
