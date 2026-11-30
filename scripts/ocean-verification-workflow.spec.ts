@@ -35,11 +35,37 @@ const workflow = yaml.load(readFileSync(new URL('ocean-verify.yml', directory), 
 const packaging = yaml.load(readFileSync(new URL('ocean-package-linux.yml', directory), 'utf8')) as Workflow
 const windowsPackaging = yaml.load(readFileSync(new URL('ocean-package-windows.yml', directory), 'utf8')) as Workflow
 const storePackaging = yaml.load(readFileSync(new URL('ocean-package-store-windows.yml', directory), 'utf8')) as Workflow
+const releaseRunner = "${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"
+const releaseWorkflow = yaml.load(readFileSync(new URL('ocean-release-linux.yml', directory), 'utf8')) as Workflow
 const packagingRunner = "${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}"
 const windowsPackagingRunner = 'windows-2025'
 
 function commands(job: Job): string[] {
   return job.steps.flatMap(step => step.run === undefined ? [] : [step.run])
+}
+
+function assertReleaseIsolated(candidate: Workflow): void {
+  expect(Object.keys(candidate.on)).toEqual(['workflow_dispatch'])
+  expect(candidate.on).not.toHaveProperty('pull_request_target')
+  expect(candidate.permissions).toEqual({ contents: 'read' })
+  const source = JSON.stringify(candidate)
+  expect(source).not.toMatch(/secrets\.|release:publish|npm publish|self-hosted/u)
+  for (const job of Object.values(candidate.jobs)) {
+    expect(job.if).toContain("github.repository == 'Ryltsevmg/Ocean'")
+    expect(['ubuntu-24.04', packagingRunner, releaseRunner]).toContain(job['runs-on'])
+    expect(Number.isInteger(job['timeout-minutes'])).toBe(true)
+    expect(job['timeout-minutes']).toBeGreaterThan(0)
+    expect(job['timeout-minutes']).toBeLessThanOrEqual(240)
+    for (const step of job.steps) if (step.uses) expect(step.uses).toMatch(/@[a-f0-9]{40}$/u)
+    if (job.permissions !== undefined) expect(job.permissions).toEqual({ contents: 'write' })
+  }
+  const packageJob = candidate.jobs.package!
+  expect(packageJob.steps.find(step => step.uses?.startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false)
+  expect(commands(packageJob)).toContain('npm install --global pnpm@11.28.5')
+  expect(commands(packageJob)).toContain('pnpm install --frozen-lockfile --ignore-scripts')
+  expect(commands(packageJob).some(run => run.includes('package:linux:${OCEAN_ARCH}:release'))).toBe(true)
+  expect(candidate.jobs.publish!.permissions).toEqual({ contents: 'write' })
+  expect(commands(candidate.jobs.publish!).some(run => run.includes('gh release upload'))).toBe(true)
 }
 
 function assertIsolated(candidate: Workflow): void {
@@ -70,11 +96,12 @@ afterEach(() => { vi.unstubAllEnvs() })
 
 describe('Ocean workflow isolation', () => {
   it('contains only verification and manual unsigned packaging definitions', () => {
-    expect(names).toEqual(['ocean-package-linux.yml', 'ocean-package-store-windows.yml', 'ocean-package-windows.yml', 'ocean-verify.yml'])
+    expect(names).toEqual(['ocean-package-linux.yml', 'ocean-package-store-windows.yml', 'ocean-package-windows.yml', 'ocean-release-linux.yml', 'ocean-verify.yml'])
     assertIsolated(workflow)
     assertIsolated(packaging)
     assertIsolated(windowsPackaging)
     assertIsolated(storePackaging)
+    assertReleaseIsolated(releaseWorkflow)
   })
 
   it('retains Store candidates only after manifest verification and never submits them', () => {

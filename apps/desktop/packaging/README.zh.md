@@ -98,7 +98,7 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。本指南覆盖 macOS 和 Windows 安装包及发布流程。本地 Linux 未签名目录／归档构建与原生 Host 运行时见 [Desktop README](../README.zh.md)。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。本指南覆盖 macOS 和 Windows 安装包及发布流程。Linux 使用本地未签名目录／归档命令，或用 `package:linux:<arch>:release` 构建 AppImage 更新源；原生 Host 运行时见 [Desktop README](../README.zh.md)。[Ocean Linux 发布工作流](../../../.github/workflows/ocean-release-linux.yml) 构建两种架构并可发布更新源版本。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 

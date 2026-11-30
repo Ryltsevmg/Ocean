@@ -35,6 +35,9 @@ const UPDATE_ENVIRONMENTS = {
 
 const UPDATE_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-arm64', 'linux-x64'])
 
+/** Fixed GitHub release feed used by Linux AppImage updates. */
+export const LINUX_UPDATE_URL = 'https://github.com/Ryltsevmg/Ocean/releases/download/desktop-linux/'
+
 /**
  * Name the fixed installer object shared by uploading and cache refresh.
  * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-arm64' | 'linux-x64'} target Supported Desktop target.
@@ -105,14 +108,18 @@ export function desktopBuildRecordFilename(target) {
  * @param {'nightly' | 'stable'} channel - Selected channel; omitted means nightly.
  * @returns {string} Channel metadata filename emitted for the target.
  */
-export function desktopUpdateMetadataFilename(version, platform, channel = 'nightly') {
+export function desktopUpdateMetadataFilename(version, platform, channel = 'nightly', arch = 'x64') {
   if (valid(version) === null) {
     throw new Error(`desktop auto-update: invalid Desktop version ${JSON.stringify(version)}`)
   }
-  if (platform !== 'darwin' && platform !== 'win32') {
+  if (platform !== 'darwin' && platform !== 'win32' && platform !== 'linux') {
     throw new Error(`desktop auto-update: unsupported metadata platform ${platform}`)
   }
   resolveDesktopUpdateChannel({ OCEAN_DESKTOP_UPDATE_CHANNEL: channel })
+  if (platform === 'linux') {
+    if (arch !== 'x64' && arch !== 'arm64') throw new Error(`desktop auto-update: unsupported Linux architecture ${arch}`)
+    return `${channel}-linux${arch === 'arm64' ? '-arm64' : ''}.yml`
+  }
   return `${channel}${platform === 'darwin' ? '-mac' : ''}.yml`
 }
 
@@ -158,6 +165,35 @@ function httpsOrigin(value, name) {
   return parsed.origin
 }
 
+/** Normalize the Linux release feed URL: HTTPS, no credentials, query, or fragment. */
+function linuxUpdateUrl(value) {
+  let parsed
+  try { parsed = new URL(value) } catch { throw new Error('desktop auto-update: OCEAN_DESKTOP_LINUX_UPDATE_URL must be an absolute HTTPS URL') }
+  if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '') {
+    throw new Error('desktop auto-update: OCEAN_DESKTOP_LINUX_UPDATE_URL must be an HTTPS URL without credentials, query, or fragment')
+  }
+  if (parsed.hostname === 'deepseek.com' || parsed.hostname.endsWith('.deepseek.com')) {
+    throw new Error('desktop auto-update: Ocean must use its own update origin, not DeepSeek infrastructure')
+  }
+  parsed.pathname = `${parsed.pathname.replace(/\/+$/u, '')}/`
+  return parsed
+}
+
+/**
+ * Resolve the GitHub release feed for a Linux AppImage update.
+ * The feed URL may carry a path because release assets live below a release directory.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @param {string} arch - Target Node.js architecture.
+ * @returns {{ environment: 'test' | 'production', channel: 'nightly' | 'stable', target: 'linux-arm64' | 'linux-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string }} Resolved updater configuration.
+ */
+export function resolveLinuxUpdateConfig(env, arch) {
+  const channel = resolveDesktopUpdateChannel(env)
+  const environment = resolveDesktopAutoUpdateEnvironment(env)
+  const target = resolveDesktopAutoUpdateTarget('linux', arch)
+  const url = linuxUpdateUrl(env.OCEAN_DESKTOP_LINUX_UPDATE_URL?.trim() || LINUX_UPDATE_URL)
+  return { environment, channel, target, origin: url.origin, publicUrl: url.href, keyPrefix: '', binaryKeyPrefix: '' }
+}
+
 /**
  * Resolve the public updater URL and object prefixes for one release target.
  * @param {NodeJS.ProcessEnv} env - Packaging or upload environment.
@@ -167,7 +203,7 @@ function httpsOrigin(value, name) {
  * @throws {Error} When the test deployment lacks a valid HTTPS origin or a 32-character lowercase hexadecimal release ID.
  */
 export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
-  if (platform === 'linux') throw new Error('desktop auto-update: Linux archives are local-only')
+  if (platform === 'linux') return resolveLinuxUpdateConfig(env, arch)
   const channel = resolveDesktopUpdateChannel(env)
   const environment = resolveDesktopAutoUpdateEnvironment(env)
   const target = resolveDesktopAutoUpdateTarget(platform, arch)

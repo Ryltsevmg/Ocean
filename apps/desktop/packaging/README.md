@@ -98,7 +98,7 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. This guide covers macOS and Windows installer and release pipelines. For local Linux unsigned directory/archive builds and the native Host runtime, see the [Desktop README](../README.md).
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. This guide covers macOS and Windows installer and release pipelines. For Linux, use the local unsigned directory/archive commands or `package:linux:<arch>:release` to build the AppImage feed; the native Host runtime is described in the [Desktop README](../README.md). The [Ocean Linux release workflow](../../../.github/workflows/ocean-release-linux.yml) builds both architectures and can publish the feed release.
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 

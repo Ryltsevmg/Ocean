@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 Publish completed Desktop installers and update feeds to the selected download service. This reference covers deployment identity, upload credentials, fixed downloads and audit records. Build configuration and signing operations have separate owners.
 
-**Inactive for Ocean:** the download origins, COS buckets, credentials, and CDN services named in this reference are donor-operated infrastructure. Ocean does not control them and publishes no release through them. Ocean's active packaging path is the manual unsigned Linux workflow described in [Ocean qualification](../../../.github/AGENTS.md#ocean-qualification); macOS and Windows publication remain donor-era procedure. This reference stays as a historical record of that procedure.
+**Inactive for Ocean:** the download origins, COS buckets, credentials, and CDN services named in this reference are donor-operated infrastructure. Ocean does not control them and publishes no release through them. Ocean's active packaging path is the manual unsigned Linux workflow and the [Ocean Linux release](../../../.github/workflows/ocean-release-linux.yml) feed release described in [Ocean qualification](../../../.github/AGENTS.md#ocean-qualification); macOS and Windows publication remain donor-era procedure. This reference stays as a historical record of that procedure.
 
 ## Table of Contents
 
