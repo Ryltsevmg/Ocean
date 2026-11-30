@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-In 1.1.3, `remoteAccess/follow` did not report a terminal error when a policy repeatedly invalidated its own access snapshot during evaluation. After the upgrade, if 16 consecutive synchronous snapshot reads are invalidated before they complete, the stream terminates with `remote-access/snapshot-unstable`. The client clears non-owner access and keeps it unavailable until reload; it does not keep stale grants active.
+In 1.1.4, `remoteAccess/follow` did not report a terminal error when a policy repeatedly invalidated its own access snapshot during evaluation. After the upgrade, if 16 consecutive synchronous snapshot reads are invalidated before they complete, the stream terminates with `remote-access/snapshot-unstable`. The client clears non-owner access and keeps it unavailable until reload; it does not keep stale grants active.
 
 ## Migration
 

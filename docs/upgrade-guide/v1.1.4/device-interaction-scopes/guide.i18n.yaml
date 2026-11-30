@@ -1,16 +1,16 @@
 # Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.3/device-interaction-scopes/guide.md
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.4/device-interaction-scopes/guide.md
 /:
   en: 233d0110c0d52846
   zh: 366fdbc0ba84e524
 /device-interaction-requests-require-session-scopes:
-  en: 81dc43be219d853b
-  zh: 99ab24e703918e60
+  en: 4291dd9648ca374d
+  zh: 605c4675e371b6be
 /device-interaction-requests-require-session-scopes/change:
-  en: fa9176e786b67cf5
-  zh: 6bc473deecf0f1ea
+  en: 40b25aac6692d26e
+  zh: 2a77dd5ac4265b4d
 /device-interaction-requests-require-session-scopes/migration:
   en: 6f3eaddf6b4bdfa0
   zh: d19b05558f869403

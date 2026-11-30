@@ -9,7 +9,7 @@ description: "设备交互请求和事件投递现在需要 Session 权限范围
 
 ## 变更
 
-在 1.1.3 中，已登录设备可以列出和回答待处理的审批与问题请求，并接收转发事件，无需这些 Session 权限范围检查。升级后，`deviceApproval/list`、`deviceQuestion/list` 和 `$events` 上这些交互的投递需要 `sessions:read`。`deviceApproval/answer`、`deviceQuestion/answer` 和通过 `$events/result` 处理答复需要 `sessions:write`。只写设备可以通过 `answer` 回答已知的待处理 ID，但不能在 `$events` 上接收这些交互。通过 `$events/result` 处理答复还需要活动流上的匹配投递和同一有效设备登录。在权限范围出现之前创建的设备在其权限范围缺失时保留全部权限。
+在 1.1.4 中，已登录设备可以列出和回答待处理的审批与问题请求，并接收转发事件，无需这些 Session 权限范围检查。升级后，`deviceApproval/list`、`deviceQuestion/list` 和 `$events` 上这些交互的投递需要 `sessions:read`。`deviceApproval/answer`、`deviceQuestion/answer` 和通过 `$events/result` 处理答复需要 `sessions:write`。只写设备可以通过 `answer` 回答已知的待处理 ID，但不能在 `$events` 上接收这些交互。通过 `$events/result` 处理答复还需要活动流上的匹配投递和同一有效设备登录。在权限范围出现之前创建的设备在其权限范围缺失时保留全部权限。
 
 省略可选 `HostConnectionHandle.devicePeerScopes` 能力的自定义 Host 连接提供方仍可加载，但由于 Gateway 无法确定该 Peer 的权限，受设备权限范围约束的访问将按拒绝处理。仅提供 principal 的 `ctx.remoteAccess.decide()` 和 `snapshotFor()` 调用无法确定设备登录的权限范围：没有 Peer 时，Gateway 设备策略会拒绝受权限范围约束的操作，且不返回设备授权。
 

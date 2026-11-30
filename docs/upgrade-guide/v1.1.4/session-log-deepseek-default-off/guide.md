@@ -9,7 +9,7 @@ English | [中文](guide.zh.md)
 
 ## Change
 
-In 1.1.3, `session-log-deepseek` uploaded Session logs by default when its `enabled` setting was omitted. It now defaults to `false`. Profiles that explicitly set `enabled: true` or `enabled: false` retain their configured behavior. When enabled, the log includes canonical event data, including tool results and secrets, without redaction and is sent to the built-in DeepSeek adapter's configured API address, which can be a third party or HTTP.
+In 1.1.4, `session-log-deepseek` uploaded Session logs by default when its `enabled` setting was omitted. It now defaults to `false`. Profiles that explicitly set `enabled: true` or `enabled: false` retain their configured behavior. When enabled, the log includes canonical event data, including tool results and secrets, without redaction and is sent to the built-in DeepSeek adapter's configured API address, which can be a third party or HTTP.
 
 ## Migration
 

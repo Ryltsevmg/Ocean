@@ -9,7 +9,7 @@ description: "DeepSeek 会话日志上传现在需要显式启用。"
 
 ## 变更
 
-在 1.1.3 中，省略 `enabled` 设置时，`session-log-deepseek` 默认上传会话日志。现在该设置默认为 `false`。显式设置 `enabled: true` 或 `enabled: false` 的 profile 保持原有配置行为。启用后，日志包含规范事件数据（包括工具结果和秘密），不做脱敏，并发送到内置 DeepSeek 适配器配置的 API 地址；该地址可以是第三方或 HTTP。
+在 1.1.4 中，省略 `enabled` 设置时，`session-log-deepseek` 默认上传会话日志。现在该设置默认为 `false`。显式设置 `enabled: true` 或 `enabled: false` 的 profile 保持原有配置行为。启用后，日志包含规范事件数据（包括工具结果和秘密），不做脱敏，并发送到内置 DeepSeek 适配器配置的 API 地址；该地址可以是第三方或 HTTP。
 
 ## 迁移
 
