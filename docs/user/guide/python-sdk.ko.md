@@ -219,7 +219,7 @@ ocean plugin --profile sdk-minimal add file:C:/work/my-plugin-bundle
 | 컨텍스트 압축 | 자동. 모델에 추가로 요청해 이전 기록을 요약합니다. |
 | 세션 저장 | `<ocean_home>/sessions`에 압축하지 않은 JSONL로 저장 |
 
-프로필의 유일한 번들이 빈 루트에 전체 구성 트리를 삽입합니다. `ocean-base`가 포함되지 않으므로 기반 프로필에 추가되는 도구가 자동으로 나타나지 않습니다. SDK 프로토콜, 환경 변수로 설정하는 DeepSeek 어댑터 하나, 로컬 실행, 저장 기능이 포함됩니다. 텍스트 파일 도구, 설정 관리, 관리형 자격 증명, OTel 텔레메트리, Web 도구, 하위 에이전트, 로컬 지침 탐색은 포함되지 않습니다. [DeepSeek 세션 로그 연동](../../../packages/session/session-log-deepseek/README.md)은 기본적으로 아직 수락되지 않은 로그 이벤트를 DeepSeek 요청에 첨부합니다. 한 요청당 최대 `maxBytes`(8 MiB)까지 첨부합니다. 끄려면 프로필 패치에서 `session-log-deepseek.enabled: false`를 설정하세요. 프로필은 `danger-full-access`를 고정으로 사용하므로, 플랫폼에 따라 선택된 영구 셸이 런타임에서 보이는 모든 경로를 수정할 수 있습니다. 일회용 체크아웃이나 컨테이너를 사용하세요.
+프로필의 유일한 번들이 빈 루트에 전체 구성 트리를 삽입합니다. `ocean-base`가 포함되지 않으므로 기반 프로필에 추가되는 도구가 자동으로 나타나지 않습니다. SDK 프로토콜, 환경 변수로 설정하는 DeepSeek 어댑터 하나, 로컬 실행, 저장 기능이 포함됩니다. 텍스트 파일 도구, 설정 관리, 관리형 자격 증명, OTel 텔레메트리, Web 도구, 하위 에이전트, 로컬 지침 탐색은 포함되지 않습니다. [DeepSeek 세션 로그 연동](../../../packages/session/session-log-deepseek/README.md)은 기본적으로 비활성화되어 있습니다. 프로필 패치의 `session-log-deepseek` 항목 `config`에 `enabled: true`를 설정하면 아직 수락되지 않은 로그 이벤트를 해당 요청에 첨부합니다. 한 요청당 최대 `maxBytes`(8 MiB)까지 첨부합니다. 이벤트 데이터는 비밀 정보를 가리지 않고 DeepSeek 어댑터에 설정된 엔드포인트로 전송되며, 이 엔드포인트는 타사 게이트웨이이거나 HTTP를 사용할 수 있습니다. 프로필은 `danger-full-access`를 고정으로 사용하므로, 플랫폼에 따라 선택된 영구 셸이 런타임에서 보이는 모든 경로를 수정할 수 있습니다. 일회용 체크아웃이나 컨테이너를 사용하세요.
 
 이미지를 읽으려면 이미지 입력을 지원하는 모델 경로가 필요합니다. 자동 압축을 해도 전체 세션 로그가 유지됩니다. 모델과 저장에 미치는 영향은 [번들 참조 문서](../../../packages/bundle/sdk-minimal/README.md)를 참고하세요. 이 `sdk-minimal` 구성은 지원하지 않는 슬래시 입력을 일반 프롬프트로 처리합니다.
 

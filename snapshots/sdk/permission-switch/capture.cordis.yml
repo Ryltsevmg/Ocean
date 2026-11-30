@@ -1,3 +1,7 @@
+- id: session-log-deepseek
+  config:
+    enabled: true
+
 - insert:
     - id: permission-request-capture
       name: '../manual-compact/capture-requests.mjs'

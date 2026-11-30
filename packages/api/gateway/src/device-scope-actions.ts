@@ -10,7 +10,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
   'sessions:read': [
     'session/list', 'session/search', 'session/page', 'session/events', 'session/follow', 'session/state', 'session/wait',
     'session/attachment', 'session/observeEvent', 'session/observeState', 'session/observeProjections', 'session/projections',
-    'session/modelCatalog',
+    'session/modelCatalog', 'deviceApproval/list', 'deviceQuestion/list', 'pendingInteractions/observe',
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
     'event:api-session/activity', 'event:api-session/added', 'event:api-session/error',
@@ -19,7 +19,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
   ],
   'sessions:write': [
     'session/create', 'session/rename', 'session/prompt', 'session/cancel', 'session/control', 'session/selectModel',
-    'session/initializeDefaultModel', 'userQuestions/attachWait', 'userQuestions/answer',
+    'session/initializeDefaultModel', 'userQuestions/attachWait', 'userQuestions/answer', 'deviceApproval/answer', 'deviceQuestion/answer',
     'session/fork', 'session/updateQueue', 'workspace/rename', 'workspace/delete', 'workspace/insertBefore',
     'workspace/insertSessionBefore', 'workspace/archiveSession', 'workspace/unarchiveSession',
     'workspace/pinSession', 'workspace/unpinSession',

@@ -4,6 +4,13 @@
 
 以下类型由生成的 Remote 产物、Host Gateway 与消费方 API assembly 共用。本页记录 [`ocean-typert-protocol`](../../packages/typert/protocol/src/types.ts) 和 [`ocean-api-gateway`](../../packages/api/gateway/src/types.ts) 中公共约定的字面定义。
 
+`RemoteEventAgentId` 标识与作用域 Remote 事件关联的 Agent。其品牌类型用于区分其他不透明的 wire ID。
+
+```ts type-equiv
+/** Opaque Agent identity carried by one scoped Remote Event. */
+type RemoteEventAgentId = Branded<'RemoteEventAgentId'>
+```
+
 ## Lookup 与上下文声明
 
 业务对象包通过声明合并扩展两个空 map。lookup 将一种 Host 对象类型与其 wire identity 关联；上下文声明将一种作用域上下文类别与其 wire identity 关联。生成的 descriptor 引用这些 key，运行时提供方则提供活对象解析行为。
@@ -450,6 +457,26 @@ interface TypertGateway {
   /** @returns detached metadata for all unsettled forwarded events in arrival order. */
   getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
   /**
+   * Read the identities of pending forwarded interactions without payloads.
+   * @returns Detached identities and event names of pending forwarded interactions.
+   */
+  getPendingInteractions(): readonly PendingInteractionInfo[]
+  /**
+   * Observe one Agent's pending inventory in the calling Context's lifetime.
+   * Revision changes synchronously with the inventory; callbacks coalesce and request a reread.
+   * Listener failures are reported without affecting event settlement.
+   * @param agentId - Agent whose pending inventory is observed.
+   * @param listener - Called after an inventory change.
+   * @returns Current revision and an idempotent subscription disposer.
+   */
+  onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+  /**
+   * Observe all pending inventory changes in the calling Context's lifetime.
+   * @param listener - Called after coalesced changes.
+   * @returns Current revision and an idempotent disposer.
+   */
+  onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
+  /**
    * Register the application-selected forwarded-event source.
    * @param source - stream factory installed by the Remote assembly.
    * @param host - stable Host facts included in each Client generation's opening frame.
@@ -582,15 +609,23 @@ invalidate(principal?: Principal): void
 decide(request: RemoteAccessRequest<Principal>): RemoteAccessDecision
 
 /**
+ * Decide access using the caller identity carried by a live Peer.
+ * @param peer - The calling Peer.
+ * @param request - Action, resources, and optional validated arguments.
+ * @returns The decision, or a denial when the Peer is disposed.
+ */
+decideForPeer(peer: PeerScope, request: Omit<RemoteAccessRequest<Principal>, 'principal'>): RemoteAccessDecision
+
+/**
  * Filter items inside a Remote method. The invocation is read from the
  * Context that accessed this service, so call it as
  * `this.ctx.remoteAccess.allows(resource)` from the Remote method. Each
  * check reads the policy's bindings again, so a long-running stream sees
  * binding changes from the next check on.
  * @param resource - resource of one result item.
- * @returns true for the owner and outside a Remote call; otherwise whether
+ * @returns true outside a Remote call or for a live owner Peer; otherwise whether
  *   the invocation's endpoint action is allowed on `resource` without call
- *   arguments, false when the policy is absent or fails.
+ *   arguments, false when the Peer is disposed or the policy is absent or fails.
  */
 allows(resource: RemoteAccessResource): boolean
 
@@ -604,12 +639,20 @@ allows(resource: RemoteAccessResource): boolean
 snapshotFor(principal: Principal): RemoteAccessBaseline
 
 /**
+ * Read the calling Peer's access snapshot.
+ * @param peer - The Peer whose identity and lifetime determine the snapshot.
+ * @returns An empty non-owner baseline after Peer disposal.
+ */
+snapshotForPeer(peer: PeerScope): RemoteAccessBaseline
+
+/**
  * Stream the calling Peer's access snapshot: one baseline, then `upsert`
  * and `remove` frames after each `invalidate()` and each policy
  * registration or removal that changes a grant. The owner receives only
- * `{ owner: true }`. The generation ends when `signal` aborts or this
- * service unloads, so a reloaded service starts every reader from a fresh
- * baseline.
+ * `{ owner: true }`. The generation ends when `signal` or the calling Peer's
+ * signal aborts or this service unloads, so a reloaded service starts every reader from a fresh
+ * baseline. Sixteen consecutive invalidated snapshot reads fail with
+ * `remote-access/snapshot-unstable`; the Client must reload to retry.
  * @param signal - generation cancellation.
  * @returns the access frames of one generation.
  */
@@ -700,6 +743,26 @@ hasLiveClient(): boolean
  * @returns detached event names and Agent identities.
  */
 getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
+
+/**
+ * Read the identities of pending forwarded interactions without payloads.
+ * @returns Detached identities and event names of pending forwarded interactions.
+ */
+getPendingInteractions(): readonly PendingInteractionInfo[]
+
+/**
+ * Observe one Agent's pending inventory in the calling Context's lifetime.
+ * @param agentId - Agent whose inventory is observed.
+ * @param listener - Called after an inventory change.
+ * @returns Current revision and an idempotent disposer.
+ */
+onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+
+/** Observe all pending inventory changes.
+ * @param listener - Called after coalesced changes.
+ * @returns Current revision and an idempotent disposer.
+ */
+onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
 
 /**
  * Register the sole application-selected forwarded-event source.

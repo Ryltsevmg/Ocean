@@ -48,6 +48,8 @@ kind: "package-reference"
 | `toolName` | `subagent` | 面向模型的工具名称；每个已加载实例必须不同 |
 | `modelSelection` | `false` | 公开可选子级路由字段；要求提供方支持 `agentOptions` |
 | `modelDiscovery` | `false` | 注册 `list_subagent_models`；每个工具作用域仅在一个实例上启用 |
+| `presetDiscovery` | `false` | 注册 `list_agent_presets`；要求 `allowedAgentPresets` 和 `presetDiscoveryMaxBytes`；每个工具作用域仅在一个实例上启用 |
+| `presetDiscoveryMaxBytes` | — | 正安全整数，限定 `list_agent_presets` 成功列表内容的 UTF-8 字节数；更大的列表以 `SUBAGENT_TOOL_RESULT_TOO_LARGE` 失败；失败结果、schema 和 pipeline 包装不在该上限之内；与 `presetDiscovery` 同时必填 |
 | `agentOptions` | — | 配置的子级 `provider`、`model`、适配器所有的 `reasoningEffort` 与正整数 `maxTokens` 默认值；要求提供方支持 `agentOptions`，并会覆盖提供方持有的路由默认值 |
 | `agentPreset` | — | 独立子级 preset 的默认 id；要求进程内 spawn |
 | `allowedAgentPresets` | — | 非空 preset-id 白名单，作为模型可选的 `agent_preset` 枚举；与 `agentPreset` 同时配置时必须包含后者 |
@@ -72,6 +74,10 @@ kind: "package-reference"
 
 在 [preset 插件列表](../../preset/agent-preset-registry/README.zh.md)中配置 persona 与工具。包含 `persona` 或 `toolFilter` 的工具配置在加载时会报迁移错误。本地子级采用共享的 [preset 恢复规则](../subagent/README.zh.md#restoring-child-composition)。
 
+在每个工具作用域的一个实例上设置 `presetDiscovery: true` 和 `presetDiscoveryMaxBytes`，以注册 `list_agent_presets`。该工具点名所属实例的 `toolName`，并按顺序列出其 `allowedAgentPresets`，每行一个：`id (default) — name: description`。`(default)` 标记配置的 `agentPreset`；没有默认值时，省略即继承调用方，任何行都不带标记。`id — not declared` 标记白名单中注册表未声明的 id；`hidden` preset 照常列出，因为 `hidden` 只把 preset 从选择器中移除。各行是未经激活审计读取的声明，因此列出的 preset 仍可能启动失败；工具描述会告知模型这一点。发现工具的所有者缺少 `allowedAgentPresets` 或 `presetDiscoveryMaxBytes`、两个选项只设其一、或没有 `presetDiscovery` 却设置了字节上限，都会在加载时以 `SUBAGENT_TOOL_INVALID_CONFIG` 失败。
+
+当调用方可见的同名工具不是所属实例的定义时，调用以 `TOOL_CONTEXT_UNAVAILABLE` 拒绝并点名该工具：scoped 实例遮蔽了它、工具限制隐藏了它、其提供方缺席，或它在读取声明期间被替换。`agentPresets` 服务已卸载时调用同样拒绝。注册表读取因「未声明」以外的原因失败时（包括同步的序列化抛错，或字段携带敏感内容／敌意 getter 的错误），调用以 `SUBAGENT_TOOL_PRESET_READ_FAILED` 失败；工具 pipeline 只把该代码和消息写入工具结果，本插件的告警行只点名代码和 preset id，注册表自身的文本只留在错误的 cause 上。取消在每次读取前、每次 await 读取后以及返回结果前检查；注册表读取本身不接受 signal。成功列表的总 UTF-8 大小（含换行）不得超过 `presetDiscoveryMaxBytes`；更大的列表以 `SUBAGENT_TOOL_RESULT_TOO_LARGE` 失败而不是被截断，因为被切断的描述可能颠倒含义。该上限只覆盖成功的列表内容：失败结果、工具 schema 和 pipeline 包装都在其外，且每次拒绝都通过一份最多 64 个码点的诊断用副本点名工具或 preset id，而 schema 描述完整携带配置的 `toolName`。每次读取会把该 preset 的整个插件列表序列化到与声明成正比的临时内存；上限约束的是结果，而不是这份文档。
+
 ### 选择子级 LLM
 
 设置 `modelSelection: true` 后，该实例公开可选的 `provider`、`model` 和 `reasoning_effort` 字段；未设置的实例拒绝选择字段。在每个工具作用域的一个实例上设置 `modelDiscovery: true`，以注册 `list_subagent_models`；该选项独立于 `modelSelection`，默认关闭。同一作用域的第二个发现工具所有者会注册失败。发现工具随其所属插件实例存续，在委派提供方缺席时仍然可用，并在该实例卸载时移除。Web 与 Desktop preset 为 spawn 启用发现和路由字段，为 fork 保持两者关闭。Host 的 `/model-selection-settings` 服务在 Agent 创建时读取用户偏好，与工具安装无关。创建监听器在投影注册完成前订阅并等待句柄；注册失败或所属插件卸载会使 Agent 发布失败。启用时，精确路由列表记录在每个新顶层 Session 中，由子 Session 继承，并在恢复时保留；之后的设置编辑只影响新 Session。没有已记录 Session 策略时，发现和显式选择只允许父 Agent 当前生效的 provider/model 及其支持的强度。路由字段要求后端公布 `agentOptions`；进程内 Spawn、Fork 和 OCEAN SDK 满足条件，ACP、Codex 和 Claude Code 会使挂载失败。
@@ -90,7 +96,7 @@ kind: "package-reference"
 
 ### 设计理念
 
-一个实例对应一个提供方和一个工具名。插件在提供方存在时向所属组合注册定义，并在提供方离开时释放它。每个 preset 代际拥有一份共享注册，配置了 preset 选择的工具也相同。Agent 继承其定义；切换 preset 只改变作用域的继承关系，不重新安装工具。发现工具属于配置了 `modelDiscovery` 的实例，与委派执行器读取同一份持久 Session 策略。提供方不支持的数字 `maxDepth` 或配置的 LLM 选择会使挂载失败。同一作用域中可以有多个名称不同的委派工具公开模型选择。
+一个实例对应一个提供方和一个工具名。插件在提供方存在时向所属组合注册定义，并在提供方离开时释放它。每个 preset 代际拥有一份共享注册，配置了 preset 选择的工具也相同。Agent 继承其定义；切换 preset 只改变作用域的继承关系，不重新安装工具。发现工具属于配置了 `modelDiscovery` 的实例，与委派执行器读取同一份持久 Session 策略；preset 发现工具属于配置了 `presetDiscovery` 的实例，读取 preset 声明。提供方不支持的数字 `maxDepth` 或配置的 LLM 选择会使挂载失败。同一作用域中可以有多个名称不同的委派工具公开模型选择。
 
 ### Activation 所有权
 
@@ -114,6 +120,8 @@ kind: "package-reference"
 | [`src/model-selection-settings.ts`](src/model-selection-settings.ts) | 为新 Session 读取的宿主所有 opt-in 设置 |
 | [`src/model-selection-state.ts`](src/model-selection-state.ts) | 记录并继承已读取决定的 Session 事件 |
 | [`src/list-models.ts`](src/list-models.ts) | `list_subagent_models` 运行时发现工具 |
+| [`src/list-presets.ts`](src/list-presets.ts) | `list_agent_presets` 声明发现工具 |
+| [`src/error.ts`](src/error.ts) | 本插件带代码的配置与结果大小错误 |
 
 </details>
 
@@ -162,6 +170,20 @@ kind: "package-reference"
 #### KV Cache 影响
 
 适配器注册与目录变化不会改变 schema 前缀。每个发现结果都追加在可复用前缀之后。
+
+### Preset 发现
+
+#### 模型看到什么
+
+可选的 `list_agent_presets` 定义点名其所属的 `toolName`，不接受参数。调用按白名单顺序为每个 preset 返回一行：`id (default) — name: description`；声明既无名称也无描述时为 `id — (no description)`；白名单中注册表未声明的 id 为 `id — not declared`。各行是声明，因此描述中说明列出的 preset 仍可能启动失败。调用方看到的同名工具是另一个定义，或 `agentPresets` 服务已卸载时，调用以 `TOOL_CONTEXT_UNAVAILABLE` 失败；超过 `presetDiscoveryMaxBytes` 的结果以 `SUBAGENT_TOOL_RESULT_TOO_LARGE` 失败，模型不会收到列表。
+
+#### Token 影响
+
+启用 `presetDiscovery` 的组合中存在一份固定发现 schema，在每个父级请求中出现，与白名单命名的 preset 数量无关；schema 描述完整携带配置的 `toolName`。只有模型调用工具时 preset 文本才进入 transcript，且成功列表永不超过 `presetDiscoveryMaxBytes`；失败结果不在该上限之内。
+
+#### KV Cache 影响
+
+schema 在 preset 声明变化时保持前缀稳定。每个发现结果都追加在可复用前缀之后。
 
 ### 系统提示词
 
@@ -241,7 +263,7 @@ Delegation depth for `subagent`: current 1, maximum 1, remaining levels 0. Do no
 这些限制说明本工具不返回或不强制执行什么；它们是当前包约束。
 
 - **本工具不等待结果**——使用完成通知或子任务消息。程序化结果等待由 subagent 服务提供。
-- **预设选项不含描述**——`agent_preset` 只公开 id 及默认或继承提示。schema 不读取候选预设文档，因此注册不依赖它们的声明顺序。请使用能够表达各候选用途的 id。
+- **Preset 描述每个作用域只覆盖一个委派工具**——`list_agent_presets` 点名其所属的 `toolName`，并列出该工具的 `allowedAgentPresets` 作为声明，不做激活审计。同一作用域的第二个发现工具所有者会注册失败，因此另一个委派工具的 id 没有描述；请把这类工具拆到不同作用域。`agent_preset` schema 本身仍只有 id 及默认或继承提示，因此注册不依赖声明顺序。请使用能够表达各候选用途的 id。
 - **预设引用在委派时检查**——Host 挂载和预设内挂载的工具都在启动子级时解析目标。目标可以在工具注册后声明或替换，因此加载工具无法确定后续调用时目标是否可用。拼错或不可用的 id 在被选中前不会被发现；选中它的调用会返回错误。
 - **随附 fork 工具省略模型选择**：其配置保持 `modelSelection` 关闭，以保留对继承前缀的复用。自定义 fork 工具可以启用它，并接受与其他委派工具相同的 Session 授权和适配器校验。
 - **深度上限按实例固定** — 更换上限需要另一个不同名称的工具。子级角色和工具由所选 Agent Preset 配置。显式 LLM 选择需要 `modelSelection`，并受 Session 授权路由限制，没有启用策略时只允许当前父级路由。

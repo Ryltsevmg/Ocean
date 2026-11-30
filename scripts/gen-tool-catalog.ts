@@ -74,6 +74,7 @@ import * as PluginManagerTools from '@ocean/ocean-plugin-manager/tools'
 import SandboxPolicy from '@ocean/ocean-sandbox-policy'
 import McpResources from '@ocean/ocean-mcp-resources'
 import * as ToolSubagent from '@ocean/ocean-tool-subagent'
+import type AgentPresetRegistry from '@ocean/ocean-agent-preset-registry'
 import * as ToolWeb from '@ocean/ocean-tool-web'
 import WorkflowEngine from '@ocean/ocean-workflow'
 import type { WorkflowRun, WorkflowStartRequest } from '@ocean/ocean-workflow'
@@ -492,10 +493,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     pkg: '@ocean/ocean-tool-subagent',
     dir: 'tool-subagent',
     source: {
+      list_agent_presets: 'packages/subagent/tool-subagent/src/list-presets.ts',
       list_subagent_models: 'packages/subagent/tool-subagent/src/list-models.ts',
       subagent: 'packages/subagent/tool-subagent/src/index.ts',
     },
-    requires: ['ctx.tools', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.sessionProjections', 'ctx.llm for model discovery and selected-route validation'],
+    requires: ['ctx.tools', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.sessionProjections', 'ctx.llm for model discovery and selected-route validation', 'ctx.agentPresets for preset discovery'],
     writes: ['tool/call', 'tool/result', 'child session events through the chosen provider'],
     shippedNames: ['subagent', 'subagent_fork'],
     async mount(ctx) {
@@ -503,9 +505,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(LlmRuntime)
       registerCatalogSubagentProvider(ctx, 'mock')
       await ctx.plugin(ToolSubagent, { provider: 'mock', modelDiscovery: true })
+      // Schema harvest never reads the roster, so the service is a stub that only satisfies the discovery opt-in.
+      // The second instance's provider is never registered: it contributes discovery alone, leaving the
+      // delegation schema on the default name above.
+      ctx.provide('agentPresets', {} as AgentPresetRegistry)
+      await ctx.plugin(ToolSubagent, {
+        provider: 'preset-discovery', toolName: 'preset_discovery',
+        presetDiscovery: true, presetDiscoveryMaxBytes: 1024, allowedAgentPresets: ['standard'],
+      })
     },
     note:
-      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
+      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. `presetDiscovery` defaults off, requires `allowedAgentPresets` and `presetDiscoveryMaxBytes`, and registers `list_agent_presets`, which names its owning tool and lists that allowlist\'s declared names and descriptions without an activation audit; a result above the byte limit is refused. Its description names the owning instance\'s `toolName`; the harvest-only name `preset_discovery` below stands for the deployment\'s delegation tool. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
   },
   {
     pkg: '@ocean/ocean-tool-subagent-control',

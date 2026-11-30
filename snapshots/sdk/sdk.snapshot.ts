@@ -153,6 +153,7 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   },
 
   'desktop-context': {
+    patches: [fileURLToPath(new URL('./desktop-context/upload.cordis.yml', import.meta.url))],
     expectedFinalResponse: 'SDK snapshot OK',
     runtimeContext: {
       includes: ['Current working directory:'],
@@ -160,6 +161,7 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
     },
   },
   'desktop-ptc-context': { expectedFinalResponse: 'SDK snapshot OK' },
+  'session-log-default-off': { expectedFinalResponse: 'SDK snapshot OK' },
   'manual-compact': {
     expectedFinalResponse: 'SDK_COMPACT_OK',
     patches: [fileURLToPath(new URL('./manual-compact/capture.cordis.yml', import.meta.url))],
@@ -1227,6 +1229,11 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
           expect((request.tools as JsonObject[]).map(tool => tool.name)).toContain('team_task_list')
           expect(JSON.stringify(request.messages)).toContain('Agent Teams is available in this session.')
         }
+      }
+      if (scenario.name === 'session-log-default-off') {
+        const parent = ordered[0]
+        if (parent === undefined) throw new Error('session log default-off has no persisted Session')
+        expect(parseSessionLog(parent.content).filter(event => event.type === 'session-log-deepseek/delivery-accepted')).toEqual([])
       }
       if (scenario.name === 'command-attachments') {
         const parent = ordered[0]

@@ -2,6 +2,8 @@
 
 export default {
   productName: 'Ocean',
+  // Packaged applications cannot register protocol handlers at runtime, so the manifest must declare the schemes.
+  protocols: [{ name: 'Ocean', schemes: ['ocean', 'dsh'] }],
   directories: { output: '.desktop-build/store-artifacts' },
   artifactName: 'ocean-${version}-store-${arch}.${ext}',
   publish: null,

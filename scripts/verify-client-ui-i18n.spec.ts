@@ -63,6 +63,35 @@ describe('Client UI i18n source check', () => {
     )).toEqual([])
   })
 
+  it('exempts only the desktop protocol device label declaration', () => {
+    const declaration = "const DEVICE_LABEL_FALLBACK = 'Ocean Desktop'"
+    for (const file of ['apps/desktop/src/main.ts', 'apps\\desktop\\src\\main.ts']) {
+      expect(findUiI18nViolations(file, declaration)).toEqual([])
+    }
+    for (const file of ['apps/desktop/src/other.ts', 'apps/desktop/src/main.tsx', 'other/apps/desktop/src/main.ts']) {
+      expect(findUiI18nViolations(file, declaration).map(row => row.text)).toEqual(['Ocean Desktop'])
+    }
+    for (const [source, expected] of [
+      ["function f() { const DEVICE_LABEL_FALLBACK = 'Ocean Desktop' }", ['Ocean Desktop']],
+      ["const DEVICE_LABEL_FALLBACK = ready ? 'Ocean Desktop' : 'Other device'", ['Ocean Desktop', 'Other device']],
+      ["const DEVICE_LABEL_FALLBACK = 'Other device'", ['Other device']],
+      ["let DEVICE_LABEL_FALLBACK = 'Ocean Desktop'", ['Ocean Desktop']],
+      ["const DEVICE_LABEL_FALLBACK = 'Ocean Desktop', other = 1", ['Ocean Desktop']],
+      ['const DEVICE_LABEL_FALLBACK = `Ocean Desktop`', ['Ocean Desktop']],
+      ['const DEVICE_LABEL_FALLBACK = "Ocean Desktop"', ['Ocean Desktop']],
+    ] as const) {
+      expect(findUiI18nViolations('apps/desktop/src/main.ts', source).map(row => row.text)).toEqual(expected)
+    }
+    expect(findUiI18nViolations('apps/desktop/src/main.ts', `
+      const OTHER_LABEL_FALLBACK = 'Other device'
+      const settings = { DEVICE_LABEL_FALLBACK: 'Object label', label: 'Visible label' }
+      const { label = 'Default label' } = settings
+    `).map(row => row.text)).toEqual(['Other device', 'Object label', 'Visible label', 'Default label'])
+    expect(findUiI18nViolations('apps/desktop/src/main.tsx', `
+      const view = <div label="JSX label">JSX text</div>
+    `).map(row => row.text)).toEqual(['JSX label', 'JSX text'])
+  })
+
   it('rejects Electron dialog, title, prompt, and DOM copy outside locale owners', () => {
     const source = `
       dialog.showMessageBox({ title: 'Update available', message: 'Install it now?' })

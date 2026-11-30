@@ -42,9 +42,9 @@ kind: "package-reference"
 | `id` | 必填 | 稳定的 preset 标识符 |
 | `plugins` | 必填 | 子插件行列表 |
 | `name` | 未设置 | 展示名称 |
-| `description` | 未设置 | 展示说明 |
+| `description` | 未设置 | preset 的用途；在列表旁显示，并在委派工具启用 preset 发现时通过 `list_agent_presets` 提供给模型（[tool-subagent](../../subagent/tool-subagent/README.zh.md#selecting-a-child-preset)） |
 | `order` | 未设置 | 列表排序 |
-| `hidden` | 未设置 | 内部 preset：为引用它的会话保留声明，但不出现在任何选择列表中 |
+| `hidden` | 未设置 | 内部 preset：从新会话选择器和设置页列表中移除；引用它的会话、preset 引用或 `list_agent_presets` 行仍可选中或列出它 |
 
 `hidden: true` 用于运维方为自己会话提供的 preset，例如执行器的 worker 组合。它不改变任何组合，也不改变已保存的会话：preset 仍留在列表中，因此已在使用该 preset 的会话仍能显示其名称，而新会话选择器与设置页列表不再提供它。省略该字段表示可以选中。
 

@@ -2398,7 +2398,7 @@ export interface JsonRpcConfig {
 ```ts config-catalog
 /** Session-log request contribution configuration. */
 export interface Config {
-  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `true`. */
+  /** Contribute `dsh_session_log` to requests from the built-in DeepSeek API adapter. Defaults to `false`. */
   enabled: Volatile<boolean>
   /**
    * Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries.
@@ -3687,7 +3687,7 @@ export interface Config {
 
 - `inject`: `tools` · `subagents` · `systemPrompt` · `sessionProjections`
 - `refs`: [`AgentOptions`](subsystems/core.md)
-- `source`: [`packages/subagent/tool-subagent/src/index.ts:45`](../packages/subagent/tool-subagent/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent/src/index.ts:89`](../packages/subagent/tool-subagent/src/index.ts)
 
 ```ts config-catalog
 /** Config: which registered provider this tool delegates to, plus child defaults. */
@@ -3711,6 +3711,21 @@ export interface Config extends PresetSelectionConfig {
    * enable model selection. Discovery is removed when this instance unloads.
    */
   modelDiscovery?: boolean
+  /**
+   * Register the shared `list_agent_presets` tool for this scope. It names
+   * this tool and lists `allowedAgentPresets` with each preset's declared name
+   * and description, so that allowlist and `presetDiscoveryMaxBytes` are
+   * required. Enable on only one instance per scope; defaults to false and is
+   * removed when this instance unloads.
+   */
+  presetDiscovery?: boolean
+  /**
+   * Maximum UTF-8 bytes of one successful `list_agent_presets` result, line
+   * breaks included; a larger list is refused with `SUBAGENT_TOOL_RESULT_TOO_LARGE`,
+   * never truncated. Failures, the tool schema, and pipeline wrappers are outside
+   * this bound. A positive safe integer required together with `presetDiscovery`.
+   */
+  presetDiscoveryMaxBytes?: number
   /**
    * Agent options applied to every child; omitted fields use child-loop defaults.
    */

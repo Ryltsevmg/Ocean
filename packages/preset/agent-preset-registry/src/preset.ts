@@ -6,7 +6,7 @@ export interface AgentPreset {
   readonly name?: string
   readonly description?: string
   readonly order?: number
-  /** Internal preset: declared and composable, but not offered for selection. */
+  /** Internal preset: declared and composable, omitted only from the new-session picker and the Settings roster. */
   readonly hidden?: boolean
   readonly broken?: string
 }

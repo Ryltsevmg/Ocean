@@ -99,6 +99,8 @@ The confirmation is skipped when the installer restart already confirmed task in
 
 The tray renderer enlarges the whale by 20% around the tile center while preserving the background and aspect ratio; application and installer icons retain their original proportions.
 
+While no Ocean window has focus, the main process shows one native notification for each approval or question that a connected Host reports, for the local Host and for every remote connection, using neutral copy that names neither the Session nor the request and offering no answer action. The initial snapshot is silent, including after a reconnect; an identity notifies at most once and stops counting toward deduplication ten minutes after it appears. Clicking a notification shows and focuses the window without opening the Session. The stream requires Session read access, checks that access before yielding each item, and closes before the local Host stops or a remote connection is disposed or replaced. It reports pending requests only: no completion, stop, or disconnect event becomes a notification.
+
 <a id="key-technical-decisions"></a>
 
 ## Key technical decisions
@@ -396,6 +398,8 @@ An unpackaged Electron process uses `.desktop-build/development/project` under i
 <a id="known-limitations"></a>
 
 ## Known limitations
+
+- Pending-request notifications are best-effort. Access is checked before a frame is yielded, not again once it waits in the socket queue, so a revocation can arrive after a queued frame. A policy-only revocation does not wake the stream, and a notification already shown cannot be withdrawn when its request settles elsewhere.
 
 - Account sign-in is not connected; the Sign in button is disabled. Windows material rendering still requires platform QA.
 

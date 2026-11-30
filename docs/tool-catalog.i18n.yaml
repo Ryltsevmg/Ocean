@@ -9,8 +9,8 @@
   en: 54defb17781cb25b
   zh: 750693b8cdec5fa0
 /tool-schema-catalog/tool-package-map:
-  en: 23f3bbdeadb84d73
-  zh: 632df1e4308d1e74
+  en: ac6bc633a655e37c
+  zh: 90b78263436e2ce4
 /tool-schema-catalog/ocean-ocean-plugin-manager:
   en: a512df99f80ea0d3
   zh: a512df99f80ea0d3
@@ -239,12 +239,15 @@
 /tool-schema-catalog/ocean-ocean-tool-subagent:
   en: 11931b0599afb373
   zh: 11931b0599afb373
+/tool-schema-catalog/ocean-ocean-tool-subagent/list-agent-presets:
+  en: 555afbcc49066cd0
+  zh: 9b9fd78e2859912d
 /tool-schema-catalog/ocean-ocean-tool-subagent/list-subagent-models:
   en: 0e21650bbe8c71c7
   zh: fe4033efb38d51a3
 /tool-schema-catalog/ocean-ocean-tool-subagent/subagent:
-  en: 962a94e60c4504f1
-  zh: bf7cfe014ede456f
+  en: 09a34639dfcf0646
+  zh: 713d9bfa2efb201d
 /tool-schema-catalog/ocean-ocean-tool-subagent-control:
   en: a6e4253576b3f930
   zh: a6e4253576b3f930

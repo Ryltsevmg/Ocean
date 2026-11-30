@@ -1848,7 +1848,7 @@ export const oceanKoreanCatalogs: Readonly<Record<string, Record<string, string>
     'dialog.title': '피드백 제출',
     'dialog.categories': '피드백 유형',
     'dialog.detail': '피드백 내용',
-    'dialog.hint': '개선에 도움이 될 내용을 추가해 주세요. 제출 시 현재 대화 로그가 포함됩니다.',
+    'dialog.hint': '피드백은 세션에 저장됩니다. 설정과 사용하는 서비스에 따라 피드백과 대화 로그가 전송될 수 있습니다.',
     'category.task-result': '작업 결과',
     'category.instruction-following': '지시 이해 및 이행',
     'category.product-interaction': '제품 기능 및 상호작용',

@@ -12,8 +12,8 @@
   en: 37ffabd76ab5d850
   zh: 9c914db81fe313d2
 /desktop-packaging/table-of-contents:
-  en: a6203dc2e690c7e1
-  zh: 07b516549b8e3328
+  en: 61aebbbd8fd726d3
+  zh: 079a66b7200505c9
 /desktop-packaging/choose-a-build-path:
   en: 34882b9f2bb4a4f4
   zh: 50c73aac5a5b9fe1
@@ -30,8 +30,11 @@
   en: 14938afaedba226d
   zh: 224389b21327cbb5
 /desktop-packaging/unsigned-windows-test-installer:
-  en: 92da68bc6ac14539
-  zh: 717ef8f50f82f4d2
+  en: aaa59a69736b5e67
+  zh: 4bb8c6444d88d56a
+/desktop-packaging/microsoft-store-package:
+  en: 54b3a6b67cf64373
+  zh: 447c770b8dce0865
 /desktop-packaging/local-macos-dmg-without-release-signing:
   en: cec6ae909c5f72d0
   zh: 277f3a8b440568de

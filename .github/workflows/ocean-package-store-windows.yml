@@ -23,6 +23,13 @@ jobs:
         run: npm install --global pnpm@11.28.5
       - name: Install locked build dependencies
         run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Validate Store package version
+        working-directory: apps/desktop
+        shell: pwsh
+        run: |
+          $version = node scripts/desktop-store-version.mjs
+          if ($LASTEXITCODE -ne 0) { throw 'Store package version is not valid' }
+          "STORE_PACKAGE_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
       - name: Build unpacked Windows x64 runtime
         shell: bash
         run: |
@@ -52,12 +59,18 @@ jobs:
             $reader = [IO.StreamReader]::new($entry.Open())
             try { [xml]$manifest = $reader.ReadToEnd() } finally { $reader.Dispose() }
             $identity = $manifest.Package.Identity
-            $version = (Get-Content package.json -Raw | ConvertFrom-Json).version + '.0'
+            $version = $env:STORE_PACKAGE_VERSION
             if ($identity.Name -cne 'RMGSoftware.oceanharness' -or
                 $identity.Publisher -cne 'CN=78CF6652-2933-4046-9EE6-A0931E27E1CA' -or
                 $manifest.Package.Properties.PublisherDisplayName -cne 'RMG Software' -or
                 $identity.ProcessorArchitecture -cne 'x64' -or $identity.Version -cne $version) {
               throw 'AppX identity does not match the Store product and build'
+            }
+            $namespaces = [System.Xml.XmlNamespaceManager]::new($manifest.NameTable)
+            $namespaces.AddNamespace('uap', 'http://schemas.microsoft.com/appx/manifest/uap/windows10')
+            $schemes = @($manifest.SelectNodes('//uap:Protocol/@Name', $namespaces) | ForEach-Object Value)
+            if (($schemes -join ',') -cne 'ocean,dsh') {
+              throw "AppX manifest must declare the ocean and dsh protocol schemes; found: $($schemes -join ',')"
             }
             if (-not $archive.GetEntry('app/Ocean.exe') -or $archive.GetEntry('app/resources/app-update.yml')) {
               throw 'AppX must include Ocean.exe but not the NSIS update feed'
