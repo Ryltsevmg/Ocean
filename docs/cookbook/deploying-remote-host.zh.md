@@ -74,14 +74,19 @@ TimeoutStopSec=60s
 WantedBy=multi-user.target
 ```
 
-在 Linux Docker 主机上，使用包含所选 Ocean 版本和 Node 运行时的本地镜像。此示例在同机反向代理后运行。准备运行 Docker 的账号可写的私有状态目录和运行时目录，并授权该账号访问其他挂载的工作区。[Docker 主机网络](https://docs.docker.com/engine/network/drivers/host/) · [Docker 绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)
+在 Linux Docker 主机上，用 [apps/cli/Dockerfile](../../apps/cli/Dockerfile) 构建官方 `ocean serve` 镜像，标记为 `ocean:<version>`。必填的 `OCEAN_VERSION` 构建参数指定要安装的已发布 `@ocean/ocean` npm 包版本；镜像中的任何内容都不来自 checkout。构建过程不带凭据运行 `npm install`，因此 registry 必须以匿名方式提供该包。撰写时公共 npm registry 不提供 `@ocean/ocean`；也可用 `NPM_REGISTRY` 指定提供该包的其他 registry：不含凭据、查询串和片段的 base URL，使用 `https://`（纯 `http://` 仅限回环地址 registry）。构建参数会记录在镜像历史中，因此绝不要通过 `--build-arg` 传递密钥。
+
+镜像的入口点是 `ocean`，因此命令只需传入 `serve` 及其参数。此示例在同机反向代理后运行。准备运行 Docker 的账号可写的私有状态目录和运行时目录，并授权该账号访问其他挂载的工作区。[Docker 主机网络](https://docs.docker.com/engine/network/drivers/host/) · [Docker 绑定挂载](https://docs.docker.com/engine/storage/bind-mounts/)
 
 ```sh
+docker build --build-arg OCEAN_VERSION=1.1.3 -t ocean:1.1.3 apps/cli
+# Or from a private registry that serves the package:
+docker build --build-arg OCEAN_VERSION=1.1.3 --build-arg NPM_REGISTRY=https://npm.example.internal -t ocean:1.1.3 apps/cli
 docker run --name ocean --init --network host --stop-timeout 60 \
   --user "$(id -u):$(id -g)" --workdir /state --env OCEAN_HOME=/state \
   --mount type=bind,source=/srv/ocean/state,target=/state \
   --mount type=bind,source=/srv/ocean/run,target=/run/ocean \
-  --entrypoint ocean ocean-local:release \
+  ocean:1.1.3 \
   serve --host 127.0.0.1 --port 8443 --public-url https://ocean.example/ \
   --trusted-host ocean.example --device-admin-socket /run/ocean/admin.sock
 ```

@@ -19,6 +19,11 @@ on:
         type: string
         required: false
         default: ''
+      docker_image:
+        description: Also build the ocean serve image from the npm registry (fails E404 until @ocean/ocean is published there)
+        type: boolean
+        required: false
+        default: false
 
 permissions:
   contents: read
@@ -73,6 +78,67 @@ jobs:
             apps/desktop/.desktop-build/targets/linux-${{ inputs.architecture }}/unsigned-artifacts/*.tar.gz
             apps/desktop/.desktop-build/targets/linux-${{ inputs.architecture }}/unsigned-artifacts/SHA256SUMS
             apps/desktop/.desktop-build/targets/linux-${{ inputs.architecture }}/unsigned-artifacts/build-evidence.json
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+
+  # Opt-in: runs only when the dispatch sets docker_image. The image is the npm registry's
+  # @ocean/ocean package for the checkout's version number, not a build of the checkout, and
+  # `npm install` inside the build is unauthenticated: the NPM_REGISTRY repository variable
+  # (a registry URL without credentials, else the public npm registry) must serve that version.
+  # Until it does, the build fails with E404, which is why this job is off by default.
+  docker-image:
+    name: Ocean serve image from the npm registry (opt-in; fails E404 until @ocean/ocean is published)
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main' && inputs.docker_image
+    runs-on: ${{ inputs.architecture == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+      - name: Install pinned package manager
+        run: npm install --global pnpm@11.28.5
+      - name: Install locked dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build and smoke-test the image once (listener readiness and HTTP availability; device authentication not exercised)
+        shell: bash
+        env:
+          NPM_REGISTRY: ${{ vars.NPM_REGISTRY }}
+        run: |
+          set -euo pipefail
+          # Release mode: fails closed without Docker; validates NPM_REGISTRY before any docker
+          # call and is the only build path. The image is built under a unique tag, run by its
+          # ID, and IMAGE_ID is created exclusively with that tested ID after the smoke passes;
+          # a failed step stops the job here, before anything is saved.
+          pnpm run verify-docker-image --id-file IMAGE_ID
+      - name: Save the tested image by ID for review, not registry publication
+        shell: bash
+        env:
+          OCEAN_ARCH: ${{ inputs.architecture }}
+        run: |
+          set -euo pipefail
+          version="$(node -p "require('./package.json').version")"
+          id="$(cat IMAGE_ID)"
+          # Saved by the tested image ID, not by a tag that could have been re-pointed since.
+          docker save "$id" | gzip > "ocean-image-$version-linux-$OCEAN_ARCH.tar.gz"
+          sha256sum "ocean-image-$version-linux-$OCEAN_ARCH.tar.gz" > SHA256SUMS
+          cat > LOAD.txt <<EOF
+          The archive holds the image the smoke tested, saved by its ID. Load it, then give it the tag the remote-host cookbook uses:
+            docker load -i ocean-image-$version-linux-$OCEAN_ARCH.tar.gz
+            docker tag $id ocean:$version
+          EOF
+      - name: Retain the image as a workflow artifact, not a registry publication
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ocean-image-${{ inputs.architecture }}-${{ github.sha }}
+          path: |
+            ocean-image-*-linux-*.tar.gz
+            SHA256SUMS
+            IMAGE_ID
+            LOAD.txt
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
