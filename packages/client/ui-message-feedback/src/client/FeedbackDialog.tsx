@@ -7,7 +7,7 @@
  * @module @ocean/ocean-client-ui-message-feedback/client/FeedbackDialog
  */
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import {
   Button, IconWarningOutlineRegular, Modal, Toast,
 } from '@ocean/ocean-client-ui-primitives'
@@ -46,6 +46,7 @@ export function FeedbackDialog({
   useDialog, edit, submit, dismiss, dismissFailure, dismissToast, t,
 }: FeedbackDialogProps) {
   const state = useDialog(s => s)
+  const hintId = useId()
   // The toast centers over the composer card this entry renders inside of.
   const probeRef = useRef<HTMLSpanElement>(null)
   const [card, setCard] = useState<HTMLElement | null>(null)
@@ -117,11 +118,12 @@ export function FeedbackDialog({
         <textarea
           className={css.detail}
           aria-label={t('dialog.detail')}
-          placeholder={t('dialog.hint')}
+          aria-describedby={hintId}
           value={state.text}
           readOnly={state.submitting}
           onChange={(event) => { edit({ text: event.target.value }) }}
         />
+        <p id={hintId} className={css.hint}>{t('dialog.hint')}</p>
       </Modal>
     </>
   )

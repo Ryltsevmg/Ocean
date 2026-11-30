@@ -7,7 +7,7 @@
  * and the acknowledgement toast mounts from the toast sequence and retires
  * through dismissToast once its fade completes.
  */
-import { useSyncExternalStore } from 'react'
+import { useState, useSyncExternalStore } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@ocean/ocean-client-test-runtime'
@@ -15,7 +15,7 @@ import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
 import { FEEDBACK_CATEGORIES } from '@ocean/ocean-command-feedback'
 import { FeedbackDialog } from '../src/client/FeedbackDialog.tsx'
 import type { FeedbackDialogState } from '../src/client/dialog.ts'
-import { en, zh } from '../src/client/locales.ts'
+import { de, en, es, fr, ja, pt, ru, zh } from '../src/client/locales.ts'
 
 afterEach(cleanup)
 
@@ -41,9 +41,15 @@ function mount(overrides: Partial<FeedbackDialogState> = {}) {
 }
 
 describe('FeedbackDialog', () => {
-  it('owns the conversation-log disclosure and stability category in both supported locales', () => {
-    expect(zh['dialog.hint']).toBe('填写详情以帮助我们改进体验，提交内容会包括当前对话的日志')
-    expect(en['dialog.hint']).toBe('Add details to help us improve. Your submission will include the current conversation log.')
+  it('owns the conditional feedback disclosure in its local dictionaries', () => {
+    expect(zh['dialog.hint']).toBe('反馈会保存在会话中。根据设置和使用的服务，反馈和会话日志可能会被发送。')
+    expect(en['dialog.hint']).toBe('Feedback is saved in the session. Depending on settings and the service used, feedback and the conversation log may be sent.')
+    expect(ja['dialog.hint']).toBe('フィードバックはセッションに保存されます。設定と使用するサービスによっては、フィードバックと会話ログが送信される場合があります。')
+    expect(es['dialog.hint']).toBe('Los comentarios se guardan en la sesión. Según la configuración y el servicio utilizado, los comentarios y el registro de la conversación pueden enviarse.')
+    expect(fr['dialog.hint']).toBe('Les commentaires sont enregistrés dans la session. Selon les paramètres et le service utilisé, les commentaires et le journal de conversation peuvent être envoyés.')
+    expect(de['dialog.hint']).toBe('Feedback wird in der Sitzung gespeichert. Abhängig von den Einstellungen und dem verwendeten Dienst können Feedback und Gesprächsprotokoll gesendet werden.')
+    expect(ru['dialog.hint']).toBe('Отзыв сохраняется в сессии. В зависимости от настроек и используемого сервиса отзыв и журнал разговора могут передаваться.')
+    expect(pt['dialog.hint']).toBe('O feedback é salvo na sessão. Dependendo das configurações e do serviço utilizado, o feedback e o registro da conversa podem ser enviados.')
     expect(zh['category.service-stability']).toBe('稳定性和速度')
     expect(en['category.service-stability']).toBe('Stability and speed')
   })
@@ -64,8 +70,43 @@ describe('FeedbackDialog', () => {
     expect([...chips].map(chip => chip.textContent)).toEqual(
       FEEDBACK_CATEGORIES.map(category => zh[`category.${category}`]),
     )
-    expect(ui.getByLabelText(zh['dialog.detail']).getAttribute('placeholder')).toBe(zh['dialog.hint'])
+    const details = ui.getByRole('textbox', { name: zh['dialog.detail'], description: zh['dialog.hint'] })
+    expect(details.hasAttribute('placeholder')).toBe(false)
+    expect(ui.getAllByText(zh['dialog.hint'])).toHaveLength(1)
     expect(ui.getByRole('button', { name: commonZh.submit }).hasAttribute('disabled')).toBe(false)
+  })
+
+  it('keeps the disclosure visible and associated as the draft changes', () => {
+    function EditableDialog() {
+      const [state, setState] = useState<FeedbackDialogState>({
+        target: { kind: 'session' }, category: null, text: '', submitting: false, failure: null, toast: 0,
+      })
+      const useDialog = <T,>(select: (value: FeedbackDialogState) => T): T => select(state)
+      return <FeedbackDialog useDialog={useDialog} edit={(draft) => { setState(value => ({ ...value, ...draft })) }}
+        submit={async () => {}} dismiss={() => {}} dismissFailure={() => {}} dismissToast={() => {}} t={t} />
+    }
+    const ui = render(<EditableDialog />)
+    const details = ui.getByRole('textbox', { name: zh['dialog.detail'], description: zh['dialog.hint'] })
+    fireEvent.change(details, { target: { value: 'typed feedback' } })
+    expect((details as HTMLTextAreaElement).value).toBe('typed feedback')
+    expect(ui.getByRole('textbox', { name: zh['dialog.detail'], description: zh['dialog.hint'] })).toBe(details)
+    expect(ui.getAllByText(zh['dialog.hint'])).toHaveLength(1)
+    expect(details.hasAttribute('placeholder')).toBe(false)
+  })
+
+  it('associates each dialog with its own disclosure', () => {
+    mount()
+    const ui = mount({ text: 'draft' })
+    const dialogs = ui.getAllByRole('dialog', { name: zh['dialog.title'] })
+    const ids = dialogs.map((dialog) => {
+      const field = dialog.querySelector('textarea')!
+      const hint = dialog.querySelector('p')!
+      expect(hint.textContent).toBe(zh['dialog.hint'])
+      expect(field.getAttribute('aria-describedby')).toBe(hint.id)
+      return hint.id
+    })
+    expect(ids).toHaveLength(2)
+    expect(ids[0]).not.toBe(ids[1])
   })
 
   it('selects a chip, and clears it when the selected chip is clicked again', () => {
@@ -84,8 +125,12 @@ describe('FeedbackDialog', () => {
   it('forwards typing, submits, and closes through the injected verbs', () => {
     const ui = mount({ text: 'draft' })
 
-    fireEvent.change(ui.getByLabelText(zh['dialog.detail']), { target: { value: 'draft more' } })
+    const details = ui.getByRole('textbox', { name: zh['dialog.detail'], description: zh['dialog.hint'] })
+    expect((details as HTMLTextAreaElement).value).toBe('draft')
+    fireEvent.change(details, { target: { value: 'draft more' } })
     expect(ui.edit).toHaveBeenCalledWith({ text: 'draft more' })
+    expect(ui.getByRole('textbox', { name: zh['dialog.detail'], description: zh['dialog.hint'] })).toBe(details)
+    expect(ui.getAllByText(zh['dialog.hint'])).toHaveLength(1)
 
     fireEvent.click(ui.getByRole('button', { name: commonZh.submit }))
     expect(ui.submit).toHaveBeenCalledTimes(1)
