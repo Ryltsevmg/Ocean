@@ -59,6 +59,7 @@ Generated English sources omit the language switcher that ordinary authored sour
 
 - [cordis-api/inherited.md](../cordis-api/inherited.md) — generated without a reviewed Chinese counterpart, so both website locales project the English source.
 - `docs/AGENTS.md` and its `CLAUDE.md` instruction symlink — agent instructions, maintained in English only like the root `AGENTS.md`.
+- [docs/adr/](../adr/README.md) — decision records: frozen once accepted and consulted for a design's rationale rather than read alongside the code; maintained in English only so recording a decision stays a single-file change.
 - `docs/i18n/terminology.md` and [style-samples.md](style-samples.md) — both are bilingual by construction.
 - [translation-prompt.md](translation-prompt.md) — the automated pipeline's prompt template; its body is machine-consumed verbatim, so a paired translation would change pipeline behavior.
 
