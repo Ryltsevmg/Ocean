@@ -1,5 +1,8 @@
+/** Fixed GitHub release feed used by Linux AppImage updates. */
+export const LINUX_UPDATE_URL: string
+
 /** Environment variable that selects the Desktop update deployment. */
-export const DESKTOP_AUTO_UPDATE_ENV: 'DSH_DESKTOP_AUTO_UPDATE_ENV'
+export const DESKTOP_AUTO_UPDATE_ENV: 'OCEAN_DESKTOP_AUTO_UPDATE_ENV'
 
 /** Supported Desktop update deployment. */
 export type DesktopAutoUpdateEnvironment = 'test' | 'production'
@@ -70,13 +73,27 @@ export function desktopBuildRecordFilename(target: DesktopAutoUpdateTarget): str
  * Return the electron-builder channel metadata filename for an application version.
  * @param version - Desktop semantic version.
  * @param platform - Target platform.
+ * @param channel - Selected distribution channel.
+ * @param arch - Target architecture; Linux arm64 carries its own metadata file.
  * @returns Channel metadata filename emitted for the target.
  */
 export function desktopUpdateMetadataFilename(
   version: string,
   platform: NodeJS.Platform,
   channel?: 'nightly' | 'stable',
+  arch?: 'x64' | 'arm64',
 ): string
+
+/**
+ * Resolve the GitHub release feed for a Linux AppImage update.
+ * @param env - Packaging environment.
+ * @param arch - Target Node.js architecture.
+ * @returns Resolved updater configuration.
+ */
+export function resolveLinuxUpdateConfig(
+  env: NodeJS.ProcessEnv,
+  arch: string,
+): DesktopAutoUpdateConfig
 
 /**
  * Resolve the public updater URL and object prefixes for one release target.

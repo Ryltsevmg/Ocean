@@ -80,6 +80,12 @@
       "path": "../job-controller/tsconfig.client.json"
     },
     {
+      "path": "../device-controller"
+    },
+    {
+      "path": "../port-forward-controller"
+    },
+    {
       "path": "../session-controller/tsconfig.client.json"
     },
     {

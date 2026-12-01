@@ -57,6 +57,8 @@ import * as ToolFs from '@ocean/ocean-tool-fs'
 import * as ToolFsSearch from '@ocean/ocean-tool-fs-search'
 import * as ToolStrReplaceEditor from '@ocean/ocean-tool-str-replace-editor'
 import TerminalSessionService from '@ocean/ocean-terminal'
+import * as ToolBrowserDesktop from '@ocean/ocean-tool-browser-desktop'
+import BrowserUseRegistry from '@ocean/ocean-browser-use'
 import * as ToolGoal from '@ocean/ocean-tool-goal'
 import * as ToolSchedule from '@ocean/ocean-tool-schedule'
 import ScheduleService from '@ocean/ocean-schedule'
@@ -72,6 +74,7 @@ import * as PluginManagerTools from '@ocean/ocean-plugin-manager/tools'
 import SandboxPolicy from '@ocean/ocean-sandbox-policy'
 import McpResources from '@ocean/ocean-mcp-resources'
 import * as ToolSubagent from '@ocean/ocean-tool-subagent'
+import type AgentPresetRegistry from '@ocean/ocean-agent-preset-registry'
 import * as ToolWeb from '@ocean/ocean-tool-web'
 import WorkflowEngine from '@ocean/ocean-workflow'
 import type { WorkflowRun, WorkflowStartRequest } from '@ocean/ocean-workflow'
@@ -323,7 +326,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolPwsh)
     },
     note:
-      'The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@ocean/ocean-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `DSH_*` environment comes from `@ocean/ocean-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\\...` paths and `$env:NAME` variables.',
+      'The pwsh tool is the PowerShell-dialect consumer of the bash executor seam for Windows compositions (a PowerShell executor such as `@ocean/ocean-pwsh-local` backs `ctx.shell`); it mirrors the bash tool call-for-call minus sandbox controls — `run_in_background` runs register with the generic `ctx.jobs` runtime and are collected/stopped through the `job_*` tools, and the managed `OCEAN_*` environment comes from `@ocean/ocean-shell-env`. Each call runs in a fresh process (no persistent PTY session), with native `C:\\...` paths and `$env:NAME` variables.',
   },
   {
     pkg: '@ocean/ocean-tool-cordis',
@@ -389,7 +392,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(ToolFs, { applyPatch: true })
     },
     note:
-      'The read-before-write/edit policy is added by `@ocean/ocean-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers only with `applyPatch: true`; the catalog sets it so the schema is documented. `dsh-base` and the Web `standard` preset enable it; the Web `ptc` and `cordis` presets and the PTC overlay state `applyPatch: false`.',
+      'The read-before-write/edit policy is added by `@ocean/ocean-fs-observation-policy` (an `fs/*` event-gate plugin, no schema change); the shipped compositions leave its row disabled, so mutations are unconditional unless a deployment enables it. The image tool is not registered without `ctx.attachments`; its schema is route-independent, and execution refuses unless the exact routed model declares image input. `apply_patch` registers only with `applyPatch: true`; the catalog sets it so the schema is documented. `ocean-base` and the Web `standard` preset enable it; the Web `ptc` and `cordis` presets and the PTC overlay state `applyPatch: false`.',
   },
   {
     pkg: '@ocean/ocean-tool-fs-search',
@@ -408,6 +411,19 @@ const TOOL_PACKAGES: ToolPackage[] = [
     },
     note:
       'glob and grep are unconditional discovery tools that spawn the packaged ripgrep binary (`@vscode/ripgrep`) through ctx.subprocess as ordinary foreground calls (never background jobs) — no host `rg` install and no shell layer. The catalog uses `sampleOverCapGlobResults: true`; deployments must choose that behavior explicitly. Capped results save the complete formatted list through the optional ctx.spillStore backend; returned locators are follow-up-readable/searchable when the backend exposes local paths in co-located deployments.',
+  },
+  {
+    pkg: '@ocean/ocean-tool-browser-desktop',
+    dir: 'tool-browser-desktop',
+    source: 'packages/browser-use/tool-browser-desktop/src/index.ts',
+    requires: ['ctx.tools', 'ctx.browserUse', 'ctx.systemPrompt', 'the Desktop Host-to-main IPC channel'],
+    writes: ['tool/call', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(BrowserUseRegistry)
+      await ctx.plugin(ToolBrowserDesktop)
+    },
+    note:
+      'Desktop-only: the desktop profile mounts this row; outside the Desktop Host there is no main-process channel, so every call fails with a transport or not-shared error.',
   },
   {
     pkg: '@ocean/ocean-tool-goal',
@@ -467,7 +483,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(AgentRegistry)
       await ctx.plugin(SkillRegistry)
       await ctx.plugin(SkillFileSystem, {
-        dshHome: resolve(root, '.tmp/tool-catalog/.dsh'),
+        oceanHome: resolve(root, '.tmp/tool-catalog/.ocean'),
         agentsHome: resolve(root, '.tmp/tool-catalog/.agents'),
       })
       await ctx.plugin(ToolSkill)
@@ -477,10 +493,11 @@ const TOOL_PACKAGES: ToolPackage[] = [
     pkg: '@ocean/ocean-tool-subagent',
     dir: 'tool-subagent',
     source: {
+      list_agent_presets: 'packages/subagent/tool-subagent/src/list-presets.ts',
       list_subagent_models: 'packages/subagent/tool-subagent/src/list-models.ts',
       subagent: 'packages/subagent/tool-subagent/src/index.ts',
     },
-    requires: ['ctx.tools', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.sessionProjections', 'ctx.llm for model discovery and selected-route validation'],
+    requires: ['ctx.tools', 'ctx.subagents', 'ctx.systemPrompt', 'ctx.sessionProjections', 'ctx.llm for model discovery and selected-route validation', 'ctx.agentPresets for preset discovery'],
     writes: ['tool/call', 'tool/result', 'child session events through the chosen provider'],
     shippedNames: ['subagent', 'subagent_fork'],
     async mount(ctx) {
@@ -488,9 +505,17 @@ const TOOL_PACKAGES: ToolPackage[] = [
       await ctx.plugin(LlmRuntime)
       registerCatalogSubagentProvider(ctx, 'mock')
       await ctx.plugin(ToolSubagent, { provider: 'mock', modelDiscovery: true })
+      // Schema harvest never reads the roster, so the service is a stub that only satisfies the discovery opt-in.
+      // The second instance's provider is never registered: it contributes discovery alone, leaving the
+      // delegation schema on the default name above.
+      ctx.provide('agentPresets', {} as AgentPresetRegistry)
+      await ctx.plugin(ToolSubagent, {
+        provider: 'preset-discovery', toolName: 'preset_discovery',
+        presetDiscovery: true, presetDiscoveryMaxBytes: 1024, allowedAgentPresets: ['standard'],
+      })
     },
     note:
-      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
+      'The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. `presetDiscovery` defaults off, requires `allowedAgentPresets` and `presetDiscoveryMaxBytes`, and registers `list_agent_presets`, which names its owning tool and lists that allowlist\'s declared names and descriptions without an activation audit; a result above the byte limit is refused. Its description names the owning instance\'s `toolName`; the harvest-only name `preset_discovery` below stands for the deployment\'s delegation tool. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child\'s name promptly; local children accept follow-ups, while external backends report their single execution automatically.',
   },
   {
     pkg: '@ocean/ocean-tool-subagent-control',

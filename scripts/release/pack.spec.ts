@@ -26,10 +26,11 @@ function write(path: string, content: string): void {
 }
 
 function fixture(): string {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-release-pack-'))
+  const root = mkdtempSync(join(tmpdir(), 'ocean-release-pack-'))
   roots.push(root)
   write(join(root, 'package.json'), JSON.stringify({ name: '@deepseek-ai/pack-root', private: true, version: '1.2.3' }))
-  write(join(root, 'pnpm-workspace.yaml'), 'packages:\n  - vendor/*\n  - native/*\n  - packages/*/*\n  - apps/*\n')
+  // Fixtures provide their own links; pnpm exec must not install and run unrelated prepare hooks.
+  write(join(root, 'pnpm-workspace.yaml'), 'verifyDepsBeforeRun: false\npackages:\n  - vendor/*\n  - native/*\n  - packages/*/*\n  - apps/*\n')
   return root
 }
 
@@ -48,27 +49,27 @@ function packageFixture(root: string, directory: string, name: string, additions
     "const fs = require('node:fs');",
     "const path = require('node:path');",
     "const manifest = require('./package.json');",
-    "fs.appendFileSync(path.join(process.env.DSH_PACK_FIXTURE, 'hooks.log'), `${manifest.name}:${process.argv[2]}\\n`);",
+    "fs.appendFileSync(path.join(process.env.OCEAN_PACK_FIXTURE, 'hooks.log'), `${manifest.name}:${process.argv[2]}\\n`);",
     '',
   ].join('\n'))
 }
 
-function packGate(root: string, args: string[] = []): Gate {
+function packGate(root: string, args: string[] = [], out = 'packed'): Gate {
   return {
     id: 'release-pack-fixture',
     label: 'release pack fixture',
     displayCommand: 'pnpm exec node release pack fixture',
     command: process.execPath,
-    args: [pnpmEntry, '--dir', root, 'exec', process.execPath, '--import', tsxHook, packScript, '--family', 'vendor', '--out', 'packed', ...args],
-    env: { npm_execpath: pnpmEntry, DSH_PACK_FIXTURE: root, DSH_CLIENT_COMMIT_HASH: commit },
+    args: [pnpmEntry, '--dir', root, 'exec', process.execPath, '--import', tsxHook, packScript, '--family', 'vendor', '--out', out, ...args],
+    env: { npm_execpath: pnpmEntry, OCEAN_PACK_FIXTURE: root, OCEAN_CLIENT_COMMIT_HASH: commit },
   }
 }
 
-async function runPack(root: string, args: string[] = []) {
+async function runPack(root: string, args: string[] = [], out = 'packed') {
   const controller = new AbortController()
   const timer = setTimeout(() => { controller.abort() }, 90_000)
   try {
-    const result = await runGate(packGate(root, args), controller.signal)
+    const result = await runGate(packGate(root, args, out), controller.signal)
     expect(result.error).toBeUndefined()
     expect(result.aborted).toBe(false)
     expect(result.signalCode).toBeNull()
@@ -152,7 +153,7 @@ describe('release pack CLI', () => {
       write(join(root, directory, 'hook.cjs'), [
         "const { get } = require('node:http');",
         "const { name } = require('./package.json');",
-        'const url = `${process.env.DSH_PACK_COORDINATOR}/${process.argv[2]}?name=${encodeURIComponent(name)}&pid=${process.pid}`;',
+        'const url = `${process.env.OCEAN_PACK_COORDINATOR}/${process.argv[2]}?name=${encodeURIComponent(name)}&pid=${process.pid}`;',
         'const request = get(url, { agent: false }, response => {',
         '  response.resume();',
         "  response.on('end', () => { if (response.statusCode !== 200) process.exitCode = 1; });",
@@ -212,7 +213,7 @@ describe('release pack CLI', () => {
       const address = server.address()
       if (address === null || typeof address === 'string') throw new Error('pack coordinator has no TCP address')
       const gate = packGate(root, ['--concurrency', '2'])
-      gate.env = { ...gate.env, DSH_PACK_COORDINATOR: `http://127.0.0.1:${address.port}` }
+      gate.env = { ...gate.env, OCEAN_PACK_COORDINATOR: `http://127.0.0.1:${address.port}` }
       pending = runGate(gate, controller.signal)
 
       await vi.waitFor(() => { expect(started).toHaveLength(2) }, { timeout: 30_000, interval: 25 })
@@ -270,7 +271,8 @@ describe('release pack CLI', () => {
     expect(result.status, result.stderr).toBe(0)
     expect(readFileSync(join(root, 'packed', PUBLISH_ORDER_FILE), 'utf8')).toBe('\n')
     expect(readdirSync(join(root, 'packed'))).toEqual([PUBLISH_ORDER_FILE])
-    expect(existsSync(join(root, 'hooks.log'))).toBe(false)
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
   })
 
   it('leaves no publish order after a pack hook fails', async () => {
@@ -304,6 +306,64 @@ describe('release pack CLI', () => {
     expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
   })
 
+  it('replaces a previous staging directory of tarballs and a publish order', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+    write(join(root, 'packed/deepseek-ai-stale-1.2.3.tgz'), 'stale')
+    write(join(root, 'packed', PUBLISH_ORDER_FILE), 'deepseek-ai-stale-1.2.3.tgz\n')
+
+    const result = await runPack(root)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(readdirSync(join(root, 'packed')).sort()).toEqual(['deepseek-ai-alpha-1.2.3.tgz', PUBLISH_ORDER_FILE].sort())
+    expect(readPublishOrder(join(root, 'packed'))).toEqual(['deepseek-ai-alpha-1.2.3.tgz'])
+  })
+
+  it('refuses a destination holding an entry packing did not produce, before packing anything', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+    write(join(root, 'packed/keep.txt'), 'keep')
+    write(join(root, 'packed', PUBLISH_ORDER_FILE), 'deepseek-ai-stale-1.2.3.tgz\n')
+
+    const result = await runPack(root)
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('holds entries packing did not produce (keep.txt)')
+    expect(readdirSync(join(root, 'packed')).sort()).toEqual([PUBLISH_ORDER_FILE, 'keep.txt'].sort())
+    expect(readFileSync(join(root, 'packed/keep.txt'), 'utf8')).toBe('keep')
+    expect(readFileSync(join(root, 'packed', PUBLISH_ORDER_FILE), 'utf8')).toBe('deepseek-ai-stale-1.2.3.tgz\n')
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
+  })
+
+  it('refuses the working tree itself as the destination', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+
+    const result = await runPack(root, [], '.')
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('holds entries packing did not produce')
+    expect(existsSync(join(root, 'package.json'))).toBe(true)
+    expect(existsSync(join(root, 'vendor/alpha/package.json'))).toBe(true)
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
+  })
+
+  it('refuses a destination that exists as a file', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+    write(join(root, 'packed'), 'not a directory')
+
+    const result = await runPack(root)
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('exists and is not a directory')
+    expect(readFileSync(join(root, 'packed'), 'utf8')).toBe('not a directory')
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
+  })
+
   it('validates every parallel tarball before recording the publish order', async () => {
     const root = fixture()
     packageFixture(root, 'packages/util/alpha', '@deepseek-ai/alpha')
@@ -312,9 +372,9 @@ describe('release pack CLI', () => {
     packageFixture(root, 'packages/subagent/subagent-codex', '@ocean/ocean-subagent-codex')
     write(join(root, 'apps/cli/src/bin.ts'), 'export const bin = 1\n')
     write(join(root, 'apps/web/dist/index.html'), '<main></main>')
-    writeClientBuildRecord(root, officialClientBuildEnvironment(root, { DSH_CLIENT_COMMIT_HASH: commit }))
+    writeClientBuildRecord(root, officialClientBuildEnvironment(root, { OCEAN_CLIENT_COMMIT_HASH: commit }))
 
-    const result = await runPack(root, ['--family', 'dsh', '--concurrency', '8'])
+    const result = await runPack(root, ['--family', 'ocean', '--concurrency', '8'])
 
     expect(result.status).not.toBe(0)
     expect(result.stderr).toContain('@ocean/ocean packed no documentation')
@@ -323,12 +383,12 @@ describe('release pack CLI', () => {
   })
 
   it.each(['dependencies', 'optionalDependencies', 'peerDependencies'])(
-    'rejects nonexact DSH %s in the produced tarball before recording publication', async (section) => {
+    'rejects nonexact OCEAN %s in the produced tarball before recording publication', async (section) => {
       const root = fixture()
       packageFixture(root, 'packages/util/probe', '@ocean/ocean-probe', { [section]: { '@ocean/ocean-library': '^1.2.3' } })
       write(join(root, 'apps/web/dist/index.html'), '<main></main>')
-      writeClientBuildRecord(root, officialClientBuildEnvironment(root, { DSH_CLIENT_COMMIT_HASH: commit }))
-      const result = await runPack(root, ['--family', 'dsh'])
+      writeClientBuildRecord(root, officialClientBuildEnvironment(root, { OCEAN_CLIENT_COMMIT_HASH: commit }))
+      const result = await runPack(root, ['--family', 'ocean'])
       expect(result.status).not.toBe(0)
       expect(result.stderr).toContain(`packed ${section}.@ocean/ocean-library must equal 1.2.3`)
       expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
@@ -348,7 +408,7 @@ describe('release pack CLI', () => {
       "const path = require('node:path');",
       "process.on('SIGTERM', () => {});",
       'setInterval(() => {}, 1000);',
-      "fs.writeFileSync(path.join(process.env.DSH_PACK_FIXTURE, 'hook-ready.json'), JSON.stringify({ hook: process.ppid, child: process.pid }));",
+      "fs.writeFileSync(path.join(process.env.OCEAN_PACK_FIXTURE, 'hook-ready.json'), JSON.stringify({ hook: process.ppid, child: process.pid }));",
       '',
     ].join('\n'))
     const controller = new AbortController()

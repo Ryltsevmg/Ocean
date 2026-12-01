@@ -18,7 +18,7 @@ import {
   IconWarningOutlineRegular, Input, Menu, MenuItemButton, Modal, pointerModality,
   PluginArtworkDefault, PluginArtworkLoop, PluginArtworkSearch, PluginArtworkSubagent, PluginArtworkTerminal,
   SegmentedTabs, StateDot, Switch, Tag, TerminalBlock, Toast, Tooltip, useDismissOnOutsidePointer,
-  type IconProps, type StateDotState, type TerminalBlockLabels,
+  type IconProps, type SegmentedTab, type StateDotState, type TerminalBlockLabels,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@ocean/ocean-client-ui-slots'
 import { EXTENSION_BUNDLES, HIDDEN_BUNDLES, MORE_BUNDLES } from '@ocean/ocean-official-bundles'
@@ -128,6 +128,7 @@ function pinnedToMainList(pkg: PackageView): boolean {
  */
 function optionalBundleRank(name: string): number {
   const ranked = EXTENSION_BUNDLES.indexOf(name)
+  /* v8 ignore next -- EXTENSION_BUNDLES is empty, so no bundle holds a ranked place; dead-code candidate. */
   if (ranked >= 0) return ranked
   const heldBack = MORE_BUNDLES.indexOf(name)
   return heldBack < 0 ? EXTENSION_BUNDLES.length : EXTENSION_BUNDLES.length + 1 + heldBack
@@ -923,7 +924,7 @@ const SUBJECT_KIND_KEYS = {
   path: 'installSubjectPath',
   git: 'installSubjectGit',
   tarball: 'installSubjectTarball',
-} satisfies Record<InstallSubject['kind'], PluginManagerLocaleKey | undefined>
+} satisfies Record<Exclude<InstallSubject['kind'], 'published'>, PluginManagerLocaleKey | undefined>
 
 /** A check no registry answered names every registry asked; any other refusal reads by its problem. */
 function inputProblemSentence(problem: InstallInputError, t: Translate, resolved: string | null): string {
@@ -952,14 +953,15 @@ function registryOption(registry: Registry, t: Translate, resolved: string | nul
  */
 function failureText(failure: InstallState['failure'], t: Translate, install?: Pick<InstallState, 'attempts' | 'subject' | 'registries'>): string {
   if (failure === null) return t('installFailureGeneric')
-  // A compatibility refusal is the package's own answer, whatever pnpm's exit classified the run as.
-  if (failure.code === 'incompatible-version') {
+  // These Host refusals take precedence over pnpm's exit classification.
+  if (failure.code === 'incompatible-version' || failure.code === 'published-offer-unavailable' || failure.code === 'published-archive-mismatch') {
     const incompatible = failure.incompatible === undefined ? {} : { incompatible: failure.incompatible }
     return managementText({ code: failure.code, installing: true, ...incompatible }, t)
   }
   // Blocked scripts the Host could not name leave the person to allow them in the profile's pnpm settings by hand.
   if (failure.kind === 'build-blocked' && !failure.pendingBuilds?.length) return t('installFailureBuildBlockedManual')
-  const host = install?.subject?.host
+  const subject = install?.subject
+  const host = subject?.kind === 'published' ? undefined : subject?.host
   if (failure.failedAt === 'spec-host' && host !== undefined) return t('installFailureNetworkHost', { host })
   const asked = install?.attempts?.registries ?? []
   if (failure.failedAt === 'registry' && (failure.kind === 'network' || failure.kind === 'timeout') && asked.length > 1) {
@@ -999,6 +1001,7 @@ function SubjectCard({ subject, confirmed, t }: {
   readonly confirmed: InstallState['confirmed']
   readonly t: Translate
 }): ReactNode {
+  if (subject.kind === 'published') return <SubjectBlock t={t} lines={{ ...subject, showSpec: true }} />
   const kindKey = SUBJECT_KIND_KEYS[subject.kind]
   return (
     <SubjectBlock t={t} lines={{
@@ -1057,7 +1060,8 @@ function InstallDialog({
   const registryErrorId = useId()
   const [guideOpen, setGuideOpen] = useState(false)
   const [customRegistryDraft, setCustomRegistryDraft] = useState('')
-  const { phase } = install
+  const { phase, subject } = install
+  const confirmed = subject?.kind === 'published' ? subject : install.confirmed
   // The registry options float over the dialog from their toggle, so unfolding them never adds to its height;
   // the store folds them when a run starts, so they show at the spec only.
   const registryToggleRef = useRef<HTMLButtonElement | null>(null)
@@ -1066,7 +1070,7 @@ function InstallDialog({
   const registryShown = install.registryOpen && phase === 'idle'
   const specComposition = useInstallComposition(install.open && phase === 'idle')
   const registryComposition = useInstallComposition(install.open && registryShown)
-  const registryAnchorName = `--dsh-registry-${registryId.replaceAll(':', '')}`
+  const registryAnchorName = `--ocean-registry-${registryId.replaceAll(':', '')}`
   useEffect(() => {
     if (registryShown && install.registryError) registryCustomRef.current?.focus()
   }, [registryShown, install.registryError])
@@ -1111,7 +1115,7 @@ function InstallDialog({
       />
     )
   }
-  if ((phase === 'idle' || phase === 'checking') && install.confirmed !== undefined) {
+  if ((phase === 'idle' || phase === 'checking') && confirmed !== undefined) {
     // A confirmed spec has no form to return to: the dialog names the plugin and version above the spec, with its
     // check, a refusal with a retry, or, after a cancelled run, Install.
     const checking = phase === 'checking'
@@ -1131,7 +1135,7 @@ function InstallDialog({
         )}
       >
         <div className={css.installBody} data-install-phase={phase}>
-          <SubjectBlock t={t} lines={{ spec: install.spec, ...install.confirmed, showSpec: true }} />
+          <SubjectBlock t={t} lines={{ spec: install.spec, title: confirmed.title, version: confirmed.version, showSpec: true }} />
           {checking
             ? <p className={`${css.status} ${css.statusWithDot}`} role="status"><StateDot state="ongoing" />{t('installChecking')}</p>
             : problem === null
@@ -1350,7 +1354,8 @@ function InstallDialog({
       </Modal>
     )
   }
-  const heading = t(phase === 'done' && install.subject?.bundled ? 'installBundledTitle' : SCREEN_TITLE_KEYS[phase])
+  const bundled = subject?.kind !== 'published' && subject?.bundled === true
+  const heading = t(phase === 'done' && bundled ? 'installBundledTitle' : SCREEN_TITLE_KEYS[phase])
   const pending = isInstallPending(phase)
   // A settled screen whose install never reported a run can say the details received no terminal output.
   const settledDetails = phase === 'failed' || phase === 'done' || phase === 'unknown'
@@ -1378,19 +1383,18 @@ function InstallDialog({
     })
     : null
   // Another registry is worth offering only for a failure the Host laid at the one it asked.
-  const changeable = phase === 'failed' && !approvable && install.failure?.failedAt === 'registry' && install.confirmed === undefined
-  const subject = install.subject
+  const changeable = phase === 'failed' && !approvable && install.failure?.failedAt === 'registry' && confirmed === undefined
   return (
     <Modal open={install.open} onClose={onClose} title={heading} headless className={css.installDialog as string}>
       <div className={css.wizard} data-install-phase={phase}>
         <div className={css.wizardHead}>
-          {phase === 'done' || (install.confirmed !== undefined && !pending)
+          {phase === 'done' || (confirmed !== undefined && !pending)
             ? <span />
             : (
-              <button type="button" className={css.wizardBack} aria-label={t(install.confirmed !== undefined ? 'cancel' : pending ? 'installCancelAndEdit' : 'installEditAria')}
+              <button type="button" className={css.wizardBack} aria-label={t(confirmed !== undefined ? 'cancel' : pending ? 'installCancelAndEdit' : 'installEditAria')}
                 disabled={!stoppable} onClick={onCancel}>
                 <IconChevronLeftOutlineMedium aria-hidden="true" />
-                <span>{t(install.confirmed !== undefined ? 'cancel' : pending ? 'installCancelAndEdit' : 'installEdit')}</span>
+                <span>{t(confirmed !== undefined ? 'cancel' : pending ? 'installCancelAndEdit' : 'installEdit')}</span>
               </button>
             )}
           <button
@@ -1412,7 +1416,7 @@ function InstallDialog({
                   : <IconWarningOutlineRegular size={28} />}
             </span>
             <h2 className={css.wizardTitle} role={phase === 'failed' ? 'alert' : 'status'}>{heading}</h2>
-            {phase === 'done' && subject?.bundled ? <p className={css.wizardSub}>{t('installBundledDescription')}</p> : null}
+            {phase === 'done' && bundled ? <p className={css.wizardSub}>{t('installBundledDescription')}</p> : null}
             {phase === 'failed' ? <p className={css.wizardSub}>{failureText(install.failure, t, install)}</p> : null}
             {phase === 'failed' && failure?.stage === 'enable' && failure.enabled === true
               && (failure.code !== undefined || failure.reason !== '')
@@ -1422,9 +1426,13 @@ function InstallDialog({
             {uncertaintyText === null ? null : <p className={css.wizardSub} role="alert">{uncertaintyText}</p>}
             {phase === 'unknown' ? <p className={css.wizardSub}>{t('installUnknownDescription')}</p> : null}
           </div>
-          {subject === null
-            ? null
-            : <SubjectCard subject={phase === 'done' && install.installedVersion !== null ? { ...subject, version: install.installedVersion } : subject} confirmed={install.confirmed} t={t} />}
+          {subject === null ? null : (
+            <SubjectCard
+              subject={subject.kind !== 'published' && phase === 'done' && install.installedVersion !== null
+                ? { ...subject, version: install.installedVersion } : subject}
+              confirmed={install.confirmed} t={t}
+            />
+          )}
           {approvable
             ? (
               <section className={css.approval} role="group" aria-labelledby={approvalId} data-install-approval>
@@ -1461,7 +1469,7 @@ function InstallDialog({
             ? <p className={css.result} role="status">{t('installDoneApproved', { names: install.approvedBuilds.join(', ') })}</p>
             : null}
           <div className={css.wizardFoot}>
-            {subject?.bundled ? null : (
+            {bundled ? null : (
               <button type="button" className={css.detailsToggle} aria-expanded={install.detailsOpen} onClick={onToggleDetails}>
                 <span>{t(install.detailsOpen ? 'installDetailsHide' : 'installDetailsShow')}</span>
                 <IconChevronDownOutlineRegular className={css.detailsChevron} aria-hidden="true" />
@@ -1574,9 +1582,18 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const language = props.useLocale(snapshot => snapshot.active)
   const selectedTab = props.useStore(state => state.tab)
   // A contributed tab that left the ledger falls back to Installed, and stays there when it returns.
-  const tab = tabs.some(item => item.id === selectedTab) ? selectedTab : INSTALLED_TAB
-  useEffect(() => { if (tab !== selectedTab) setTab(tab) }, [tab, selectedTab, setTab])
+  const tab = selectedTab === null
+    ? tabs.find(item => (item.order ?? 0) < 0)?.id ?? INSTALLED_TAB
+    : tabs.some(item => item.id === selectedTab) ? selectedTab : INSTALLED_TAB
+  useEffect(() => { if (selectedTab !== null && tab !== selectedTab) setTab(tab) }, [tab, selectedTab, setTab])
   const tabsId = useId()
+  type OrderedTab = SegmentedTab & { order: number }
+  const tabItems: [OrderedTab, ...OrderedTab[]] = [
+    { value: INSTALLED_TAB, label: t('installedTab'), order: 0, id: `${tabsId}-${INSTALLED_TAB}`, panelId: `${tabsId}-${INSTALLED_TAB}-panel` },
+    ...tabs.map(item => ({ value: item.id, label: item.label, order: item.order ?? 0,
+      id: `${tabsId}-${item.id}`, panelId: `${tabsId}-${item.id}-panel` })),
+  ]
+  tabItems.sort((a, b) => a.order - b.order || Number(b.value === INSTALLED_TAB) - Number(a.value === INSTALLED_TAB))
   const [activation, setActivation] = useState<string | null>(null)
   const [headerRef] = useState(props.createHeaderRef)
   useEffect(() => { ensure() }, [ensure])
@@ -1660,19 +1677,16 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
     <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
   ))
   const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
-    const offersMore = id === 'extensions' && more.length > 0
-    if (cards.length === 0 && !offersMore) return null
+    if (cards.length === 0) return null
     return (
       <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
         <div className={css.groupHead}>
           <h3 className={css.groupTitle}>{heading}</h3>
-          {offersMore ? (
-            <Button size="sm" className={css.groupMore} onClick={() => { setView({ kind: 'more' }) }}>
-              {t('moreAction')}<IconChevronRightOutlineRegular size={14} aria-hidden="true" />
-            </Button>
-          ) : null}
+
         </div>
+        {/* v8 ignore start -- renderGroup returns null for an empty list, so the empty arm never renders; dead-code candidate. */}
         {cards.length > 0 ? <ul className={css.cards}>{cards}</ul> : null}
+        {/* v8 ignore stop */}
       </section>
     )
   }
@@ -1707,21 +1721,31 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                     </Tooltip>
                   </div>
                 </div>
-                <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar" hidden={!onInstalled}>
-                  {updates === undefined ? null : <span className={css.updatesNote} data-tone={updates.tone}>{updates.text}</span>}
-                  <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
-                    <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
-                      disabled={!loaded || refreshing} onClick={props.refresh}
-                      icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
-                      <span className={css.toolbarLabel}>{t('refresh')}</span>
-                    </Button>
-                  </Tooltip>
+                <div className={css.toolbar} data-plugin-toolbar data-plugin-header-part="toolbar">
+                  {onInstalled ? <>
+                    {updates === undefined ? null : <span className={css.updatesNote} data-tone={updates.tone}>{updates.text}</span>}
+                    <Tooltip label={t('refresh')} delayMs={500} focusDelayMs={500} side="bottom" portal disabled={!loaded || refreshing}>
+                      <Button variant="outline" size="sm" className={css.addButton} aria-label={t('refresh')} aria-busy={refreshing}
+                        disabled={!loaded || refreshing} onClick={props.refresh}
+                        icon={refreshing ? <StateDot state="ongoing" size={13} /> : <IconRefreshOutlineRegular size={13} />}>
+                        <span className={css.toolbarLabel}>{t('refresh')}</span>
+                      </Button>
+                    </Tooltip>
+                  </> : null}
+                  {more.length > 0 ? (
+                    <Tooltip label={t('moreAction')} delayMs={500} focusDelayMs={500} side="bottom" portal>
+                      <Button size="sm" className={css.groupMore} aria-label={t('moreAction')}
+                        onClick={() => { setTab(INSTALLED_TAB); setView({ kind: 'more' }) }}>
+                        <span className={css.toolbarLabel}>{t('moreAction')}</span><IconChevronRightOutlineRegular size={14} aria-hidden="true" />
+                      </Button>
+                    </Tooltip>
+                  ) : null}
                   {state.install.requestId === undefined
                     ? <AddPluginMenu t={t} disabled={!loaded} openInstall={props.openInstall} renderSlot={renderSlot} />
                     : (
                       <Tooltip label={t('installViewTask')} side="bottom" delayMs={500} focusDelayMs={500} portal disabled={!loaded}>
                         <Button variant="primary" size="sm" className={css.addButton} icon={<IconPlusOutlineRegular size={13} />}
-                          aria-label={t('installViewTask')} disabled={!loaded} onClick={props.openInstall}>
+                          aria-label={t('installViewTask')} disabled={!loaded} onClick={() => { props.openInstall() }}>
                           <span className={css.toolbarLabel}>{t('installViewTask')}</span>
                         </Button>
                       </Tooltip>
@@ -1736,10 +1760,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                         label={t('tabsLabel')}
                         value={tab}
                         onChange={(next) => { setTab(next) }}
-                        items={[
-                          { value: INSTALLED_TAB, label: t('installedTab'), id: `${tabsId}-${INSTALLED_TAB}`, panelId: `${tabsId}-${INSTALLED_TAB}-panel` },
-                          ...tabs.map(item => ({ value: item.id, label: item.label, id: `${tabsId}-${item.id}`, panelId: `${tabsId}-${item.id}-panel` })),
-                        ]}
+                        items={tabItems}
                       />
                     </div>
                   )
@@ -1754,6 +1775,9 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
             <div role="tabpanel" id={`${tabsId}-${tab}-panel`} aria-labelledby={`${tabsId}-${tab}`} className={css.tabPanel}>
               {renderSlot('plugins.tab', {
                 install: props.installFrom,
+                installPublished: props.installPublished,
+                openInstall: props.openInstall,
+                installOfficial: props.installOfficial,
                 update: props.openGitUpdate,
                 openPackage: (name) => { setTab(INSTALLED_TAB); setView({ kind: 'package', name, returnTab: tab }) },
               }, { only: tab })}

@@ -174,6 +174,7 @@ export class DesktopHostProcess {
     resolve: (response: DesktopHostControlResponse) => void
     reject: (error: Error) => void
   }>()
+  private readonly messageListeners = new Set<(message: unknown) => boolean>()
 
   /**
    * @param node - Absolute Electron executable in Node mode.
@@ -182,7 +183,7 @@ export class DesktopHostProcess {
    * @param inspectPort - Optional loopback inspector port for workspace development.
    * @param environment - Environment inherited by the Host and its plugin subprocesses.
    * @param onFailure - Receives the first unexpected child failure, including after readiness.
-   * @param primaryRuntime - Optional bundled dependency payload; the Host exposes it to its profile as `DSH_PRIMARY_RUNTIME`.
+   * @param primaryRuntime - Optional bundled dependency payload; the Host exposes it to its profile as `OCEAN_PRIMARY_RUNTIME`.
    * @param packageManager - Bundled pnpm entry and Node launcher directory, scoped to package operations.
    * @param onPlatformSession - Private credential updates for embedded Platform views.
    * @param onPluginOperation - Optional diagnostic sink; malformed records are ignored without failing the Host.
@@ -200,6 +201,28 @@ export class DesktopHostProcess {
     private readonly onPlatformSession?: (session: PlatformSession | null) => void,
     private readonly onPluginOperation?: (record: PluginOperationRecord) => void,
   ) {}
+
+  /**
+   * Subscribe to Host messages a caller owns before the shell's own event set.
+   * @param listener - returns true when it consumed the message.
+   * @returns unsubscribe callback.
+   */
+  onMessage(listener: (message: unknown) => boolean): () => void {
+    this.messageListeners.add(listener)
+    return () => { this.messageListeners.delete(listener) }
+  }
+
+  /**
+   * Send one private IPC message to the running Host.
+   * @param message - JSON-safe message owned by the caller.
+   */
+  async send(message: object): Promise<void> {
+    const child = this.child
+    if (child === undefined || !child.connected) throw new Error('ocean desktop: Host is not running')
+    await new Promise<void>((resolve, reject) => {
+      child.send(message, (error) => { if (error === null) resolve(); else reject(error) })
+    })
+  }
 
   /**
    * Start this child once and await its Web application URL.
@@ -227,6 +250,9 @@ export class DesktopHostProcess {
     child.stderr?.on('data', (chunk: string) => { this.stderr = (this.stderr + chunk).slice(-MAX_HOST_DIAGNOSTIC_CHARS) })
     child.stdout?.pipe(process.stdout)
     child.on('message', (message: unknown) => {
+      for (const listener of this.messageListeners) {
+        if (listener(message)) return
+      }
       if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'plugin-operation') {
         const record = 'record' in message ? parsePluginOperationRecord(message.record) : undefined
         if (record !== undefined && record.runId === this.runId) {
@@ -239,7 +265,7 @@ export class DesktopHostProcess {
         return
       }
       if (!isDesktopHostEvent(message)) {
-        this.fail(new Error('dsh desktop host sent an invalid IPC event'))
+        this.fail(new Error('ocean desktop host sent an invalid IPC event'))
         child.kill('SIGTERM')
         return
       }
@@ -248,7 +274,7 @@ export class DesktopHostProcess {
       else if (message.type === 'platform-session') this.onPlatformSession?.(message.session)
       else if (message.type === 'shutdown-complete') {
         if (this.stopping) this.shutdownCompleted = true
-        else this.fail(new Error('dsh desktop host acknowledged an unrequested shutdown'))
+        else this.fail(new Error('ocean desktop host acknowledged an unrequested shutdown'))
       }
       else if (message.type === 'fatal') this.fail(new DesktopHostFatalError(message.message, message.diagnostic))
       else {
@@ -261,8 +287,8 @@ export class DesktopHostProcess {
     this.exitPromise = new Promise<void>((resolve) => {
       child.once('close', (code) => {
         const suffix = this.stderr.trim() === '' ? '' : `: ${this.stderr.trim()}`
-        if (code !== 0 && code !== null) this.fail(new Error(`dsh desktop host exited with ${String(code)}${suffix}`))
-        else this.fail(new Error(`dsh desktop host stopped${suffix}`))
+        if (code !== 0 && code !== null) this.fail(new Error(`ocean desktop host exited with ${String(code)}${suffix}`))
+        else this.fail(new Error(`ocean desktop host stopped${suffix}`))
         resolve()
       })
     })
@@ -356,7 +382,7 @@ export class DesktopHostProcess {
     if (!await exitsWithin(exited, 5_000)) {
       child.kill('SIGKILL')
       if (!await exitsWithin(exited, 5_000)) {
-        throw new Error('dsh desktop host did not exit after SIGKILL')
+        throw new Error('ocean desktop host did not exit after SIGKILL')
       }
     }
     this.child = undefined

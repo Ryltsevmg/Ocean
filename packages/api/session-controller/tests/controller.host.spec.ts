@@ -28,7 +28,10 @@ describe('SessionController facade', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     await mountAgentLoopTestHarness(ctx)
-    const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
+    const gateway: Partial<TypertGatewayService> = {
+      getPendingRemoteEvents: () => [],
+      onPendingRemoteEventsChanged: () => ({ revision: 0, dispose: () => {} }),
+    }
     ctx.provide('typertGateway', gateway as TypertGatewayService)
     const session = ctx.sessions.create(SessionId('assistant-interleave'), { meta: { cwd: '/workspace' } })
     const partial: Partial<Agent> = { id: session.id, session, status: 'running', ctx }
@@ -36,10 +39,8 @@ describe('SessionController facade', () => {
     const entered = Promise.withResolvers<undefined>()
     const gate = Promise.withResolvers<undefined>()
     const original = ctx.sessionProjections.register.bind(ctx.sessionProjections)
-    let first = true
     vi.spyOn(ctx.sessionProjections, 'register').mockImplementation(async (...args: Parameters<typeof original>) => {
-      if (first) {
-        first = false
+      if (args[0].key === 'sessionListMetadata') {
         entered.resolve(undefined)
         await gate.promise
       }
@@ -68,7 +69,10 @@ describe('SessionController facade', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     await mountAgentLoopTestHarness(ctx)
-    const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
+    const gateway: Partial<TypertGatewayService> = {
+      getPendingRemoteEvents: () => [],
+      onPendingRemoteEventsChanged: () => ({ revision: 0, dispose: () => {} }),
+    }
     ctx.provide('typertGateway', gateway as TypertGatewayService)
     const controller = await createSessionTestController(ctx, defaults)
     const sessionId = SessionId('passive-facade')

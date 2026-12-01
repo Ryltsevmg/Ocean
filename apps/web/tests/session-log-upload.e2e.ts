@@ -11,11 +11,11 @@ import { launchWebScaffold, webSnapshotMode } from './scaffold.ts'
 import { connectFreshWorkspace, newEnglishPage, openSettings } from './support.ts'
 
 it.skipIf(webSnapshotMode() === 'record')('persists the upload switch and omits or resumes session logs on subsequent API requests', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-upload-browser-'))
+  const root = await mkdtemp(join(tmpdir(), 'ocean-upload-browser-'))
   onTestFinished(() => rm(root, { recursive: true, force: true }))
   const server = await startMockLlmServer({ sequence: ['success', 'success', 'success'], successText: 'UPLOAD_SETTING_DONE' })
   onTestFinished(() => server.close())
-  const key = credentialRef('DSH_UPLOAD_BROWSER_KEY')
+  const key = credentialRef('OCEAN_UPLOAD_BROWSER_KEY')
   const overlay = join(root, 'upload.yml')
   await writeFile(overlay, JSON.stringify([
     { id: 'llm-deepseek', config: { baseURL: server.baseURL, apiKeyEnv: key } },
@@ -39,7 +39,7 @@ it.skipIf(webSnapshotMode() === 'record')('persists the upload switch and omits 
   }
   const setUpload = async (enabled: boolean) => {
     await openSettings(page, 'en')
-    const toggle = page.getByRole('switch', { name: 'Upload Session Log when using the official model API' })
+    const toggle = page.getByRole('switch', { name: 'Send session logs with DeepSeek API requests' })
     await expect.poll(() => toggle.getAttribute('aria-checked')).toBe(String(!enabled))
     await toggle.click()
     await expect.poll(() => toggle.getAttribute('aria-checked')).toBe(String(enabled))
@@ -57,7 +57,7 @@ it.skipIf(webSnapshotMode() === 'record')('persists the upload switch and omits 
   await setUpload(false)
   await page.reload()
   await openSettings(page, 'en')
-  await expect.poll(() => page.getByRole('switch', { name: 'Upload Session Log when using the official model API' }).getAttribute('aria-checked')).toBe('false')
+  await expect.poll(() => page.getByRole('switch', { name: 'Send session logs with DeepSeek API requests' }).getAttribute('aria-checked')).toBe('false')
   await page.keyboard.press('Escape')
   expect(await send('upload-disabled-marker')).toBe(sessionId)
   expect(server.requests).toHaveLength(2)

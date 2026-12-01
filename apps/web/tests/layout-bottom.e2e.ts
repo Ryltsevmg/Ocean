@@ -58,7 +58,7 @@ it('reserves bottom content height without remounting it on main-panel navigatio
       expected.push(`open: ${JSON.stringify(await check(240))}`)
       await page.getByRole('button', { name: 'Grow bottom', exact: true }).click()
       expected.push(`grown: ${JSON.stringify(await check(360))}`)
-      await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+      await page.getByRole('navigation', { name: 'Tools' }).getByRole('button', { name: 'Plugins', exact: true }).click()
       await page.locator('[data-plugin-panel]').waitFor()
       expect(await input.inputValue()).toBe('Retained across main panels')
       expect(await input.evaluate((element, previous) => element === previous, original)).toBe(true)
@@ -69,7 +69,7 @@ it('reserves bottom content height without remounting it on main-panel navigatio
           document.documentElement.removeAttribute('data-platform')
           document.documentElement.toggleAttribute('data-windows-titlebar', value === 'windows')
           if (value === 'darwin') document.documentElement.setAttribute('data-platform', value)
-          document.documentElement.style.setProperty('--dsh-windows-titlebar-height', '40px')
+          document.documentElement.style.setProperty('--ocean-windows-titlebar-height', '40px')
         }, platform)
         expected.push(`${platform}: ${JSON.stringify(await check(360, platform === 'windows' ? 40 : 0))}`)
       }

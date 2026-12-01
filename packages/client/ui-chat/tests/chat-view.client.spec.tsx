@@ -2679,7 +2679,7 @@ describe('ChatView', () => {
       '本轮运行失败plugin exploded',
       '本轮运行失败当前请求的额度已用尽QUOTA',
       '本轮运行失败当前请求的额度已用尽ACCOUNT_QUOTA',
-      '任务已停止Ocean-Chat 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',
+      '任务已停止Ocean 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。',
     ])
     // The transient notice is the frame-wide host's job; the failure row keeps
     // neither a recharge affordance nor a toast of its own.
@@ -4750,6 +4750,22 @@ describe('ChatView', () => {
     const loading = makeHarness({}, { openState: 'loading' })
     const lv = render(<loading.ChatView {...loading.props} />)
     expect(lv.getByText('载入历史…')).toBeTruthy()
+  })
+
+  it.each([
+    ['scope:sessions:read', commonZh['remoteAccess.denied.scope'].replace('{scope}', 'sessions:read')],
+    ['no-allow', commonZh['remoteAccess.denied.owner']],
+  ] as const)('explains a refused history open (%s) with the shared access text', (reason, text) => {
+    const h = makeHarness({}, {
+      openState: 'error',
+      openError: {
+        code: 'remote-access/denied', message: `remote access: session/events: access denied (${reason})`,
+        details: { action: 'session/events', reason },
+      } as never,
+    })
+    const view = render(<h.ChatView {...h.props} />)
+    expect(view.getByText(text)).toBeTruthy()
+    expect(view.queryByText(/历史加载失败/)).toBeNull()
   })
 
   it('renders command nodes as durable rows: settled text, error state, executing spinner, run-less soft-fall', () => {

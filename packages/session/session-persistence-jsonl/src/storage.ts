@@ -37,15 +37,25 @@ export const LIVE_WRITE_BATCH_MAX_DELAY_MS = 200
 
 /** The file-storage primitives the handle drives on its owning service. */
 export interface JsonlHandleStorage {
-  /** Append encoded lines; `isMaterialized` selects create-vs-extend publication. */
+  /**
+   * Append encoded lines; `isMaterialized` selects create-vs-extend publication.
+   * Resolves with the number of leading `events` the stored log already held
+   * durably: all of them after a publication, or the published prefix when this
+   * call finished an earlier publication whose directory sync had failed.
+   */
   persistBatch(
     header: SessionHeader,
     events: readonly SessionEvent[],
     isMaterialized: boolean,
     inheritedEventCount: SessionLogOffset,
-  ): Promise<void>
-  /** Materialize the header-only artifact for an explicitly flushed empty session. */
-  persistHeader(header: SessionHeader, inheritedEventCount: SessionLogOffset): Promise<void>
+  ): Promise<number>
+  /**
+   * Materialize the header-only artifact for an explicitly flushed empty
+   * session, or finish an earlier publication whose directory sync failed.
+   * Resolves with the number of events the stored log already held durably:
+   * 0 after a publication, or the full count of the publication it finished.
+   */
+  persistHeader(header: SessionHeader, inheritedEventCount: SessionLogOffset): Promise<number>
   /** Truncate a torn physical tail before the first new append lands. */
   truncateTornTail(header: SessionHeader, truncateTo: number): Promise<void>
   /** Resolve the current-generation artifact path, or `undefined` when absent. */
@@ -198,6 +208,9 @@ export class JsonlSessionHandle implements SessionHandle {
   /**
    * Durability barrier; materializes the artifact when nothing has been
    * appended yet, so an explicitly flushed empty session survives this process.
+   * A rejected append whose log was published with unconfirmed durability is
+   * finished here: the barrier resolves and the handle adopts the events that
+   * publication already stored.
    * @param options - optional cancellation observed before the barrier starts.
    */
   flush(options?: SessionHandleFlushOptions): Promise<void> {
@@ -206,7 +219,7 @@ export class JsonlSessionHandle implements SessionHandle {
       if (this.access !== 'write') throw new SessionReadOnlyError(this.id, 'flush')
       if (this.state.materialized) return // appends are durable on resolution
       await this.ensureLease()
-      await this.storage.persistHeader(this.header, this.state.inheritedEventCount)
+      this.state.cursor += await this.storage.persistHeader(this.header, this.state.inheritedEventCount)
       this.state.materialized = true
     })
   }
@@ -335,9 +348,12 @@ export class JsonlSessionHandle implements SessionHandle {
       }
       this.state.recoveredTail = undefined
     }
-    await this.storage.persistBatch(this.header, batch, this.state.materialized, this.state.inheritedEventCount)
+    // A retry after a rejected append whose log was published with unconfirmed
+    // durability finishes that publication: the storage reports the events it
+    // already held, and the cursor never falls below the stored log.
+    const published = await this.storage.persistBatch(this.header, batch, this.state.materialized, this.state.inheritedEventCount)
     this.state.materialized = true
-    this.state.cursor += batch.length
+    this.state.cursor += Math.max(batch.length, published)
     this.state.primed = undefined
     this.observedLength = this.state.cursor
   }
@@ -555,8 +571,14 @@ export class JsonlBackendTracker {
         const writer = writers.get(session.id)
         if (writer === null || writer === undefined) return undefined
         return (async () => {
-          await writer.drainLive()
-          await writer.flush()
+          try {
+            await writer.drainLive()
+            await writer.flush()
+          } catch (error: unknown) {
+            if (!(error instanceof SessionHandleClosedError)) throw error
+            // Close owns the final durable drain; a concurrent checkpoint joins its outcome.
+            await writer.close()
+          }
         })()
       })
       yield ctx.on('session/disposed', (session: Session) => {

@@ -40,7 +40,12 @@ export interface SkillCatalogSource {
   /** Some discovery failed; entries contain only skills found in this observation. Absence means complete. */
   readonly incomplete?: true
   /** Exactly the entries this message published, in catalog order. */
-  readonly entries: readonly { readonly name: string; readonly description: string }[]
+  readonly entries: readonly {
+    readonly name: string
+    readonly description: string
+    /** Discovery source at publication; absent in catalogs restored from logs written before source marking. */
+    readonly source?: string
+  }[]
 }
 
 declare module '@ocean/ocean-llm' {
@@ -49,14 +54,18 @@ declare module '@ocean/ocean-llm' {
   }
 }
 
+/** One catalog line's model-facing fields; a fresh observation always carries a source. */
+type RenderedCatalogEntry = { readonly name: string; readonly description: string; readonly source: string }
+
 /** Durable entry list mirroring the rendered catalog lines, for non-model consumers. */
 function catalogSourceEntries(
   skills: SkillSummary[],
   descriptionMaxLength: number,
-): SkillCatalogSource['entries'] {
+): RenderedCatalogEntry[] {
   return skills.map(skill => ({
     name: skill.name,
     description: catalogDescription(skill.description, descriptionMaxLength),
+    source: skill.source,
   }))
 }
 
@@ -93,6 +102,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         additionalProperties: false,
         properties: {
           name: { type: 'string', required: true },
+          source: { type: 'string' },
           provider: { type: 'string', required: true },
           resourceBase: {
             oneOf: [
@@ -151,6 +161,7 @@ export function apply(ctx: Context, config: Config = {}): void {
       }
       return {
         name: skill.name,
+        source: skill.source,
         provider: skill.provider,
         ...skill.resourceBase !== undefined ? {
           resourceBase: { ...skill.resourceBase },
@@ -255,7 +266,7 @@ export function apply(ctx: Context, config: Config = {}): void {
   })
 }
 
-function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete: boolean): UserMessage {
+function renderCatalogMessage(entries: readonly RenderedCatalogEntry[], incomplete: boolean): UserMessage {
   return createUserMessage({
     content: [{
       type: 'text',
@@ -286,7 +297,7 @@ function renderCatalogMessage(entries: SkillCatalogSource['entries'], incomplete
   })
 }
 
-function renderCatalogUpdate(entries: SkillCatalogSource['entries'], incomplete: boolean): UserMessage {
+function renderCatalogUpdate(entries: readonly RenderedCatalogEntry[], incomplete: boolean): UserMessage {
   const availability = entries.length === 0
     ? [
       incomplete
@@ -334,10 +345,12 @@ function incompleteCatalogNotice(): string {
  * Model-facing catalog lines, projected from the same entries the source records.
  * The pseudo-XML escaping belongs to this frame, not to the published fact, so it
  * is applied here and never stored. Names are `isSkillName`-validated and carry
- * no escapable character.
+ * no escapable character. The bracketed discovery source tells project content
+ * apart from user and bundled skills. Restored catalogs replay their persisted
+ * text verbatim, so this renderer only ever sees fresh observations.
  */
-function renderCatalogEntries(entries: SkillCatalogSource['entries']): string[] {
-  return entries.map(entry => `- \`${entry.name}\`: ${escapeText(entry.description)}`)
+function renderCatalogEntries(entries: readonly RenderedCatalogEntry[]): string[] {
+  return entries.map(entry => `- \`${entry.name}\` [${escapeText(entry.source)}]: ${escapeText(entry.description)}`)
 }
 
 /**

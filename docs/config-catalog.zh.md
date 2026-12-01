@@ -145,7 +145,7 @@ export type Config = PresetDefinition
 
 - `inject`: `loader` · `sessionProjections` · `agents`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/preset/agent-preset-registry/src/preset.ts:13`](../packages/preset/agent-preset-registry/src/preset.ts)
+- `source`: [`packages/preset/agent-preset-registry/src/preset.ts:15`](../packages/preset/agent-preset-registry/src/preset.ts)
 
 ```ts config-catalog
 /** Registry selection policy. */
@@ -209,7 +209,7 @@ export interface Config {
 ## `@ocean/ocean-api-gateway`
 
 - `inject`: `typert` · `remoteAccess`
-- `source`: [`packages/api/gateway/src/index.ts:158`](../packages/api/gateway/src/index.ts)
+- `source`: [`packages/api/gateway/src/index.ts:161`](../packages/api/gateway/src/index.ts)
 
 ```ts config-catalog
 /** Gateway transport configuration. */
@@ -218,6 +218,10 @@ export interface Config {
   readonly websocketHeartbeatIntervalMs?: number
   /** Buffered uplink frame bytes one logical stream may hold before it fails with `gateway/uplink-overflow`. @default 262144 */
   readonly streamInboxBytes?: number
+  /** Maximum concurrent streams opened by one WebSocket. @default 256 */
+  readonly maxStreamsPerSocket?: number
+  /** Maximum wait for a forwarded tool approval. Zero leaves timing to the producer. */
+  readonly approvalTimeoutMs?: number
   /** Per-message compression for the Remote stream WebSocket; `'none'` disables the extension. @default 'deflate' */
   readonly websocketCompression?: 'none' | 'deflate'
 }
@@ -403,8 +407,8 @@ export interface SearchLimits {
 ```ts config-catalog
 /** Local attachment backend configuration. */
 export interface Config {
-  /** Explicit harness home; omitted follows `DSH_HOME`, then `~/.dsh`. */
-  dshHome?: string
+  /** Explicit harness home; omitted follows `OCEAN_HOME`, then `~/.ocean`. */
+  oceanHome?: string
   /** Maximum encoded bytes accepted for one submitted image. Default: 50 MiB. */
   maxImageBytes?: number
   /** Maximum image count accepted in one submitted message. Default: 20. */
@@ -485,11 +489,13 @@ export type Config = LocalConfig
 ## `@ocean/ocean-client-connection`
 
 - `inject`: `credentials`
-- `source`: [`packages/client/connection/src/index.ts:96`](../packages/client/connection/src/index.ts)
+- `source`: [`packages/client/connection/src/host-config.ts:7`](../packages/client/connection/src/host-config.ts)
 
 ```ts config-catalog
 /** Browser authentication, request limits, and connection recovery configuration. */
 export interface ConnectionConfig {
+  /** Provide only local device issuance and listing, without transport resources. */
+  deviceBootstrapOnly?: boolean
   /** Browser recovery timing, injected into each served page. */
   recovery?: ConnectionRecoveryConfig
   /**
@@ -499,9 +505,31 @@ export interface ConnectionConfig {
    * an entry here. A non-canonical or non-bare authority fails plugin load.
    */
   trustedHosts?: string[]
+  /** Permit launch-token exchanges and owner cookies. Defaults to true for local Web. */
+  allowOwnerLogin?: boolean
+  /** External HTTPS URL for a reverse proxy that exclusively reaches a loopback listener. */
+  deviceProxyUrl?: string
+  /** Maximum simultaneous valid logins per device. */
+  maxDeviceSessions?: number
+  /** Combined limit on pending device admissions and active device transports. */
+  maxDeviceTransports?: number
+  /** Limit on active HTTP or WebSocket transports for one device. */
+  maxDeviceTransportsPerDevice?: number
+  /** Maximum credential exchanges per authenticated device per window. */
+  maxDeviceExchangesPerWindow?: number
+  /** Maximum password pairing attempts across all callers per exchange window; wrong and right attempts both count. Default: 5. */
+  maxPairingPasswordAttemptsPerWindow?: number
+  /** Window for device credential exchange attempts in milliseconds. */
+  deviceExchangeWindowMs?: number
+  /** Absolute local administrator socket in an owner-only directory. */
+  deviceAdminSocket?: string
+  /** Lifetime in seconds of a pairing link created without an explicit lifetime. Default: 600. */
+  devicePairingTtlSeconds?: number
   /** Absolute browser and API cookie lifetime in days. Default: 30. */
   cookieMaxAgeDays?: number
-  /** Maximum buffered JSON body for every `/api` request. Default: 300 MiB. */
+  /** Lifetime of new device logins in seconds. Defaults to cookieMaxAgeDays converted to seconds. */
+  deviceSessionLifetimeSeconds?: number
+  /** Maximum HTTP body for buffered `/api` requests and device uploads. Default: 300 MiB. */
   maxRequestBodyBytes?: number
 }
 
@@ -530,7 +558,7 @@ export interface ConnectionRecoveryConfig {
 ## `@ocean/ocean-client-hmr`
 
 - `inject`: `clientModules` · `webServer`
-- `source`: [`packages/client/hmr/src/index.ts:30`](../packages/client/hmr/src/index.ts)
+- `source`: [`packages/client/hmr/src/index.ts:31`](../packages/client/hmr/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config, validated by the same-named schemastery schema. */
@@ -863,8 +891,8 @@ export interface Config {
 export interface Config {
   /** Credentials document path; defaults to `.credentials.yaml` under the harness home. */
   path?: string
-  /** Harness home used when `path` is omitted; defaults to `$DSH_HOME` or `~/.dsh`. */
-  dshHome?: string
+  /** Harness home used when `path` is omitted; defaults to `$OCEAN_HOME` or `~/.ocean`. */
+  oceanHome?: string
   /** Watch the document and hot-publish external edits; defaults to true. */
   watch?: boolean
   /** Watcher write-settle window in milliseconds; defaults to 100. */
@@ -967,7 +995,7 @@ export interface Config {
 
 - `inject`: `sandboxPolicy`
 - `refs`: [`LocalConfig`](#oceanocean-fs-local)
-- `source`: [`packages/fs/fs-sandbox/src/index.ts:45`](../packages/fs/fs-sandbox/src/index.ts)
+- `source`: [`packages/fs/fs-sandbox/src/index.ts:57`](../packages/fs/fs-sandbox/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -1068,7 +1096,7 @@ export interface Config {
 ## `@ocean/ocean-host-frontend-static`
 
 - `inject`: `webServer` · `connection`
-- `source`: [`packages/host/frontend-static/src/index.ts:34`](../packages/host/frontend-static/src/index.ts)
+- `source`: [`packages/host/frontend-static/src/index.ts:35`](../packages/host/frontend-static/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the dist anchor. */
@@ -1563,14 +1591,14 @@ export type PiAiThinkingTokenBudgetField = NonNullable<OpenAICompletionsCompat['
 - `source`: [`packages/test-support/llm-replay/src/index.ts:1115`](../packages/test-support/llm-replay/src/index.ts)
 
 ```ts config-catalog
-/** Plugin config: the {@link ReplayConfig} inputs, each defaulting to its `DSH_SNAPSHOT_*` env var in `apply`. */
+/** Plugin config: the {@link ReplayConfig} inputs, each defaulting to its `OCEAN_SNAPSHOT_*` env var in `apply`. */
 export interface Config {
-  /** Override the fixture path; defaults to `$DSH_SNAPSHOT_FILE`. */
+  /** Override the fixture path; defaults to `$OCEAN_SNAPSHOT_FILE`. */
   file?: string
-  /** Override the sidecar path; defaults to `$DSH_SNAPSHOT_OVERRIDE`. */
+  /** Override the sidecar path; defaults to `$OCEAN_SNAPSHOT_OVERRIDE`. */
   overrideFile?: string
   /**
-   * Override the child-log paths; defaults to `$DSH_SNAPSHOT_CHILD_FILES` (a
+   * Override the child-log paths; defaults to `$OCEAN_SNAPSHOT_CHILD_FILES` (a
    * path-separator-delimited list). Each is a recorded subagent session log for
    * a nested-agent scenario; absent/empty for a single-session scenario.
    */
@@ -1883,7 +1911,7 @@ export interface Config {
   outputRetentionMs: number
   /** Maximum bytes across retained converted and recalculated files; the oldest leave first. */
   maxOutputStoreBytes: number
-  /** Conversion deadline in milliseconds; excludes the DSH queue. */
+  /** Conversion deadline in milliseconds; excludes the OCEAN queue. */
   timeoutMs: number
   /** Maximum authorized source bytes. */
   maxInputBytes: number
@@ -2003,12 +2031,12 @@ export interface PlanModeConfig {
 
 - `inject`: `loader` · `profileContext`
 - `refs`: [`NpmFileSource`](subsystems/boot.zh.md)
-- `source`: [`packages/boot/plugin-manager/src/index.ts:54`](../packages/boot/plugin-manager/src/index.ts)
+- `source`: [`packages/boot/plugin-manager/src/index.ts:55`](../packages/boot/plugin-manager/src/index.ts)
 
 ```ts config-catalog
 /** The pnpm executable, registries, and limits for diagnostics, lookups and connection checks. */
 export interface Config {
-  /** The pnpm executable name or path; resolved through `PATH` like the `dsh plugin` command. */
+  /** The pnpm executable name or path; resolved through `PATH` like the `ocean plugin` command. */
   pnpmCommand?: string
   /** Maximum retained package-operation diagnostic bytes. */
   outputBytes?: number
@@ -2042,6 +2070,10 @@ export interface Config {
   detailFetchTimeoutMs?: number
   /** npm file CDNs that offered bundles are read from, in order; a read's `npmFileSources` moves the CDNs it names first. */
   detailNpmFileSources?: NpmFileSource[]
+  /** Approved catalog channel. Omitted leaves the public catalog disconnected in this composition. */
+  publishedCatalogUrl?: string
+  /** Deadline for a catalog document or package archive request, in milliseconds. */
+  publishedCatalogTimeoutMs?: number
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-plugin-manager -->
@@ -2368,7 +2400,7 @@ export interface JsonRpcConfig {
 ```ts config-catalog
 /** Session-log request contribution configuration. */
 export interface Config {
-  /** Contribute `dsh_session_log` to official DeepSeek requests. Defaults to `true`. */
+  /** Contribute `dsh_session_log` to requests from the built-in DeepSeek API adapter. Defaults to `false`. */
   enabled: Volatile<boolean>
   /**
    * Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries.
@@ -2627,8 +2659,8 @@ export interface Config extends SessionTitleLlmConfig {
 ```ts config-catalog
 /** Plugin config (all optional — the built-in facts resolve without defaults). */
 export interface Config {
-  /** Ocean home directory exposed as `DSH_HOME`; defaults to `$DSH_HOME` or `~/.dsh`. */
-  dshHome?: string
+  /** Ocean home directory exposed as `OCEAN_HOME`; defaults to `$OCEAN_HOME` or `~/.ocean`. */
+  oceanHome?: string
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-shell-env -->
@@ -2638,7 +2670,7 @@ export interface Config {
 
 ## `@ocean/ocean-skill`
 
-- `source`: [`packages/skill/skill/src/index.ts:278`](../packages/skill/skill/src/index.ts)
+- `source`: [`packages/skill/skill/src/index.ts:293`](../packages/skill/skill/src/index.ts)
 
 ```ts config-catalog
 /** Skill registry configuration. */
@@ -2664,9 +2696,9 @@ export interface Config {
   providerName?: string
   /** Whether project and user roots are included around custom roots. */
   includeDefaultRoots?: boolean
-  /** Ocean config root. Defaults to `$DSH_HOME` or `~/.dsh`. */
-  dshHome?: string
-  /** Shared agent config root. Defaults to `$DSH_AGENTS_HOME` or `~/.agents`. */
+  /** Ocean config root. Defaults to `$OCEAN_HOME` or `~/.ocean`. */
+  oceanHome?: string
+  /** Shared agent config root. Defaults to `$OCEAN_AGENTS_HOME` or `~/.agents`. */
   agentsHome?: string
   /** Additional skill roots scanned after project roots and before user roots. */
   customSkillDirs?: string[]
@@ -2682,7 +2714,7 @@ export interface Config {
   watchMaxProjects?: number
   /** Whether watched symbolic links follow their target files. */
   watchFollowSymlinks?: boolean
-  /** Bundled skill root; defaults to `$DSH_BUNDLED_SKILL_DIR` when default roots are included, otherwise mounts none. */
+  /** Bundled skill root; defaults to `$OCEAN_BUNDLED_SKILL_DIR` when default roots are included, otherwise mounts none. */
   bundledSkillDir?: string
 }
 ```
@@ -3037,27 +3069,44 @@ export type CodexPermissionMode =
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-subagent-codex -->
 
-<!-- BEGIN GENERATED config-catalog:@ocean/ocean-subagent-dsh-sdk -->
-<a id="oceanocean-subagent-dsh-sdk"></a>
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-subagent-fork-in-process -->
+<a id="oceanocean-subagent-fork-in-process"></a>
 
-## `@ocean/ocean-subagent-dsh-sdk`
+## `@ocean/ocean-subagent-fork-in-process`
 
 - `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-dsh-sdk/src/index.ts:34`](../packages/subagent/subagent-dsh-sdk/src/index.ts)
+- `source`: [`packages/subagent/subagent-fork-in-process/src/index.ts:29`](../packages/subagent/subagent-fork-in-process/src/index.ts)
+
+```ts config-catalog
+/** Config: the registry name to register the provider under. */
+export interface Config {
+  /** Provider name on `ctx.subagents` (default `fork`). */
+  providerName: string
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-subagent-fork-in-process -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-subagent-ocean-sdk -->
+<a id="oceanocean-subagent-ocean-sdk"></a>
+
+## `@ocean/ocean-subagent-ocean-sdk`
+
+- `inject`: `subagents`
+- `source`: [`packages/subagent/subagent-ocean-sdk/src/index.ts:34`](../packages/subagent/subagent-ocean-sdk/src/index.ts)
 
 ```ts config-catalog
 /** Config: how to spawn and drive the child SDK runtime process. */
 export interface Config {
-  /** Provider name on `ctx.subagents` (default `dsh-sdk`). */
+  /** Provider name on `ctx.subagents` (default `ocean-sdk`). */
   providerName: string
-  /** Explicit dsh CLI module, resolved and checked at plugin load; omission uses the SDK dependency. */
-  dshBin?: string
+  /** Explicit ocean CLI module, resolved and checked at plugin load; omission uses the SDK dependency. */
+  oceanBin?: string
   /** Named child profile (default `sdk`). */
   profile: string
   /** Ordered per-launch profile patch files, resolved and checked at plugin load. */
   patches: string[]
   /** Absolute isolated Harness home for every nested child process. */
-  dshHome: string
+  oceanHome: string
   /** Provider route the child runtime initializes with (default `deepseek-official`). */
   provider: string
   /** Model the child runtime initializes with (default `deepseek-v4-flash`). */
@@ -3083,24 +3132,7 @@ export interface Config {
   disposeGraceMs?: number
 }
 ```
-<!-- END GENERATED config-catalog:@ocean/ocean-subagent-dsh-sdk -->
-
-<!-- BEGIN GENERATED config-catalog:@ocean/ocean-subagent-fork-in-process -->
-<a id="oceanocean-subagent-fork-in-process"></a>
-
-## `@ocean/ocean-subagent-fork-in-process`
-
-- `inject`: `subagents`
-- `source`: [`packages/subagent/subagent-fork-in-process/src/index.ts:29`](../packages/subagent/subagent-fork-in-process/src/index.ts)
-
-```ts config-catalog
-/** Config: the registry name to register the provider under. */
-export interface Config {
-  /** Provider name on `ctx.subagents` (default `fork`). */
-  providerName: string
-}
-```
-<!-- END GENERATED config-catalog:@ocean/ocean-subagent-fork-in-process -->
+<!-- END GENERATED config-catalog:@ocean/ocean-subagent-ocean-sdk -->
 
 <!-- BEGIN GENERATED config-catalog:@ocean/ocean-subagent-spawn-in-process -->
 <a id="oceanocean-subagent-spawn-in-process"></a>
@@ -3620,7 +3652,7 @@ export interface Config {
 ## `@ocean/ocean-tool-skill`
 
 - `inject`: `agents` · `tools` · `skills` · `workingDirectory`
-- `source`: [`packages/skill/tool-skill/src/index.ts:64`](../packages/skill/tool-skill/src/index.ts)
+- `source`: [`packages/skill/tool-skill/src/index.ts:73`](../packages/skill/tool-skill/src/index.ts)
 
 ```ts config-catalog
 /** Model-facing skill catalog configuration. */
@@ -3657,7 +3689,7 @@ export interface Config {
 
 - `inject`: `tools` · `subagents` · `systemPrompt` · `sessionProjections`
 - `refs`: [`AgentOptions`](subsystems/core.zh.md)
-- `source`: [`packages/subagent/tool-subagent/src/index.ts:45`](../packages/subagent/tool-subagent/src/index.ts)
+- `source`: [`packages/subagent/tool-subagent/src/index.ts:89`](../packages/subagent/tool-subagent/src/index.ts)
 
 ```ts config-catalog
 /** Config: which registered provider this tool delegates to, plus child defaults. */
@@ -3681,6 +3713,21 @@ export interface Config extends PresetSelectionConfig {
    * enable model selection. Discovery is removed when this instance unloads.
    */
   modelDiscovery?: boolean
+  /**
+   * Register the shared `list_agent_presets` tool for this scope. It names
+   * this tool and lists `allowedAgentPresets` with each preset's declared name
+   * and description, so that allowlist and `presetDiscoveryMaxBytes` are
+   * required. Enable on only one instance per scope; defaults to false and is
+   * removed when this instance unloads.
+   */
+  presetDiscovery?: boolean
+  /**
+   * Maximum UTF-8 bytes of one successful `list_agent_presets` result, line
+   * breaks included; a larger list is refused with `SUBAGENT_TOOL_RESULT_TOO_LARGE`,
+   * never truncated. Failures, the tool schema, and pipeline wrappers are outside
+   * this bound. A positive safe integer required together with `presetDiscovery`.
+   */
+  presetDiscoveryMaxBytes?: number
   /**
    * Agent options applied to every child; omitted fields use child-loop defaults.
    */
@@ -3797,7 +3844,7 @@ export interface Config {
   /**
    * Expose `run_in_background` (default true); disabled calls are also
    * rejected. A background run needs a live `ctx.jobs` registry with a
-   * controller serving the caller (`dsh-jobs-local` plus `dsh-tool-jobs` in
+   * controller serving the caller (`ocean-jobs-local` plus `ocean-tool-jobs` in
    * the shipped composition); without one the call fails with the missing
    * piece named.
    */
@@ -3886,7 +3933,7 @@ export type ApprovalPolicy = 'ask' | 'never'
 ## `@ocean/ocean-web`
 
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/web/web/src/index.ts:62`](../packages/web/web/src/index.ts)
+- `source`: [`packages/web/web/src/index.ts:78`](../packages/web/web/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -3898,7 +3945,10 @@ export type ApprovalPolicy = 'ask' | 'never'
  * fields rather than introduce a hidden priority chain.
  */
 export interface WebRuntimeConfig {
-  /** Explicit search provider id. Omitted = auto-select when exactly one usable. */
+  /**
+   * Explicit search provider id. Omitted = the usable DeepSeek provider assigned to the route of the model
+   * request, and otherwise auto-select when exactly one usable.
+   */
   readonly searchProvider: Volatile<string | undefined>
   /** Explicit fetch provider id. Omitted = auto-select when exactly one usable. */
   readonly fetchProvider: Volatile<string | undefined>
@@ -3912,28 +3962,37 @@ export interface WebRuntimeConfig {
 ## `@ocean/ocean-web-app`
 
 - `inject`: `webServer`
-- `source`: [`packages/bundle/web-app/src/index.ts:55`](../packages/bundle/web-app/src/index.ts)
+- `source`: [`packages/bundle/web-app/src/index.ts:56`](../packages/bundle/web-app/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: composed deployment settings plus per-invocation command-line values. */
 export interface Config {
   /** Permit default-browser handoff after the Loader tree settles; an SSH launch suppresses it. */
   openBrowser: boolean
+  /** Announce the server profile and require TLS on non-loopback listeners. */
+  serverMode?: boolean
   /** Print the URL line on activation; a non-interactive layer can turn it off. */
   printUrl: boolean
   /**
-   * Register the `DSH_WEB_URL` bash variable naming this GUI. A one-shot
+   * Register the `OCEAN_WEB_URL` bash variable naming this GUI. A one-shot
    * non-interactive layer can turn it off when its user is not in the GUI.
    */
   surfaceContext: boolean
   /**
    * Canonical HTTP(S) root to advertise in the printed and opened URL,
-   * `DSH_WEB_URL`, and `webApp.getAdvertisedUrl()`, which supplies the Web GUI
+   * `OCEAN_WEB_URL`, and `webApp.getAdvertisedUrl()`, which supplies the Web GUI
    * URL in agent runtime context, e.g. `https://app.example/ui/`, normalized to end in `/`. Configures no routing
    * or authentication; see [public deployments](../README.md#public-deployments).
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * Tailscale HTTPS port that forwards to this loopback listener through `tailscale serve`.
+   * The mapping is created on activation and removed on disposal. Requires a loopback bind.
+   */
+  tailscaleServePort?: number
+  /** Tailscale executable that creates and removes that mapping; `tailscale` when absent. */
+  tailscaleCommand?: string
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-web-app -->
@@ -4125,6 +4184,8 @@ export interface Config {
 | --- | --- | --- |
 | `@ocean/ocean-acp-app` | `cmdlineArgs` | [`packages/bundle/acp-app/src/index.ts`](../packages/bundle/acp-app/src/index.ts) |
 | `@ocean/ocean-agent` | `sessionProjections` | [`packages/core/agent/src/index.ts`](../packages/core/agent/src/index.ts) |
+| `@ocean/ocean-api-device-controller` | `connection` · `typert` | [`packages/api/device-controller/src/index.ts`](../packages/api/device-controller/src/index.ts) |
+| `@ocean/ocean-api-port-forward-controller` | `typert` | [`packages/api/port-forward-controller/src/index.ts`](../packages/api/port-forward-controller/src/index.ts) |
 | `@ocean/ocean-api-remote-access` | — | [`packages/api/remote-access/src/index.ts`](../packages/api/remote-access/src/index.ts) |
 | `@ocean/ocean-api-remotes` | `typertGateway` | [`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts) |
 | `@ocean/ocean-authorization` | `credentials` | [`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts) |
@@ -4165,6 +4226,7 @@ export interface Config {
 | `@ocean/ocean-client-ui-session` | — | [`packages/client/ui-session/src/index.ts`](../packages/client/ui-session/src/index.ts) |
 | `@ocean/ocean-client-ui-settings` | — | [`packages/client/ui-settings/src/index.ts`](../packages/client/ui-settings/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-agent-loop` | — | [`packages/client/ui-settings-agent-loop/src/index.ts`](../packages/client/ui-settings-agent-loop/src/index.ts) |
+| `@ocean/ocean-client-ui-settings-devices` | — | [`packages/client/ui-settings-devices/src/index.ts`](../packages/client/ui-settings-devices/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-general` | — | [`packages/client/ui-settings-general/src/index.ts`](../packages/client/ui-settings-general/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-plugin-inventory` | — | [`packages/client/ui-settings-plugin-inventory/src/index.ts`](../packages/client/ui-settings-plugin-inventory/src/index.ts) |
 | `@ocean/ocean-client-ui-settings-plugins` | — | [`packages/client/ui-settings-plugins/src/index.ts`](../packages/client/ui-settings-plugins/src/index.ts) |
@@ -4206,6 +4268,7 @@ export interface Config {
 | `@ocean/ocean-mcp-resources` | `tools` | [`packages/mcp/mcp-resources/src/index.ts`](../packages/mcp/mcp-resources/src/index.ts) |
 | `@ocean/ocean-message-quotes` | — | [`packages/session/message-quotes/src/index.ts`](../packages/session/message-quotes/src/index.ts) |
 | `@ocean/ocean-otel` | — | [`packages/telemetry/otel/src/index.ts`](../packages/telemetry/otel/src/index.ts) |
+| `@ocean/ocean-plugin-market` | — | [`packages/extensions/plugin-market/src/index.ts`](../packages/extensions/plugin-market/src/index.ts) |
 | `@ocean/ocean-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
 | `@ocean/ocean-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
 | `@ocean/ocean-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |
@@ -4304,6 +4367,7 @@ export interface Config {
 | `@ocean/ocean-session-title-llm` | — | [`packages/session/session-title-llm/src/index.ts`](../packages/session/session-title-llm/src/index.ts) |
 | `@ocean/ocean-ssh-helper-runtime` | — | [`packages/ssh/ssh-helper-runtime/src/index.ts`](../packages/ssh/ssh-helper-runtime/src/index.ts) |
 | `@ocean/ocean-timeout` | — | [`packages/util/timeout/src/index.ts`](../packages/util/timeout/src/index.ts) |
+| `@ocean/ocean-tool-browser-desktop` | — | [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts) |
 | `@ocean/ocean-tool-testkit` | — | [`packages/test-support/tool-testkit/src/index.ts`](../packages/test-support/tool-testkit/src/index.ts) |
 | `@ocean/ocean-typert-generator` | — | [`packages/typert/generator/src/index.ts`](../packages/typert/generator/src/index.ts) |
 | `@ocean/ocean-typert-protocol` | — | [`packages/typert/protocol/src/index.ts`](../packages/typert/protocol/src/index.ts) |

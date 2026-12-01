@@ -42,14 +42,17 @@ Define an Agent’s child plugins in ordinary Cordis YAML. Declare several prese
 | `id` | required | Stable preset identifier |
 | `plugins` | required | Child plugin entry list |
 | `name` | unset | Display name |
-| `description` | unset | Display description |
+| `description` | unset | What the preset is for; shown beside the roster and listed to models by `list_agent_presets` when a delegation tool enables preset discovery ([tool-subagent](../../subagent/tool-subagent/README.md#selecting-a-child-preset)) |
 | `order` | unset | Roster order |
+| `hidden` | unset | Internal preset: omitted from the new-session picker and the Settings roster; a session, preset reference, or `list_agent_presets` row that names it still selects or lists it |
+
+`hidden: true` declares a preset an operator supplies for its own sessions, such as an executor's worker composition. It changes no composition and no stored session: the preset stays on the roster so a session already running it keeps its display name, while the new-session picker and the Settings roster omit it. Omission keeps a preset selectable.
 
 The declaration row’s `id` addresses Loader edits; `config.id` is the preset identity saved by sessions. Child entry IDs may be omitted and assigned by Loader.
 
-The package also ships the `skills/` directory that creator mode mounts through `skill-filesystem`. It holds one skill, `dsh-doc`: a short `SKILL.md` that sets the order for finding DSH facts (runtime inspection when its tools are available, then the installed documentation and package sources) and states that loading the skill authorizes no file or profile change, plus `references/` read on demand and copyable `templates/` bundles. The references cover locating documentation, plugin development, bundle display metadata and detail documents, Web UI plugins, MCP bundles, extension practices, user actions, verification and user experience review, icon and feature-image drawing, agent presets, the Loader patch dialect, tool design, upgrades across DSH releases, and `references/packages.md`, which `scripts/gen-plugin-packages.ts` generates and `doc-sync` checks for freshness. The rendered `SKILL.md` and every reference except `packages.md`, read with line numbers, stay under the 8192-character threshold above which the standard preset's tool-result pruner trims results.
+The package also ships the `skills/` directory that creator mode mounts through `skill-filesystem`. It holds one skill, `ocean-doc`: a short `SKILL.md` that sets the order for finding OCEAN facts (runtime inspection when its tools are available, then the installed documentation and package sources) and states that loading the skill authorizes no file or profile change, plus `references/` read on demand and copyable `templates/` bundles. The references cover locating documentation, plugin development, bundle display metadata and detail documents, Web UI plugins, MCP bundles, extension practices, user actions, verification and user experience review, icon and feature-image drawing, agent presets, the Loader patch dialect, tool design, upgrades across OCEAN releases, and `references/packages.md`, which `scripts/gen-plugin-packages.ts` generates and `doc-sync` checks for freshness. The rendered `SKILL.md` and every reference except `packages.md`, read with line numbers, stay under the 8192-character threshold above which the standard preset's tool-result pruner trims results.
 
-Edit tool design rules in [skills/dsh-doc/references/tool-design.md](skills/dsh-doc/references/tool-design.md). The repository skill `.agents/skills/agent-experience/SKILL.md` only links to that file.
+Edit tool design rules in [skills/ocean-doc/references/tool-design.md](skills/ocean-doc/references/tool-design.md). The repository skill `.agents/skills/agent-experience/SKILL.md` only links to that file.
 
 <a id="understand-the-implementation"></a>
 ## Understand the implementation

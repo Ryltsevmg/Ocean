@@ -59,7 +59,7 @@ export interface LlmFailure {
   /**
    * With code `IMAGE_OFFLOAD_REQUIRED`: how many more of the oldest retained
    * image occurrences the route needs offloaded before the same request fits
-   * its exact byte accounting. `dsh-compaction-image-offload` records the
+   * its exact byte accounting. `ocean-compaction-image-offload` records the
    * selected occurrences in an `image/offload` event and retries the step.
    */
   readonly offloadImages?: number
@@ -510,8 +510,8 @@ export type StreamChunk =
 /**
  * JSON-schema description of a tool, as sent to the model.
  *
- * Declared here (not in dsh-tools) because it is part of {@link GenerateOptions};
- * dsh-tools' ToolDefinition and dsh-system-prompt's PromptAssembly both import
+ * Declared here (not in ocean-tools) because it is part of {@link GenerateOptions};
+ * ocean-tools' ToolDefinition and ocean-system-prompt's PromptAssembly both import
  * it from this package.
  */
 export interface ToolSchema {
@@ -525,6 +525,13 @@ export interface ToolSchema {
   description: string
   /** JSON Schema object for the arguments. */
   parameters: Record<string, unknown>
+  /**
+   * Declares program-image adaptation: in a TypeScript PTC runtime a successful
+   * result carrying exactly one image block is delivered to the program as an
+   * Image; any other result passes through as the canonical value. The
+   * `read_image` built-in keeps its stricter exactly-one-image rule.
+   */
+  programImage?: true
 }
 
 /** User input for one LLM request; it has no durable Session identity or source. */
@@ -569,7 +576,7 @@ export interface GenerateOptions<Purpose extends string = LlmRequestPurpose> {
   reasoningEffort?: ReasoningEffortId
   /**
    * Ordered conversation messages, exactly as the provider sees them. A
-   * loop-built request passes the derived history (dsh-agent-loop), whose
+   * loop-built request passes the derived history (ocean-agent-loop), whose
    * leading system-role message carries the system prompt; a hand-built
    * one-shot may include identity-free user inputs.
    */

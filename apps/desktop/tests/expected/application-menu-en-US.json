@@ -1,16 +1,29 @@
 [
   {
-    "label": "About Ocean-Chat",
+    "label": "About Ocean",
     "role": "about"
   },
   {
     "type": "separator"
   },
   {
+    "label": "Connect to remote Host…",
+    "enabled": true
+  },
+  {
+    "label": "Start local Host at launch",
+    "type": "checkbox",
+    "checked": true
+  },
+  {
+    "label": "Use local Host",
+    "enabled": false
+  },
+  {
     "label": "Check for Updates…"
   },
   {
-    "label": "Manage dsh Command…"
+    "label": "Manage ocean Command…"
   },
   {
     "type": "separator"
@@ -24,7 +37,7 @@
   },
   {
     "role": "hide",
-    "label": "Hide Ocean-Chat"
+    "label": "Hide Ocean"
   },
   {
     "role": "hideOthers",
@@ -39,6 +52,6 @@
   },
   {
     "role": "quit",
-    "label": "Quit Ocean-Chat"
+    "label": "Quit Ocean"
   }
 ]

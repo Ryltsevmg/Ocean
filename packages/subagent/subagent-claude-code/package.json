@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-subagent-claude-code",
   "description": "One-shot Claude Code subagent provider over the official Agent SDK",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
     "src"
   ],
   "license": "MIT",
-  "dsh": {
+  "ocean": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
@@ -52,7 +52,7 @@
     "@anthropic-ai/sdk": "0.93.0",
     "@ocean/ocean-brand": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "@modelcontextprotocol/sdk": "^1.31.0",
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "zod": "4.6.6",
     "@ocean/ocean-tool-subagent": "workspace:*"
   },

@@ -22,6 +22,7 @@
     "apps/desktop/src/keyboard.ts",
     "apps/desktop/src/keybindings.ts",
     "apps/desktop/src/browser-guests.ts",
+    "apps/desktop/src/browser-agent.ts",
     "apps/desktop/src/ipc.ts",
     "apps/desktop/src/update-overlay.ts",
     "apps/desktop/src/windows-layout.ts",
@@ -40,6 +41,7 @@
     "packages/*/*/tests/**/*.client.ts",
     // Client package outside packages/client with a local CSS module face.
     "packages/extensions/ui-cordis/src/css-modules.d.ts",
+    "packages/extensions/plugin-market/src/css-modules.d.ts",
     "packages/client/tsdown.client.ts",
     "scripts/client-build-environment.ts",
     "scripts/shipped-locales.ts",
@@ -57,7 +59,7 @@
     "packages/client/*/tests/**/*.host.ts"
   ],
   "references": [
-    { "path": "./vendor/codex-subscription/tsconfig.client.json" },
+    { "path": "./packages/extensions/plugin-market" },
     { "path": "./packages/client/ui-file-drag" },
     { "path": "./packages/session/message-quotes" },
     { "path": "./packages/client/product-analytics/tsconfig.client.json" },
@@ -77,7 +79,7 @@
     // so it cannot drag host-side Context augmentation into this program.
     { "path": "./packages/host/webserver" },
     // Compaction seam: ui-chat type-imports the canonical checkpoint contract
-    // from the cordis-free dsh-compaction/checkpoint leaf. Composite rootDir
+    // from the cordis-free ocean-compaction/checkpoint leaf. Composite rootDir
     // rules make that path depend on this project reference.
     { "path": "./packages/compaction/compaction" },
     { "path": "./packages/client/store" },
@@ -140,6 +142,7 @@
     { "path": "./packages/client/ui-settings-shell" },
     { "path": "./packages/client/ui-settings-agent-loop" },
     { "path": "./packages/client/ui-settings-session-log" },
+    { "path": "./packages/client/ui-settings-devices" },
     { "path": "./packages/client/ui-settings-subagent" },
     { "path": "./packages/client/ui-settings-web-search" },
     { "path": "./packages/client/ui-user-questions" },

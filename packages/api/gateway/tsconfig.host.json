@@ -7,8 +7,11 @@
   },
   "files": [
     "src/access.ts",
+    "src/device-scope-actions.ts",
+    "src/device.ts",
     "src/index.ts",
     "src/remote-error-codes.ts",
+    "src/stream-client.ts",
     "src/stream-protocol.ts",
     "src/stream-server.ts",
     "src/types.ts"
@@ -16,6 +19,9 @@
   "references": [
     {
       "path": "../../boot/cmdline"
+    },
+    {
+      "path": "../../core/session"
     },
     {
       "path": "../../../vendor/cosmokit"
@@ -43,6 +49,9 @@
     },
     {
       "path": "../../util/timeout"
+    },
+    {
+      "path": "../../util/crypto"
     }
   ]
 }

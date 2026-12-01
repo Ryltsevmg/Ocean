@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-api-remotes",
   "description": "Remote BFF assembly for application-selected Host capabilities",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -30,7 +30,7 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-gateway"
@@ -65,6 +65,7 @@
   "devDependencies": {
     "@ocean/ocean-agent": "workspace:*",
     "@ocean/ocean-agent-preset-registry": "workspace:*",
+    "@ocean/ocean-api-device-controller": "workspace:*",
     "@ocean/ocean-api-gateway": "workspace:*",
     "@ocean/ocean-api-job-controller": "workspace:*",
     "@ocean/ocean-api-session-controller": "workspace:*",
@@ -94,6 +95,7 @@
     "@deepseek-ai/cordis": "workspace:~",
     "zod": "4.6.6",
     "@ocean/ocean-command-feedback": "workspace:*",
+    "@ocean/ocean-api-port-forward-controller": "workspace:*",
     "@ocean/ocean-api-terminal-controller": "workspace:*",
     "@ocean/ocean-plugin-manager": "workspace:*",
     "@ocean/ocean-mcp-manager": "workspace:*",

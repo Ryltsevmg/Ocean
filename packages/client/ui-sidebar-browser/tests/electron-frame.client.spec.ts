@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { expect, it, vi } from 'vitest'
-import { ElectronWebViewImpl } from '../src/client/electron/ElectronWebViewImpl.ts'
-import { ElectronWebviewPresentation, type WebviewElement } from '../src/client/electron/ElectronWebviewPresentation.ts'
+import { ElectronWebViewImpl } from '../src/client/browser/electron/ElectronWebViewImpl.ts'
+import { ElectronWebviewPresentation, type WebviewElement } from '../src/client/browser/electron/ElectronWebviewPresentation.ts'
 import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../src/types.ts'
 
 it('clears a failed load when the main page retries without a toolbar command', async () => {
@@ -15,6 +15,8 @@ it('clears a failed load when the main page retries without a toolbar command', 
   const bridge: DesktopBrowserBridge = {
     acquire: vi.fn(async () => ({ lease: 'lease' as DesktopBrowserLeaseId, partition: 'partition' })),
     release: vi.fn(async () => {}), onOpenRequested: () => () => {},
+    bindAgent: vi.fn(async () => {}), unbindAgent: vi.fn(async () => {}),
+    onHandoff: vi.fn(() => () => {}), resumeAgent: vi.fn(async () => {}),
   }
   const presentation = new ElectronWebviewPresentation({ mounted: () =>{  frame.attach() }, unmounted: () =>{  frame.detach() } })
   const frame = new ElectronWebViewImpl({ initial: undefined, persist: vi.fn(), openRequested: vi.fn() },

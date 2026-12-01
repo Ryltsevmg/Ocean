@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/extensions/plugin-market/README.md
+/:
+  en: e8c5ab904214344c
+  zh: 721afd6d9219b08d
+/ocean-ocean-plugin-market:
+  en: f1b807a0c8fc3093
+  zh: 303c2d83c6be1392
+/ocean-ocean-plugin-market/summary:
+  en: 1ba2ed102d231c65
+  zh: 5e7fd7c6a4bc3f2f
+/ocean-ocean-plugin-market/table-of-contents:
+  en: 23386452a66b2fbd
+  zh: 55b2121ae6059425
+/ocean-ocean-plugin-market/use-this-package:
+  en: ecad9da57a6f2f46
+  zh: 840e5bc7ba3269e7
+/ocean-ocean-plugin-market/understand-the-implementation:
+  en: 514d2081182062a5
+  zh: af4a61ecbe413e75
+/ocean-ocean-plugin-market/further-exploration:
+  en: 35b8e88eff036125
+  zh: c188c505b5f34f27
+/ocean-ocean-plugin-market/model-experience:
+  en: b1e5ad071d3851ab
+  zh: 78dfe3afc671ddc3
+/ocean-ocean-plugin-market/model-experience/kv-cache-effect:
+  en: dda49f753416f3c3
+  zh: 138a27e8e4930530
+/ocean-ocean-plugin-market/known-limitations-and-deferred-work:
+  en: 2decb7e77a9075b0
+  zh: 86e63d4ff81a3d85
+/ocean-ocean-plugin-market/known-limitations-and-deferred-work/dev-note:
+  en: 04300d17bf2bd5d4
+  zh: a6e717c93c7179e4

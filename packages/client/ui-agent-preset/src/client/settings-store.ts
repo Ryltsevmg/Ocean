@@ -102,6 +102,18 @@ export async function beginRosterRead<S extends { status: string; error: string 
 }
 
 /**
+ * The roster entries a picker may offer.
+ *
+ * A hidden preset stays on the wire roster so a session already running it keeps its display name,
+ * and is dropped from every selection list: the new-session chip and the settings roster.
+ * @param presets - the roster the host answered with.
+ * @returns the rows a picker may offer, in roster order.
+ */
+export function selectablePresets(presets: readonly RosterPreset[]): RosterPreset[] {
+  return presets.filter(preset => preset.hidden !== true)
+}
+
+/**
  * The roster entries as the pickers render them: healthy presets only.
  *
  * The chip exists to choose the NEXT session's composition, and a broken
@@ -130,13 +142,17 @@ export function presetOptions(
 export interface AgentPresetSettingsState {
   status: 'idle' | 'loading' | 'ready' | 'unavailable' | 'error'
   error: string | null
+  /** Every healthy preset, a hidden one included, so a session running it keeps its name. */
   options: readonly AgentPresetOption[]
+  /** The options a picker may offer: the new-session chip's list, hidden presets dropped. */
+  selectable: readonly AgentPresetOption[]
 }
 
 const INITIAL: AgentPresetSettingsState = {
   status: 'idle',
   error: null,
   options: [],
+  selectable: [],
 }
 
 /** Reads the roster for the surfaces that only display it. */
@@ -166,13 +182,14 @@ export class AgentPresetSettingsController {
     if (roster === undefined) return
     const { presets } = roster
     if (presets.length === 0) {
-      this.set({ status: 'unavailable', options: [] })
+      this.set({ status: 'unavailable', options: [], selectable: [] })
       return
     }
     this.set({
       status: 'ready',
       error: null,
       options: presetOptions(presets),
+      selectable: presetOptions(selectablePresets(presets)),
     })
   }
 

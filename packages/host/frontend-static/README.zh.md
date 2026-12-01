@@ -35,7 +35,7 @@ kind: "package-reference"
     distIndex: /absolute/path/to/dist/index.html
 ```
 
-`distIndex` 是组合应用的组装事实：[`dsh-web-app`](../../bundle/web-app/README.zh.md) 通过前端包的 exports 解析它并挂载本插件；部署绝不硬编码它。
+`distIndex` 是组合应用的组装事实：[`ocean-web-app`](../../bundle/web-app/README.zh.md) 通过前端包的 exports 解析它并挂载本插件；部署绝不硬编码它。
 
 ### 服务器实施的约束
 
@@ -45,7 +45,7 @@ kind: "package-reference"
 
 对根路径与配置 index 的 HTTP 请求会在读取 HTML 前调用 `ctx.connection.authorizeIndex`。有效进程 token 会得到 303 重定向与持久浏览器 cookie；已有有效 cookie 时直接提供 index；其他 index 请求得到 Connection 所有的 401 响应。非 index 文件仍是公开静态资源。Token、cookie、过期时间与签名记录语义都归 Connection 所有。
 
-除 index 外，所有提供的文件都由浏览器重新验证。这类响应携带 `cache-control: no-cache` 和由文件内容 SHA-1 生成的弱 ETag，因此文件内容变化后即使名字不变也会得到新的 ETag；`If-None-Match` 等于当前 ETag 的请求得到空的 304。渲染出的 index 不带缓存头。
+除 index 外，所有提供的文件都由浏览器重新验证。这类响应携带 `cache-control: no-cache` 和由文件内容 SHA-1 生成的弱 ETag，因此文件内容变化后即使名字不变也会得到新的 ETag；`If-None-Match` 等于当前 ETag 的请求得到空的 304。渲染出的 index 携带 `cache-control: no-store`。
 
 ### 可观察的失败
 
@@ -83,7 +83,7 @@ kind: "package-reference"
 当服务约定不够用时阅读以下内容：先看席位所有者的约定，再看解析 dist 的组合与子系统参考。
 
 - [Webserver](../webserver/README.zh.md)——本插件占据的回退席位与它运行的 index 转换器。
-- [dsh-web-app 组合包](../../bundle/web-app/README.zh.md)——解析 `distIndex` 并挂载本插件的应用。
+- [ocean-web-app 组合包](../../bundle/web-app/README.zh.md)——解析 `distIndex` 并挂载本插件的应用。
 - [HTTP 服务器子系统](../../../docs/subsystems/web-server.zh.md)——回退席位如何融入路由表。
 - [生成配置目录](../../../docs/config-catalog.zh.md#oceanocean-host-frontend-static)——每个受支持配置字段及其源声明。
 
@@ -117,3 +117,7 @@ kind: "package-reference"
 无。
 
 </details>
+
+设备模式下，index 请求验证设备会话，并使用对应设备 Peer 渲染文档。构建响应后，渲染器会释放该 Peer。
+
+未经认证的设备模式 index 会渲染一个简洁的登录文档，其唯一字段接受设备令牌、Desktop 的 `ocean://pair` 链接或浏览器配对链接。令牌在同源 `/connect` 端点交换，登录后重新加载 index。链接在 `/connect/pair` 交换，把一次性授权换成设备令牌，再用该令牌通过 `/connect` 登录；期间表单显示配对状态，交换或登录被拒绝时表单带错误消息返回。页面以 `#pair=<grant>` 打开时，会先把片段从地址栏移除，不经表单直接配对。指向其他 Host 或挂载路径的链接不会被发送：文档会说明这一点，并保持表单可用。文档不存储设备令牌，因此会话 cookie 过期后设备需要重新配对或输入令牌。该登录文档不含私有引导数据，并使用严格的内容安全策略，以哈希允许其唯一的内联脚本；授权留在片段中，不会到达服务器，也不会进入代理日志。

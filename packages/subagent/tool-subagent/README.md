@@ -48,6 +48,8 @@ Load the subagent service, an in-process or remote backend, and this tool; then 
 | `toolName` | `subagent` | Model-facing tool name; distinct for every loaded instance |
 | `modelSelection` | `false` | Expose optional child route fields; requires provider `agentOptions` support |
 | `modelDiscovery` | `false` | Register `list_subagent_models`; enable on one instance per tool scope |
+| `presetDiscovery` | `false` | Register `list_agent_presets`; requires `allowedAgentPresets` and `presetDiscoveryMaxBytes`; enable on one instance per tool scope |
+| `presetDiscoveryMaxBytes` | — | Positive safe integer capping the successful `list_agent_presets` list content in UTF-8 bytes; a larger list fails with `SUBAGENT_TOOL_RESULT_TOO_LARGE`; failures, the schema, and pipeline wrappers are outside the bound; required with `presetDiscovery` |
 | `agentOptions` | — | Configured child `provider`, `model`, adapter-owned `reasoningEffort`, and positive `maxTokens` defaults; requires provider `agentOptions` support and overlays any provider-owned route defaults |
 | `agentPreset` | — | Default independent child preset id; requires in-process spawn |
 | `allowedAgentPresets` | — | Non-empty preset-id allowlist exposed as the model's optional `agent_preset` enum; must include `agentPreset` when both are set |
@@ -59,7 +61,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#oceanocean
 
 The optional `name` argument names the child, unique among the caller's children and cannot be `lead`; omission selects `agent-1`, `agent-2`, and so on. The [subagent runtime](../subagent/README.md#agent-names) owns the name rule and its errors. Every call returns `started subagent <name>` after the runtime accepts the child, where `<name>` is the child's full name from the root, such as `reviewer/checker`. Top-level calls persist `{ kind: 'activation', name: <name> }` in result presentation metadata; nested Code dispatches retain it in the corresponding `tool/ptc-dispatch` event's `meta` field. It does not wait for the child's result. The activation owns the work independently of the completed tool call; the runtime sends a completion notice and releases execution resources.
 
-For every backend, the runtime automatically delivers the completion notice if the calling Agent is still online when the child finishes. The notice includes the final answer unless the child sent that Agent a message just before finishing. Local Spawn and Fork children can also send messages, accept more work through `send_message` while active, or resume after settling. Codex, Claude Code, ACP, and DSH SDK backends do not accept follow-up messages.
+For every backend, the runtime automatically delivers the completion notice if the calling Agent is still online when the child finishes. The notice includes the final answer unless the child sent that Agent a message just before finishing. Local Spawn and Fork children can also send messages, accept more work through `send_message` while active, or resume after settling. Codex, Claude Code, ACP, and OCEAN SDK backends do not accept follow-up messages.
 
 `maxDepth` caps recursion (`0` forbids delegation); omission reads the current Host `subagent.maxDepth` setting, initially `1`, at each delegation. A numeric depth requires a provider with the `depthLimit` capability; `'provider-managed'` leaves the budget to an out-of-process provider. The tool stays visible at the cap; each attempted start checks the calling agent's current depth and rejects with an errored result.
 
@@ -72,9 +74,13 @@ Duplicate or empty preset ids fail at load. The selected preset is resolved when
 
 Compose persona and tools in the [preset plugin list](../../preset/agent-preset-registry/README.md). Tool configuration containing `persona` or `toolFilter` fails at load with a migration error. Local children use the shared [preset restoration rules](../subagent/README.md#restoring-child-composition).
 
+Set `presetDiscovery: true` with `presetDiscoveryMaxBytes` on one instance per tool scope to register `list_agent_presets`. The tool names that instance's `toolName` and lists its `allowedAgentPresets` in order, one line each: `id (default) — name: description`. `(default)` marks the configured `agentPreset`; without one, omission inherits the caller and no row is marked. `id — not declared` marks an allowlisted id the registry does not declare, and `hidden` presets are listed because `hidden` only removes a preset from pickers. Rows are declarations read without an activation audit, so a listed preset can still fail to start; the tool description tells the model so. A discovery owner without `allowedAgentPresets` or `presetDiscoveryMaxBytes`, either option without the other, or a byte cap without `presetDiscovery` fails at load with `SUBAGENT_TOOL_INVALID_CONFIG`.
+
+A call refuses with `TOOL_CONTEXT_UNAVAILABLE`, naming the tool, when the caller's visible tool of that name is not the owning instance's definition: a scoped instance shadows it, a tool restriction hides it, its provider is absent, or it was replaced while the declarations were read. The call also refuses while the `agentPresets` service is unloaded. A registry read that fails for any other reason than an undeclared id, including a synchronous serialization throw or an error whose fields carry secrets or hostile getters, fails with `SUBAGENT_TOOL_PRESET_READ_FAILED`; the tool pipeline writes only that code and the message to the tool result, this plugin's warning line names only the code and the preset id, and the registry's own text stays on the error as its cause. Cancellation is checked before every read, after every awaited read, and before the result; the registry read itself accepts no signal. The successful list's total UTF-8 size, line breaks included, must not exceed `presetDiscoveryMaxBytes`; a larger list fails with `SUBAGENT_TOOL_RESULT_TOO_LARGE` instead of being truncated, because a cut description could invert its meaning. That bound covers successful list content only: failures, the tool schema, and pipeline wrappers are outside it, and every refusal names the tool or preset id through a diagnostic copy capped at 64 code points while the schema description carries the configured `toolName` in full. Each read serializes the preset's whole plugin list into transient memory proportional to that declaration; the limit bounds the result, not that document.
+
 ### Selecting a child LLM
 
-Set `modelSelection: true` to expose optional `provider`, `model`, and `reasoning_effort` fields; instances without it reject selection fields. Set `modelDiscovery: true` on one instance per tool scope to register `list_subagent_models`; it defaults off independently of `modelSelection`. A second discovery owner in the same scope fails to register. Discovery follows its owning plugin instance, remains available when its delegation provider is absent, and is removed when that instance unloads. Web and Desktop presets enable discovery and route fields on spawn and leave both disabled on fork. The Host’s `/model-selection-settings` service samples the user preference during Agent creation, independently of tool installation. Its creation listener subscribes before projection registration completes and awaits the handle; registration failure or owner disposal rejects Agent publication. When enabled, its exact route list is recorded in each fresh top-level Session, inherited by child Sessions, and preserved on restore; later settings edits affect only new Sessions. Without a recorded Session policy, discovery and explicit selection permit only the parent Agent’s current effective provider/model and its supported efforts. Route fields require a backend that advertises `agentOptions`; in-process Spawn and Fork and DSH SDK qualify, while ACP, Codex, and Claude Code fail the mount.
+Set `modelSelection: true` to expose optional `provider`, `model`, and `reasoning_effort` fields; instances without it reject selection fields. Set `modelDiscovery: true` on one instance per tool scope to register `list_subagent_models`; it defaults off independently of `modelSelection`. A second discovery owner in the same scope fails to register. Discovery follows its owning plugin instance, remains available when its delegation provider is absent, and is removed when that instance unloads. Web and Desktop presets enable discovery and route fields on spawn and leave both disabled on fork. The Host’s `/model-selection-settings` service samples the user preference during Agent creation, independently of tool installation. Its creation listener subscribes before projection registration completes and awaits the handle; registration failure or owner disposal rejects Agent publication. When enabled, its exact route list is recorded in each fresh top-level Session, inherited by child Sessions, and preserved on restore; later settings edits affect only new Sessions. Without a recorded Session policy, discovery and explicit selection permit only the parent Agent’s current effective provider/model and its supported efforts. Route fields require a backend that advertises `agentOptions`; in-process Spawn and Fork and OCEAN SDK qualify, while ACP, Codex, and Claude Code fail the mount.
 
 A call supplies `provider` and `model` together; `reasoning_effort` requires both fields in the same call. An effort-only call rejects before route lookup or child creation. Omitting all three fields preserves configured child defaults and their existing fallback behavior. Static `provider.agentRouteDefaults`, when present, form the provider/model baseline; tool configuration and model fields overlay it before route-aware effort merging and exact-route preflight. Providers without these defaults use compatible values from the parent's latest logged request, then the parent's creation options before its first request, while retaining the configured `maxTokens`. An explicit provider/model pair without an effort clears configured and inherited effort, even when the route is unchanged, so the selected model resolves its default. The live LLM adapter validates the effective route before child creation. Catalog membership remains advisory, so a model can use an unlisted id when its adapter accepts it.
 
@@ -90,7 +96,7 @@ This section explains how the tool mirrors provider lifecycle and settles runs; 
 
 ### Design concept
 
-One instance is one provider plus one tool name. The plugin registers its definition in the owning composition while the provider is present and disposes it when the provider leaves. Each preset revision owns one shared registration, including tools with preset selection. Agents inherit its definitions; switching presets changes scope ancestry without reinstalling tools. Discovery belongs to the instance configured with `modelDiscovery` and reads the same durable Session policy as the delegation executor. A numeric `maxDepth` or configured LLM selection unsupported by the provider fails the mount. Multiple distinctly named delegation tools may expose model selection in one scope.
+One instance is one provider plus one tool name. The plugin registers its definition in the owning composition while the provider is present and disposes it when the provider leaves. Each preset revision owns one shared registration, including tools with preset selection. Agents inherit its definitions; switching presets changes scope ancestry without reinstalling tools. Discovery belongs to the instance configured with `modelDiscovery` and reads the same durable Session policy as the delegation executor; preset discovery belongs to the instance configured with `presetDiscovery` and reads preset declarations. A numeric `maxDepth` or configured LLM selection unsupported by the provider fails the mount. Multiple distinctly named delegation tools may expose model selection in one scope.
 
 ### Activation ownership
 
@@ -114,6 +120,8 @@ The tool's description derives from `provider.inheritsParentContext`: a fresh ch
 | [`src/model-selection-settings.ts`](src/model-selection-settings.ts) | Host-owned opt-in setting sampled for new Sessions |
 | [`src/model-selection-state.ts`](src/model-selection-state.ts) | Session event that records and inherits the sampled decision |
 | [`src/list-models.ts`](src/list-models.ts) | `list_subagent_models` runtime discovery tool |
+| [`src/list-presets.ts`](src/list-presets.ts) | `list_agent_presets` declaration discovery tool |
+| [`src/error.ts`](src/error.ts) | Coded configuration and result-size failures of this plugin |
 
 </details>
 
@@ -125,7 +133,7 @@ The tool's description derives from `provider.inheritsParentContext`: a fresh ch
 Read these pages when the package-level contract is not enough; they move from the tool's runtime behavior to the seam it delegates over and the adjacent child tools.
 
 - [Subagent subsystem](../../../docs/subsystems/subagent.md) — providers, activations, results, and continuation.
-- [dsh-tool-subagent-control](../tool-subagent-control/README.md) — messaging, interrupt, and listing tools for continuable children.
+- [ocean-tool-subagent-control](../tool-subagent-control/README.md) — messaging, interrupt, and listing tools for continuable children.
 - [Generated tool catalog](../../../docs/tool-catalog.md#oceanocean-tool-subagent) — the default schema and backend-specific wording.
 - [Generated configuration catalog](../../../docs/config-catalog.md#oceanocean-tool-subagent) — every accepted config field.
 - Historical model-selected subagent routes — selection policy, inheritance, discovery, and the fork restriction.
@@ -163,11 +171,25 @@ One fixed discovery schema is present wherever `modelDiscovery` is enabled, rega
 
 The schema is prefix-stable across adapter registration and catalog changes. Each discovery result is appended after the reusable prefix.
 
+### Preset discovery
+
+#### What the model sees
+
+The optional `list_agent_presets` definition names its owning `toolName` and takes no arguments. A call returns one line per allowlisted preset in allowlist order, `id (default) — name: description`, `id — (no description)` when the declaration publishes neither, and `id — not declared` for an allowlisted id the registry does not declare. Rows are declarations, so the description states that a listed preset can still fail to start. A call whose caller sees another definition under the owning name, or that runs while the `agentPresets` service is unloaded, fails with `TOOL_CONTEXT_UNAVAILABLE`; a result above `presetDiscoveryMaxBytes` fails with `SUBAGENT_TOOL_RESULT_TOO_LARGE` and reaches the model without the list.
+
+#### Token effect
+
+One fixed discovery schema wherever `presetDiscovery` is enabled, on every parent request, regardless of how many presets the allowlist names; the schema description carries the configured `toolName` in full. Preset text enters the transcript only when the model calls the tool, and the successful list never exceeds `presetDiscoveryMaxBytes`; failures are outside that bound.
+
+#### KV Cache effect
+
+The schema is prefix-stable across preset declaration changes. Each discovery result is appended after the reusable prefix.
+
 ### System prompt
 
 #### What the model sees
 
-Visible delegation tools share delegation and collaboration guidance, listing tools in name order and instructing the model to start independent delegations together and keep working while they run, and to end its turn instead of sleeping or polling when only waiting for their results remains. Ending the turn works because a settled child notifies its parent and a notice that reaches an idle parent starts one independent model request; hosts that keep children progressing alternate `agent.whenIdle()` and `waitForChildren(agent)` ([`dsh-subagent`](../subagent/README.md), [`session.ts`](../../acp/acp/src/session.ts)). Hidden or unavailable tools are omitted; no guidance appears when none are visible. With both `subagent` and `subagent_fork` visible, the text is:
+Visible delegation tools share delegation and collaboration guidance, listing tools in name order and instructing the model to start independent delegations together and keep working while they run, and to end its turn instead of sleeping or polling when only waiting for their results remains. Ending the turn works because a settled child notifies its parent and a notice that reaches an idle parent starts one independent model request; hosts that keep children progressing alternate `agent.whenIdle()` and `waitForChildren(agent)` ([`ocean-subagent`](../subagent/README.md), [`session.ts`](../../acp/acp/src/session.ts)). Hidden or unavailable tools are omitted; no guidance appears when none are visible. With both `subagent` and `subagent_fork` visible, the text is:
 
 ##### Tool-guidance section
 
@@ -241,7 +263,7 @@ Append-only; newly visible content follows the reusable request prefix and does 
 These limits define what this tool does not return or enforce; they are current package constraints.
 
 - **This tool does not wait for results** — use the completion notice or child messages. Programmatic result waiting belongs to the subagent service.
-- **Preset choices omit descriptions** — `agent_preset` exposes ids and default or inheritance guidance only. The schema does not read candidate preset documents, so registration is independent of their declaration order. Use ids that convey each candidate's purpose.
+- **Preset descriptions cover one delegation tool per scope** — `list_agent_presets` names its owning `toolName` and lists that tool's `allowedAgentPresets` as declarations without an activation audit. A second discovery owner in the same scope fails to register, so another delegation tool's ids stay undescribed; split such tools across scopes. The `agent_preset` schema itself stays ids plus default or inheritance guidance, so registration is independent of declaration order. Use ids that convey each candidate's purpose.
 - **Preset references are checked on delegation** — Host-mounted and preset-mounted tools both resolve the target when starting a child. A target can be declared or replaced after tool registration, so loading the tool cannot establish its availability for a later call. Misspelled or unavailable ids remain undetected until selected; that call returns an error.
 - **Shipped fork tools omit model selection** — their configuration leaves `modelSelection` disabled to preserve inherited-prefix reuse. Custom fork tools may enable it under the same Session authorization and adapter validation as other delegation tools.
 - **Depth caps are fixed per instance** — another cap requires another distinctly named tool. Child personas and tools belong to the selected Agent Preset. Explicit LLM selection requires `modelSelection` and is restricted to the Session’s authorized routes, or the current parent route without an enabled policy.

@@ -58,7 +58,7 @@ async function invalidInputStyles(page: Page, input: Locator) {
 }
 
 it('cancels installation, retries and highlights the enabled plugin at 40% alpha, and recovers unknown results', async () => {
-  const scratch = await mkdtemp(join(tmpdir(), 'dsh-install-cancel-'))
+  const scratch = await mkdtemp(join(tmpdir(), 'ocean-install-cancel-'))
   const overlay = join(scratch, 'cordis.patch.yml')
   await writeFile(overlay, `- id: plugin-manager\n  config: ${JSON.stringify({ pnpmCommand: process.execPath })}\n`)
   let scaffold: WebScaffold | undefined
@@ -76,7 +76,7 @@ it('cancels installation, retries and highlights the enabled plugin at 40% alpha
       await writeFile(lockPath, 'original lockfile\n')
       // Node stands in for the pnpm executable: `view` answers the check that precedes the run,
       // and the same installer owns and stops the real `add` child.
-      await writeFile(join(profile, 'view'), 'console.log(JSON.stringify({ name: process.argv[2], version: "1.0.0", dsh: { bundle: { patch: "./cordis.patch.yml" } } }))\n')
+      await writeFile(join(profile, 'view'), 'console.log(JSON.stringify({ name: process.argv[2], version: "1.0.0", ocean: { bundle: { patch: "./cordis.patch.yml" } } }))\n')
       await writeFile(join(profile, 'add'), `
         import('node:fs').then(fs => {
         fs.writeFileSync('package.json', JSON.stringify({ ...JSON.parse(fs.readFileSync('package.json', 'utf8')), dependencies: { partial: '1.0.0' } }));
@@ -109,7 +109,7 @@ it('cancels installation, retries and highlights the enabled plugin at 40% alpha
       await page.goto(scaffold.authenticatedUrl)
       await page.waitForSelector('[class*="frame"]')
       if (await page.getByRole('dialog', { name: '设置' }).count() > 0) await page.keyboard.press('Escape')
-      await page.getByRole('navigation', { name: '全局面板' }).getByRole('button', { name: '插件', exact: true }).click()
+      await page.getByRole('navigation', { name: '工具' }).getByRole('button', { name: '插件', exact: true }).click()
       const panel = page.locator('[data-plugin-panel]')
       await panel.getByRole('button', { name: '添加插件', exact: true }).click()
       // The dialog is named after its current screen, so it is found by role alone.
@@ -201,7 +201,7 @@ it('cancels installation, retries and highlights the enabled plugin at 40% alpha
         import('node:fs').then(fs => {
         const name = process.argv[2];
         fs.mkdirSync('node_modules/' + name, { recursive: true });
-        fs.writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ name, version: '1.0.0', dsh: { bundle: { patch: './cordis.patch.yml' } } }));
+        fs.writeFileSync('node_modules/' + name + '/package.json', JSON.stringify({ name, version: '1.0.0', ocean: { bundle: { patch: './cordis.patch.yml' } } }));
         fs.writeFileSync('node_modules/' + name + '/cordis.patch.yml', '[]\\n');
         fs.writeFileSync('package.json', JSON.stringify({ ...JSON.parse(fs.readFileSync('package.json', 'utf8')), dependencies: { ...JSON.parse(fs.readFileSync('package.json', 'utf8')).dependencies, [name]: '1.0.0' } }));
         console.log('Retry completed');
@@ -218,6 +218,7 @@ it('cancels installation, retries and highlights the enabled plugin at 40% alpha
       try {
         await dialog.getByRole('button', { name: '立即启用', exact: true }).click()
         await dialog.waitFor({ state: 'hidden' })
+        await panel.getByRole('tab', { name: '已安装', exact: true }).click()
         const card = panel.locator('[data-plugin-package="slow-package"][data-plugin-highlight]')
         await card.waitFor({ state: 'visible' })
         // `enableInstalled` marks the card and starts the directory reload the
@@ -245,7 +246,7 @@ it('cancels installation, retries and highlights the enabled plugin at 40% alpha
             if (reducedMotion === 'reduce') {
               expect(style.animationName).toBe('none')
             } else {
-              expect(style.animationName).toContain('dsh-plugin-highlight')
+              expect(style.animationName).toContain('ocean-plugin-highlight')
               expect(style.animationDuration).toBe('2.4s')
             }
             styles.push({ colorScheme, reducedMotion, boxShadow: style.boxShadow, animated: style.animationName !== 'none' })
