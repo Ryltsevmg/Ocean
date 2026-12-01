@@ -2,6 +2,17 @@
 
 /** Simplified Chinese dictionary and key source of truth. */
 export const zh = {
+  mcpReviewTab: 'MCP 工具变更',
+  mcpReviewIntro: '契约变化后，Ocean 会暂停该服务器的工具。请先核查完整差异，再决定是否批准。',
+  mcpReviewRefresh: '检查待审批变更',
+  mcpReviewLoading: '正在读取 MCP 状态…',
+  mcpReviewError: '未能完成核查。请刷新后重试；未验证的工具保持暂停。',
+  mcpReviewApproved: '已批准并重新验证这一确切版本。',
+  mcpReviewEmpty: '没有待审批的 MCP 工具变更。',
+  mcpReviewUnavailable: '当前没有可审批的完整差异。请核查服务器并刷新。',
+  mcpReviewBefore: '原契约',
+  mcpReviewAfter: '拟议契约',
+  mcpReviewApprove: '批准这一确切版本',
   tab: '插件列表',
   loading: '正在读取插件…',
   clientSyncing: '正在同步本页面的插件…',
@@ -46,6 +57,17 @@ export type PluginInventoryLocaleKey = keyof typeof zh
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
+  mcpReviewTab: 'MCP tool changes',
+  mcpReviewIntro: 'Ocean pauses a server’s tools when its contract changes. Review all differences before you approve.',
+  mcpReviewRefresh: 'Check for pending changes',
+  mcpReviewLoading: 'Reading MCP status…',
+  mcpReviewError: 'Review could not finish. Refresh to try again; unverified tools remain paused.',
+  mcpReviewApproved: 'This exact revision was approved and reverified.',
+  mcpReviewEmpty: 'No pending MCP tool changes.',
+  mcpReviewUnavailable: 'A complete review is not available. Check the server and refresh.',
+  mcpReviewBefore: 'Previous contract',
+  mcpReviewAfter: 'Proposed contract',
+  mcpReviewApprove: 'Approve this exact revision',
   tab: 'Plugin list',
   loading: 'Reading plugins…',
   clientSyncing: 'Syncing plugins on this page…',
@@ -87,6 +109,17 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  mcpReviewTab: 'MCP ツールの変更',
+  mcpReviewIntro: '契約が変わると Ocean はサーバーのツールを一時停止します。承認前にすべての差分を確認してください。',
+  mcpReviewRefresh: '保留中の変更を確認',
+  mcpReviewLoading: 'MCP の状態を取得中…',
+  mcpReviewError: '確認を完了できませんでした。再読み込みしてください。未確認のツールは一時停止したままです。',
+  mcpReviewApproved: 'このリビジョンを承認し、再検証しました。',
+  mcpReviewEmpty: '保留中の MCP ツール変更はありません。',
+  mcpReviewUnavailable: '完全な差分を表示できません。サーバーを確認して再読み込みしてください。',
+  mcpReviewBefore: '以前の契約',
+  mcpReviewAfter: '提案された契約',
+  mcpReviewApprove: 'このリビジョンを承認',
   'tab': 'プラグイン一覧',
   'loading': 'プラグインを読み込み中…',
   'clientSyncing': 'このページのプラグインを同期中…',
@@ -128,6 +161,17 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  mcpReviewTab: 'Cambios en herramientas MCP',
+  mcpReviewIntro: 'Ocean pausa las herramientas del servidor cuando cambia su contrato. Revisa todas las diferencias antes de aprobar.',
+  mcpReviewRefresh: 'Buscar cambios pendientes',
+  mcpReviewLoading: 'Consultando el estado de MCP…',
+  mcpReviewError: 'No se pudo completar la revisión. Actualiza la lista; las herramientas sin verificar seguirán en pausa.',
+  mcpReviewApproved: 'Se aprobó y verificó de nuevo esta revisión exacta.',
+  mcpReviewEmpty: 'No hay cambios pendientes en herramientas MCP.',
+  mcpReviewUnavailable: 'No hay una revisión completa disponible. Comprueba el servidor y actualiza la lista.',
+  mcpReviewBefore: 'Contrato anterior',
+  mcpReviewAfter: 'Contrato propuesto',
+  mcpReviewApprove: 'Aprobar esta revisión exacta',
   tab: 'Lista de plugins',
   loading: 'Leyendo plugins…',
   clientSyncing: 'Sincronizando plugins en esta página…',
@@ -169,6 +213,17 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  mcpReviewTab: 'Modifications des outils MCP',
+  mcpReviewIntro: 'Ocean suspend les outils du serveur si leur contrat change. Vérifiez toutes les différences avant de valider.',
+  mcpReviewRefresh: 'Vérifier les modifications en attente',
+  mcpReviewLoading: 'Lecture de l’état MCP…',
+  mcpReviewError: 'Examen incomplet. Actualisez pour réessayer ; les outils non vérifiés restent suspendus.',
+  mcpReviewApproved: 'Cette révision précise a été validée et vérifiée de nouveau.',
+  mcpReviewEmpty: 'Aucune modification des outils MCP en attente.',
+  mcpReviewUnavailable: 'L’examen complet est indisponible. Vérifiez le serveur et actualisez.',
+  mcpReviewBefore: 'Contrat précédent',
+  mcpReviewAfter: 'Contrat proposé',
+  mcpReviewApprove: 'Valider cette révision précise',
   tab: 'Liste des plugins',
   loading: 'Lecture des plugins…',
   clientSyncing: 'Synchronisation des plugins sur cette page…',
@@ -210,6 +265,17 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  mcpReviewTab: 'MCP-Tool-Änderungen',
+  mcpReviewIntro: 'Ocean pausiert die Tools eines Servers, wenn sich ihr Vertrag ändert. Prüfe alle Unterschiede vor der Freigabe.',
+  mcpReviewRefresh: 'Ausstehende Änderungen prüfen',
+  mcpReviewLoading: 'MCP-Status wird gelesen…',
+  mcpReviewError: 'Prüfung nicht abgeschlossen. Aktualisiere die Ansicht; ungeprüfte Tools bleiben pausiert.',
+  mcpReviewApproved: 'Genau diese Revision wurde freigegeben und erneut geprüft.',
+  mcpReviewEmpty: 'Keine ausstehenden MCP-Tool-Änderungen.',
+  mcpReviewUnavailable: 'Eine vollständige Prüfung ist nicht verfügbar. Prüfe den Server und aktualisiere die Ansicht.',
+  mcpReviewBefore: 'Bisheriger Vertrag',
+  mcpReviewAfter: 'Vorgeschlagener Vertrag',
+  mcpReviewApprove: 'Genau diese Revision freigeben',
   tab: 'Plugin-Liste',
   loading: 'Plugins werden eingelesen…',
   clientSyncing: 'Plugins auf dieser Seite werden synchronisiert…',
@@ -251,6 +317,17 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  mcpReviewTab: 'Изменения инструментов MCP',
+  mcpReviewIntro: 'Ocean приостанавливает инструменты сервера при изменении контракта. Перед подтверждением проверьте все различия.',
+  mcpReviewRefresh: 'Проверить изменения',
+  mcpReviewLoading: 'Читаем статус MCP…',
+  mcpReviewError: 'Не удалось завершить проверку. Обновите список. Непроверенные инструменты остаются на паузе.',
+  mcpReviewApproved: 'Эта версия контракта подтверждена и проверена повторно.',
+  mcpReviewEmpty: 'Нет изменений MCP, ожидающих подтверждения.',
+  mcpReviewUnavailable: 'Полное сравнение недоступно. Проверьте сервер и обновите список.',
+  mcpReviewBefore: 'Прежний контракт',
+  mcpReviewAfter: 'Новый контракт',
+  mcpReviewApprove: 'Подтвердить именно эту версию',
   tab: 'Список плагинов',
   loading: 'Чтение плагинов…',
   clientSyncing: 'Синхронизация плагинов на этой странице…',
@@ -292,6 +369,17 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  mcpReviewTab: 'Alterações nas ferramentas MCP',
+  mcpReviewIntro: 'O Ocean pausa as ferramentas quando o contrato do servidor muda. Confira todas as diferenças antes de aprovar.',
+  mcpReviewRefresh: 'Verificar alterações pendentes',
+  mcpReviewLoading: 'Consultando o estado do MCP…',
+  mcpReviewError: 'Não foi possível concluir a revisão. Atualize a lista; ferramentas não verificadas continuam pausadas.',
+  mcpReviewApproved: 'Esta revisão exata foi aprovada e verificada novamente.',
+  mcpReviewEmpty: 'Não há alterações pendentes nas ferramentas MCP.',
+  mcpReviewUnavailable: 'A revisão completa não está disponível. Confira o servidor e atualize a lista.',
+  mcpReviewBefore: 'Contrato anterior',
+  mcpReviewAfter: 'Contrato proposto',
+  mcpReviewApprove: 'Aprovar esta revisão exata',
   tab: 'Lista de plugins',
   loading: 'Lendo plugins…',
   clientSyncing: 'Sincronizando plugins nesta página…',

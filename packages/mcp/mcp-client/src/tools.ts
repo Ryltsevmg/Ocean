@@ -24,6 +24,7 @@ import { assertSupportedJsonSchema } from '@ocean/ocean-tools'
 import type { JsonSchemaNode } from '@ocean/ocean-tools'
 import type { JsonValue } from '@ocean/ocean-util-values'
 import { describeError, McpLocalError } from './diagnostic.ts'
+import type { McpToolContract } from './tool-contract.ts'
 
 /** Resolved options relevant to tool bridging. */
 export interface ToolBridgeOptions {
@@ -31,6 +32,14 @@ export interface ToolBridgeOptions {
   toolCallTimeoutMs: number
   /** Generation cancellation combined with each tool execution's signal. */
   signal: AbortSignal
+  /** Optional management operation lifetime consumed by discovery only. */
+  listSignal?: AbortSignal
+  /** Supervisor-owned admission policy, checked before the registry swap. */
+  contract?: McpToolContract
+  /** Management-only authorization for this exact deferred snapshot revision. */
+  approvedRevision?: string
+  /** Whether this registration may still send calls through the current generation. */
+  canCall?: () => boolean
   /**
    * Remove secret values from tool-call failures before they reach callers.
    * @param text - transport or protocol failure text, or MCP `isError` result text.
@@ -134,7 +143,7 @@ export async function syncTools(
   const definitions = new Map<string, ToolDefinition>()
   const response = client.getServerCapabilities()?.tools === undefined
     ? { tools: [] }
-    : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.signal })
+    : await client.listTools(undefined, { cacheMode: 'refresh', signal: opts.listSignal ?? opts.signal })
   for (const tool of response.tools) {
     const publicName = publicToolName(opts.serverName, tool.name)
     if (definitions.has(publicName)) {
@@ -150,12 +159,17 @@ export async function syncTools(
       outputSchema: tool.outputSchema,
       taskRequired: tool.execution?.taskSupport === 'required',
       call: async (args, execution) => {
+        const assertCurrent = (): void => {
+          if (opts.canCall?.() === false) throw new McpLocalError('MCP tool contract is unverified or no longer current')
+        }
         try {
+          assertCurrent()
           const result = await client.callTool(
             { name: tool.name, arguments: args },
             { signal: AbortSignal.any([execution.signal, opts.signal]),
               timeout: opts.toolCallTimeoutMs, toolDefinition: tool },
           )
+          assertCurrent()
           if (result.isError !== true || opts.redact === undefined) return result
           return { isError: true, content: [{ type: 'text', text: opts.redact(extractText(result.content as JsonValue[], tool.name)) }] }
         } catch (error) {
@@ -170,6 +184,7 @@ export async function syncTools(
   // publish. The listing above is the slow await an abandonment can overtake;
   // state is published at its commit point or not at all.
   if (!eligible()) return previous
+  opts.contract?.accept(response.tools, opts.approvedRevision)
   for (const dispose of previous.values()) dispose()
   const disposers: ToolDisposers = new Map()
   try {

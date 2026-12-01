@@ -36,14 +36,14 @@
   en: d33ddd080880b3f5
   zh: 64328f5239c26752
 /ocean-ocean-mcp-client/understand-the-implementation/design-philosophy:
-  en: 4e213d68082b07f0
-  zh: 7617949ba46a3b63
+  en: 8613075b80108f55
+  zh: ae0e8317dd935a9c
 /ocean-ocean-mcp-client/understand-the-implementation/source-map:
-  en: 18cfe37754ae4bcd
-  zh: 02b643ae9819e966
+  en: d8b66ec210fe5dc0
+  zh: 7de84f79b562a3ef
 /ocean-ocean-mcp-client/understand-the-implementation/lifecycle-and-sync:
-  en: 8c5161be78d0853e
-  zh: 439bd38d74905d27
+  en: df6d5b94f048a91e
+  zh: 279602065e9221b7
 /ocean-ocean-mcp-client/understand-the-implementation/tool-execution-internals:
   en: bb161208cc002746
   zh: 3ab0588ca71effe5
@@ -60,14 +60,14 @@
   en: 9f6397197d9a607d
   zh: 79cf93aaf2e25a39
 /ocean-ocean-mcp-client/model-experience/discovered-mcp-tools/what-the-model-sees:
-  en: 866a129e71634e0e
-  zh: b27e4b22a07c2f26
+  en: 9e7306b7483f242b
+  zh: a895bf3dbd4e61e9
 /ocean-ocean-mcp-client/model-experience/discovered-mcp-tools/token-effect:
   en: db6f70b8f23c5248
   zh: b01c4075862396d4
 /ocean-ocean-mcp-client/model-experience/discovered-mcp-tools/kv-cache-effect:
-  en: dae97512f6d61027
-  zh: 5e6103fab15ab42d
+  en: 102ccf37f6a517bd
+  zh: 75f537673d595add
 /ocean-ocean-mcp-client/model-experience/tool-call-history-and-results:
   en: a8503137ad03720c
   zh: 611a2dadf7c0c706
