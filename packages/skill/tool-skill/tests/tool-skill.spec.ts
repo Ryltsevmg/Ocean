@@ -23,7 +23,7 @@ import * as toolSkill from '@ocean/ocean-tool-skill'
 
 declare module '@ocean/ocean-llm' {
   interface MessageSourceMap {
-    'dsh-tool-skill': { kind: 'dsh-tool-skill' } & ContextFormed
+    'ocean-tool-skill': { kind: 'ocean-tool-skill' } & ContextFormed
     'later-contribution': { kind: 'later-contribution' } & ContextFormed
   }
 }
@@ -44,7 +44,7 @@ afterEach(async () => {
 })
 
 async function tempDir(name: string): Promise<string> {
-  const dir = await import('node:fs/promises').then(fs => fs.mkdtemp(join(tmpdir(), `dsh-${name}-`)))
+  const dir = await import('node:fs/promises').then(fs => fs.mkdtemp(join(tmpdir(), `ocean-${name}-`)))
   tempDirs.push(dir)
   return dir
 }
@@ -64,7 +64,7 @@ async function setup(home: string, config: toolSkill.Config = {}): Promise<Conte
   await ctx.plugin(NativeToolExecutor)
   await ctx.plugin(AgentRegistry)
   await ctx.plugin(SkillRegistry)
-  await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+  await ctx.plugin(SkillFileSystem, { oceanHome: join(home, '.ocean'), agentsHome: join(home, '.agents'), watch: false })
   await ctx.plugin(toolSkill, config)
   return ctx
 }
@@ -194,7 +194,7 @@ async function mintAgentScope(ctx: Context, subject: string | Agent): Promise<{ 
   return { agent, scope }
 }
 
-describe('dsh-tool-skill', () => {
+describe('ocean-tool-skill', () => {
   it('registers the skill tool schema and removes it on dispose', async () => {
     const ctx = new Context()
     provideWorkingDirectoryFixture(ctx)
@@ -205,7 +205,7 @@ describe('dsh-tool-skill', () => {
     await ctx.plugin(AgentRegistry)
     const home = await tempDir('tool-schema')
     await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    await ctx.plugin(SkillFileSystem, { oceanHome: join(home, '.ocean'), agentsHome: join(home, '.agents'), watch: false })
     ctx.skills.register({ name: 'lifecycle-skill', description: 'Lifecycle', source: 'runtime', content: 'body' })
 
     const fiber = await ctx.plugin(toolSkill)
@@ -310,9 +310,9 @@ describe('dsh-tool-skill', () => {
           kind: 'skill-catalog',
           form: 'catalog',
           entries: [
-            { name: 'a-skill', description: 'Use {{placeholder}} <safely> & carefully.' },
-            { name: 'model-only-skill', description: 'Model-only skill.' },
-            { name: 'z-skill', description: 'Long description Long description Long descript...' },
+            { name: 'a-skill', description: 'Use {{placeholder}} <safely> & carefully.', source: 'runtime' },
+            { name: 'model-only-skill', description: 'Model-only skill.', source: 'runtime' },
+            { name: 'z-skill', description: 'Long description Long description Long descript...', source: 'secret-source' },
           ],
         },
         content: [{
@@ -322,9 +322,9 @@ describe('dsh-tool-skill', () => {
             'A skill is a reusable set of task-specific instructions. The following skills are available in this session:',
             '',
             '<available_skills>',
-            '- `a-skill`: Use {{placeholder}} &lt;safely&gt; &amp; carefully.',
-            '- `model-only-skill`: Model-only skill.',
-            '- `z-skill`: Long description Long description Long descript...',
+            '- `a-skill` [runtime]: Use {{placeholder}} &lt;safely&gt; &amp; carefully.',
+            '- `model-only-skill` [runtime]: Model-only skill.',
+            '- `z-skill` [secret-source]: Long description Long description Long descript...',
             '</available_skills>',
             '',
             "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
@@ -336,7 +336,8 @@ describe('dsh-tool-skill', () => {
     ])
     const rendered = JSON.stringify(prefix[1])
     expect(rendered).not.toContain('whenToUse')
-    expect(rendered).not.toContain('secret-source')
+    // The discovery source is published deliberately; provider paths and bodies stay out.
+    expect(rendered).toContain('[secret-source]')
     expect(rendered).not.toContain('/secret/path')
     expect(rendered).not.toContain('Secret body')
     expect(rendered).not.toContain('user-only-skill')
@@ -434,7 +435,7 @@ describe('dsh-tool-skill', () => {
     await fireStep(ctx, agent, 1, 3)
     expect(catalogMessages(session)[2]?.data.source).toEqual({
       kind: 'skill-catalog', form: 'catalog', update: true,
-      entries: [{ name: 'recovering-skill', description: 'Recovering skill' }],
+      entries: [{ name: 'recovering-skill', description: 'Recovering skill', source: 'runtime' }],
     })
   })
 
@@ -608,7 +609,7 @@ describe('dsh-tool-skill', () => {
     }), { surfaceOp: 'append' })
     session.append('user/message', createUserMessage({
       content: catalogContent(['- `resumed-skill`: Resumed skill']),
-      source: { kind: 'dsh-tool-skill' },
+      source: { kind: 'ocean-tool-skill' },
     }), { surfaceOp: 'append' })
 
     await fireStep(ctx, agent, 1, 1)
@@ -716,7 +717,7 @@ describe('dsh-tool-skill', () => {
 
   it('keeps body-only edits out of the catalog and loads the latest body on demand', async () => {
     const home = await tempDir('tool-body-refresh')
-    const root = join(home, '.dsh/skills')
+    const root = join(home, '.ocean/skills')
     await writeSkill(root, 'body-skill', 'Stable description', 'First body.')
     const ctx = await setup(home)
     const session = Session.create(SessionId('body-refresh'))
@@ -898,7 +899,7 @@ describe('dsh-tool-skill', () => {
     await ctx.plugin(NativeToolExecutor)
     await ctx.plugin(AgentRegistry)
     await ctx.plugin(SkillRegistry)
-    await ctx.plugin(SkillFileSystem, { dshHome: join(home, '.dsh'), agentsHome: join(home, '.agents'), watch: false })
+    await ctx.plugin(SkillFileSystem, { oceanHome: join(home, '.ocean'), agentsHome: join(home, '.agents'), watch: false })
 
     await expect(ctx.plugin(toolSkill, { catalogDescriptionMaxLength: 2 })).rejects.toThrow('greater than or equal to 3')
   })
@@ -907,7 +908,7 @@ describe('dsh-tool-skill', () => {
     const home = await tempDir('tool-load')
     const project = await tempDir('tool-project')
     await mkdir(join(project, '.git'), { recursive: true })
-    await writeSkill(join(project, '.dsh/skills'), 'project-skill', 'Project skill', 'Project instructions.')
+    await writeSkill(join(project, '.ocean/skills'), 'project-skill', 'Project skill', 'Project instructions.')
     const ctx = await setup(home)
 
     const result = await executeToolFixture(ctx, {
@@ -922,17 +923,18 @@ describe('dsh-tool-skill', () => {
     if (result.isError) throw new Error('expected skill success')
     expect(result.value).toEqual({
       name: 'project-skill',
+      source: 'project-ocean',
       provider: 'filesystem',
-      resourceBase: { kind: 'directory', path: join(project, '.dsh/skills/project-skill') },
+      resourceBase: { kind: 'directory', path: join(project, '.ocean/skills/project-skill') },
       content: 'Project instructions.',
     })
     const block = result.content[0]
     expect(block?.type).toBe('text')
     if (block?.type !== 'text') throw new Error('expected text skill result')
     expect(block.text).toBe([
-      '<skill_content name="project-skill">',
+      '<skill_content name="project-skill" source="project-ocean">',
       '<skill_resources>',
-      `Base directory for this skill: ${join(project, '.dsh/skills/project-skill')}`,
+      `Base directory for this skill: ${join(project, '.ocean/skills/project-skill')}`,
       'Resolve relative paths mentioned by this skill against the base directory before using them. Load referenced resources only as needed.',
       '</skill_resources>',
       '',
@@ -1006,8 +1008,8 @@ describe('dsh-tool-skill', () => {
 
   it('returns isError for unknown, invalid, and model-disabled skills', async () => {
     const home = await tempDir('tool-errors')
-    await writeSkill(join(home, '.dsh/skills'), 'hidden-skill', 'Hidden skill', 'Hidden instructions.')
-    await writeFile(join(home, '.dsh/skills/hidden-skill/SKILL.md'), '---\nname: hidden-skill\ndescription: Hidden skill\ndisable-model-invocation: true\n---\n\nHidden instructions.\n')
+    await writeSkill(join(home, '.ocean/skills'), 'hidden-skill', 'Hidden skill', 'Hidden instructions.')
+    await writeFile(join(home, '.ocean/skills/hidden-skill/SKILL.md'), '---\nname: hidden-skill\ndescription: Hidden skill\ndisable-model-invocation: true\n---\n\nHidden instructions.\n')
     const ctx = await setup(home)
     ctx.skills.register({
       name: 'model-only-skill',
@@ -1137,7 +1139,7 @@ describe('user-explicit invocation injection', () => {
     expect(injection.source).toMatchObject({ kind: 'skill-invocation', name: 'hidden-demo', form: 'instructions' })
     const block = injection.content[0]
     if (block?.type !== 'text') throw new Error('expected text injection')
-    expect(block.text).toContain('<skill_content name="hidden-demo">')
+    expect(block.text).toContain('<skill_content name="hidden-demo" source="project-agents">')
     expect(block.text).toContain('Say the magic word: PINEAPPLE.')
     expect(block.text).not.toContain('what does this do')
   })

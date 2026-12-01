@@ -43,7 +43,7 @@ async function fixture(
   environment: 'test' | 'production' = 'test',
   channel: 'nightly' | 'stable' = 'nightly',
 ): Promise<Fixture> {
-  const root = await mkdtemp(join(tmpdir(), 'dsh-desktop-upload-'))
+  const root = await mkdtemp(join(tmpdir(), 'ocean-desktop-upload-'))
   temporaryDirectories.push(root)
   const repositoryRoot = join(root, 'repository')
   const appRoot = join(repositoryRoot, 'apps', 'desktop')
@@ -53,7 +53,7 @@ async function fixture(
   await writeFile(join(appRoot, 'package.json'), `${JSON.stringify({ version })}\n`)
 
   const [os, arch] = target.split('-') as ['mac' | 'win', 'arm64' | 'x64']
-  const base = `ocean-chat-${version}-${os}-${arch}`
+  const base = `ocean-${version}-${os}-${arch}`
   const origin = environment === 'test'
     ? TEST_ORIGIN
     : 'https://updates.ocean.example'
@@ -63,7 +63,7 @@ async function fixture(
     target,
     version,
     environment,
-    publicUrl: `${origin}/dsh-desk/${environment === 'test' ? `${RELEASE_ID}/` : ''}feeds/${target}/`,
+    publicUrl: `${origin}/ocean-desk/${environment === 'test' ? `${RELEASE_ID}/` : ''}feeds/${target}/`,
   })}\n`)
 
   if (os === 'mac') {
@@ -98,15 +98,15 @@ async function fixture(
     artifactsRoot,
     environment: environment === 'test'
       ? {
-        DSH_DESKTOP_UPDATE_CHANNEL: channel,
-        DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
+        OCEAN_DESKTOP_UPDATE_CHANNEL: channel,
+        OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'test',
         DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
         DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID,
         DOWNLOAD_TEST_COS_BUCKET: TEST_BUCKET,
       }
       : {
-        DSH_DESKTOP_UPDATE_CHANNEL: channel,
-        DSH_DESKTOP_AUTO_UPDATE_ENV: 'production', OCEAN_DOWNLOAD_ORIGIN: 'https://updates.ocean.example',
+        OCEAN_DESKTOP_UPDATE_CHANNEL: channel,
+        OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'production', OCEAN_DOWNLOAD_ORIGIN: 'https://updates.ocean.example',
         DOWNLOAD_PROD_COS_BUCKET: PRODUCTION_BUCKET,
       },
   }
@@ -138,7 +138,7 @@ describe('desktop upload plan', () => {
           expect(request.method).toBe('PUT')
           expect(request.path).toBe(`/${artifact.key}`)
           expect(request.body).toEqual(await readFile(artifact.path))
-          expect(request.headers['content-disposition']).toBe(`attachment; filename="ocean-chat-1.2.3-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}"`)
+          expect(request.headers['content-disposition']).toBe(`attachment; filename="ocean-1.2.3-${target}.${target === 'win-x64' ? 'exe' : 'dmg'}"`)
           expect(JSON.parse(await readFile(join(directory, 'result.json'), 'utf8'))).toMatchObject({
             success: true, confirmedPuts: 1, publicReadback: 'not-performed',
           })
@@ -159,9 +159,9 @@ describe('desktop upload plan', () => {
     expect(plan.version).toBe('1.2.3-alpha.4')
     expect(plan.artifacts).toHaveLength(1)
     expect(plan.artifacts[0]).toMatchObject({
-      path: join(paths.artifactsRoot, 'ocean-chat-1.2.3-alpha.4-win-x64.exe'),
-      key: 'desktop/dsh-latest-windows-x64.exe', channelMetadata: false,
-      contentDisposition: 'attachment; filename="ocean-chat-1.2.3-alpha.4-win-x64.exe"',
+      path: join(paths.artifactsRoot, 'ocean-1.2.3-alpha.4-win-x64.exe'),
+      key: 'desktop/ocean-latest-windows-x64.exe', channelMetadata: false,
+      contentDisposition: 'attachment; filename="ocean-1.2.3-alpha.4-win-x64.exe"',
     })
   })
 
@@ -169,11 +169,11 @@ describe('desktop upload plan', () => {
     const paths = await fixture('win-x64', '1.2.3', 'production')
     if (failure === 'completion') await rm(join(paths.artifactsRoot, 'win-x64-release.json'))
     if (failure === 'deployment') Object.assign(paths.environment, {
-      DSH_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
+      OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'test', DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
       DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID, DOWNLOAD_TEST_COS_BUCKET: TEST_BUCKET,
     })
     if (failure === 'checksum') {
-      const path = join(paths.artifactsRoot, 'ocean-chat-1.2.3-win-x64.exe')
+      const path = join(paths.artifactsRoot, 'ocean-1.2.3-win-x64.exe')
       await writeFile(path, Buffer.alloc((await readFile(path)).length))
     }
     await expect(createDesktopUploadPlan('win-x64', { ...paths, latest: true }))
@@ -214,14 +214,14 @@ describe('desktop upload plan', () => {
     const paths = await fixture('win-x64', '1.2.3', 'production')
     const plan = await createDesktopUploadPlan('win-x64', paths)
     expect(plan.artifacts.map(artifact => artifact.key)).toEqual([
-      'dsh-desk/bin/win-x64/ocean-chat-1.2.3-win-x64.exe',
-      'dsh-desk/bin/win-x64/ocean-chat-1.2.3-win-x64.exe.blockmap',
-      'dsh-desk/feeds/win-x64/nightly.yml',
+      'ocean-desk/bin/win-x64/ocean-1.2.3-win-x64.exe',
+      'ocean-desk/bin/win-x64/ocean-1.2.3-win-x64.exe.blockmap',
+      'ocean-desk/feeds/win-x64/nightly.yml',
     ])
     expect(load(plan.artifacts[2]!.contents!)).toMatchObject({
       version: '1.2.3',
       files: [{
-        url: 'https://updates.ocean.example/dsh-desk/bin/win-x64/ocean-chat-1.2.3-win-x64.exe',
+        url: 'https://updates.ocean.example/ocean-desk/bin/win-x64/ocean-1.2.3-win-x64.exe',
         sha512: digest('signed NSIS executable fixture'),
       }],
     })
@@ -234,13 +234,13 @@ describe('desktop upload plan', () => {
     expect(plan).toMatchObject({
       environment: 'test',
       version: '1.2.3',
-      publicUrl: `https://desktop-updates.example.com/dsh-desk/${RELEASE_ID}/feeds/mac-arm64/`,
+      publicUrl: `https://desktop-updates.example.com/ocean-desk/${RELEASE_ID}/feeds/mac-arm64/`,
       bucket: TEST_BUCKET,
     })
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
-      'ocean-chat-1.2.3-mac-arm64.dmg',
-      'ocean-chat-1.2.3-mac-arm64.zip',
-      'ocean-chat-1.2.3-mac-arm64.zip.blockmap',
+      'ocean-1.2.3-mac-arm64.dmg',
+      'ocean-1.2.3-mac-arm64.zip',
+      'ocean-1.2.3-mac-arm64.zip.blockmap',
       'nightly-mac.yml',
     ])
     expect(plan.artifacts.at(-1)).toMatchObject({
@@ -251,7 +251,7 @@ describe('desktop upload plan', () => {
   it.each(['mac-arm64', 'mac-x64', 'win-x64'] as const)('publishes every %s object and YAML reference inside the test release directory', async (target) => {
     const paths = await fixture(target)
     const plan = await createDesktopUploadPlan(target, paths)
-    const prefix = `dsh-desk/${RELEASE_ID}`
+    const prefix = `ocean-desk/${RELEASE_ID}`
     const payload = plan.artifacts.find(artifact => artifact.filename.endsWith(target === 'win-x64' ? '.exe' : '.zip'))!
     for (const artifact of plan.artifacts) {
       expect(artifact.key).toBe(`${prefix}/${artifact.channelMetadata ? 'feeds' : 'bin'}/${target}/${artifact.filename}`)
@@ -280,9 +280,9 @@ describe('desktop upload plan', () => {
     const paths = await fixture('mac-arm64', '1.2.3-alpha.4')
     const plan = await createDesktopUploadPlan('mac-arm64', paths)
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
-      'ocean-chat-1.2.3-alpha.4-mac-arm64.dmg',
-      'ocean-chat-1.2.3-alpha.4-mac-arm64.zip',
-      'ocean-chat-1.2.3-alpha.4-mac-arm64.zip.blockmap',
+      'ocean-1.2.3-alpha.4-mac-arm64.dmg',
+      'ocean-1.2.3-alpha.4-mac-arm64.zip',
+      'ocean-1.2.3-alpha.4-mac-arm64.zip.blockmap',
       'nightly-mac.yml',
     ])
   })
@@ -291,25 +291,25 @@ describe('desktop upload plan', () => {
     const paths = await fixture('win-x64', '2.0.0', 'production')
     const plan = await createDesktopUploadPlan('win-x64', paths)
     expect(plan.artifacts.map(artifact => artifact.filename)).toEqual([
-      'ocean-chat-2.0.0-win-x64.exe',
-      'ocean-chat-2.0.0-win-x64.exe.blockmap',
+      'ocean-2.0.0-win-x64.exe',
+      'ocean-2.0.0-win-x64.exe.blockmap',
       'nightly.yml',
     ])
     expect(plan).toMatchObject({
-      publicUrl: 'https://updates.ocean.example/dsh-desk/feeds/win-x64/',
+      publicUrl: 'https://updates.ocean.example/ocean-desk/feeds/win-x64/',
       bucket: PRODUCTION_BUCKET,
     })
   })
 
   it.each(['missing', 'empty'])('rejects a %s Windows blockmap before publishing its feed', async (condition) => {
     const paths = await fixture('win-x64')
-    const path = join(paths.artifactsRoot, 'ocean-chat-1.2.3-win-x64.exe.blockmap')
+    const path = join(paths.artifactsRoot, 'ocean-1.2.3-win-x64.exe.blockmap')
     if (condition === 'missing') await rm(path)
     else await writeFile(path, '')
     await expect(createDesktopUploadPlan('win-x64', paths)).rejects.toThrow(/missing or empty artifact.*\.exe\.blockmap/u)
   })
 
-  it('rejects a completed build from another dsh version or deployment', async () => {
+  it('rejects a completed build from another ocean version or deployment', async () => {
     const paths = await fixture('mac-x64')
     await writeFile(join(paths.repositoryRoot, 'package.json'), '{"version":"1.2.4"}\n')
     await writeFile(join(paths.appRoot, 'package.json'), '{"version":"1.2.4"}\n')
@@ -319,7 +319,7 @@ describe('desktop upload plan', () => {
     await expect(createDesktopUploadPlan('mac-x64', {
       ...productionPaths,
       environment: {
-        DSH_DESKTOP_AUTO_UPDATE_ENV: 'test',
+        OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'test',
         DOWNLOAD_TEST_ORIGIN: TEST_ORIGIN,
         DOWNLOAD_TEST_RELEASE_ID: RELEASE_ID,
         DOWNLOAD_TEST_COS_BUCKET: TEST_BUCKET,
@@ -336,7 +336,7 @@ describe('desktop upload plan', () => {
     expect(plan.version).toBe('1.2.3')
     await expect(createDesktopUploadPlan('mac-arm64', { ...paths, packagedProductVersion: '1.2.4' }))
       .rejects.toThrow(/completion record/u)
-    await writeFile(join(paths.artifactsRoot, 'ocean-chat-1.2.3-mac-arm64.zip'), 'tampered')
+    await writeFile(join(paths.artifactsRoot, 'ocean-1.2.3-mac-arm64.zip'), 'tampered')
     await expect(createDesktopUploadPlan('mac-arm64', { ...paths, packagedProductVersion: '1.2.3' }))
       .rejects.toThrow(/size.*metadata/u)
   })
@@ -344,7 +344,7 @@ describe('desktop upload plan', () => {
   it('rejects stale architecture metadata and modified updater bytes', async () => {
     const paths = await fixture('mac-arm64')
     const metadataPath = join(paths.artifactsRoot, 'nightly-mac.yml')
-    const zipPath = join(paths.artifactsRoot, 'ocean-chat-1.2.3-mac-arm64.zip')
+    const zipPath = join(paths.artifactsRoot, 'ocean-1.2.3-mac-arm64.zip')
     await writeFile(zipPath, 'modified')
     await expect(createDesktopUploadPlan('mac-arm64', paths)).rejects.toThrow(/size.*metadata/u)
 
@@ -352,7 +352,7 @@ describe('desktop upload plan', () => {
     await writeFile(metadataPath, `${JSON.stringify({
       version: '1.2.3',
       files: [{
-        url: 'ocean-chat-1.2.3-mac-x64.zip',
+        url: 'ocean-1.2.3-mac-x64.zip',
         size: Buffer.byteLength(x64),
         sha512: digest(x64),
       }],

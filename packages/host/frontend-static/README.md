@@ -35,7 +35,7 @@ Compose this plugin in a browser-facing host that serves the built Web shell: it
     distIndex: /absolute/path/to/dist/index.html
 ```
 
-`distIndex` is an assembly fact of the composing application: [`dsh-web-app`](../../bundle/web-app/README.md) resolves it through the frontend package's exports and mounts this plugin; a deployment never hardcodes it.
+`distIndex` is an assembly fact of the composing application: [`ocean-web-app`](../../bundle/web-app/README.md) resolves it through the frontend package's exports and mounts this plugin; a deployment never hardcodes it.
 
 ### What the server enforces
 
@@ -45,7 +45,7 @@ The served HTML carries one document base, `<base href="./">`, ahead of every in
 
 HTTP root and configured-index requests call `ctx.connection.authorizeIndex` before reading HTML. A valid process token receives a 303 redirect plus the persistent browser cookie; an existing valid cookie serves the index; every other index request receives the Connection-owned 401 response. Non-index files remain public static assets. Connection owns the token, cookie, expiry, and signing-record semantics.
 
-Browsers revalidate every served file except the index. Such a response carries `cache-control: no-cache` and a weak ETag built from a SHA-1 of the file's bytes, so a file whose content changes gets a new ETag even when its name stays the same; a request whose `If-None-Match` equals the current ETag receives an empty 304. The rendered index carries no cache headers.
+Browsers revalidate every served file except the index. Such a response carries `cache-control: no-cache` and a weak ETag built from a SHA-1 of the file's bytes, so a file whose content changes gets a new ETag even when its name stays the same; a request whose `If-None-Match` equals the current ETag receives an empty 304. The rendered index carries `cache-control: no-store`.
 
 ### Observable failures
 
@@ -83,7 +83,7 @@ The package is one function plugin around `serveStatic`, which maps a Fetch `Req
 Read these when the serving contract is not enough: the seat owner's contract, then the composition that resolves the dist and the subsystem reference.
 
 - [Webserver](../webserver/README.md) — the fallback seat this plugin claims and the index taps it runs.
-- [dsh-web-app bundle](../../bundle/web-app/README.md) — the application that resolves `distIndex` and mounts this plugin.
+- [ocean-web-app bundle](../../bundle/web-app/README.md) — the application that resolves `distIndex` and mounts this plugin.
 - [HTTP server subsystem](../../../docs/subsystems/web-server.md) — how the fallback seat fits the route tables.
 - [Generated configuration catalog](../../../docs/config-catalog.md#oceanocean-host-frontend-static) — every accepted config field and its source declaration.
 
@@ -117,3 +117,7 @@ These limits define when a served asset class is not yet covered. They are curre
 None.
 
 </details>
+
+A device-mode index request checks the device session and renders the document using that device Peer. The renderer releases the Peer after constructing the response.
+
+An unauthenticated device-mode index renders a minimal sign-in document with one field, which accepts a device token, a Desktop `ocean://pair` link, or a browser pairing link. A token is exchanged at the same-origin `/connect` endpoint and the index reloads after sign-in. A link is exchanged at `/connect/pair`, which spends its one-time grant for a device token that then signs in through `/connect`; the form shows a pairing status meanwhile, and a refused exchange or sign-in returns it with an error message. A page opened at `#pair=<grant>` drops the fragment from the address bar before anything else and pairs without the form. A link that names another Host or mount is never sent: the document says so and keeps the form available. The document stores no device token, so after the session cookie expires the device pairs again or enters a token. The challenge contains no private bootstrap data and is served with a restrictive Content Security Policy that allows its single inline script by hash; a grant stays in the fragment, so it reaches neither the server nor proxy logs.

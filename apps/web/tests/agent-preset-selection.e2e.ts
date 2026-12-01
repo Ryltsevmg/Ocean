@@ -227,7 +227,7 @@ describe('web e2e: agent-preset selection', () => {
 
   beforeAll(async () => {
     // The failed declaration remains in the registry, outside the selectable options.
-    fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'dsh-web-e2e-refusing-')))
+    fixtureRoot = await realpath(await mkdtemp(join(tmpdir(), 'ocean-web-e2e-refusing-')))
     await seedRefusingPreset(fixtureRoot)
     scaffold = await launchWebScaffold({
       agentPresets: { default: 'standard', definitions: [{ id: REFUSING_ID, name: 'Refusing mode', description: 'Refuses to start.', plugins: [{ name: pathToFileURL(join(fixtureRoot, REFUSING_ID, 'refuses.mjs')).href }] }] },
@@ -460,7 +460,7 @@ it.each([false, true])('starts Creator from Plugins with Coding Tools=%s without
     const draft = 'Keep this unsent plugin idea.'
     await writeComposerDraft(page, composerOf(standard.id), draft)
 
-    await page.getByRole('navigation', { name: 'Global panels' }).getByRole('button', { name: 'Plugins', exact: true }).click()
+    await page.getByRole('navigation', { name: 'Tools' }).getByRole('button', { name: 'Plugins', exact: true }).click()
     await page.getByRole('button', { name: 'Choose how to add a plugin', exact: true }).click()
     // The draft's blank lists Standard, so the Creator entry names no blank and the Host creates a separate Creator Session.
     const [creation] = await Promise.all([

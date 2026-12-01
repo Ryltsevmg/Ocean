@@ -6,6 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   apply,
+  installConnection,
   type ClientConnectionRpc,
   type ClientTransportHooks,
   type ConnectionGenerationSource,
@@ -15,13 +16,13 @@ import {
 } from '../src/client/index.ts'
 
 type Win = {
-  location?: { hostname: string; origin?: string }
-  __DSH_TRANSPORT__?: ClientTransportHooks
+  location?: { hostname: string; origin?: string; reload?: () => void }
+  __OCEAN_TRANSPORT__?: ClientTransportHooks
 }
 
 afterEach(() => {
   delete (globalThis as Win).location
-  delete (globalThis as Win).__DSH_TRANSPORT__
+  delete (globalThis as Win).__OCEAN_TRANSPORT__
   vi.unstubAllGlobals()
   vi.useRealTimers()
 })
@@ -73,9 +74,81 @@ async function mount(): Promise<ConnectionHandle> {
 }
 
 describe('connection client apply', () => {
+  it('keeps two explicitly composed carriers and their connection lifecycles independent', async () => {
+    const createClient = (home: string) => {
+      const ctx = new Context()
+      const call = vi.fn<ClientConnectionRpc['call']>(async () => ({ ok: true, value: { home } }))
+      installConnection(ctx, { transport: { rpc: { call } } })
+      const handle = ctx.get('connection') as ConnectionHandle | undefined
+      if (handle === undefined) throw new Error('ctx.connection not provided')
+      const stopped = vi.fn()
+      const unregister = handle.registerGenerationSource((signal, ready) => new Promise<void>((resolve) => {
+        signal.addEventListener('abort', () => { stopped(); resolve() }, { once: true })
+        ready({ home })
+      }))
+      return { handle, call, stopped, unregister, loop: handle.start({}) }
+    }
+    const first = createClient('/first')
+    const second = createClient('/second')
+    try {
+      await vi.waitFor(() => {
+        expect(first.handle.generation.getSnapshot()?.host.home).toBe('/first')
+        expect(second.handle.generation.getSnapshot()?.host.home).toBe('/second')
+      })
+      const args = { request: { sessionId: 'same-id' } }
+      await expect(first.handle.rpc.call('/api', 'session/get', args)).resolves.toMatchObject({ value: { home: '/first' } })
+      expect(second.call).not.toHaveBeenCalled()
+      first.loop.stop()
+      expect(first.stopped).toHaveBeenCalledOnce()
+      expect(first.handle.generation.getSnapshot()).toBeUndefined()
+      expect(second.stopped).not.toHaveBeenCalled()
+      expect(second.handle.generation.getSnapshot()?.host.home).toBe('/second')
+      await expect(second.handle.rpc.call('/api', 'session/get', args)).resolves.toMatchObject({ value: { home: '/second' } })
+      expect(first.call).toHaveBeenCalledOnce()
+    } finally {
+      first.loop.stop()
+      second.loop.stop()
+      first.unregister()
+      second.unregister()
+    }
+  })
+
+  it('retries a temporary device check failure but returns to sign-in on 401', async () => {
+    vi.useFakeTimers()
+    const signIn = vi.fn()
+    const connectUrl = new URL('https://127.0.0.1/ocean/connect')
+    const check = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 503 }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }))
+      .mockResolvedValueOnce(new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', check)
+    const ctx = new Context()
+    installConnection(ctx, { location: { hostname: '127.0.0.1' }, deviceDocument: { connectUrl, signIn } })
+    const handle = ctx.get('connection') as ConnectionHandle | undefined
+    if (handle === undefined) throw new Error('ctx.connection not provided')
+    const probe = installGeneration(handle)
+    const loop = handle.start({}, { backoffBaseMs: 10, backoffMaxMs: 10 })
+    try {
+      expect(handle.isLoopback).toBe(false)
+      await vi.advanceTimersByTimeAsync(10)
+      expect(handle.state.getSnapshot()).toBe('connected')
+      probe.end()
+      await vi.advanceTimersByTimeAsync(10)
+      expect(signIn).toHaveBeenCalledTimes(1)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(check).toHaveBeenCalledTimes(3)
+      expect(check).toHaveBeenLastCalledWith(new URL('https://127.0.0.1/ocean/connect'), expect.objectContaining({
+        method: 'HEAD', credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+      }))
+      expect(handle.generation.getSnapshot()).toBeUndefined()
+    } finally {
+      loop.stop()
+    }
+  })
+
   it('uses Host bootstrap timing when Gateway starts without overrides', async () => {
     vi.useFakeTimers()
-    vi.stubGlobal('__DSH_CONNECTION_RECOVERY__', {
+    vi.stubGlobal('__OCEAN_CONNECTION_RECOVERY__', {
       backoffBaseMs: 10, backoffMaxMs: 10, generationReadyTimeoutMs: 20,
     })
     const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
@@ -100,7 +173,7 @@ describe('connection client apply', () => {
   })
 
   it.each([{ generationReadyTimeoutMs: 0 }, { backoffFactor: NaN }])('rejects malformed bootstrap recovery before publishing the service: %j', (recovery) => {
-    vi.stubGlobal('__DSH_CONNECTION_RECOVERY__', recovery)
+    vi.stubGlobal('__OCEAN_CONNECTION_RECOVERY__', recovery)
     const ctx = new Context()
     expect(() => { apply(ctx) }).toThrow()
     expect(ctx.get('connection')).toBeUndefined()
@@ -312,6 +385,114 @@ describe('connection client apply', () => {
     }
   })
 
+  it('reports a Host the page keeps failing to reach on the third retry, then on every tenth', async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const browser = new BrowserNetworkProbe()
+    vi.stubGlobal('window', browser)
+    ;(globalThis as Win).location = { hostname: 'localhost' }
+    const onConnectionLost = vi.fn<NonNullable<ClientTransportHooks['onConnectionLost']>>()
+    ;(globalThis as Win).__OCEAN_TRANSPORT__ = { onConnectionLost }
+    const handle = await mount()
+    handle.registerGenerationSource(() => { throw new Error('Host unreachable') })
+    // With no jitter the backoff is half its cap, so every retry waits ten milliseconds.
+    const loop = handle.start({}, { backoffBaseMs: 20, backoffMaxMs: 20 })
+    try {
+      const retryWindow = async (): Promise<void> => { await vi.advanceTimersByTimeAsync(10) }
+      await vi.advanceTimersByTimeAsync(0)
+      expect(handle.state.getSnapshot()).toBe('connecting')
+      await retryWindow()
+      await retryWindow()
+      expect(onConnectionLost).not.toHaveBeenCalled()
+      await retryWindow()
+      expect(onConnectionLost).toHaveBeenCalledOnce()
+      for (let retry = 4; retry <= 9; retry += 1) await retryWindow()
+      expect(onConnectionLost).toHaveBeenCalledOnce()
+      await retryWindow()
+      expect(onConnectionLost).toHaveBeenCalledTimes(2)
+      for (let retry = 11; retry <= 20; retry += 1) await retryWindow()
+      expect(onConnectionLost).toHaveBeenCalledTimes(3)
+    } finally {
+      loop.stop()
+      randomSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('reports no loss while the browser is offline, when no route can be reached', async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const browser = new BrowserNetworkProbe()
+    browser.navigator.onLine = false
+    vi.stubGlobal('window', browser)
+    ;(globalThis as Win).location = { hostname: 'localhost' }
+    const onConnectionLost = vi.fn<NonNullable<ClientTransportHooks['onConnectionLost']>>()
+    ;(globalThis as Win).__OCEAN_TRANSPORT__ = { onConnectionLost }
+    const handle = await mount()
+    handle.registerGenerationSource(() => { throw new Error('Host unreachable') })
+    const loop = handle.start({}, { backoffBaseMs: 20, backoffMaxMs: 20 })
+    try {
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(handle.state.getSnapshot()).toBe('disconnected')
+      expect(onConnectionLost).not.toHaveBeenCalled()
+
+      // Back online, the same failures are worth reporting again.
+      browser.setOnline(true)
+      for (let retry = 0; retry < 3; retry += 1) await vi.advanceTimersByTimeAsync(10)
+      expect(onConnectionLost).toHaveBeenCalledOnce()
+    } finally {
+      loop.stop()
+      randomSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
+  it('reconnects at once on a transport route change and stops listening when the plugin is disposed', async () => {
+    vi.useFakeTimers()
+    const randomSpy = vi.spyOn(Math, 'random').mockReturnValue(0)
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    const stopRouteChanges = vi.fn()
+    const onRouteChanged = vi.fn<NonNullable<ClientTransportHooks['onRouteChanged']>>(() => stopRouteChanges)
+    ;(globalThis as Win).location = { hostname: 'localhost' }
+    ;(globalThis as Win).__OCEAN_TRANSPORT__ = { onRouteChanged }
+    const ctx = new Context()
+    const fiber = ctx.plugin({ apply, inject: [] })
+    await fiber
+    const handle = ctx.get('connection') as ConnectionHandle | undefined
+    if (handle === undefined) throw new Error('ctx.connection not provided')
+    installGeneration(handle)
+    const requested = vi.fn()
+    const loop = handle.start({ onReconnectRequested: requested }, {
+      backoffBaseMs: 60_000,
+      backoffFactor: 2,
+      backoffMaxMs: 120_000,
+      generationReadyTimeoutMs: 500,
+    })
+    try {
+      await vi.advanceTimersByTimeAsync(0)
+      expect(handle.generation.getSnapshot()?.id).toBe(1)
+      expect(onRouteChanged).toHaveBeenCalledOnce()
+      const listener = onRouteChanged.mock.calls[0]![0]
+
+      listener()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(handle.generation.getSnapshot()?.id).toBe(2)
+      expect(handle.state.getSnapshot()).toBe('connected')
+      expect(requested).toHaveBeenCalledOnce()
+      expect(warnSpy.mock.calls.map(([message]) => String(message))).toEqual(['[connection] connection lost, retry #1'])
+      expect(stopRouteChanges).not.toHaveBeenCalled()
+
+      await fiber.dispose()
+      expect(stopRouteChanges).toHaveBeenCalledOnce()
+    } finally {
+      loop.stop()
+      randomSpy.mockRestore()
+      warnSpy.mockRestore()
+    }
+  })
+
   it('does not announce a generation synchronously stopped by a generation subscriber', async () => {
     ;(globalThis as Win).location = { hostname: 'localhost' }
     const handle = await mount()
@@ -484,7 +665,7 @@ describe('connection client apply', () => {
       call: vi.fn(async (_channel: string, endpoint: string, payload: unknown) => ({ ok: true as const, value: { endpoint, payload } })),
       open: vi.fn((_channel: string, endpoint: string) => (async function *(): AsyncGenerator { yield endpoint })()),
     }
-    ;(globalThis as Win).__DSH_TRANSPORT__ = { rpc }
+    ;(globalThis as Win).__OCEAN_TRANSPORT__ = { rpc }
     const handle = await mount()
     expect(handle.rpc).toBe(rpc)
     await expect(handle.rpc.call('/api', 'session/list', { args: [] })).resolves.toEqual({
@@ -501,7 +682,7 @@ describe('connection client apply', () => {
         if (uplink !== undefined) yield* uplink
       })(),
     )
-    ;(globalThis as Win).__DSH_TRANSPORT__ = {
+    ;(globalThis as Win).__OCEAN_TRANSPORT__ = {
       fetch: vi.fn<RpcFetch>(),
       openStream,
       ownsHost: true,
@@ -625,4 +806,99 @@ describe('connection client apply', () => {
     }
   })
 
+})
+
+describe('connection device document', () => {
+  /** Install a Connection handle bound to a device sign-in document. */
+  function deviceHandle(signIn: () => void): ConnectionHandle {
+    const ctx = new Context()
+    installConnection(ctx, {
+      location: { hostname: 'device.example' },
+      deviceDocument: { connectUrl: new URL('https://device.example/ocean/connect'), signIn },
+    })
+    const handle = ctx.get('connection') as ConnectionHandle | undefined
+    if (handle === undefined) throw new Error('ctx.connection not provided')
+    return handle
+  }
+
+  it('ends the device session, releases the owned loop, and returns to sign-in', async () => {
+    const signIn = vi.fn()
+    const remove = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', remove)
+    const handle = deviceHandle(signIn)
+    const generation = installGeneration(handle)
+    const loop = handle.start({})
+    try {
+      await vi.waitFor(() => { expect(handle.generation.getSnapshot()?.host.home).toBe('/h') })
+      await handle.endDeviceSession?.()
+      expect(remove).toHaveBeenCalledWith(new URL('https://device.example/ocean/connect'), {
+        method: 'DELETE', credentials: 'same-origin', redirect: 'error',
+        headers: { 'ocean-device-protocol': '1' },
+      })
+      expect(handle.generation.getSnapshot()).toBeUndefined()
+      expect(signIn).toHaveBeenCalledOnce()
+    } finally {
+      loop.stop()
+      generation.end()
+    }
+  })
+
+  it('signs out without an owned loop and surfaces a failed sign-out', async () => {
+    const signIn = vi.fn()
+    const remove = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 503 }))
+    vi.stubGlobal('fetch', remove)
+    const handle = deviceHandle(signIn)
+    await expect(handle.endDeviceSession?.()).rejects.toThrow('Ocean device sign-out failed (HTTP 503)')
+    expect(signIn).not.toHaveBeenCalled()
+    remove.mockResolvedValue(new Response(null, { status: 204 }))
+    await handle.endDeviceSession?.()
+    expect(signIn).toHaveBeenCalledOnce()
+  })
+
+  it('opens a socket through the installed carrier factory', () => {
+    const socket = { readyState: 0, send() {}, close() {}, addEventListener() {}, removeEventListener() {} }
+    const createWebSocket = vi.fn(() => socket)
+    const ctx = new Context()
+    installConnection(ctx, {
+      transport: { createWebSocket, streamBaseUrl: 'https://device.example/ocean/' },
+    })
+    const handle = ctx.get('connection') as ConnectionHandle | undefined
+    if (handle === undefined) throw new Error('ctx.connection not provided')
+    expect(handle.openWebSocket('/api/remote.mux')).toBe(socket)
+    expect(createWebSocket).toHaveBeenCalledWith('wss://device.example/ocean/api/remote.mux')
+  })
+
+  it('apply installs the device document from a served base element and reloads to sign in', async () => {
+    const reload = vi.fn()
+    ;(globalThis as Win).location = { hostname: 'device.example', reload }
+    vi.stubGlobal('document', {
+      querySelector: (selector: string) => selector === 'base[data-ocean-device]'
+        ? { href: 'https://device.example/ocean/' }
+        : null,
+    })
+    const remove = vi.fn<typeof fetch>().mockResolvedValue(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', remove)
+    const handle = await mount()
+    expect(handle.endDeviceSession).toBeDefined()
+    await handle.endDeviceSession?.()
+    expect(remove).toHaveBeenCalledWith(new URL('https://device.example/ocean/connect'), expect.objectContaining({ method: 'DELETE' }))
+    expect(reload).toHaveBeenCalledOnce()
+  })
+
+  it('apply omits the device document when no base element marks the page', async () => {
+    ;(globalThis as Win).location = { hostname: 'device.example' }
+    vi.stubGlobal('document', { querySelector: () => null })
+    const handle = await mount()
+    expect(handle.endDeviceSession).toBeUndefined()
+  })
+
+  it('apply omits the device document without a page location', async () => {
+    delete (globalThis as Win).location
+    vi.stubGlobal('document', {
+      querySelector: () => ({ href: 'https://device.example/ocean/' }),
+    })
+    const handle = await mount()
+    expect(handle.endDeviceSession).toBeUndefined()
+    expect(handle.isLoopback).toBe(true)
+  })
 })

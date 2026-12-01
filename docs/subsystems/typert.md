@@ -2,7 +2,14 @@
 
 English | [中文](typert.zh.md)
 
-Types shared by generated Remote artifacts, the Host Gateway, and consumer API assemblies. This page records the literal public contracts from [`dsh-typert-protocol`](../../packages/typert/protocol/src/types.ts) and [`dsh-api-gateway`](../../packages/api/gateway/src/types.ts).
+Types shared by generated Remote artifacts, the Host Gateway, and consumer API assemblies. This page records the literal public contracts from [`ocean-typert-protocol`](../../packages/typert/protocol/src/types.ts) and [`ocean-api-gateway`](../../packages/api/gateway/src/types.ts).
+
+`RemoteEventAgentId` identifies the Agent associated with a scoped Remote event. Its brand distinguishes this identity from other opaque wire IDs.
+
+```ts type-equiv
+/** Opaque Agent identity carried by one scoped Remote Event. */
+type RemoteEventAgentId = Branded<'RemoteEventAgentId'>
+```
 
 ## Lookup and Context declarations
 
@@ -210,6 +217,9 @@ interface PrincipalMap {
 }
 ```
 
+Connection extends `PrincipalMap` with `remote-device: { readonly kind: 'remote-device'; readonly deviceId: DeviceId }`. The [device identifier](credentials.md#remote-device-credentials) names the issued credential record; no bearer, verifier, or session cookie enters the principal. The Host derives it from an authenticated login, and the Gateway applies the registered remote-device resource policy before resolving the target service.
+
+
 ```ts type-equiv
 /** One caller identity; the authorization layer reads only this. */
 type Principal = PrincipalMap[keyof PrincipalMap]
@@ -286,7 +296,7 @@ interface RemoteInvocation {
 
 ## Remote access resources
 
-Every Remote method is under the access control of [`dsh-api-remote-access`](../../packages/api/remote-access/README.md): a non-owner call is allowed only when the policy for its principal kind binds, on every resource the call touches, a role that lists the endpoint action. The package that owns an identity type merge-declares its resource kind in `TypertResourceMap`; `global`, the built-in identity-less resource, is never a kind there. The Gateway reads a kind's identities from the `resources` readers of `@Remote({ resources })` or `@RemoteScope(key, { resources })`, else from a lookup parameter or scoped Context that declares the kind as its `resource`, else from the default field or resolver registered in `typert.resources`; a call that names no resource touches `global`.
+Every Remote method is under the access control of [`ocean-api-remote-access`](../../packages/api/remote-access/README.md): a non-owner call is allowed only when the policy for its principal kind binds, on every resource the call touches, a role that lists the endpoint action. The package that owns an identity type merge-declares its resource kind in `TypertResourceMap`; `global`, the built-in identity-less resource, is never a kind there. The Gateway reads a kind's identities from the `resources` readers of `@Remote({ resources })` or `@RemoteScope(key, { resources })`, else from a lookup parameter or scoped Context that declares the kind as its `resource`, else from the default field or resolver registered in `typert.resources`; a call that names no resource touches `global`.
 
 ```ts type-equiv
 /**
@@ -447,6 +457,26 @@ interface TypertGateway {
   /** @returns detached metadata for all unsettled forwarded events in arrival order. */
   getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
   /**
+   * Read the identities of pending forwarded interactions without payloads.
+   * @returns Detached identities and event names of pending forwarded interactions.
+   */
+  getPendingInteractions(): readonly PendingInteractionInfo[]
+  /**
+   * Observe one Agent's pending inventory in the calling Context's lifetime.
+   * Revision changes synchronously with the inventory; callbacks coalesce and request a reread.
+   * Listener failures are reported without affecting event settlement.
+   * @param agentId - Agent whose pending inventory is observed.
+   * @param listener - Called after an inventory change.
+   * @returns Current revision and an idempotent subscription disposer.
+   */
+  onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+  /**
+   * Observe all pending inventory changes in the calling Context's lifetime.
+   * @param listener - Called after coalesced changes.
+   * @returns Current revision and an idempotent disposer.
+   */
+  onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
+  /**
    * Register the application-selected forwarded-event source.
    * @param source - stream factory installed by the Remote assembly.
    * @param host - stable Host facts included in each Client generation's opening frame.
@@ -508,6 +538,32 @@ interface TypertClientRemote extends TypertRemoteNamespaceMap {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxportforwardcontroller--portforwardcontroller"></a>
+
+### `ctx.portForwardController` — `PortForwardController`
+
+Host service backing the generated `ctx.remote.portForward` namespace.
+
+```ts cordis-catalog
+/**
+ * Connect `127.0.0.1:<port>` on this Host and relay bytes both ways. The
+ * stream reports `connected`, then every byte the port sends as base64 `data`
+ * frames as they arrive, and ends with `end` when the port closes its end or
+ * `failed` when the connection is refused or breaks. Client `data` items are
+ * written to the socket in order, waiting for the socket to drain before the
+ * next item whenever the port reads slowly; a Client `end` item, or the Client
+ * ending its uplink, half-closes the socket. Cancelling the stream destroys
+ * the socket.
+ * @param request - loopback port of this Host.
+ * @param signal - carrier cancellation; destroys the socket.
+ * @returns the downlink frames in wire order.
+ * @throws RemoteError `port-forward/invalid-port` for a port outside 1…65535.
+ */
+@Remote({ mode: 'stream' }) open(request: PortForwardRequest, signal: AbortSignal): RemoteStream<PortForwardFrame, PortForwardInput>
+```
+
+Source: [`packages/api/port-forward-controller/src/index.ts`](../../packages/api/port-forward-controller/src/index.ts)
+
 <a id="ctxremoteaccess--remoteaccessservice"></a>
 
 ### `ctx.remoteAccess` — `RemoteAccessService`
@@ -553,15 +609,23 @@ invalidate(principal?: Principal): void
 decide(request: RemoteAccessRequest<Principal>): RemoteAccessDecision
 
 /**
+ * Decide access using the caller identity carried by a live Peer.
+ * @param peer - The calling Peer.
+ * @param request - Action, resources, and optional validated arguments.
+ * @returns The decision, or a denial when the Peer is disposed.
+ */
+decideForPeer(peer: PeerScope, request: Omit<RemoteAccessRequest<Principal>, 'principal'>): RemoteAccessDecision
+
+/**
  * Filter items inside a Remote method. The invocation is read from the
  * Context that accessed this service, so call it as
  * `this.ctx.remoteAccess.allows(resource)` from the Remote method. Each
  * check reads the policy's bindings again, so a long-running stream sees
  * binding changes from the next check on.
  * @param resource - resource of one result item.
- * @returns true for the owner and outside a Remote call; otherwise whether
+ * @returns true outside a Remote call or for a live owner Peer; otherwise whether
  *   the invocation's endpoint action is allowed on `resource` without call
- *   arguments, false when the policy is absent or fails.
+ *   arguments, false when the Peer is disposed or the policy is absent or fails.
  */
 allows(resource: RemoteAccessResource): boolean
 
@@ -575,12 +639,20 @@ allows(resource: RemoteAccessResource): boolean
 snapshotFor(principal: Principal): RemoteAccessBaseline
 
 /**
+ * Read the calling Peer's access snapshot.
+ * @param peer - The Peer whose identity and lifetime determine the snapshot.
+ * @returns An empty non-owner baseline after Peer disposal.
+ */
+snapshotForPeer(peer: PeerScope): RemoteAccessBaseline
+
+/**
  * Stream the calling Peer's access snapshot: one baseline, then `upsert`
  * and `remove` frames after each `invalidate()` and each policy
  * registration or removal that changes a grant. The owner receives only
- * `{ owner: true }`. The generation ends when `signal` aborts or this
- * service unloads, so a reloaded service starts every reader from a fresh
- * baseline.
+ * `{ owner: true }`. The generation ends when `signal` or the calling Peer's
+ * signal aborts or this service unloads, so a reloaded service starts every reader from a fresh
+ * baseline. Sixteen consecutive invalidated snapshot reads fail with
+ * `remote-access/snapshot-unstable`; the Client must reload to retry.
  * @param signal - generation cancellation.
  * @returns the access frames of one generation.
  */
@@ -671,6 +743,26 @@ hasLiveClient(): boolean
  * @returns detached event names and Agent identities.
  */
 getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
+
+/**
+ * Read the identities of pending forwarded interactions without payloads.
+ * @returns Detached identities and event names of pending forwarded interactions.
+ */
+getPendingInteractions(): readonly PendingInteractionInfo[]
+
+/**
+ * Observe one Agent's pending inventory in the calling Context's lifetime.
+ * @param agentId - Agent whose inventory is observed.
+ * @param listener - Called after an inventory change.
+ * @returns Current revision and an idempotent disposer.
+ */
+onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+
+/** Observe all pending inventory changes.
+ * @param listener - Called after coalesced changes.
+ * @returns Current revision and an idempotent disposer.
+ */
+onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
 
 /**
  * Register the sole application-selected forwarded-event source.

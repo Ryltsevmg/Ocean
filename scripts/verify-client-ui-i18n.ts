@@ -277,7 +277,14 @@ export function findUiI18nViolations(file: string, sourceText: string): UiI18nVi
 
     if (ts.isVariableDeclaration(node) && node.initializer !== undefined) {
       const name = propertyName(node.name)
-      if (name !== undefined && (COPY_NAME.test(name) || COPY_SUFFIX.test(name))) {
+      // This protocol device label must remain printable ASCII, not localized UI copy.
+      const isDeviceLabelFallback = file.replaceAll('\\', '/') === 'apps/desktop/src/main.ts'
+        && ts.isIdentifier(node.name) && node.name.text === 'DEVICE_LABEL_FALLBACK'
+        && ts.isStringLiteral(node.initializer) && node.initializer.getText(source) === "'Ocean Desktop'"
+        && ts.isVariableDeclarationList(node.parent) && (node.parent.flags & ts.NodeFlags.Const) !== 0
+        && node.parent.declarations.length === 1 && ts.isVariableStatement(node.parent.parent)
+        && ts.isSourceFile(node.parent.parent.parent)
+      if (!isDeviceLabelFallback && name !== undefined && (COPY_NAME.test(name) || COPY_SUFFIX.test(name))) {
         collectExpression(node.initializer, `${name} value`)
       }
     }

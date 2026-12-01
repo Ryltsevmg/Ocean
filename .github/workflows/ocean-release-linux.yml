@@ -1,0 +1,143 @@
+name: Ocean Linux release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release build version; the checkout product version or an extended build of it
+        type: string
+        required: true
+      channel:
+        description: Update channel written into the feed
+        type: choice
+        required: true
+        default: nightly
+        options:
+          - nightly
+          - stable
+      feed_tag:
+        description: Existing or new GitHub release tag that holds the Linux update feed
+        type: string
+        required: true
+        default: desktop-linux
+      publish:
+        description: Upload the built artifacts to the feed release
+        type: boolean
+        required: true
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ inputs.feed_tag }}
+  cancel-in-progress: false
+
+jobs:
+  package:
+    name: Linux ${{ matrix.arch }}
+    if: github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
+    env:
+      OCEAN_ARCH: ${{ matrix.arch }}
+      OCEAN_VERSION: ${{ inputs.version }}
+      OCEAN_CHANNEL: ${{ inputs.channel }}
+      OCEAN_FEED_TAG: ${{ inputs.feed_tag }}
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '26.13.0'
+      - name: Install pinned package manager
+        run: npm install --global pnpm@11.28.5
+      - name: Verify native architecture
+        shell: bash
+        run: test "$(node -p process.arch)" = "$OCEAN_ARCH"
+      - name: Install locked dependencies without lifecycle scripts
+        run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Build the Linux AppImage release
+        shell: bash
+        env:
+          OCEAN_DESKTOP_LINUX_UPDATE_URL: https://github.com/Ryltsevmg/Ocean/releases/download/${{ inputs.feed_tag }}/
+          OCEAN_DESKTOP_UPDATE_CHANNEL: ${{ inputs.channel }}
+        run: |
+          set -euo pipefail
+          pnpm --filter @ocean/ocean-desktop run "package:linux:${OCEAN_ARCH}:release" -- --build-version "$OCEAN_VERSION"
+      - name: Prepare release assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="apps/desktop/.desktop-build/targets/linux-$OCEAN_ARCH/artifacts"
+          test -d "$root"
+          cd "$root"
+          if [ "$OCEAN_ARCH" = arm64 ]; then appimage=ocean-linux-arm64.AppImage; else appimage=ocean-linux-x86_64.AppImage; fi
+          test -f "$appimage"
+          test -f "ocean-$OCEAN_VERSION-linux-$OCEAN_ARCH.tar.gz"
+          if [ "$OCEAN_ARCH" = arm64 ]; then suffix=-arm64; else suffix=; fi
+          primary="$OCEAN_CHANNEL-linux$suffix.yml"
+          test -f "$primary"
+          cp "$primary" feed.tmp
+          cp feed.tmp "nightly-linux$suffix.yml"
+          cp feed.tmp "stable-linux$suffix.yml"
+          rm feed.tmp
+          sha256sum "$appimage" "ocean-$OCEAN_VERSION-linux-$OCEAN_ARCH.tar.gz" > "SHA256SUMS-linux-$OCEAN_ARCH"
+          ls -lh
+      - name: Verify the feed points at these exact bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          pnpm exec tsx apps/desktop/scripts/verify-linux-release.ts \
+            --root "apps/desktop/.desktop-build/targets/linux-$OCEAN_ARCH/artifacts" \
+            --version "$OCEAN_VERSION" --arch "$OCEAN_ARCH" --channel "$OCEAN_CHANNEL"
+      - name: Retain release assets and diagnostics
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-${{ matrix.arch }}
+          path: |
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/artifacts/*.AppImage
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/artifacts/*.tar.gz
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/artifacts/*-linux*.yml
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/artifacts/SHA256SUMS-linux-${{ matrix.arch }}
+            apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/artifacts/linux-${{ matrix.arch }}-release.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish:
+    name: Publish ${{ inputs.feed_tag }}
+    needs: package
+    if: inputs.publish && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write
+    steps:
+      - name: Download release assets
+        uses: actions/download-artifact@fa0a91b85d4f404e444e00e005971372dc801d16 # v4.1.8
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish the Linux update feed
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FEED_TAG: ${{ inputs.feed_tag }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$FEED_TAG" >/dev/null 2>&1; then
+            gh release create "$FEED_TAG" --title "Ocean Linux $FEED_TAG" \
+              --notes "Linux AppImage update feed for Ocean $VERSION."
+          fi
+          gh release upload "$FEED_TAG" dist/* --clobber
+          gh release view "$FEED_TAG" --json assets --jq '.assets[].name'
+
+# Manual dispatch only. Builds native x64 and arm64 AppImages and publishes them to a fixed feed release.

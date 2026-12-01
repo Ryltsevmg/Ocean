@@ -1,14 +1,22 @@
 /** Node half: registers the /api prefix route bridging to the api gateway. */
 import { EventEmitter } from 'node:events'
+import { randomUUID } from 'node:crypto'
 import { createServer, request as httpRequest } from 'node:http'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Readable } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import type { AddressInfo } from 'node:net'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type { AttachmentStore } from '@ocean/ocean-attachment'
-import type { CredentialProvider } from '@ocean/ocean-credentials'
-import type { IndexInjection, WebServer, WebRoute, WebUpgradeRoute } from '@ocean/ocean-host-webserver'
+import { HostConnectionService } from '../src/rpc-host.ts'
+import { DevicePairingPassword } from '../src/device-pairing-password.ts'
+import { DeviceTokens, deviceId, deviceRegistryKey } from '../src/device-tokens.ts'
+import { DEVICE_SCOPES } from '../src/device-scopes.ts'
+import { credentialKey, type CredentialProvider } from '@ocean/ocean-credentials'
+import type { IndexInjection, WebServer, WebRoute, WebResourceRoute, WebUpgradeRoute } from '@ocean/ocean-host-webserver'
 import {
   API_PATH,
   RpcId,
@@ -31,11 +39,17 @@ function fakeHttpServer(
   upgrades: WebUpgradeRoute[],
   host = '127.0.0.1',
   protocol: WebServer['protocol'] = 'http:',
-): Pick<WebServer, 'register' | 'registerUpgrade' | 'tapIndex' | 'port' | 'host' | 'protocol'> {
+  resources: WebResourceRoute[] = [],
+): Pick<WebServer, 'register' | 'registerUpgrade' | 'tapIndex' | 'port' | 'host' | 'protocol' | 'collectIndexInjections'> {
   return {
     host,
     protocol,
-    register(route: WebRoute) {
+    collectIndexInjections: peer => [{ kind: 'global', name: 'principal', value: peer.principal.kind }],
+    register(route) {
+      if ('resource' in route) {
+        resources.push(route)
+        return () => { resources.splice(resources.indexOf(route), 1) }
+      }
       if (routes.some(candidate => candidate.kind === route.kind && candidate.path === route.path)) {
         throw new Error(`duplicate route ${route.path}`)
       }
@@ -105,6 +119,7 @@ async function mounted(
 ): Promise<{
   ctx: Context
   routes: WebRoute[]
+  resources: WebResourceRoute[]
   upgrades: WebUpgradeRoute[]
   connection: HostConnectionHandle
   dispose: () => Promise<void>
@@ -114,16 +129,31 @@ async function mounted(
   const upgrades: WebUpgradeRoute[] = []
   if (credentials === undefined) provideBrowserCredentials(ctx)
   else ctx.provide('credentials', credentials)
-  ctx.provide('webServer', fakeHttpServer(routes, upgrades, '127.0.0.1', protocol) as WebServer)
+  const resources: WebResourceRoute[] = []
+  ctx.provide('webServer', fakeHttpServer(routes, upgrades, '127.0.0.1', protocol, resources) as WebServer)
   const fiber = ctx.plugin({ inject: [...inject], apply }, config)
   await fiber.await()
   return {
     ctx,
     routes,
+    resources,
     upgrades,
     connection: ctx.get('connection') as HostConnectionHandle,
     dispose: () => fiber.dispose(),
   }
+}
+
+/** Post one command to the mounted Host's administrator socket and resolve its decoded reply. */
+function adminCommand(socketPath: string, command: unknown): Promise<unknown> {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ socketPath, path: '/', method: 'POST' }, (res) => {
+      const chunks: Buffer[] = []
+      res.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+      res.on('end', () => { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))) })
+    })
+    req.once('error', reject)
+    req.end(JSON.stringify(command))
+  })
 }
 
 /** Exchange a service's process token for one authority-bound Cookie header. */
@@ -140,6 +170,605 @@ function browserCookie(connection: HostConnectionHandle, authority: string): str
 }
 
 describe('connection node half', () => {
+  it('bootstraps device issuance through the credential provider without publishing transports', async () => {
+    const ctx = new Context()
+    provideBrowserCredentials(ctx)
+    const fiber = ctx.plugin({ inject: [...inject], apply }, { deviceBootstrapOnly: true })
+    try {
+      await fiber.await()
+      expect(ctx.get('connection')).toBeUndefined()
+      const bootstrap = ctx.get('deviceBootstrap')
+      if (bootstrap === undefined) throw new Error('bootstrap service was not published')
+      const device = await bootstrap.issue('Windows laptop')
+      expect(await bootstrap.list()).toEqual([{ id: device.id, label: 'Windows laptop', revoked: false }])
+      expect(await new DeviceTokens(ctx.credentials).verify(device.token)).toBe(device.id)
+      await bootstrap.setPairingPassword('correct horse')
+      expect(await new DevicePairingPassword(ctx.credentials).verify('correct horse')).toBe(true)
+      await expect(bootstrap.setPairingPassword('short')).rejects.toMatchObject({ code: 'DEVICE_PAIRING_PASSWORD_INVALID' })
+      await bootstrap.setPairingPassword(null)
+      expect(await new DevicePairingPassword(ctx.credentials).isSet()).toBe(false)
+    } finally {
+      await fiber.dispose()
+      expect(ctx.get('deviceBootstrap')).toBeUndefined()
+    }
+  })
+
+  it('creates a pairing grant through the administrator socket and redeems it on the Host route', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-pair-'))
+    const socketPath = join(directory, 'admin.sock')
+    const host = await mounted({ allowOwnerLogin: false, trustedHosts: ['ocean.example'], deviceAdminSocket: socketPath }, 'https:')
+    try {
+      const admin = (command: unknown): Promise<unknown> => adminCommand(socketPath, command)
+      const created = await admin({ action: 'pair', label: 'Phone', ttlSeconds: 60, scopes: ['sessions:read'] }) as { result: { grant: string; expiresAt: number } }
+      expect(created.result.grant).toHaveLength(80)
+      expect(created.result).not.toHaveProperty('address')
+      const defaulted = await admin({ action: 'pair', label: 'Tablet' }) as { result: { expiresAt: number } }
+      expect(defaulted.result.expiresAt - Date.now()).toBeGreaterThan(590_000)
+      const route = host.routes.find(candidate => candidate.path === '/connect/pair')
+      if (route === undefined) throw new Error('missing pairing route')
+      const reply = fakeResponse()
+      await route.handler(fakePost({
+        host: 'ocean.example', 'ocean-device-protocol': '1', authorization: `Bearer ${created.result.grant}`,
+      }, '/connect/pair', null), reply.response)
+      expect(reply.state.status).toBe(200)
+      const paired = JSON.parse(String(reply.state.body)) as { id: string; token: string }
+      expect(await new DeviceTokens(host.ctx.credentials).verify(paired.token)).toBe(paired.id)
+      expect((await new DeviceTokens(host.ctx.credentials).list()).find(device => device.id === paired.id)?.scopes).toEqual(['sessions:read'])
+      const issued = await admin({ action: 'create', label: 'Tablet', scopes: ['files:read', 'terminal:operate'] }) as { result: { id: string } }
+      expect((await new DeviceTokens(host.ctx.credentials).list()).find(device => device.id === issued.result.id)?.scopes)
+        .toEqual(['files:read', 'terminal:operate'])
+    } finally {
+      await host.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('sets the pairing password through the administrator socket and redeems it on the Host route', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-pair-'))
+    const socketPath = join(directory, 'admin.sock')
+    const host = await mounted({ allowOwnerLogin: false, trustedHosts: ['ocean.example'], deviceAdminSocket: socketPath }, 'https:')
+    try {
+      const admin = (command: unknown): Promise<unknown> => adminCommand(socketPath, command)
+      expect(await admin({ action: 'password', password: 'correct horse' })).toEqual({ result: { set: true } })
+      expect(await admin({ action: 'password', password: 'short' })).toEqual({ error: 'invalid command' })
+      const route = host.routes.find(candidate => candidate.path === '/connect/pair')
+      if (route === undefined) throw new Error('missing pairing route')
+      const passwordPairing = (): IncomingMessage => fakePost({
+        host: 'ocean.example', 'ocean-device-protocol': '1', 'ocean-device-pairing': 'password', 'ocean-device-label': 'Phone',
+        authorization: `Bearer ${Buffer.from('correct horse').toString('base64url')}`,
+      }, '/connect/pair', null)
+      const issued = fakeResponse()
+      await route.handler(passwordPairing(), issued.response)
+      expect(issued.state.status).toBe(200)
+      expect(issued.state.headers).toMatchObject({ 'ocean-device-pairing': 'password', 'cache-control': 'no-store' })
+      const paired = JSON.parse(String(issued.state.body)) as { id: string; token: string }
+      const devices = await new DeviceTokens(host.ctx.credentials).list()
+      expect(devices.find(device => device.id === paired.id)).toEqual({ id: paired.id, label: 'Phone', revoked: false })
+      expect(await admin({ action: 'password', password: null })).toEqual({ result: { set: false } })
+      const cleared = fakeResponse()
+      await route.handler(passwordPairing(), cleared.response)
+      expect(cleared.state.status).toBe(404)
+    } finally {
+      await host.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('adds the configured public HTTPS address to a pairing reply', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-pair-'))
+    const socketPath = join(directory, 'admin.sock')
+    const host = await mounted({
+      allowOwnerLogin: false, trustedHosts: ['ocean.example'], deviceAdminSocket: socketPath, deviceProxyUrl: 'https://ocean.example/mount/',
+    }, 'http:')
+    try {
+      const reply = await new Promise<{ result: { address?: string } }>((resolve, reject) => {
+        const req = httpRequest({ socketPath, path: '/', method: 'POST' }, (res) => {
+          const chunks: Buffer[] = []
+          res.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+          res.on('end', () => { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')) as { result: { address?: string } }) })
+        })
+        req.once('error', reject)
+        req.end(JSON.stringify({ action: 'pair', label: 'Phone' }))
+      })
+      expect(reply.result.address).toBe('https://ocean.example/mount/')
+    } finally {
+      await host.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it('keeps failed and independent device exchanges out of another device login budget', async () => {
+    const host = await mounted({ allowOwnerLogin: false, maxDeviceExchangesPerWindow: 1 }, 'https:')
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const first = await tokens.issue('Laptop')
+      const second = await tokens.issue('Phone')
+      const route = host.routes.find(route => route.path === '/connect')
+      if (route === undefined) throw new Error('missing connect route')
+      const exchange = async (token: string): Promise<number | undefined> => {
+        const reply = fakeResponse()
+        await route.handler(fakePost({
+          host: 'localhost', 'ocean-device-protocol': '1', authorization: `Bearer ${token}`,
+        }, '/connect', null), reply.response)
+        return reply.state.status
+      }
+      expect(await exchange(first.id + second.token.slice(36))).toBe(401)
+      expect(await exchange(first.token)).toBe(204)
+      expect(await exchange(first.token)).toBe(429)
+      expect(await exchange(second.token)).toBe(204)
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it.each(['revoke', 'rotate'] as const)('rejects device event replies while %s commits before live cleanup', async (action) => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const committed = Promise.withResolvers<undefined>()
+    const finish = Promise.withResolvers<undefined>()
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const device = await tokens.issue('Laptop')
+    const login = await tokens.exchange(device.token, 'https://localhost', { lifetimeMs: 60_000, maxSessionsPerDevice: 1 })
+    const req = fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` })
+    const first = await host.connection.admitTransport(req, true)
+    const second = await host.connection.admitTransport(req, false)
+    if ('rejection' in first || 'rejection' in second || !(host.connection instanceof HostConnectionService)) {
+      throw new Error('device admission failed')
+    }
+    const original = host.ctx.credentials.modifyRecord.bind(host.ctx.credentials)
+    const mutation = vi.spyOn(host.ctx.credentials, 'modifyRecord').mockImplementation(async (key, update) => {
+      const result = await original(key, update)
+      committed.resolve(undefined)
+      await finish.promise
+      return result
+    })
+    const pending = action === 'revoke' ? host.connection.revokeDevice(device.id) : host.connection.rotateDevice(device.id)
+    try {
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+      expect(host.connection.devicePeerScopes(first.peer)).toBeUndefined()
+      expect(host.connection.devicePeerScopes(second.peer)).toBeUndefined()
+      await committed.promise
+      expect(host.connection.sharesDeviceSession?.(first.peer, second.peer)).toBe(false)
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+      expect(host.connection.devicePeerScopes(first.peer)).toBeUndefined()
+      expect(await host.connection.admitTransport(req, true)).toEqual({ rejection: 401 })
+    } finally {
+      finish.resolve(undefined)
+      await pending
+      mutation.mockRestore()
+      await host.dispose()
+    }
+  })
+
+  it('reports the scopes of a device while its login is live, and every scope for a device without any', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const limited = await tokens.issue('Phone', ['sessions:read'])
+    const full = await tokens.issue('Laptop')
+    const limits = { lifetimeMs: 60_000, maxSessionsPerDevice: 1 }
+    const admit = async (token: string) => {
+      const login = await tokens.exchange(token, 'https://localhost', limits)
+      return host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+    }
+    try {
+      expect(host.connection.deviceScopes?.(limited.id)).toBeUndefined()
+      const phone = await admit(limited.token)
+      const laptop = await admit(full.token)
+      if ('rejection' in phone || 'rejection' in laptop) throw new Error('device admission failed')
+      expect(host.connection.deviceScopes?.(limited.id)).toEqual(['sessions:read'])
+      expect(host.connection.deviceScopes?.(full.id)).toEqual(DEVICE_SCOPES)
+      await phone.release()
+      expect(host.connection.deviceScopes?.(limited.id)).toBeUndefined()
+      await laptop.release()
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it('reports scopes only from unexpired live logins before expiry timers run', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const device = await tokens.issue('Phone', ['sessions:read'])
+      const otherDevice = await tokens.issue('Laptop')
+      const origin = 'https://localhost'
+      const open = async (token: string, lifetimeMs: number) => {
+        const login = await tokens.exchange(token, origin, { lifetimeMs, maxSessionsPerDevice: 2 })
+        return host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+      }
+      const first = await open(device.token, 1_000)
+      const second = await open(device.token, 2_000)
+      const other = await open(otherDevice.token, 3_000)
+      if ('rejection' in first || 'rejection' in second || 'rejection' in other) throw new Error('device admission failed')
+      const now = Date.now()
+      vi.setSystemTime(now + 1_000)
+      expect(first.peer.signal.aborted).toBe(false)
+      expect(host.connection.deviceScopes?.(device.id)).toEqual(['sessions:read'])
+      vi.setSystemTime(now + 2_000)
+      expect(second.peer.signal.aborted).toBe(false)
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+      expect(host.connection.deviceScopes?.(otherDevice.id)).toEqual(DEVICE_SCOPES)
+      await Promise.all([first.release(), second.release(), other.release()])
+    } finally {
+      vi.useRealTimers()
+      await host.dispose()
+    }
+  })
+
+  it('does not report scopes from an already disposed device Peer', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const device = await tokens.issue('Phone')
+    const login = await tokens.exchange(device.token, 'https://localhost', { lifetimeMs: 60_000, maxSessionsPerDevice: 1 })
+    const request = fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` })
+    const lease = await host.connection.admitTransport(request, true)
+    if ('rejection' in lease) throw new Error('device admission failed')
+    try {
+      expect(host.connection.deviceScopes?.(device.id)).toEqual(DEVICE_SCOPES)
+      await lease.peer.dispose()
+      expect(lease.peer.signal.aborted).toBe(true)
+      expect(host.connection.deviceScopes?.(device.id)).toBeUndefined()
+    } finally {
+      await lease.release()
+      await host.dispose()
+    }
+  })
+
+  it('reads scopes only from the exact live device Peer', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const device = await tokens.issue('Phone', ['sessions:read'])
+      const legacy = await tokens.issue('Laptop')
+      const open = async (token: string, lifetimeMs: number) => {
+        const login = await tokens.exchange(token, 'https://localhost', { lifetimeMs, maxSessionsPerDevice: 2 })
+        return host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+      }
+      const first = await open(device.token, 1_000)
+      const second = await open(device.token, 2_000)
+      const other = await open(legacy.token, 3_000)
+      if ('rejection' in first || 'rejection' in second || 'rejection' in other) throw new Error('device admission failed')
+      const scopes = host.connection.devicePeerScopes?.bind(host.connection)
+      if (scopes === undefined) throw new Error('devicePeerScopes unavailable')
+      const forged = host.connection.createPeer({ principal: first.peer.principal })
+      try {
+        expect(scopes(first.peer)).toEqual(['sessions:read'])
+        expect(scopes(second.peer)).toEqual(['sessions:read'])
+        expect(scopes(other.peer)).toEqual(DEVICE_SCOPES)
+        expect(scopes(forged)).toBeUndefined()
+        expect(scopes(host.connection.browserPeer)).toBeUndefined()
+        vi.setSystemTime(Date.now() + 1_000)
+        expect(first.peer.signal.aborted).toBe(false)
+        expect(scopes(first.peer)).toBeUndefined()
+        expect(scopes(second.peer)).toEqual(['sessions:read'])
+        await second.peer.dispose()
+        expect(scopes(second.peer)).toBeUndefined()
+        expect(scopes(other.peer)).toEqual(DEVICE_SCOPES)
+      } finally {
+        await forged.dispose()
+        await Promise.all([first.release(), second.release(), other.release()])
+      }
+    } finally {
+      vi.useRealTimers()
+      await host.dispose()
+    }
+  })
+
+  it('lists the durable device inventory without credential material, revoked devices included', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const limited = await tokens.issue('Phone', ['sessions:read'])
+    const full = await tokens.issue('Laptop')
+    try {
+      expect(await host.connection.listDevices()).toEqual([
+        { id: limited.id, label: 'Phone', revoked: false, scopes: ['sessions:read'] },
+        { id: full.id, label: 'Laptop', revoked: false },
+      ])
+      await host.connection.revokeDevice(limited.id)
+      expect(await host.connection.listDevices()).toEqual([
+        { id: limited.id, label: 'Phone', revoked: true, scopes: ['sessions:read'] },
+        { id: full.id, label: 'Laptop', revoked: false },
+      ])
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it('distinguishes a committed revocation from failed live cleanup', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const device = await tokens.issue('Laptop')
+    const login = await tokens.exchange(device.token, 'https://localhost', { lifetimeMs: 60_000, maxSessionsPerDevice: 1 })
+    const lease = await host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+    if ('rejection' in lease || !(host.connection instanceof HostConnectionService)) throw new Error('device admission failed')
+    const failure = vi.spyOn(lease.peer, 'dispose').mockRejectedValue(new Error('private cleanup detail'))
+    try {
+      await expect(host.connection.revokeDevice(device.id)).rejects.toMatchObject({
+        code: 'DEVICE_ADMIN_FAILED', durableOutcome: 'committed', liveCleanup: 'failed',
+      })
+      expect(host.connection.sharesDeviceSession?.(lease.peer, lease.peer)).toBe(false)
+      expect(await tokens.verify(device.token)).toBeUndefined()
+    } finally {
+      failure.mockRestore()
+      await lease.peer.dispose()
+      await host.dispose()
+    }
+  })
+
+  it('revalidates live device leases when the credential provider publishes an external revocation', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const device = await tokens.issue('Laptop')
+      const login = await tokens.exchange(device.token, 'https://localhost', { lifetimeMs: 60_000, maxSessionsPerDevice: 1 })
+      const lease = await host.connection.admitTransport(fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login ?? ''}` }), true)
+      if ('rejection' in lease) throw new Error('device admission failed')
+      await tokens.revoke(device.id)
+      host.ctx.emit('credentials/record-updated', deviceRegistryKey)
+      await vi.waitFor(() => { expect(lease.peer.signal.aborted).toBe(true) })
+      expect(host.connection.sharesDeviceSession?.(lease.peer, lease.peer)).toBe(false)
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it.each(['native', 'proxy', 'plaintext'] as const)('exchanges device tokens over %s transport only when protected', async (mode) => {
+    const origin = 'https://ocean.example'
+    const host = await mounted({
+      allowOwnerLogin: false,
+      trustedHosts: ['ocean.example'],
+      maxDeviceExchangesPerWindow: 1,
+      maxDeviceTransports: mode === 'native' ? 2 : 3,
+      maxDeviceTransportsPerDevice: 2,
+      ...(mode === 'proxy' ? { deviceProxyUrl: origin } : {}),
+    }, mode === 'native' ? 'https:' : 'http:')
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const { id, token } = await tokens.issue('Laptop')
+      const route = host.routes.find(route => route.path === '/connect')
+      if (route === undefined) throw new Error('missing connect route')
+      const headers = { host: 'ocean.example', authorization: `Bearer ${token}`, 'x-forwarded-proto': 'https' }
+      const crossSite = fakeResponse()
+      await route.handler(fakePost({ ...headers, origin: 'https://elsewhere.example' }, '/connect', null), crossSite.response)
+      expect(crossSite.state.status).toBe(403)
+      if (mode !== 'plaintext') {
+        const incompatible = fakeResponse()
+        await route.handler(fakePost({ ...headers, origin, 'ocean-device-protocol': '0' }, '/connect', null), incompatible.response)
+        expect(incompatible.state).toMatchObject({ status: 409, headers: { 'ocean-device-protocol': '1' } })
+        expect(incompatible.state.headers?.['set-cookie']).toBeUndefined()
+      }
+      const discoveryHeaders = { host: 'ocean.example', origin, 'ocean-device-protocol': '1' }
+      const discovery = fakeResponse()
+      await route.handler(Object.assign(fakeRequest(discoveryHeaders, '/connect'), { method: 'HEAD' }), discovery.response)
+      expect(discovery.state.status).toBe(mode === 'plaintext' ? 403 : 204)
+      expect(discovery.state.headers?.['set-cookie']).toBeUndefined()
+      const foreignDiscovery = fakeResponse()
+      await route.handler(Object.assign(fakeRequest({ ...discoveryHeaders, origin: 'https://elsewhere.example' }, '/connect'),
+        { method: 'HEAD' }), foreignDiscovery.response)
+      expect(foreignDiscovery.state.status).toBe(403)
+      expect(foreignDiscovery.state.headers?.['ocean-device-host']).toBeUndefined()
+      const compatible = { ...headers, origin, 'ocean-device-protocol': '1' }
+      if (mode !== 'plaintext') {
+        const stale = fakeResponse()
+        await route.handler(fakePost({ ...compatible, 'ocean-device-host': 'different-host' }, '/connect', null), stale.response)
+        expect(stale.state.status).toBe(412)
+        expect(stale.state.headers?.['set-cookie']).toBeUndefined()
+      }
+      const reply = fakeResponse()
+      await route.handler(fakePost(compatible, '/connect', null), reply.response)
+      if (mode === 'plaintext') {
+        expect(reply.state.status).toBe(403)
+        return
+      }
+      expect(reply.state.status).toBe(204)
+      expect(discovery.state.headers?.['ocean-device-host']).toEqual(expect.any(String))
+      expect(discovery.state.headers?.['ocean-device-host']).toBe(reply.state.headers?.['ocean-device-host'])
+      const throttled = fakeResponse()
+      await route.handler(fakePost(compatible, '/connect', null), throttled.response)
+      expect(throttled.state.status).toBe(429)
+      expect(throttled.state.headers?.['retry-after']).toMatch(/^\d+$/u)
+      const cookie = reply.state.headers?.['set-cookie'] ?? ''
+      expect(cookie).toMatch(/^__Host-ocean-device=[^;]+; Path=\/; Secure; HttpOnly; SameSite=Strict;/u)
+      expect(cookie).not.toContain(token)
+      const bootstrap = host.resources.find(candidate => candidate.path === '/connect/bootstrap')
+      if (bootstrap === undefined) throw new Error('missing device bootstrap route')
+      const destination = `${origin}/connect/bootstrap`
+      const denied = await bootstrap.resource(new Request(destination, { headers: { host: 'ocean.example' } }))
+      expect(denied.status).toBe(401)
+      const boot = await bootstrap.resource(new Request(destination, {
+        headers: { host: 'ocean.example', cookie: cookie.split(';', 1)[0] ?? '' },
+      }))
+      expect(boot.headers.get('cache-control')).toBe('no-store')
+      expect(await boot.json()).toEqual([{ kind: 'global', name: 'principal', value: 'remote-device' }])
+
+      const login = cookie.split(';', 1)[0]?.slice('__Host-ocean-device='.length) ?? ''
+      expect(await tokens.verifySession(login, origin)).toBe(id)
+      const loginHeaders = { host: 'ocean.example', origin, cookie: `__Host-ocean-device=${login}` }
+      const request = fakeRequest(loginHeaders)
+      const read = vi.spyOn(host.ctx.credentials, 'readRecord')
+        .mockRejectedValueOnce(new Error('credential store unavailable'))
+        .mockRejectedValueOnce(new Error('credential store unavailable'))
+      try {
+        const unavailable = fakeResponse()
+        await route.handler(Object.assign(fakeRequest(loginHeaders, '/connect'), { method: 'HEAD' }), unavailable.response)
+        expect(unavailable.state).toEqual({ status: 503, headers: { 'cache-control': 'no-store' } })
+        expect(await host.connection.admitTransport(request, true)).toEqual({ rejection: 503 })
+      } finally {
+        read.mockRestore()
+      }
+      const first = await host.connection.admitTransport(request, true)
+      const second = await host.connection.admitTransport(request, true)
+      if ('rejection' in first || 'rejection' in second) throw new Error('valid device session was refused')
+      expect(first.peer.principal).toEqual({ kind: 'remote-device', deviceId: id })
+      expect(second.peer.id).not.toBe(first.peer.id)
+      expect(await host.connection.admitTransport(request, true)).toEqual({ rejection: 503 })
+      await first.release()
+      const replacement = await host.connection.admitTransport(request, false)
+      if ('rejection' in replacement) throw new Error('released device capacity was not recovered')
+      expect(host.connection.sharesDeviceSession?.(second.peer, replacement.peer)).toBe(true)
+      await replacement.release()
+      const otherLogin = await tokens.exchange(token, origin, { lifetimeMs: 10_000, maxSessionsPerDevice: 2 })
+      const other = await host.connection.admitTransport(fakeRequest({
+        host: 'ocean.example', origin, cookie: `__Host-ocean-device=${otherLogin ?? ''}`,
+      }), false)
+      if ('rejection' in other) throw new Error('other login was refused')
+      expect(host.connection.sharesDeviceSession?.(second.peer, other.peer)).toBe(false)
+      expect(first.peer.signal.aborted).toBe(true)
+      expect(second.peer.signal.aborted).toBe(false)
+      const logout = fakeResponse()
+      await route.handler(Object.assign(request, { method: 'DELETE' }), logout.response)
+      expect(logout.state.status).toBe(403)
+      expect(await tokens.verifySession(login, origin)).toBe(id)
+      const validLogout = fakeResponse()
+      const cleanupStarted = Promise.withResolvers<undefined>()
+      const releaseCleanup = Promise.withResolvers<undefined>()
+      second.peer.ctx.effect(() => () => {
+        cleanupStarted.resolve(undefined)
+        return releaseCleanup.promise
+      })
+      const ending = route.handler(Object.assign(fakeRequest({
+        ...loginHeaders, 'ocean-device-protocol': '1',
+      }, '/connect'), { method: 'DELETE' }), validLogout.response)
+      try {
+        await Promise.race([cleanupStarted.promise, ending])
+        expect(validLogout.state.status).toBeUndefined()
+        expect(await tokens.verifySession(login, origin)).toBeUndefined()
+      } finally {
+        releaseCleanup.resolve(undefined)
+        await ending
+      }
+      expect(validLogout.state.status).toBe(204)
+      expect(validLogout.state.headers?.['set-cookie']).toContain('Max-Age=0')
+      expect(second.peer.signal.aborted).toBe(true)
+      expect(other.peer.signal.aborted).toBe(false)
+      expect(await tokens.verifySession(login, origin)).toBeUndefined()
+      expect(await tokens.verify(token)).toBe(id)
+      const connection = host.connection
+      if (!(connection instanceof HostConnectionService)) throw new Error('missing Host Connection service')
+      const independent = await tokens.issue('Phone')
+      const independentLogin = await tokens.exchange(independent.token, origin, {
+        lifetimeMs: 10_000, maxSessionsPerDevice: 1,
+      })
+      if (independentLogin === undefined) throw new Error('independent device exchange failed')
+      const independentPeer = await connection.admitTransport(fakeRequest({
+        host: 'ocean.example', origin, cookie: `__Host-ocean-device=${independentLogin}`,
+      }), true)
+      if ('rejection' in independentPeer) throw new Error('independent device admission failed')
+      expect(await connection.revokeDevice(id)).toBe(true)
+      expect(other.peer.signal.aborted).toBe(true)
+      if (otherLogin === undefined) throw new Error('other login exchange failed')
+      expect(await tokens.verifySession(otherLogin, origin)).toBeUndefined()
+      expect(independentPeer.peer.signal.aborted).toBe(false)
+      expect(await tokens.verifySession(independentLogin, origin)).toBe(independent.id)
+      await independentPeer.release()
+      await other.release()
+      await second.release()
+      expect(await host.connection.admitTransport(request, false)).toEqual({ rejection: 401 })
+    } finally {
+      await host.dispose()
+    }
+  })
+
+  it('releases all attachments at login expiry and rejects the expired cookie', async () => {
+    const origin = 'https://ocean.example'
+    const host = await mounted({ allowOwnerLogin: false, trustedHosts: ['ocean.example'] }, 'https:')
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    try {
+      const tokens = new DeviceTokens(host.ctx.credentials)
+      const { id, token } = await tokens.issue('Laptop')
+      const login = await tokens.exchange(token, origin, { lifetimeMs: 1_000, maxSessionsPerDevice: 2 })
+      const otherLogin = await tokens.exchange(token, origin, { lifetimeMs: 2_000, maxSessionsPerDevice: 2 })
+      const request = (secret: string | undefined): IncomingMessage => {
+        if (secret === undefined) throw new Error('device exchange failed')
+        return fakeRequest({ host: 'ocean.example', origin, cookie: `__Host-ocean-device=${secret}` })
+      }
+      const first = await host.connection.admitTransport(request(login), true)
+      const second = await host.connection.admitTransport(request(login), false)
+      const other = await host.connection.admitTransport(request(otherLogin), true)
+      if ('rejection' in first || 'rejection' in second || 'rejection' in other) {
+        throw new Error('valid device session was refused')
+      }
+      await vi.advanceTimersByTimeAsync(999)
+      expect(first.peer.signal.aborted).toBe(false)
+      expect(second.peer.signal.aborted).toBe(false)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(first.peer.signal.aborted).toBe(true)
+      expect(second.peer.signal.aborted).toBe(true)
+      expect(other.peer.signal.aborted).toBe(false)
+      expect(await host.connection.admitTransport(request(login), true)).toEqual({ rejection: 401 })
+      expect(await host.connection.admitTransport(request(login), false)).toEqual({ rejection: 401 })
+      expect(await tokens.verify(token)).toBe(id)
+      await Promise.all([first.release(), second.release(), other.release()])
+    } finally {
+      vi.useRealTimers()
+      await host.dispose()
+    }
+  })
+
+  it('identifies the same Host with a new epoch after restart using the saved login', async () => {
+    const config = { allowOwnerLogin: false }
+    const first = await mounted(config, 'https:')
+    const tokens = new DeviceTokens(first.ctx.credentials)
+    let previous: Readonly<Record<string, string>> | undefined
+    let cookie = ''
+    try {
+      const { token } = await tokens.issue('Laptop')
+      const route = first.routes.find(route => route.path === '/connect')
+      if (route === undefined) throw new Error('missing connect route')
+      const reply = fakeResponse()
+      await route.handler(fakePost({
+        host: 'localhost', authorization: `Bearer ${token}`, 'ocean-device-protocol': '1',
+      }, '/connect', null), reply.response)
+      expect(reply.state.status).toBe(204)
+      previous = reply.state.headers
+      cookie = previous?.['set-cookie']?.split(';', 1)[0] ?? ''
+    } finally {
+      await first.dispose()
+    }
+
+    const second = await mounted(config, 'https:', first.ctx.credentials)
+    try {
+      const route = second.routes.find(route => route.path === '/connect')
+      if (route === undefined) throw new Error('missing connect route')
+      const head = (headers: Record<string, string>) => Object.assign(fakeRequest(headers, '/connect'), { method: 'HEAD' })
+      const anonymous = fakeResponse()
+      await route.handler(head({ host: 'localhost' }), anonymous.response)
+      expect(anonymous.state.status).toBe(401)
+      expect(anonymous.state.headers?.['ocean-device-host']).toBeUndefined()
+      const reply = fakeResponse()
+      await route.handler(head({ host: 'localhost', cookie }), reply.response)
+      expect(reply.state.status).toBe(204)
+      expect(reply.state.headers?.['ocean-device-host']).toBe(previous?.['ocean-device-host'])
+      expect(reply.state.headers?.['ocean-device-epoch']).toEqual(expect.any(String))
+      expect(reply.state.headers?.['ocean-device-epoch']).not.toBe(previous?.['ocean-device-epoch'])
+      expect(reply.state.headers?.['set-cookie']).toBeUndefined()
+    } finally {
+      await second.dispose()
+    }
+  })
+
+  it('rejects legacy owner tokens and cookies when owner login is disabled', async () => {
+    const owner = await mounted()
+    const locked = await mounted({ allowOwnerLogin: false }, 'http:', owner.ctx.credentials)
+    try {
+      const url = new URL(owner.connection.authenticatedUrl('http://localhost/'))
+      const cookie = browserCookie(owner.connection, 'localhost')
+      expect(locked.connection.authenticatedUrl('http://localhost/')).toBe('http://localhost/')
+      const headers = { host: 'localhost', cookie }
+      const index = fakeResponse()
+      expect(locked.connection.authorizeIndex(fakeRequest(headers, `/${url.search}`), index.response)).toBe(false)
+      expect(index.state.status).toBe(401)
+      const route = locked.routes.find(route => route.path === '/connect')
+      const exchange = fakeResponse()
+      await route?.handler(fakeRequest(headers, `/connect${url.search}`), exchange.response)
+      expect(exchange.state.status).toBe(401)
+      expect(locked.connection.admit(fakeRequest(headers, '/api'))).toEqual({ rejection: 401 })
+    } finally {
+      await Promise.all([locked.dispose(), owner.dispose()])
+    }
+  })
+
   it('runs request admission after authentication and removes it with its owning fiber', async () => {
     const { ctx, routes, connection, dispose } = await mounted()
     let admitted = 0
@@ -277,7 +906,7 @@ describe('connection node half', () => {
       const rows: IndexInjection[] = []
       ctx.emit('webserver/index-inject', rows, PAGE_PEER)
       expect(rows).toEqual([{
-        kind: 'global', name: '__DSH_CONNECTION_RECOVERY__', value: {
+        kind: 'global', name: '__OCEAN_CONNECTION_RECOVERY__', value: {
           backoffBaseMs: 500, backoffFactor: 2, backoffMaxMs: 10_000,
           generationReadyWarnMs: 3_000, generationReadyTimeoutMs: 25_000,
         },
@@ -883,6 +1512,230 @@ describe('operator-scoped connect', () => {
         expect(restarted.connection.admit(fakeRequest({ host: 'localhost', cookie: api.cookie }))).toEqual({ rejection: 401 })
       } finally { await restarted.dispose() }
     } finally { await host.dispose() }
+  })
+})
+
+describe('connection transport leases and device administration', () => {
+  /** Exchange the launch token for one API operator cookie. */
+  async function apiCookie(host: Awaited<ReturnType<typeof mounted>>): Promise<string> {
+    const token = new URL(host.connection.authenticatedUrl('http://localhost')).search
+    const reply = fakeResponse()
+    await host.routes.find(route => route.path === '/connect')!.handler(
+      fakeRequest({ host: 'localhost' }, `/connect${token}`), reply.response,
+    )
+    return reply.state.headers?.['set-cookie']?.split(';', 1)[0] ?? ''
+  }
+
+  /** Issue one device with an origin-bound login and its admitted-request shape. */
+  async function deviceSession(host: Awaited<ReturnType<typeof mounted>>): Promise<{
+    tokens: DeviceTokens
+    device: { id: ReturnType<typeof deviceId.parse>; token: string }
+    request: IncomingMessage
+  }> {
+    const tokens = new DeviceTokens(host.ctx.credentials)
+    const device = await tokens.issue('Laptop')
+    const login = await tokens.exchange(device.token, 'https://localhost', { lifetimeMs: 60_000, maxSessionsPerDevice: 2 })
+    if (login === undefined) throw new Error('device login was refused')
+    return { tokens, device, request: fakeRequest({ host: 'localhost', cookie: `__Host-ocean-device=${login}` }) }
+  }
+
+  /** The concrete service behind a mounted Host handle. */
+  function serviceOf(connection: HostConnectionHandle): HostConnectionService {
+    if (!(connection instanceof HostConnectionService)) throw new Error('missing Host Connection service')
+    return connection
+  }
+
+  it('claims API socket ownership through admitTransport and keeps device administration out of owner mode', async () => {
+    const host = await mounted()
+    try {
+      const cookie = await apiCookie(host)
+      const request = fakeRequest({ host: 'localhost', cookie })
+      const claim = await host.connection.admitTransport(request, true)
+      if ('rejection' in claim) throw new Error('API socket was refused')
+      expect(await host.connection.admitTransport(request, true)).toEqual({ rejection: 409 })
+      const http = await host.connection.admitTransport(request, false)
+      if ('rejection' in http) throw new Error('API HTTP call was refused')
+      expect(http.peer).toBe(claim.peer)
+      await http.release()
+      expect(host.connection.admit(request)).toEqual({ peer: claim.peer })
+      await claim.release()
+      expect(await host.connection.admitDeviceDocument?.(new Request('http://localhost/'))).toBeUndefined()
+      const service = serviceOf(host.connection)
+      const absent = deviceId.parse(randomUUID())
+      await expect(service.revokeDevice(absent)).rejects.toThrow('device login is unavailable')
+      await expect(service.rotateDevice(absent)).rejects.toThrow('device login is unavailable')
+      await expect(service.listDevices()).rejects.toThrow('device login is unavailable')
+    } finally { await host.dispose() }
+  })
+
+  it('refuses device transports without a mounted Web carrier', async () => {
+    const ctx = new Context()
+    provideBrowserCredentials(ctx)
+    const fiber = ctx.plugin({ inject: [...inject], apply }, { allowOwnerLogin: false })
+    try {
+      await fiber.await()
+      const connection = ctx.get('connection') as HostConnectionHandle
+      expect(await connection.admitTransport(fakeRequest({ host: 'localhost', cookie: '__Host-ocean-device=unused' }), true))
+        .toEqual({ rejection: 401 })
+    } finally { await fiber.dispose() }
+  })
+
+  it('releases retained device leases on disposal and refuses later admission and administration', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    try {
+      const { device, request } = await deviceSession(host)
+      const lease = await host.connection.admitTransport(request, true)
+      if ('rejection' in lease) throw new Error('device admission failed')
+      await host.dispose()
+      expect(lease.peer.signal.aborted).toBe(true)
+      expect(await host.connection.admitTransport(request, true)).toEqual({ rejection: 401 })
+      const service = serviceOf(host.connection)
+      await expect(service.revokeDevice(device.id)).rejects.toThrow('device login is unavailable')
+      await expect(service.rotateDevice(device.id)).rejects.toThrow('device login is unavailable')
+      await expect(service.listDevices()).rejects.toThrow('device login is unavailable')
+    } finally { await host.dispose() }
+  })
+
+  it('refuses admission when the device registry changes during the credential read', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const { request } = await deviceSession(host)
+    const original = host.ctx.credentials.readRecord.bind(host.ctx.credentials)
+    const read = vi.spyOn(host.ctx.credentials, 'readRecord').mockImplementation(async (key) => {
+      host.ctx.emit('credentials/record-updated', deviceRegistryKey)
+      return original(key)
+    })
+    try {
+      expect(await host.connection.admitTransport(request, true)).toEqual({ rejection: 503 })
+    } finally { read.mockRestore(); await host.dispose() }
+  })
+
+  it('expires a device lease when revalidation fails and contains cleanup failures', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const { request } = await deviceSession(host)
+    const lease = await host.connection.admitTransport(request, true)
+    if ('rejection' in lease) throw new Error('device admission failed')
+    const warn = vi.spyOn(host.ctx.logger, 'warn').mockImplementation(() => {})
+    const cleanup = vi.spyOn(lease.peer, 'dispose').mockRejectedValueOnce(new Error('private cleanup detail'))
+    const read = vi.spyOn(host.ctx.credentials, 'readRecord').mockRejectedValueOnce(new Error('store offline'))
+    try {
+      host.ctx.emit('credentials/record-updated', deviceRegistryKey)
+      await vi.waitFor(() => {
+        expect(warn).toHaveBeenCalledWith('Device Peer cleanup failed: %s', expect.any(Error))
+      })
+      expect(host.connection.sharesDeviceSession?.(lease.peer, lease.peer)).toBe(false)
+    } finally {
+      cleanup.mockRestore()
+      read.mockRestore()
+      warn.mockRestore()
+      await lease.peer.dispose()
+      await host.dispose()
+    }
+  })
+
+  it('keeps a live lease through unrelated and validating registry updates', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const { request } = await deviceSession(host)
+    const lease = await host.connection.admitTransport(request, true)
+    if ('rejection' in lease) throw new Error('device admission failed')
+    try {
+      host.ctx.emit('credentials/record-updated', credentialKey('fixture', 'unrelated'))
+      await new Promise(resolve => setImmediate(resolve))
+      expect(lease.peer.signal.aborted).toBe(false)
+      expect(host.connection.sharesDeviceSession?.(lease.peer, lease.peer)).toBe(true)
+      // A registry update that revalidates the same login leaves the lease in place.
+      host.ctx.emit('credentials/record-updated', deviceRegistryKey)
+      await new Promise(resolve => setImmediate(resolve))
+      expect(lease.peer.signal.aborted).toBe(false)
+      expect(host.connection.sharesDeviceSession?.(lease.peer, lease.peer)).toBe(true)
+    } finally { await lease.release(); await host.dispose() }
+  })
+
+  it('writes device transport rejection bodies and destroys an invalidated device response', async () => {
+    const host = await mounted({ allowOwnerLogin: false, maxDeviceTransports: 1 }, 'https:')
+    const { device, request } = await deviceSession(host)
+    const service = serviceOf(host.connection)
+    const lease = await service.admitTransport(request, true)
+    if ('rejection' in lease) throw new Error('device admission failed')
+    try {
+      const busy = fakeResponse()
+      await service.handleHttpTransport(request, busy.response, async () => {})
+      expect(busy.state).toMatchObject({ status: 503, body: 'device transport unavailable' })
+      const owner = await mounted()
+      try {
+        const forbidden = fakeResponse()
+        await serviceOf(owner.connection).handleHttpTransport(fakeRequest({ host: 'other.example' }), forbidden.response, async () => {})
+        expect(forbidden.state).toMatchObject({ status: 403, body: 'forbidden' })
+      } finally { await owner.dispose() }
+      await lease.release()
+      const destroyed = vi.fn()
+      const live = fakeResponse()
+      Object.assign(live.response, { destroy: destroyed })
+      const entered = Promise.withResolvers<undefined>()
+      const finish = Promise.withResolvers<undefined>()
+      const handling = service.handleHttpTransport(request, live.response, async () => {
+        entered.resolve(undefined)
+        await finish.promise
+      })
+      await entered.promise
+      await service.revokeDevice(device.id)
+      expect(destroyed).toHaveBeenCalledOnce()
+      finish.resolve(undefined)
+      await handling
+    } finally { await host.dispose() }
+  })
+
+  it('reports unchanged devices and contains administration storage failures', async () => {
+    const host = await mounted({ allowOwnerLogin: false }, 'https:')
+    const { tokens, device } = await deviceSession(host)
+    const service = serviceOf(host.connection)
+    try {
+      const absent = deviceId.parse(randomUUID())
+      expect(await service.revokeDevice(absent)).toBe(false)
+      expect(await service.rotateDevice(absent)).toBeUndefined()
+      const modify = vi.spyOn(host.ctx.credentials, 'modifyRecord').mockRejectedValue(new Error('store offline'))
+      await expect(service.revokeDevice(device.id)).rejects.toMatchObject({
+        code: 'DEVICE_ADMIN_FAILED', durableOutcome: 'unknown', liveCleanup: 'complete',
+      })
+      modify.mockRestore()
+      expect(await service.revokeDevice(device.id)).toBe(true)
+      expect(await tokens.verify(device.token)).toBeUndefined()
+    } finally { await host.dispose() }
+  })
+
+  it('keeps the invalidation guard until concurrent administrations of one device settle', async () => {
+    const host = await mounted({ allowOwnerLogin: false, maxDeviceTransports: 2, maxDeviceTransportsPerDevice: 2 }, 'https:')
+    const { tokens, device, request } = await deviceSession(host)
+    const service = serviceOf(host.connection)
+    const first = await service.admitTransport(request, true)
+    const second = await service.admitTransport(request, false)
+    if ('rejection' in first || 'rejection' in second) throw new Error('device admission failed')
+    const gates: Array<PromiseWithResolvers<undefined>> = []
+    const original = host.ctx.credentials.modifyRecord.bind(host.ctx.credentials)
+    const modify = vi.spyOn(host.ctx.credentials, 'modifyRecord').mockImplementation(async (key, update) => {
+      const gate = Promise.withResolvers<undefined>()
+      gates.push(gate)
+      await gate.promise
+      return original(key, update)
+    })
+    try {
+      const revoking = service.revokeDevice(device.id)
+      const rotating = service.rotateDevice(device.id)
+      await vi.waitFor(() => { expect(gates).toHaveLength(2) })
+      expect(service.sharesDeviceSession(first.peer, second.peer)).toBe(false)
+      expect(service.deviceScopes(device.id)).toBeUndefined()
+      gates[0]?.resolve(undefined)
+      expect(await revoking).toBe(true)
+      expect(first.peer.signal.aborted).toBe(true)
+      expect(second.peer.signal.aborted).toBe(true)
+      expect(service.deviceScopes(device.id)).toBeUndefined()
+      gates[1]?.resolve(undefined)
+      expect(await rotating).toBeUndefined()
+      expect(await tokens.verify(device.token)).toBeUndefined()
+    } finally {
+      for (const gate of gates) gate.resolve(undefined)
+      modify.mockRestore()
+      await host.dispose()
+    }
   })
 })
 

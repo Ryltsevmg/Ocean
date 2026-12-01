@@ -20,6 +20,7 @@
 
 import type {} from '@ocean/ocean-client-ui-slots'
 import type { BundleInfo } from '@ocean/ocean-api-remotes/client'
+import type { PublishedPluginTarget } from '@ocean/ocean-plugin-manager/types'
 import type { ConfigForm, ConfigFormSnapshot } from '@ocean/ocean-client-ui-settings/client'
 
 /** The view the page asks a configuration entry for. */
@@ -101,14 +102,35 @@ export interface PluginTabUpdate {
   readonly spec: string
 }
 
+/** One verified-channel offer, with a localized title for the install dialog. */
+export interface PluginTabPublishedInstall extends PublishedPluginTarget {
+  readonly title: string
+}
+
 /** Owner props of a page tab another plugin contributes. */
 export interface PluginTabProps {
+  /**
+   * Install and enable the confirmed publication without an editable spec or registry. The Host rechecks the offer
+   * on each attempt. An installation already in progress reopens instead.
+   * @param target - the package name, exact version, archive SHA-256, and localized title.
+   */
+  readonly installPublished: (target: PluginTabPublishedInstall) => void
   /**
    * Install an exact version the person already confirmed: the page's install dialog opens at its check and progress
    * screens, without the spec form, and names the plugin and version above the spec.
    * @param target - the spec, optional registry, and display text.
    */
   readonly install: (target: PluginTabInstall) => void
+  /**
+   * Open the page's Add plugin dialog at its spec form. A supplied package name or source prefills the field, so a
+   * tab can offer an install whose source the person still chooses (a Git address, a tarball, or a local directory).
+   * @param spec - the spec to prefill; omitted opens an empty form.
+   */
+  readonly openInstall: (spec?: string) => void
+  /** Install and enable a currently offered Official bundle. A stale or unavailable offer is not installed.
+   * @param packageName - the name in the Host inventory.
+   */
+  readonly installOfficial: (packageName: string) => void
   /**
    * Open the page's update dialog at its confirmation for a bundle the Host lists with `update: 'git'`, from the
    * version the page lists; nothing opens before the page has listed the bundle or while another update runs. The
@@ -134,9 +156,10 @@ declare module '@ocean/ocean-client-ui-slots' {
     /** Additional MenuItemButton rows after installation: 72px high, with a title and a description capped at two lines. */
     'plugins.add.actions': { kind: 'list'; scope: 'root'; owner: PluginAddActionsProps }
     /**
-     * Tabs after the page's own Installed tab: `label` names the tab and `order` places it. The
-     * page renders the selected entry under its header and tabs; the entry draws its own content and installs and
-     * updates through the owner's `install` and `update`.
+     * Page tabs: `label` names the tab and `order` places it relative to Installed at zero. The first
+     * negative-order tab opens initially; explicit selections survive later registrations. The
+     * page renders the selected entry under its header and tabs; the entry draws its own content and uses the
+     * owner's installation and update callbacks.
      */
     'plugins.tab': { kind: 'list'; scope: 'root'; owner: PluginTabProps }
     /** Optional guidance after the user enables a bundle from the list, keyed by npm package name. */

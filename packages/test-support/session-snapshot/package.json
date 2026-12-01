@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-session-snapshot",
   "description": "Session-log snapshot core with an ACP protocol adapter, expected-output normalization, and fixture invariants",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -36,7 +36,7 @@
     "@ocean/ocean-loader-smoke": "workspace:*",
     "@ocean/ocean-session-format": "workspace:*",
     "js-yaml": "^4.3.2",
-    "vitest": "^4.1.11"
+    "vitest": "^4.1.12"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

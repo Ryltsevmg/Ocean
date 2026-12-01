@@ -55,6 +55,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   productTelemetry: 'product-telemetry.md',
   productAnalytics: 'product-telemetry.md',
   connection: 'web-server.md',
+  deviceBootstrap: 'credentials.md',
   pluginManager: 'boot.md',
   pluginRegistryProbe: 'boot.md',
   configEditor: 'boot.md',
@@ -111,6 +112,7 @@ export const SERVICE_PAGE: Record<string, string> = {
   sessionProjections: 'session-projection.md',
   workingDirectory: 'working-directory.md',
   sessionController: 'session.md',
+  pendingInteractions: 'session.md',
   sessionSkillCatalog: 'skills.md',
   sessions: 'session.md',
   sessionLogDeepSeek: 'session.md',
@@ -143,6 +145,8 @@ export const SERVICE_PAGE: Record<string, string> = {
   workspaceChanges: 'deliverables.md',
   terminalController: 'workspace.md',
   directoryPickerController: 'workspace.md',
+  deviceController: 'credentials.md',
+  portForwardController: 'typert.md',
 }
 
 /**
@@ -164,6 +168,7 @@ export const SERVICE_PAGE: Record<string, string> = {
  * to a model as `cordis_runtime_inspect what:"client"`).
  */
 export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
+  connectionLaunch: 'not a service: root-owned immutable launch credentials and epoch — packages/client/connection/README.md owns their lifetime',
   contextMenus: 'client-side interface-typed menu registry — packages/client/ui-context-menu/README.md owns the API',
   fileActions: 'client-side interface-typed file actions — packages/client/ui-file-actions/README.md owns the API',
   invocation: 'not a service: per-call accessor (RemoteInvocation | undefined) the Gateway derives for each Remote call — packages/api/gateway/README.md owns the contract',
@@ -173,7 +178,8 @@ export const SERVICE_WALK_EXEMPTIONS: Record<string, string> = {
   cmdlineArgs: 'not a service: launcher-provided immutable app argument accessor — packages/boot/cmdline/README.md owns the launcher contract',
   configuredAgentIdentities: 'not a service: launcher-provided boot-context value (ConfiguredAgentIdentities | undefined) — packages/core/agent-loop/README.md owns this launcher contract',
   launcherSessionQueryPath: 'not a service: launcher-provided boot-context value (string | undefined) — packages/session-query/session-query-sqlite/README.md owns this launcher contract',
-  dshHomePath: 'not a service: boot-provided root accessor function (typeof dshHomePath | undefined) for Loader !!js config expressions — packages/boot/app-boot/README.md owns the boot contract',
+  dshHomePath: 'not a service: legacy Loader expression alias of oceanHomePath — packages/boot/app-boot/README.md owns compatibility',
+  oceanHomePath: 'not a service: boot-provided root accessor function (typeof oceanHomePath | undefined) for Loader !!js config expressions — packages/boot/app-boot/README.md owns the boot contract',
   launchEnvironment: 'not a service: launcher-provided root accessor value (LaunchEnvironmentSnapshot | undefined) — packages/util/launch-environment/README.md owns this launcher contract',
   pluginPackages: 'profile-boot-owned package resolver service used by optional consumers — packages/boot/app-boot/README.md owns this internal API',
   fileUpload: 'client-side browser upload service — packages/client/file-upload/README.md owns the API',
@@ -293,6 +299,12 @@ export const EVENT_WALK_EXEMPTIONS: Record<string, string> = {
 export const LINK_MAP: Readonly<Record<string, string>> = {
   Principal: 'typert.md',
   PrincipalMap: 'typert.md',
+  DeviceId: 'credentials.md',
+  DeviceMetadata: 'credentials.md',
+  DeviceScope: 'credentials.md',
+  DeviceRecord: 'credentials.md',
+  DeviceRevokeRequest: 'credentials.md',
+  DeviceRevokeValue: 'credentials.md',
   RemoteAccessResource: 'typert.md',
   RemoteAccessResourceKind: 'typert.md',
   RemoteStream: 'typert.md',
@@ -312,6 +324,9 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PluginInfo: 'boot.md',
   BundleInfo: 'boot.md',
   BundleDetail: 'boot.md',
+  PublishedCatalog: 'boot.md',
+  PublishedPluginInstallOptions: 'boot.md',
+  PublishedPluginTarget: 'boot.md',
   NpmFileSource: 'boot.md',
   ChangeResult: 'boot.md',
   InstallBundleOptions: 'boot.md',
@@ -454,6 +469,10 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   SessionWaitRequest: 'session.md',
   SessionWaitValue: 'session.md',
   PendingRemoteEventInfo: 'typert.md',
+  PendingInteractionInfo: 'typert.md',
+  PendingInteractionEntry: 'session.md',
+  PendingInteractionFrame: 'session.md',
+  RemoteEventAgentId: 'typert.md',
   SessionPromptRequest: 'session.md',
   SessionPromptValue: 'session.md',
   SessionRenameRequest: 'session.md',
@@ -478,6 +497,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ToolCallId: 'core.md',
   SessionLogSnapshot: 'session-query.md',
   SessionSurfaceSnapshot: 'session-query.md',
+  ApprovalDecision: 'approval.md',
+  ApprovalDeniedBy: 'approval.md',
   ApprovalOutcome: 'approval.md',
   ApprovalPolicy: 'approval.md',
   ApprovalRequest: 'approval.md',
@@ -506,7 +527,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   ShellProcess: 'shell.md',
   ShellPromotionOffer: 'shell.md',
   ShellRunResult: 'shell.md',
-  DshEnvironment: 'subprocess.md',
+  OceanEnvironment: 'subprocess.md',
   SubprocessHandle: 'subprocess.md',
   SubprocessOutcome: 'subprocess.md',
   SubprocessOutputRead: 'subprocess.md',
@@ -1019,6 +1040,9 @@ export const TYPE_LINK_EXEMPTIONS: Readonly<Record<string, string>> = {
   AgentTerminalRequest: 'Agent terminal allocation fields are owned by packages/api/terminal-controller/README.md',
   TerminalScreenRequest: 'Browser terminal screen reads are owned by packages/api/terminal-controller/README.md',
   TerminalScreenPage: 'Browser terminal screen reads are owned by packages/api/terminal-controller/README.md',
+  PortForwardRequest: 'Host port forward arguments are owned by packages/api/port-forward-controller/README.md',
+  PortForwardFrame: 'Host port forward stream frames are owned by packages/api/port-forward-controller/README.md',
+  PortForwardInput: 'Host port forward uplink items are owned by packages/api/port-forward-controller/README.md',
 }
 
 /** Repository data policy consumed by the Cordis catalog projector. */

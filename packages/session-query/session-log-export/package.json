@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-session-log-export",
   "description": "Web Session-log ZIP export and Session Markdown copy",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -43,7 +43,7 @@
   "dependencies": {
     "@ocean/ocean-session-format": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
-    "fflate": "^0.8.2",
+    "fflate": "^0.8.3",
     "@ocean/ocean-brand": "workspace:*"
   },
   "peerDependencies": {
@@ -74,7 +74,7 @@
     "@ocean/ocean-session-title": "workspace:*",
     "react": "^18.2.0"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-client-locale",

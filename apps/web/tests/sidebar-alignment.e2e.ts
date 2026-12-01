@@ -21,11 +21,11 @@ const MODE = webSnapshotMode()
 const ACTION_TARGET_SIZE = 24
 const ACTION_LAYOUT_SIZE = 16
 const ACTION_CENTER_SPACING = 29
-const ACTION_TRAILING_INSET = 7
+const ACTION_TRAILING_INSET = 4
 const SEARCH_HEIGHT = 32
 const SEARCH_TRANSITION_MS = 180
-const HEADER_LABEL_OFFSET = 7
-const HEADER_ACTION_RIGHT_OFFSETS = { search: -61, view: -29, add: 3 }
+const HEADER_LABEL_OFFSET = 10
+const HEADER_ACTION_RIGHT_OFFSETS = { search: -64, view: -32, add: 0 }
 
 /**
  * Measure painted glyphs and pointer targets independently of the row's layout cells.
@@ -262,24 +262,24 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
           element.removeEventListener('transitionrun', pause, true)
         }
       }, { expand, duration: SEARCH_TRANSITION_MS })
-      for (const property of ['margin-right', 'padding-left', 'padding-right', 'column-gap']) {
+      for (const property of ['margin-right', 'padding-left', 'row-gap', 'column-gap']) {
         expect(samples.headerTransitions).toContainEqual({ property, duration: SEARCH_TRANSITION_MS })
       }
       const first = samples.frames[0]!
       const last = samples.frames.at(-1)!
       expect(first).toMatchObject(expand
         ? { marginRight: -4, paddingLeft: 12, paddingRight: 1, gap: 4 }
-        : { marginRight: 0, paddingLeft: 4, paddingRight: 4, gap: 0 })
+        : { marginRight: 0, paddingLeft: 1, paddingRight: 1, gap: 0 })
       expect(last).toMatchObject(expand
-        ? { marginRight: 0, paddingLeft: 4, paddingRight: 4, gap: 0 }
+        ? { marginRight: 0, paddingLeft: 1, paddingRight: 1, gap: 0 }
         : { marginRight: -4, paddingLeft: 12, paddingRight: 1, gap: 4 })
       for (const frame of samples.frames.slice(1, -1)) {
-        for (const key of ['marginRight', 'paddingLeft', 'paddingRight', 'gap', 'width'] as const) {
+        for (const key of ['marginRight', 'paddingLeft', 'gap', 'width'] as const) {
           expect(frame[key]).toBeGreaterThan(Math.min(first[key], last[key]))
           expect(frame[key]).toBeLessThan(Math.max(first[key], last[key]))
         }
         const progress = (frame.marginRight - first.marginRight) / (last.marginRight - first.marginRight)
-        for (const key of ['paddingLeft', 'paddingRight', 'gap'] as const) {
+        for (const key of ['paddingLeft', 'gap'] as const) {
           expect((frame[key] - first[key]) / (last[key] - first[key])).toBeCloseTo(progress, 2)
         }
       }
@@ -301,7 +301,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
       else await input.press('Escape')
     }
     await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
-    await expect.poll(() => page.getByRole('button', { name: 'Account menu', exact: true }).getAttribute('data-collapsed')).toBe('true')
+    await expect.poll(() => page.getByRole('button', { name: 'Settings', exact: true }).getAttribute('data-collapsed')).toBe('true')
     const add = page.getByRole('button', { name: 'Add workspace', exact: true })
     const samples = await add.evaluate(async (button, entry) => {
       const header = button.closest<HTMLElement>('[class*="sectionHeader"]')
@@ -357,7 +357,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
     expect(samples.first.transitionDuration).toBe('0s')
     expect(samples.first).toEqual(samples.last)
     expect(samples.first).toMatchObject(entry !== 'toggle'
-      ? { marginRight: 0, paddingLeft: 4, paddingRight: 4, gap: 0, searchExpanded: 'true' }
+      ? { marginRight: 0, paddingLeft: 1, paddingRight: 1, gap: 0, searchExpanded: 'true' }
       : { marginRight: -4, paddingLeft: 12, paddingRight: 1, gap: 4, searchExpanded: 'false' })
     expect(samples.sameHeader).toBe(true)
     expect(samples.sameAdd).toBe(true)
@@ -395,7 +395,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
       }
     })
     expect(geometry).toEqual({
-      clipped: true, labelGap: 6, targetWidth: ACTION_TARGET_SIZE, clearance: 2, titleEdgeHitsTitle: true, overflows: false,
+      clipped: true, labelGap: 12, targetWidth: ACTION_TARGET_SIZE, clearance: 8, titleEdgeHitsTitle: true, overflows: false,
     })
     await compareOrRefreshGolden(GEOMETRY_EXPECTED, [
       '# Sidebar alignment', '',
@@ -410,7 +410,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
 
   it('spans the first root workspace with its insertion marker during a native drag', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-sidebar-first-workspace-drop'))
-    const directory = await mkdtemp(join(tmpdir(), 'dsh-sidebar-drag-'))
+    const directory = await mkdtemp(join(tmpdir(), 'ocean-sidebar-drag-'))
     try {
       const extra = await scaffold.ctx.workspaceRegistry.create(directory, 'Sidebar drag workspace')
       try {
@@ -463,7 +463,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
       ? page.locator('[data-row-key="session:sidebar-action-geometry"]')
       : page.locator('[data-row-key^="workspace:"]').filter({ hasText: workspaceTitle })
     await row.evaluate((element) => {
-      element.parentElement!.style.setProperty('--dsh-workspace-indent', '24px')
+      element.parentElement!.style.setProperty('--ocean-workspace-indent', '24px')
       element.parentElement!.style.setProperty('--unrelated-preview-variable', '17px')
     })
     const box = await row.boundingBox()
@@ -489,7 +489,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
       })
       expect(await spacing(preview)).toEqual(await spacing(row))
       expect(await preview.evaluate(element => [...element.parentElement!.style].filter(name => name.startsWith('--')).sort()))
-        .toEqual(['--dsh-sidebar-label-gap', '--dsh-sidebar-paint-inset', '--dsh-sidebar-row-padding'])
+        .toEqual(['--ocean-sidebar-label-gap', '--ocean-sidebar-paint-inset', '--ocean-sidebar-row-padding'])
       const titleOffset = (target: Locator) => target.evaluate((element) => {
         const title = element.querySelector<HTMLElement>('[class*="title"]')
         if (title === null) throw new Error('Row title is missing')
@@ -526,7 +526,7 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
     ] : []
     try {
       if (signedIn) await page.reload({ waitUntil: 'load' })
-      const accountButton = page.getByRole('button', { name: 'Account menu', exact: true })
+      const accountButton = page.getByRole('button', { name: signedIn ? 'Account menu' : 'Settings', exact: true })
       await expect.poll(() => accountButton.getAttribute('data-signed-out')).toBe(String(!signedIn))
       const measure = () => accountButton.evaluate((element) => {
         const button = element.getBoundingClientRect()
@@ -546,10 +546,10 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
       })
       const wide = await measure()
       expect(wide.height).toBe(signedIn ? 44 : 32)
-      expect(wide.leftOffset).toBe(signedIn ? -2 : -4)
-      expect(wide.rightOffset).toBe(signedIn ? 2 : 4)
-      expect(wide.paintedLeftOffset).toBe(signedIn ? -2 : -1)
-      expect(wide.paintedRightOffset).toBe(signedIn ? 2 : 1)
+      expect(wide.leftOffset).toBe(signedIn ? 1 : -1)
+      expect(wide.rightOffset).toBe(signedIn ? -1 : 1)
+      expect(wide.paintedLeftOffset).toBe(signedIn ? 1 : -1)
+      expect(wide.paintedRightOffset).toBe(signedIn ? -1 : 1)
       await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).click()
       await expect.poll(() => accountButton.getAttribute('data-collapsed')).toBe('true')
       await expect.poll(async () => {
@@ -651,5 +651,52 @@ describe('web e2e: sidebar search alignment and row action targets', () => {
     expect(await page.getByRole('tooltip').count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])
+  })
+
+  it('keeps the collapsed search target whole while a long locale title fills the header', async () => {
+    // Russian titles are the widest shipped heading; at the minimum column the
+    // header is a genuine deficit and the title, not the search target, must yield.
+    const narrow = await browser.newPage({ viewport: { width: 1200, height: 900 }, locale: 'ru-RU', timezoneId: 'Asia/Shanghai' })
+    const narrowTripwire = watchConsole(narrow)
+    try {
+      onTestFailed(() => saveFailureShot(narrow, 'web-e2e-sidebar-search-crowded'))
+      await narrow.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
+      const header = narrow.locator('[data-sidebar-workspace-header]')
+      await header.waitFor({ timeout: 30_000 })
+      const title = header.locator('[class*="sectionLabel"]')
+      await expect.poll(() => title.textContent()).toBe('Рабочие пространства')
+      const grip = await narrow.locator('[data-side="sidebar"]').boundingBox()
+      if (grip === null) throw new Error('sidebar grip has no layout box')
+      const origin = { x: grip.x + grip.width / 2, y: grip.y + grip.height / 2 }
+      await narrow.mouse.move(origin.x, origin.y)
+      await narrow.mouse.down()
+      await narrow.mouse.move(origin.x - 400, origin.y, { steps: 12 })
+      await narrow.mouse.up()
+      const searchButton = narrow.getByRole('button', { name: 'Поиск сессий', exact: true })
+      await expect.poll(async () => (await searchButton.boundingBox())?.width ?? 0).toBe(28)
+      const searchable = await searchButton.evaluate((element) => {
+        const rect = element.getBoundingClientRect()
+        const target = document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2)
+        return target !== null && element.contains(target)
+      })
+      expect(searchable).toBe(true)
+      const fitted = await title.evaluate(element => ({
+        visible: element.clientWidth,
+        content: element.scrollWidth,
+        overflow: getComputedStyle(element).textOverflow,
+        header: element.parentElement?.getBoundingClientRect().width ?? 0,
+      }))
+      expect(fitted.header).toBeLessThanOrEqual(300)
+      expect(fitted.visible).toBeGreaterThan(0)
+      expect(fitted.overflow).toBe('ellipsis')
+      await searchButton.click()
+      await expect.poll(() => searchButton.getAttribute('aria-expanded')).toBe('true')
+      await narrow.keyboard.press('Escape')
+      await expect.poll(() => searchButton.getAttribute('aria-expanded')).toBe('false')
+      expect(narrowTripwire.pageErrors).toEqual([])
+      expect(narrowTripwire.warnings).toEqual([])
+    } finally {
+      await narrow.close()
+    }
   })
 })

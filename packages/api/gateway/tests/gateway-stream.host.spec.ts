@@ -1,10 +1,14 @@
+import type { Principal } from '@ocean/ocean-typert-protocol'
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
+import type { IncomingMessage } from 'node:http'
 import { queryObjects } from 'node:v8'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import WebSocket, { type RawData } from 'ws'
 import { Context, symbols } from '@deepseek-ai/cordis'
-import { apply as applyConnection, inject as connectionInject } from '@ocean/ocean-client-connection'
+import { apply as applyConnection, inject as connectionInject, serverResponseSchema, type ConnectionConfig, type DeviceScope } from '@ocean/ocean-client-connection'
+import { DeviceTokens } from '@ocean/ocean-client-connection/src/device-tokens.ts'
+import { DEVICE_SCOPES } from '@ocean/ocean-client-connection/device'
 import WebServer from '@ocean/ocean-host-webserver'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
 import type { AppReady } from '@ocean/ocean-cmdline'
@@ -38,8 +42,11 @@ import TypertGatewayService, {
   type TypertRemoteEventOutcome,
 } from '@ocean/ocean-api-gateway'
 import { z } from 'zod'
+import { brandString } from '@ocean/ocean-brand'
 import type {
+  RemoteEventAgentId,
   RemoteEventClientId,
+  RemoteEventDownlinkFrame,
   RemoteEventInvocationFrame,
 } from '../src/stream-protocol.ts'
 import { ownerPeer, peerFor } from './peer.ts'
@@ -418,17 +425,22 @@ describe('Typert Remote streams', () => {
 
   it('validates the WebSocket heartbeat timer range, the stream inbox bound, and the compression mode', () => {
     expect(TypertGatewayService.Config({})).toEqual({
+      approvalTimeoutMs: 0,
       websocketHeartbeatIntervalMs: 2_000,
       streamInboxBytes: 262_144,
+      maxStreamsPerSocket: 256,
       websocketCompression: 'deflate',
     })
     expect(TypertGatewayService.Config({
       websocketHeartbeatIntervalMs: MAX_TIMER_DELAY_MS,
       streamInboxBytes: 1,
+      maxStreamsPerSocket: 1,
       websocketCompression: 'none',
     })).toEqual({
+      approvalTimeoutMs: 0,
       websocketHeartbeatIntervalMs: MAX_TIMER_DELAY_MS,
       streamInboxBytes: 1,
+      maxStreamsPerSocket: 1,
       websocketCompression: 'none',
     })
     for (const websocketHeartbeatIntervalMs of [0, 1.5, MAX_TIMER_DELAY_MS + 1]) {
@@ -1351,6 +1363,236 @@ describe('Typert Remote streams', () => {
     await unregister()
   })
 
+  it('invalidates pending observations without changing settlement, and isolates listener failures', async () => {
+    const { ctx } = await setup(false)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const pending = pendingInvocation(ctx.extend(), abort.signal)
+    const observed: string[][] = []
+    const logs = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    const disposeThrow = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), () => { throw new Error('observer threw') })
+    // The Gateway contains a listener's thenable, so the rejecting observer keeps its promise outside the void slot.
+    const rejectingListener: () => unknown = async () => { throw new Error('observer rejected') }
+    const disposeReject = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), rejectingListener)
+    const disposeRead = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), () => {
+      observed.push(ctx.typertGateway.getPendingRemoteEvents().filter(row => row.agentId === 'agent-1').map(row => row.event))
+    })
+    try {
+      source.push(pending.dispatch)
+      await vi.waitFor(() => { expect(observed).toEqual([['fixture/approval']]) })
+      expect(pending.resolve).not.toHaveBeenCalled()
+      abort.abort(new Error('cancelled'))
+      await expect(pending.outcome).rejects.toThrow('cancelled')
+      await vi.waitFor(() => { expect(observed).toEqual([['fixture/approval'], []]) })
+      expect(logs).toHaveBeenCalledTimes(4)
+    } finally {
+      disposeThrow.dispose(); disposeReject.dispose(); disposeRead.dispose()
+      await unregister()
+      logs.mockRestore()
+    }
+  })
+
+  it('does not deliver queued invalidation to a disposed observer', async () => {
+    const { ctx } = await setup(false)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const pending = pendingInvocation(ctx.extend(), abort.signal)
+    const first = vi.fn(() => { disposeSecond.dispose() })
+    const second = vi.fn()
+    const disposeFirst = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), first)
+    const disposeSecond = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), second)
+    try {
+      source.push(pending.dispatch)
+      await vi.waitFor(() => { expect(first).toHaveBeenCalledOnce() })
+      expect(second).not.toHaveBeenCalled()
+      disposeFirst.dispose()
+      abort.abort(new Error('cancelled'))
+      await expect(pending.outcome).rejects.toThrow('cancelled')
+      await Promise.resolve()
+      expect(first).toHaveBeenCalledOnce()
+    } finally {
+      disposeFirst.dispose(); disposeSecond.dispose()
+      await unregister()
+    }
+  })
+
+  it('allows an observer to cancel reentrantly after the pending transition', async () => {
+    const { ctx } = await setup(false)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const pending = pendingInvocation(ctx.extend(), abort.signal)
+    const states: number[] = []
+    const dispose = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), () => {
+      states.push(ctx.typertGateway.getPendingRemoteEvents().length)
+      if (states.length === 1) abort.abort(new Error('reentrant cancellation'))
+    })
+    try {
+      source.push(pending.dispatch)
+      await expect(pending.outcome).rejects.toThrow('reentrant cancellation')
+      await vi.waitFor(() => { expect(states).toEqual([1, 0]) })
+      expect(pending.reject).toHaveBeenCalledOnce()
+    } finally { dispose.dispose(); await unregister() }
+  })
+
+  it('does not publish an already aborted pending request', async () => {
+    const { ctx } = await setup(false)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    abort.abort(new Error('already cancelled'))
+    const pending = pendingInvocation(ctx.extend(), abort.signal)
+    const changed = vi.fn()
+    const dispose = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), changed)
+    try {
+      source.push(pending.dispatch)
+      await expect(pending.outcome).rejects.toThrow('already cancelled')
+      await Promise.resolve()
+      expect(changed).toHaveBeenCalledOnce()
+      expect(ctx.typertGateway.getPendingRemoteEvents()).toEqual([])
+    } finally { dispose.dispose(); await unregister() }
+  })
+
+  it('removes observers with their owning plugin fiber', async () => {
+    const { ctx } = await setup(false)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const changed = vi.fn()
+    const plugin = await ctx.plugin({ inject: ['typertGateway'], apply(owned: Context) {
+      owned.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), changed)
+    } })
+    await plugin.dispose()
+    const abort = new AbortController()
+    const pending = pendingInvocation(ctx.extend(), abort.signal)
+    try {
+      source.push(pending.dispatch)
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      expect(changed).not.toHaveBeenCalled()
+      abort.abort(new Error('cancelled'))
+      await expect(pending.outcome).rejects.toThrow('cancelled')
+    } finally { await unregister() }
+  })
+
+  it('increments only the observed Agent revision synchronously before deferred notification', async () => {
+    const { ctx } = await setup(false)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const pending = pendingInvocation(ctx.extend(), abort.signal)
+    const listener = vi.fn()
+    const observer = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('agent-1'), listener)
+    const other = ctx.typertGateway.onPendingRemoteEventsChanged(brandString<RemoteEventAgentId>('other'), vi.fn())
+    try {
+      source.push(pending.dispatch)
+      await vi.waitFor(() => { expect(observer.revision).toBe(1) })
+      expect(other.revision).toBe(0)
+      listener.mockClear()
+      abort.abort(new Error('removed'))
+      expect(observer.revision).toBe(2)
+      expect(other.revision).toBe(0)
+      expect(listener).not.toHaveBeenCalled()
+      await expect(pending.outcome).rejects.toThrow('removed')
+      expect(listener).toHaveBeenCalledOnce()
+      observer.dispose()
+      expect(observer.revision).toBe(2)
+    } finally { observer.dispose(); other.dispose(); await unregister() }
+  })
+
+  it('continues the approval chain when the configured deadline expires without an answer', async () => {
+    const { ctx } = await setup(false, { approvalTimeoutMs: 20 })
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const pending = pendingInvocation(ctx.extend())
+    try {
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await expect(pending.outcome).resolves.toEqual({ kind: 'next' })
+      expect(ctx.typertGateway.getPendingRemoteEvents()).toEqual([])
+    } finally {
+      await unregister()
+    }
+  })
+
+  it('settles device approvals and questions once within the owning session', async () => {
+    const { ctx } = await setup(true)
+    vi.spyOn(ctx.connection, 'devicePeerScopes').mockReturnValue(DEVICE_SCOPES)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const pending = pendingInvocation(ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    source.push({ ...pending.dispatch, event: 'approval/request' })
+    const device = peerFor(ctx, {
+      kind: 'remote-device',
+      deviceId: '4d847b74-6686-4ed8-87d2-15bc76b8bef0' as Extract<Principal, { kind: 'remote-device' }>['deviceId'],
+    })
+    const otherDevice = peerFor(ctx, {
+      kind: 'remote-device',
+      deviceId: '6f308bab-7867-49e3-bd45-0b09647d63ac' as Extract<Principal, { kind: 'remote-device' }>['deviceId'],
+    })
+    const handler = ctx.connection.createSharedFetchHandler('/api')
+    async function rpc(method: string, args: Record<string, unknown>, peer = device): Promise<unknown> {
+      const response = await handler.fetch(new Request(`http://localhost/api/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'approval', method, payload: { args } }),
+      }), peer)
+      return response.json()
+    }
+    try {
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      const listed = await rpc('deviceApproval/list', { sessionId: 'agent-1' })
+      const { result } = serverResponseSchema.parse(listed)
+      if (!result.ok || !Array.isArray(result.value)) throw new Error('expected a pending approval list')
+      const first: unknown = result.value[0]
+      if (typeof first !== 'object' || first === null || !('id' in first) || typeof first.id !== 'string') {
+        throw new Error('expected a pending approval ID')
+      }
+      const id = first.id
+      expect(await rpc('deviceApproval/answer', { sessionId: 'other', id, allow: true }))
+        .toMatchObject({ result: { ok: true, value: { accepted: false } } })
+      expect(await rpc('deviceApproval/answer', { sessionId: 'agent-1', id, allow: true }, ownerPeer(ctx)))
+        .toMatchObject({ result: { ok: false } })
+      const answer = { sessionId: 'agent-1', id, allow: true }
+      const replies = await Promise.all([
+        rpc('deviceApproval/answer', answer),
+        rpc('deviceApproval/answer', answer, otherDevice),
+      ])
+      expect(replies).toContainEqual(expect.objectContaining({ result: { ok: true, value: { accepted: true } } }))
+      expect(replies).toContainEqual(expect.objectContaining({ result: { ok: true, value: { accepted: false } } }))
+      await expect(pending.outcome).resolves.toEqual({ kind: 'result', value: 'allowed-once' })
+      expect(await rpc('deviceApproval/answer', { sessionId: 'agent-1', id, allow: false }))
+        .toMatchObject({ result: { ok: true, value: { accepted: false } } })
+      expect(pending.resolve).toHaveBeenCalledTimes(1)
+
+      const question = pendingInvocation(ctx.extend())
+      source.push({
+        ...question.dispatch,
+        event: 'user-questions/request',
+        request: { agent: question.dispatch.context.subject, questions: [
+          { id: 'q1', question: 'Choose a target', options: [{ label: 'Local' }, { label: 'Remote' }] },
+        ] },
+      })
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      const questionList = serverResponseSchema.parse(await rpc('deviceQuestion/list', { sessionId: 'agent-1' }))
+      const questionId: unknown = questionList.result.ok && Array.isArray(questionList.result.value)
+        ? (questionList.result.value[0] as { id?: unknown } | undefined)?.id : undefined
+      if (typeof questionId !== 'string') throw new Error('expected a pending question ID')
+      const reply = { sessionId: 'agent-1', id: questionId, answer: { answers: [{ id: 'q1', selected: ['Remote'] }] } }
+      expect(await rpc('deviceQuestion/answer', { ...reply, answer: { answers: [{ id: 'q1', selected: ['Unlisted'] }] } }))
+        .toMatchObject({ result: { ok: false, error: { code: 'gateway/arguments-invalid' } } })
+      expect(await rpc('deviceQuestion/answer', { ...reply, sessionId: 'other' }))
+        .toMatchObject({ result: { ok: true, value: { accepted: false } } })
+      expect(await rpc('deviceQuestion/answer', reply))
+        .toMatchObject({ result: { ok: true, value: { accepted: true } } })
+      expect(await rpc('deviceQuestion/answer', reply, otherDevice))
+        .toMatchObject({ result: { ok: true, value: { accepted: false } } })
+      await expect(question.outcome).resolves.toEqual({ kind: 'result', value: reply.answer })
+    } finally {
+      await unregister()
+    }
+  })
+
   it('fans one scoped waterfall out and accepts the first Client result', async () => {
     const { ctx } = await setup(true)
     const source = new RemoteEventSourceProbe()
@@ -1433,6 +1675,298 @@ describe('Typert Remote streams', () => {
     await unregister()
   })
 
+  it('waits for an owner whose pending delivery is queued before delegating', async () => {
+    const { ctx } = await setup(true)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const peer = ownerPeer(ctx)
+    const abort = new AbortController()
+    const empty = (async function* () {})()
+    const first = eventFrameIterator(await ctx.typertGateway.wireStream.open('$events', { args: {} }, empty, peer, abort.signal))
+    const second = eventFrameIterator(await ctx.typertGateway.wireStream.open('$events', { args: {} }, empty, peer, abort.signal))
+    const firstReady = await nextEventFrame(first)
+    const secondReady = await nextEventFrame(second)
+    const pending = pendingInvocation(ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    try {
+      source.push(pending.dispatch)
+      const delivered = await nextEventFrame(first)
+      if (firstReady.type !== 'ready' || secondReady.type !== 'ready' || delivered.type !== 'waterfall') throw new Error('expected event frames')
+      const handler = ctx.connection.createSharedFetchHandler('/api')
+      const result = async (clientId: string, outcome: object) => {
+        const response = await handler.fetch(new Request('http://localhost/api/$events/result', {
+          method: 'POST', headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ type: 'client-request', rpcId: 'result', method: '$events/result', payload: {
+            args: { clientId, eventId: delivered.eventId, outcome },
+          } }),
+        }), peer)
+        expect(serverResponseSchema.parse(await response.json()).result.ok).toBe(true)
+      }
+      await result(firstReady.clientId, { kind: 'next' })
+      expect(pending.resolve).not.toHaveBeenCalled()
+      expect(await second.next()).toMatchObject({ value: { type: 'waterfall', eventId: delivered.eventId } })
+      await result(secondReady.clientId, { kind: 'result', value: 'allowed' })
+      await expect(pending.outcome).resolves.toEqual({ kind: 'result', value: 'allowed' })
+    } finally {
+      abort.abort()
+      await unregister()
+      await pending.outcome.catch(() => undefined)
+      await first.return?.(); await second.return?.()
+    }
+  })
+
+  it('keeps a pending request after the queued client disconnects and replays it to a replacement', async () => {
+    const { ctx } = await setup(true)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const peer = ownerPeer(ctx)
+    const abortA = new AbortController()
+    const abortB = new AbortController()
+    const open = async (signal: AbortSignal) => eventFrameIterator(
+      await ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), peer, signal),
+    )
+    const a = await open(abortA.signal)
+    const b = await open(abortB.signal)
+    const pending = pendingInvocation(ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    let c: Awaited<ReturnType<typeof open>> | undefined
+    try {
+      const ready = await nextEventFrame(a)
+      await b.next()
+      source.push(pending.dispatch)
+      const frame = await nextEventFrame(a)
+      if (ready.type !== 'ready' || frame.type !== 'waterfall') throw new Error('expected event frames')
+      const response = await ctx.connection.createSharedFetchHandler('/api').fetch(new Request('http://localhost/api/$events/result', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'next', method: '$events/result', payload: {
+          args: { clientId: ready.clientId, eventId: frame.eventId, outcome: { kind: 'next' } },
+        } }),
+      }), peer)
+      expect(serverResponseSchema.parse(await response.json()).result.ok).toBe(true)
+      abortB.abort(); await b.return?.()
+      expect(pending.resolve).not.toHaveBeenCalled()
+      c = await open(abortA.signal)
+      await c.next()
+      expect(await c.next()).toMatchObject({ value: { type: 'waterfall', eventId: frame.eventId } })
+    } finally {
+      abortA.abort(); abortB.abort(); await unregister(); await pending.outcome.catch(() => undefined)
+      await a.return?.(); await b.return?.(); await c?.return?.()
+    }
+  })
+
+  it('removes the pending waterfall when the device scope provider throws during delivery', async () => {
+    const host = await deviceSetup()
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const events = (await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), admission.peer, abort.signal))[Symbol.asyncIterator]()
+    const pending = pendingInvocation(host.ctx.extend())
+    const failure = new Error('scope provider failed')
+    const rejected = expect(pending.outcome).rejects.toBe(failure)
+    try {
+      await events.next()
+      vi.spyOn(host.ctx.connection, 'devicePeerScopes').mockImplementation(() => { throw failure })
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await rejected
+      expect(host.ctx.typertGateway.getPendingRemoteEvents()).toEqual([])
+      expect(pending.reject).toHaveBeenCalledTimes(1)
+    } finally {
+      abort.abort(); vi.restoreAllMocks(); await unregister(); await events.return?.(); await admission.release()
+    }
+  })
+
+  it('does not reject twice if the provider throws after cancelling the pending request', async () => {
+    const host = await deviceSetup()
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const streamAbort = new AbortController()
+    const events = (await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), admission.peer, streamAbort.signal))[Symbol.asyncIterator]()
+    const requestAbort = new AbortController()
+    const pending = pendingInvocation(host.ctx.extend(), requestAbort.signal)
+    const rejected = pending.outcome.catch(() => undefined)
+    try {
+      await events.next()
+      vi.spyOn(host.ctx.connection, 'devicePeerScopes').mockImplementation(() => {
+        requestAbort.abort(new Error('cancel first'))
+        throw new Error('provider failed after cancellation')
+      })
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await rejected
+      expect(host.ctx.typertGateway.getPendingRemoteEvents()).toEqual([])
+      expect(pending.reject).toHaveBeenCalledTimes(1)
+    } finally {
+      streamAbort.abort(); vi.restoreAllMocks(); await unregister(); await events.return?.(); await admission.release()
+    }
+  })
+
+  it('does not retain a replay client aborted inside the authorization callback', async () => {
+    const host = await deviceSetup()
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const pending = pendingInvocation(host.ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    const abort = new AbortController()
+    source.push({ ...pending.dispatch, event: 'approval/request' })
+    try {
+      await vi.waitFor(() => { expect(host.ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      vi.spyOn(host.ctx.connection, 'devicePeerScopes').mockImplementation(() => { abort.abort(); return DEVICE_SCOPES })
+      const events = (await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), admission.peer, abort.signal))[Symbol.asyncIterator]()
+      await expect(events.next()).resolves.toMatchObject({ done: true })
+      await events.return?.()
+    } finally {
+      abort.abort(); vi.restoreAllMocks(); await unregister(); await pending.outcome.catch(() => undefined); await admission.release()
+    }
+  })
+
+  it('does not yield an emit when its device stream is aborted inside authorization', async () => {
+    const host = await deviceSetup()
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const events = (await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), admission.peer, abort.signal))[Symbol.asyncIterator]()
+    const scopes = vi.spyOn(host.ctx.connection, 'devicePeerScopes')
+    try {
+      await events.next()
+      source.push({ event: 'api-session/status', args: ['private'] })
+      await vi.waitFor(() => { expect(scopes).toHaveBeenCalled() })
+      scopes.mockImplementation(() => { abort.abort(); return DEVICE_SCOPES })
+      await expect(events.next()).resolves.toMatchObject({ done: true })
+    } finally {
+      abort.abort(); scopes.mockRestore(); await unregister(); await events.return?.(); await admission.release()
+    }
+  })
+
+  it('retains a queued device delivery when an owner delegates before device pull', async () => {
+    const host = await deviceSetup()
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const owner = ownerPeer(host.ctx)
+    const abort = new AbortController()
+    const open = async (peer: PeerScope) => eventFrameIterator(
+      await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), peer, abort.signal),
+    )
+    const first = await open(owner)
+    const second = await open(admission.peer)
+    const pending = pendingInvocation(host.ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    try {
+      const ready = await nextEventFrame(first)
+      const deviceReady = await nextEventFrame(second)
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      const delivered = await nextEventFrame(first)
+      if (ready.type !== 'ready' || deviceReady.type !== 'ready' || delivered.type !== 'waterfall') throw new Error('expected event frames')
+      const handler = host.ctx.connection.createSharedFetchHandler('/api')
+      const response = await handler.fetch(new Request('http://localhost/api/$events/result', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'owner-next', method: '$events/result', payload: {
+          args: { clientId: ready.clientId, eventId: delivered.eventId, outcome: { kind: 'next' } },
+        } }),
+      }), owner)
+      expect(serverResponseSchema.parse(await response.json()).result.ok).toBe(true)
+      expect(pending.resolve).not.toHaveBeenCalled()
+      expect(await second.next()).toMatchObject({ value: { type: 'waterfall', eventId: delivered.eventId } })
+      expect(await deviceResult(host, deviceReady.clientId, delivered.eventId, { kind: 'result', value: 'allowed-once' })).toMatchObject({ ok: true })
+      await expect(pending.outcome).resolves.toEqual({ kind: 'result', value: 'allowed-once' })
+    } finally {
+      abort.abort(); await unregister(); await pending.outcome.catch(() => undefined)
+      await first.return?.(); await second.return?.(); await admission.release()
+    }
+  })
+
+  it('resets a delivered device stream without exposing its event ID when cancellation is no longer allowed', async () => {
+    const host = await deviceSetup()
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const events = eventFrameIterator(await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), admission.peer, abort.signal))
+    const requestAbort = new AbortController()
+    const pending = pendingInvocation(host.ctx.extend(), requestAbort.signal)
+    void pending.outcome.catch(() => undefined)
+    try {
+      await events.next()
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      const delivered = await nextEventFrame(events)
+      if (delivered.type !== 'waterfall') throw new Error('expected waterfall')
+      const scopes = vi.spyOn(host.ctx.connection, 'devicePeerScopes')
+      scopes.mockReturnValueOnce(undefined).mockReturnValue(DEVICE_SCOPES)
+      requestAbort.abort()
+      source.push({ event: 'api-session/status', args: ['later'] })
+      await expect(events.next()).rejects.toMatchObject({
+        code: 'gateway/cancelled',
+        message: expect.not.stringContaining(delivered.eventId) as string,
+      })
+    } finally {
+      abort.abort(); await unregister(); await pending.outcome.catch(() => undefined)
+      await events.return?.(); await admission.release(); vi.restoreAllMocks()
+    }
+  })
+
+  it('does not yield an expired queued device approval before its timer runs', async () => {
+    const host = await deviceSetup({ approvalTimeoutMs: 1000 })
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const events = (await host.ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), admission.peer, abort.signal))[Symbol.asyncIterator]()
+    const pending = pendingInvocation(host.ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await events.next()
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await vi.waitFor(() => { expect(host.ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      vi.setSystemTime(Date.now() + 1000)
+      const next = events.next()
+      await expect(pending.outcome).resolves.toEqual({ kind: 'next' })
+      abort.abort()
+      await expect(next).resolves.toMatchObject({ done: true })
+    } finally {
+      vi.useRealTimers(); abort.abort(); await unregister(); await pending.outcome.catch(() => undefined)
+      await events.return?.(); await admission.release()
+    }
+  })
+
+  it('does not yield an expired queued approval before its timer runs', async () => {
+    const { ctx } = await setup(false, { approvalTimeoutMs: 1000 })
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+    const abort = new AbortController()
+    const peer = ownerPeer(ctx)
+    const events = (await ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), peer, abort.signal))[Symbol.asyncIterator]()
+    const pending = pendingInvocation(ctx.extend())
+    void pending.outcome.catch(() => undefined)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      await events.next()
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      vi.setSystemTime(Date.now() + 1000)
+      const next = events.next()
+      await expect(pending.outcome).resolves.toEqual({ kind: 'next' })
+      abort.abort()
+      await expect(next).resolves.toMatchObject({ done: true })
+    } finally {
+      vi.useRealTimers()
+      abort.abort()
+      await unregister()
+      await pending.outcome.catch(() => undefined)
+      await events.return?.()
+    }
+  })
+
   it('delegates to the Host only after every active Client returns next', async () => {
     const { ctx } = await setup(true)
     const source = new RemoteEventSourceProbe()
@@ -1468,7 +2002,9 @@ describe('Typert Remote streams', () => {
     const pending = pendingInvocation(agent, undefined, 'before-connect', agentId('agent-late-client'))
 
     source.push(pending.dispatch)
-    await vi.waitFor(() => { expect(randomUuid).toHaveBeenCalledTimes(1) })
+    await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toContainEqual({
+      event: 'fixture/approval', agentId: agentId('agent-late-client'),
+    }) })
 
     const client = await openEventClient(ctx, 'events-first-client')
     await vi.waitFor(() => { expect(deliveredInvocation(client)).toBeDefined() })
@@ -1651,6 +2187,448 @@ describe('Typert Remote streams', () => {
     rejected.resume()
     ;(request as { abort(): void }).abort()
   })
+
+  it('destroys an upgrade whose admitted Peer was disposed during admission', async () => {
+    const { ctx } = await setup(true)
+    const connection = ctx.connection
+    const admit = connection.admitTransport.bind(connection)
+    // Admission is asynchronous; a Peer can lose its scope before the upgrade resumes.
+    const racing = vi.spyOn(connection, 'admitTransport').mockImplementation(async (request, socket) => {
+      const admission = await admit(request, socket)
+      if (!('rejection' in admission)) await admission.peer.dispose()
+      return admission
+    })
+    try {
+      const socket = new WebSocket(`ws://127.0.0.1:${String(ctx.webServer.port)}/api/remote.mux`, {
+        headers: { cookie: browserCookie(ctx) },
+      })
+      socket.on('error', () => {})
+      let opened = false
+      socket.on('open', () => { opened = true })
+      const closed = new Promise<void>((resolve) => { socket.once('close', () => { resolve() }) })
+      await closed
+      expect(opened).toBe(false)
+    } finally {
+      racing.mockRestore()
+    }
+  })
+
+  it('delegates an approval whose deadline passed before its result arrived', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      const { ctx } = await setup(true, { approvalTimeoutMs: 60_000 })
+      const source = new RemoteEventSourceProbe()
+      const unregister = ctx.effect(() => ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+      const client = await openEventClient(ctx, 'events-expired')
+      const pending = pendingInvocation(ctx.extend())
+      void pending.outcome.catch(() => undefined)
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await vi.waitFor(() => { expect(deliveredInvocation(client)).toBeDefined() })
+      const frame = deliveredInvocation(client)!
+
+      // The deadline timer has not run yet, but the wall clock is already past it.
+      vi.setSystemTime(Date.now() + 61_000)
+      await sendEventResult(client, frame, { kind: 'result', value: 'allowed-once' })
+
+      await expect(pending.outcome).resolves.toEqual({ kind: 'next' })
+      expect(ctx.typertGateway.getPendingRemoteEvents()).toEqual([])
+      client.socket.close()
+      await unregister()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('validates device interaction arguments and records a denied approval', async () => {
+    const { ctx } = await setup(true, { approvalTimeoutMs: 60_000 })
+    vi.spyOn(ctx.connection, 'devicePeerScopes').mockReturnValue(DEVICE_SCOPES)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.effect(() => ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const device = peerFor(ctx, {
+      kind: 'remote-device',
+      deviceId: '7c9e6679-7425-40de-944b-e07fc1f90ae7' as Extract<Principal, { kind: 'remote-device' }>['deviceId'],
+    })
+    const handler = ctx.connection.createSharedFetchHandler('/api')
+    async function rpc(method: string, payload: unknown): Promise<ReturnType<typeof serverResponseSchema.parse>['result']> {
+      const response = await handler.fetch(new Request(`http://localhost/api/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'device-validation', method, payload }),
+      }), device)
+      return serverResponseSchema.parse(await response.json()).result
+    }
+    try {
+      expect(await rpc('deviceApproval/list', {})).toMatchObject({
+        ok: false,
+        error: { code: 'gateway/arguments-invalid', message: expect.stringContaining('requires a session ID') as string },
+      })
+      expect(await rpc('deviceApproval/list', { args: { sessionId: '' } })).toMatchObject({
+        ok: false,
+        error: { code: 'gateway/arguments-invalid' },
+      })
+      expect(await rpc('deviceQuestion/answer', { args: { sessionId: 'agent-1', id: 7 } })).toMatchObject({
+        ok: false,
+        error: { code: 'gateway/arguments-invalid', message: expect.stringContaining('invalid device interaction response') as string },
+      })
+      expect(await rpc('deviceApproval/answer', { args: { sessionId: 'agent-1', id: 'event', allow: 'yes' } })).toMatchObject({
+        ok: false,
+        error: { code: 'gateway/arguments-invalid' },
+      })
+
+      const pending = pendingInvocation(ctx.extend())
+      void pending.outcome.catch(() => undefined)
+      source.push({ ...pending.dispatch, event: 'approval/request' })
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      const listed = await rpc('deviceApproval/list', { args: { sessionId: 'agent-1' } })
+      if (!listed.ok || !Array.isArray(listed.value)) throw new Error('expected a pending approval list')
+      const entry: unknown = listed.value[0]
+      if (typeof entry !== 'object' || entry === null || !('id' in entry) || typeof entry.id !== 'string') {
+        throw new Error('expected a pending approval ID')
+      }
+      expect(typeof Reflect.get(entry, 'expiresAt')).toBe('number')
+      expect(await rpc('deviceApproval/answer', { args: { sessionId: 'agent-1', id: entry.id, allow: false } }))
+        .toMatchObject({ ok: true, value: { accepted: true } })
+      await expect(pending.outcome).resolves.toEqual({ kind: 'result', value: 'rejected' })
+    } finally {
+      await unregister()
+    }
+  })
+
+  it('rejects device question answers that do not match the pending questions', async () => {
+    const { ctx } = await setup(true)
+    vi.spyOn(ctx.connection, 'devicePeerScopes').mockReturnValue(DEVICE_SCOPES)
+    const source = new RemoteEventSourceProbe()
+    const unregister = ctx.effect(() => ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const device = peerFor(ctx, {
+      kind: 'remote-device',
+      deviceId: '7c9e6679-7425-40de-944b-e07fc1f90ae7' as Extract<Principal, { kind: 'remote-device' }>['deviceId'],
+    })
+    const handler = ctx.connection.createSharedFetchHandler('/api')
+    async function rpc(method: string, args: Record<string, unknown>): Promise<ReturnType<typeof serverResponseSchema.parse>['result']> {
+      const response = await handler.fetch(new Request(`http://localhost/api/${method}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ type: 'client-request', rpcId: 'device-answer', method, payload: { args } }),
+      }), device)
+      return serverResponseSchema.parse(await response.json()).result
+    }
+    try {
+      const pending = pendingInvocation(ctx.extend())
+      void pending.outcome.catch(() => undefined)
+      source.push({
+        ...pending.dispatch,
+        event: 'user-questions/request',
+        request: {
+          agent: pending.dispatch.context.subject,
+          questions: [
+            { id: 'q1', question: 'Choose a target', options: [{ label: 'A' }, { label: 'B' }] },
+            { id: 'q2', question: 'Why?' },
+          ],
+        },
+      })
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      const listed = await rpc('deviceQuestion/list', { sessionId: 'agent-1' })
+      if (!listed.ok || !Array.isArray(listed.value)) throw new Error('expected a pending question list')
+      const entry: unknown = listed.value[0]
+      if (typeof entry !== 'object' || entry === null || !('id' in entry) || typeof entry.id !== 'string') {
+        throw new Error('expected a pending question ID')
+      }
+      const id = entry.id
+
+      const freeForm = { id: 'q2', selected: [], custom: 'because' }
+      const invalidAnswers: readonly unknown[] = [
+        'not an answer object',
+        { answers: 'not an array' },
+        { answers: [{ id: 'q1', selected: ['A'] }, freeForm], extra: true },
+        { answers: [] },
+        { answers: [null, freeForm] },
+        { answers: [['q1'], freeForm] },
+        { answers: [{ id: 1, selected: ['A'] }, freeForm] },
+        { answers: [{ id: 'q1', selected: ['A'] }, { id: 'q1', selected: ['B'] }] },
+        { answers: [{ id: 'q1', selected: 'A' }, freeForm] },
+        { answers: [{ id: 'q1', selected: ['A'], other: true }, freeForm] },
+        { answers: [{ id: 'q1', selected: [], custom: 5 }, freeForm] },
+        { answers: [{ id: 'q1', selected: [], custom: '   ' }, freeForm] },
+        { answers: [{ id: 'qX', selected: [] }, freeForm] },
+        { answers: [{ id: 'q1', selected: ['A'] }, { id: 'q2', selected: ['A'] }] },
+      ]
+      for (const answer of invalidAnswers) {
+        expect(await rpc('deviceQuestion/answer', { sessionId: 'agent-1', id, answer })).toMatchObject({
+          ok: false,
+          error: { code: 'gateway/arguments-invalid', message: expect.stringContaining('answer must match the pending questions') as string },
+        })
+      }
+      expect(pending.resolve).not.toHaveBeenCalled()
+
+      const answer = { answers: [{ id: 'q1', selected: ['B'] }, freeForm] }
+      expect(await rpc('deviceQuestion/answer', { sessionId: 'agent-1', id, answer }))
+        .toMatchObject({ ok: true, value: { accepted: true } })
+      await expect(pending.outcome).resolves.toEqual({ kind: 'result', value: answer })
+    } finally {
+      await unregister()
+    }
+  })
+})
+
+describe('Typert Remote device event sessions', () => {
+  it('delivers only approval and question waterfalls to a device event stream', async () => {
+    const host = await deviceSetup()
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.effect(() => host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const client = await openEventClientAt(deviceOrigin(host), host.cookie, 'device-events')
+    const approval = await pushDeviceApproval(host, source, client)
+    const question = await pushDeviceQuestion(host, source, client)
+    const other = pendingInvocation(host.ctx.extend(), undefined, 'other')
+    source.push(other.dispatch)
+    await vi.waitFor(() => { expect(host.ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(3) })
+
+    const waterfalls = client.frames.filter(frame => frame.type === 'item'
+      && frame.streamId === client.streamId
+      && typeof frame.value === 'object'
+      && frame.value !== null
+      && Object.hasOwn(frame.value, 'eventId'))
+    expect(waterfalls.map((frame): string => Reflect.get(frame.value as object, 'event') as string))
+      .toEqual(['approval/request', 'user-questions/request'])
+
+    const removed = [approval.pending, question.pending, other].map(pending =>
+      expect(pending.outcome).rejects.toThrow('forwarded Remote event source was removed'))
+    await unregister()
+    await Promise.all(removed)
+    client.socket.close()
+  })
+
+  it('settles device approvals and questions through the owning login', async () => {
+    const host = await deviceSetup()
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.effect(() => host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const client = await openEventClientAt(deviceOrigin(host), host.cookie, 'device-results')
+    const leftovers: PendingInvocationProbe[] = []
+    try {
+      expect(await deviceResult(host, client.clientId, 'absent-event', { kind: 'result', value: 'allowed-once' }))
+        .toMatchObject({ ok: true })
+
+      const delegated = await pushDeviceApproval(host, source, client)
+      expect(await deviceResult(host, client.clientId, delegated.frame.eventId, { kind: 'next' })).toMatchObject({ ok: true })
+      leftovers.push(delegated.pending)
+
+      const invalidValue = await pushDeviceApproval(host, source, client)
+      expect(await deviceResult(host, client.clientId, invalidValue.frame.eventId, { kind: 'result', value: 'allowed-always' }))
+        .toMatchObject({ ok: true })
+      leftovers.push(invalidValue.pending)
+
+      const rejectedApproval = await pushDeviceApproval(host, source, client)
+      expect(await deviceResult(host, client.clientId, rejectedApproval.frame.eventId, {
+        kind: 'rejected', error: { name: 'ApprovalError', message: 'declined', code: 'DECLINED' },
+      })).toMatchObject({ ok: true })
+      leftovers.push(rejectedApproval.pending)
+
+      const invalidAnswer = await pushDeviceQuestion(host, source, client)
+      expect(await deviceResult(host, client.clientId, invalidAnswer.frame.eventId, {
+        kind: 'result', value: { answers: [{ id: 'q1', selected: ['Z'] }] },
+      })).toMatchObject({ ok: true })
+      leftovers.push(invalidAnswer.pending)
+
+      expect(host.ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(4)
+      for (const pending of leftovers) expect(pending.resolve).not.toHaveBeenCalled()
+
+      const allowed = await pushDeviceApproval(host, source, client)
+      expect(await deviceResult(host, client.clientId, allowed.frame.eventId, { kind: 'result', value: 'allowed-once' }))
+        .toMatchObject({ ok: true })
+      await expect(allowed.pending.outcome).resolves.toEqual({ kind: 'result', value: 'allowed-once' })
+
+      const denied = await pushDeviceApproval(host, source, client)
+      expect(await deviceResult(host, client.clientId, denied.frame.eventId, { kind: 'result', value: 'rejected' }))
+        .toMatchObject({ ok: true })
+      await expect(denied.pending.outcome).resolves.toEqual({ kind: 'result', value: 'rejected' })
+
+      const answered = await pushDeviceQuestion(host, source, client)
+      const answer = { answers: [{ id: 'q1', selected: ['B'] }] }
+      expect(await deviceResult(host, client.clientId, answered.frame.eventId, { kind: 'result', value: answer }))
+        .toMatchObject({ ok: true })
+      await expect(answered.pending.outcome).resolves.toEqual({ kind: 'result', value: answer })
+    } finally {
+      const removed = leftovers.map(pending =>
+        expect(pending.outcome).rejects.toThrow('forwarded Remote event source was removed'))
+      await unregister()
+      await Promise.all(removed)
+      client.socket.close()
+    }
+  })
+
+  it('restores device question cancellations and timeouts from the owning login', async () => {
+    const host = await deviceSetup()
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.effect(() => host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const client = await openEventClientAt(deviceOrigin(host), host.cookie, 'device-waits')
+    const leftovers: PendingInvocationProbe[] = []
+    const timeoutRejection = {
+      kind: 'rejected',
+      error: { name: 'UserQuestionError', message: 'device wait expired', code: 'ASK_TIMED_OUT' },
+    }
+    try {
+      const cancelled = await pushDeviceQuestion(host, source, client)
+      const cancelledOutcome = expect(cancelled.pending.outcome).rejects.toMatchObject({
+        name: 'UserQuestionError',
+        code: 'ASK_CANCELLED',
+        message: 'the user cancelled ask_user_question',
+      })
+      expect(await deviceResult(host, client.clientId, cancelled.frame.eventId, {
+        kind: 'rejected', error: { name: 'UserQuestionError', message: 'cancelled on the device', code: 'ASK_CANCELLED' },
+      })).toMatchObject({ ok: true })
+      await cancelledOutcome
+
+      const timed = await pushDeviceQuestion(host, source, client, { value: { timed: true, callId: 'call-1' } })
+      const timedOutcome = expect(timed.pending.outcome).rejects.toMatchObject({
+        name: 'UserQuestionError',
+        code: 'ASK_TIMED_OUT',
+        message: 'ask_user_question timed out before the user answered',
+      })
+      expect(await deviceResult(host, client.clientId, timed.frame.eventId, timeoutRejection)).toMatchObject({ ok: true })
+      await timedOutcome
+
+      const unmarkedWaits: ({ readonly value: unknown } | undefined)[] = [
+        undefined,
+        { value: null },
+        { value: [] },
+        { value: {} },
+        { value: { timed: false, callId: 'call-2' } },
+        { value: { timed: true, callId: 7 } },
+      ]
+      for (const wait of unmarkedWaits) {
+        const question = await pushDeviceQuestion(host, source, client, wait)
+        expect(await deviceResult(host, client.clientId, question.frame.eventId, timeoutRejection)).toMatchObject({ ok: true })
+        expect(question.pending.reject).not.toHaveBeenCalled()
+        leftovers.push(question.pending)
+      }
+
+      const otherCode = await pushDeviceQuestion(host, source, client)
+      expect(await deviceResult(host, client.clientId, otherCode.frame.eventId, {
+        kind: 'rejected', error: { name: 'UserQuestionError', message: 'offline', code: 'DEVICE_OFFLINE' },
+      })).toMatchObject({ ok: true })
+      leftovers.push(otherCode.pending)
+
+      const noCode = await pushDeviceQuestion(host, source, client)
+      expect(await deviceResult(host, client.clientId, noCode.frame.eventId, {
+        kind: 'rejected', error: { name: 'Error', message: 'offline' },
+      })).toMatchObject({ ok: true })
+      leftovers.push(noCode.pending)
+    } finally {
+      const removed = leftovers.map(pending =>
+        expect(pending.outcome).rejects.toThrow('forwarded Remote event source was removed'))
+      await unregister()
+      await Promise.all(removed)
+      client.socket.close()
+    }
+  })
+
+  it('requires write scope for device event settlement even after read delivery', async () => {
+    const host = await deviceSetup({}, {}, ['sessions:read'])
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.effect(() => host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const client = await openEventClientAt(deviceOrigin(host), host.cookie, 'read-only')
+    const approval = await pushDeviceApproval(host, source, client)
+    try {
+      expect(await deviceResult(host, client.clientId, approval.frame.eventId, { kind: 'result', value: 'allowed-once' }))
+        .toMatchObject({ ok: false })
+      expect(approval.pending.resolve).not.toHaveBeenCalled()
+    } finally {
+      const settled = approval.pending.outcome.catch(() => undefined)
+      await unregister()
+      await settled
+      client.socket.close()
+    }
+  })
+
+  it('lets an admitted device follow its own access snapshot without session scopes', async () => {
+    const host = await deviceSetup({}, {}, ['files:read'])
+    const admission = await host.ctx.connection.admitTransport({ headers: { host: '127.0.0.1:' + String(host.ctx.webServer.port), cookie: host.cookie }, destroyed: false }, true)
+    if ('rejection' in admission) throw new Error('device admission failed')
+    const abort = new AbortController()
+    try {
+      const stream = await host.ctx.typertGateway.stream({ namespace: 'remoteAccess', method: 'follow', args: {}, peer: admission.peer, signal: abort.signal })
+      const iterator = stream[Symbol.asyncIterator]()
+      await expect(iterator.next()).resolves.toMatchObject({ value: { type: 'baseline', owner: false } })
+      abort.abort()
+      await iterator.return?.()
+    } finally { abort.abort(); await admission.release() }
+  })
+
+  it('requires read scope for device approval listing', async () => {
+    const host = await deviceSetup({}, {}, ['sessions:write'])
+    const response = await fetch(`${deviceOrigin(host)}/api/deviceApproval/list`, {
+      method: 'POST', headers: { 'content-type': 'application/json', cookie: host.cookie },
+      body: JSON.stringify({ type: 'client-request', rpcId: 'restricted-list', method: 'deviceApproval/list', payload: { args: { sessionId: 'agent-1' } } }),
+    })
+    expect(serverResponseSchema.parse(await response.json()).result).toMatchObject({ ok: false })
+  })
+
+  it('refuses a device result presented by another login', async () => {
+    const host = await deviceSetup()
+    const source = new RemoteEventSourceProbe()
+    const unregister = host.ctx.effect(() => host.ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST))
+    const client = await openEventClientAt(deviceOrigin(host), host.cookie, 'device-other')
+    try {
+      const approval = await pushDeviceApproval(host, source, client)
+      const other = peerFor(host.ctx, {
+        kind: 'remote-device',
+        deviceId: '16fd2706-8baf-433b-82eb-8c7fada847da' as Extract<Principal, { kind: 'remote-device' }>['deviceId'],
+      })
+      const handler = host.ctx.connection.createSharedFetchHandler('/api')
+      const response = await handler.fetch(new Request('http://localhost/api/$events/result', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          type: 'client-request',
+          rpcId: 'other-login',
+          method: '$events/result',
+          payload: {
+            args: {
+              clientId: client.clientId,
+              eventId: approval.frame.eventId,
+              outcome: { kind: 'result', value: 'allowed-once' },
+            },
+          },
+        }),
+      }), other)
+      expect(serverResponseSchema.parse(await response.json()).result).toMatchObject({
+        ok: false,
+        error: { code: 'gateway/interactions-forbidden', message: expect.stringContaining('belongs to another login') as string },
+      })
+      expect(approval.pending.resolve).not.toHaveBeenCalled()
+
+      expect(await deviceResult(host, client.clientId, approval.frame.eventId, { kind: 'result', value: 'allowed-once' }))
+        .toMatchObject({ ok: true })
+      await expect(approval.pending.outcome).resolves.toEqual({ kind: 'result', value: 'allowed-once' })
+    } finally {
+      await unregister()
+      client.socket.close()
+    }
+  })
+
+  it('rejects a device upgrade beyond the transport budget with 503', async () => {
+    const host = await deviceSetup({}, { maxDeviceTransports: 1 })
+    const url = `${deviceOrigin(host).replace('http:', 'ws:')}/api/remote.mux`
+    const headers = { cookie: host.cookie }
+    const first = new WebSocket(url, { headers })
+    await once(first, 'open')
+    const second = new WebSocket(url, { headers })
+    second.on('error', () => {})
+    const responseEvent: unknown[] = await once(second, 'unexpected-response')
+    const response = responseEvent[1] as IncomingMessage
+    expect(response.statusCode).toBe(503)
+    const body = await new Promise<string>((resolve) => {
+      const chunks: Buffer[] = []
+      response.on('data', (chunk: Buffer) => { chunks.push(chunk) })
+      response.on('end', () => { resolve(Buffer.concat(chunks).toString('utf8')) })
+      response.resume()
+    })
+    expect(body).toBe('service unavailable')
+    const closed = new Promise<void>((resolve) => { second.once('close', () => { resolve() }) })
+    second.terminate()
+    await closed
+    first.close()
+    await once(first, 'close')
+  })
 })
 
 async function setup(
@@ -1766,8 +2744,11 @@ interface RemoteEventTestClient {
 }
 
 async function openEventClient(ctx: Context, streamId: string): Promise<RemoteEventTestClient> {
-  const origin = `http://127.0.0.1:${String(ctx.webServer.port)}`
-  const cookie = browserCookie(ctx)
+  return openEventClientAt(`http://127.0.0.1:${String(ctx.webServer.port)}`, browserCookie(ctx), streamId)
+}
+
+/** Open one `$events` generation against an explicit origin and login cookie. */
+async function openEventClientAt(origin: string, cookie: string, streamId: string): Promise<RemoteEventTestClient> {
   const socket = new WebSocket(`${origin.replace('http:', 'ws:')}/api/remote.mux`, {
     headers: { cookie },
   })
@@ -1798,6 +2779,129 @@ function deliveredInvocation(client: RemoteEventTestClient): RemoteEventInvocati
     return value as RemoteEventInvocationFrame
   }
   return undefined
+}
+
+/** Iterate one Gateway-internal forwarded-event stream with its frame union preserved. */
+function eventFrameIterator(stream: AsyncIterable<unknown>): AsyncIterator<RemoteEventDownlinkFrame> {
+  return stream[Symbol.asyncIterator]() as AsyncIterator<RemoteEventDownlinkFrame>
+}
+
+/** Read the next forwarded-event frame, failing when the stream ends early. */
+async function nextEventFrame(iterator: AsyncIterator<RemoteEventDownlinkFrame>): Promise<RemoteEventDownlinkFrame> {
+  const step = await iterator.next()
+  if (step.done === true) throw new Error('expected a forwarded-event frame')
+  return step.value
+}
+
+interface DeviceHost {
+  readonly ctx: Context
+  readonly cookie: string
+}
+
+/**
+ * Mount a device-mode Host behind a declared HTTPS proxy origin and issue one
+ * device login whose cookie every fixture transport shares.
+ */
+async function deviceSetup(
+  gatewayConfig: GatewayConfig = {},
+  connectionConfig: ConnectionConfig = {},
+  scopes?: readonly DeviceScope[],
+): Promise<DeviceHost> {
+  const ctx = new Context()
+  roots.push(ctx)
+  await ctx.plugin(WebServer, { host: '127.0.0.1', port: 0 })
+  provideBrowserCredentials(ctx)
+  await ctx.plugin(TypertRegistry)
+  await ctx.plugin(RemoteAccessService)
+  await ctx.plugin(TypertGatewayService, gatewayConfig)
+  // The login binds to the listener's own authority presented as the HTTPS
+  // proxy origin, so every transport admits with its default Host header.
+  const proxyOrigin = `https://127.0.0.1:${String(ctx.webServer.port)}`
+  await ctx.plugin({ inject: [...connectionInject], apply: applyConnection }, {
+    allowOwnerLogin: false,
+    deviceProxyUrl: proxyOrigin,
+    ...connectionConfig,
+  })
+  const tokens = new DeviceTokens(ctx.credentials)
+  const device = await tokens.issue('Fixture laptop', scopes)
+  const login = await tokens.exchange(device.token, proxyOrigin, { lifetimeMs: 60_000, maxSessionsPerDevice: 16 })
+  if (login === undefined) throw new Error('fixture device exchange did not commit a login')
+  return { ctx, cookie: `__Host-ocean-device=${login}` }
+}
+
+function deviceOrigin(host: DeviceHost): string {
+  return `http://127.0.0.1:${String(host.ctx.webServer.port)}`
+}
+
+/** The latest waterfall frame of one event kind held by the client. */
+function deliveredEvent(client: RemoteEventTestClient, event: string): RemoteEventInvocationFrame | undefined {
+  let found: RemoteEventInvocationFrame | undefined
+  for (const frame of client.frames) {
+    if (frame.type !== 'item' || frame.streamId !== client.streamId) continue
+    const value = frame.value
+    if (typeof value !== 'object' || value === null || !Object.hasOwn(value, 'eventId')) continue
+    if (Reflect.get(value, 'event') === event) found = value as RemoteEventInvocationFrame
+  }
+  return found
+}
+
+/** Push one approval waterfall and wait until the device client holds its delivery. */
+async function pushDeviceApproval(
+  host: DeviceHost,
+  source: RemoteEventSourceProbe,
+  client: RemoteEventTestClient,
+): Promise<{ readonly pending: PendingInvocationProbe; readonly frame: RemoteEventInvocationFrame }> {
+  const previous = deliveredEvent(client, 'approval/request')?.eventId
+  const pending = pendingInvocation(host.ctx.extend())
+  source.push({ ...pending.dispatch, event: 'approval/request' })
+  await vi.waitFor(() => {
+    const frame = deliveredEvent(client, 'approval/request')
+    expect(frame).toBeDefined()
+    expect(frame?.eventId).not.toBe(previous)
+  })
+  return { pending, frame: deliveredEvent(client, 'approval/request')! }
+}
+
+/** Push one question waterfall with an optional `wait` field and wait for its device delivery. */
+async function pushDeviceQuestion(
+  host: DeviceHost,
+  source: RemoteEventSourceProbe,
+  client: RemoteEventTestClient,
+  wait?: { readonly value: unknown },
+): Promise<{ readonly pending: PendingInvocationProbe; readonly frame: RemoteEventInvocationFrame }> {
+  const previous = deliveredEvent(client, 'user-questions/request')?.eventId
+  const pending = pendingInvocation(host.ctx.extend(), undefined, 'ask')
+  source.push({
+    ...pending.dispatch,
+    event: 'user-questions/request',
+    request: {
+      agent: pending.dispatch.context.subject,
+      questions: [{ id: 'q1', question: 'Choose a target', options: [{ label: 'A' }, { label: 'B' }] }],
+      ...(wait === undefined ? {} : { wait: wait.value }),
+    },
+  })
+  await vi.waitFor(() => {
+    const frame = deliveredEvent(client, 'user-questions/request')
+    expect(frame).toBeDefined()
+    expect(frame?.eventId).not.toBe(previous)
+  })
+  return { pending, frame: deliveredEvent(client, 'user-questions/request')! }
+}
+
+/** Send one `$events/result` RPC as a fresh transport of the host's device login. */
+async function deviceResult(host: DeviceHost, clientId: string, eventId: string, outcome: unknown): Promise<unknown> {
+  const response = await fetch(`${deviceOrigin(host)}/api/$events/result`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', cookie: host.cookie },
+    body: JSON.stringify({
+      type: 'client-request',
+      rpcId: 'device-result',
+      method: '$events/result',
+      payload: { args: { clientId, eventId, outcome } },
+    }),
+  })
+  expect(response.status).toBe(200)
+  return serverResponseSchema.parse(await response.json()).result
 }
 
 async function sendEventResult(

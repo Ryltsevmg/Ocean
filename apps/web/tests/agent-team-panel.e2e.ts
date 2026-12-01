@@ -217,7 +217,7 @@ describe('web e2e: agent teamwork panel', () => {
       await page.keyboard.press('Escape')
       await expect.poll(() => scaffold.ctx.agentTeams.isEnabled(agent)).toBe(enabled)
       await expect.poll(() => input.textContent()).toBe('')
-      await page.getByRole('button', { name: 'Account menu', exact: true }).focus()
+      await page.getByRole('button', { name: 'Settings', exact: true }).focus()
       await input.click()
       await page.keyboard.insertText('asdas')
       await expect.poll(() => input.textContent()).toBe('asdas')
@@ -589,7 +589,7 @@ describe('web e2e: agent teamwork panel', () => {
       expect(await trigger.evaluate(element => element === document.activeElement)).toBe(true)
       await page.keyboard.press('Enter')
       await panel.waitFor()
-      const outside = page.getByRole('button', { name: 'Account menu', exact: true })
+      const outside = page.getByRole('button', { name: 'Settings', exact: true })
       await outside.focus()
       expect(await panel.count()).toBe(1)
       await page.keyboard.press('Escape')
@@ -673,7 +673,7 @@ describe('web e2e: agent teamwork panel', () => {
         clientWidth: scroller.clientWidth, clientHeight: scroller.clientHeight, scrollHeight: scroller.scrollHeight,
         overflowing: scroller.scrollHeight > scroller.clientHeight,
         gutter: scrollStyle.scrollbarGutter, marginRight: scrollStyle.marginRight,
-        trackMargin: scrollStyle.getPropertyValue('--dsh-scrollbar-track-margin').trim(),
+        trackMargin: scrollStyle.getPropertyValue('--ocean-scrollbar-track-margin').trim(),
         taskLeft: taskBounds.left, taskRight: taskBounds.right,
         trackLeft: scrollBounds.right - scrollbarWidth, trackRight: scrollBounds.right, panelRight: bounds.right,
         arrowsBeforeTrack: [...element.querySelectorAll('[data-team-task] button svg')]

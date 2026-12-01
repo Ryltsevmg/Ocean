@@ -4,7 +4,7 @@ import type { FileSaveResult } from '@ocean/ocean-client-ui-file-actions/types'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@ocean/ocean-client-ui-settings-general/types'
 import type { DesktopShortcutInput, ShortcutConfigSnapshot, ShortcutSaveResult } from '@ocean/ocean-client-shortcuts/protocol'
 import { contextBridge, ipcRenderer, webUtils } from 'electron'
-import { DESKTOP_IPC, SCHEME, type DshDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
+import { DESKTOP_IPC, SCHEME, type OceanDesktopProductApi, type DesktopUpdatePresentation } from './ipc.ts'
 import { PLATFORM_IPC } from './platform-ipc.ts'
 import { markDocumentPlatform, syncWindowFullscreen } from './preload-platform.ts'
 import { syncNativeTheme } from './preload-theme.ts'
@@ -13,7 +13,7 @@ import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
 import type { FileDragHandle } from '@ocean/ocean-util-file-drag'
 
-function createProductApi(): DshDesktopProductApi {
+function createProductApi(): OceanDesktopProductApi {
   return {
     protocolVersion: 1,
     fileActions: {
@@ -86,8 +86,25 @@ function createProductApi(): DshDesktopProductApi {
   }
 }
 
+const remoteHost = process.argv.includes('--ocean-remote-host')
+if (process.isMainFrame && location.href === `${SCHEME}://shell/remote-connection.html`) {
+  contextBridge.exposeInMainWorld('oceanRemoteForm', {
+    load: () => ipcRenderer.invoke(DESKTOP_IPC.remoteForm),
+    connect: (address: string, token: string, remember: boolean) =>
+      ipcRenderer.invoke(DESKTOP_IPC.remoteConnect, address, token, remember),
+    forget: (address?: string) => ipcRenderer.invoke(DESKTOP_IPC.remoteForget, address),
+    probe: (address: string) => ipcRenderer.invoke(DESKTOP_IPC.remoteProbe, address),
+    startSsh: (host: string) => ipcRenderer.invoke(DESKTOP_IPC.remoteSshStart, host),
+    pairLink: (link: string) => ipcRenderer.invoke(DESKTOP_IPC.remotePairLink, link),
+    pair: () => ipcRenderer.invoke(DESKTOP_IPC.remotePair),
+    discover: () => ipcRenderer.invoke(DESKTOP_IPC.remoteDiscover),
+    pairPassword: (address: string, password: string) => ipcRenderer.invoke(DESKTOP_IPC.remotePairPassword, address, password),
+    close: () => ipcRenderer.invoke(DESKTOP_IPC.remoteClose),
+  })
+}
+
 if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
-  contextBridge.exposeInMainWorld('dshOnboarding', {
+  contextBridge.exposeInMainWorld('oceanOnboarding', {
     hasApiKey: () => ipcRenderer.invoke(DESKTOP_IPC.onboardingApiKey) as Promise<boolean>,
     setActive: (active: boolean) => { ipcRenderer.send(DESKTOP_IPC.onboardingActive, active) },
   })
@@ -101,20 +118,48 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   })
   syncWindowsAppearance()
   if (process.platform === 'win32') installMandatoryUpdateOverlay()
-  contextBridge.exposeInMainWorld('__DSH_DIRECTORY_PICKER__', {
+  if (!remoteHost) contextBridge.exposeInMainWorld('__OCEAN_DIRECTORY_PICKER__', {
     pick: () => ipcRenderer.invoke(DESKTOP_IPC.directoryPick) as Promise<string | null>,
   })
   // The composer cites dropped, picked, and pasted files and folders that
   // have a real path as `@path` references instead of uploading them; a
   // File without one (pasted bytes) answers '' and uploads as before.
-  contextBridge.exposeInMainWorld('__DSH_HOST_PATHS__', {
+  if (!remoteHost) contextBridge.exposeInMainWorld('__OCEAN_HOST_PATHS__', {
     pathFor: (file: File) => webUtils.getPathForFile(file),
   })
-  contextBridge.exposeInMainWorld('dshDesktopBoot', {
+  if (process.isMainFrame) contextBridge.exposeInMainWorld('oceanDesktopHosts', {
+    read: () => ipcRenderer.invoke(DESKTOP_IPC.hostSelection),
+    select: (id: string) => ipcRenderer.invoke(DESKTOP_IPC.selectHost, id),
+    publishSessions: (publication: import('./remote-publication.ts').DesktopHostPublication) =>
+      ipcRenderer.invoke(DESKTOP_IPC.publishHostSessions, publication),
+    openSession: (hostId: string, sessionId: string) => ipcRenderer.invoke(DESKTOP_IPC.openHostSession, hostId, sessionId),
+    onOpenOwnedSession: (listener: (id: string) => void) => {
+      const notify = (_event: Electron.IpcRendererEvent, id: string): void => { listener(id) }
+      ipcRenderer.on(DESKTOP_IPC.openOwnedSession, notify)
+      return () => ipcRenderer.off(DESKTOP_IPC.openOwnedSession, notify)
+    },
+    subscribe: (listener: () => void) => {
+      const notify = (): void => { listener() }
+      ipcRenderer.on(DESKTOP_IPC.hostSelectionChanged, notify)
+      return () => ipcRenderer.off(DESKTOP_IPC.hostSelectionChanged, notify)
+    },
+  })
+  contextBridge.exposeInMainWorld('oceanDesktopBoot', {
     ready: () => ipcRenderer.invoke(DESKTOP_IPC.boot) as Promise<unknown>,
     failed: (message: string) => ipcRenderer.invoke(DESKTOP_IPC.bootFailed, message) as Promise<void>,
+    connectionLost: (): void => { ipcRenderer.send(DESKTOP_IPC.connectionLost) },
+    onRouteChanged: (listener: (route: { streamBaseUrl: string }) => void): (() => void) => {
+      const notify = (_event: unknown, route: { streamBaseUrl: string }): void => { listener(route) }
+      ipcRenderer.on(DESKTOP_IPC.routeChanged, notify)
+      return () => { ipcRenderer.off(DESKTOP_IPC.routeChanged, notify) }
+    },
+    onForwardedPorts: (listener: (ports: number[]) => void): (() => void) => {
+      const notify = (_event: unknown, ports: number[]): void => { listener(ports) }
+      ipcRenderer.on(DESKTOP_IPC.forwardedPorts, notify)
+      return () => { ipcRenderer.off(DESKTOP_IPC.forwardedPorts, notify) }
+    },
   })
-  contextBridge.exposeInMainWorld('dshPlatform', {
+  contextBridge.exposeInMainWorld('oceanPlatform', {
     open: (page: 'usage' | 'top-up', bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke(PLATFORM_IPC.open, page, bounds),
     setBounds: (bounds: { x: number; y: number; width: number; height: number }) => ipcRenderer.invoke(PLATFORM_IPC.bounds, bounds),
     close: () => ipcRenderer.invoke(PLATFORM_IPC.close),
@@ -125,10 +170,10 @@ markDocumentPlatform()
 syncWindowFullscreen()
 syncNativeTheme()
 // Main-process IPC also verifies the owning window and top frame.
-contextBridge.exposeInMainWorld('dshDesktop', location.protocol === `${SCHEME}:` && location.hostname === 'app' && process.isMainFrame ? createProductApi() : { protocolVersion: 1 })
+contextBridge.exposeInMainWorld('oceanDesktop', location.protocol === `${SCHEME}:` && location.hostname === 'app' && process.isMainFrame ? createProductApi() : { protocolVersion: 1 })
 
 if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
-  contextBridge.exposeInMainWorld('__DSH_LOCALE__', {
+  contextBridge.exposeInMainWorld('__OCEAN_LOCALE__', {
     read: () => ipcRenderer.invoke(DESKTOP_IPC.localeBootstrap),
     onChange: (locale: string) => { ipcRenderer.send(DESKTOP_IPC.localeChanged, locale) },
   })

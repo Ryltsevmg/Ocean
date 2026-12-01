@@ -84,11 +84,12 @@ describe('web e2e: durable per-message feedback', () => {
     // note, replacing the positive judgment only after submission.
     await page.getByRole('button', { name: 'Bad response' }).first().click()
     await dialog.waitFor({ timeout: 10_000 })
-    await expect.poll(() => dialog.getByRole('textbox', { name: 'Feedback details' }).getAttribute('placeholder'))
-      .toBe('Add details to help us improve. Your submission will include the current conversation log.')
+    const disclosure = 'Feedback is saved in the session. Depending on settings and the service used, feedback and the conversation log may be sent.'
+    const details = dialog.getByRole('textbox', { name: 'Feedback details', description: disclosure })
+    await dialog.getByText(disclosure, { exact: true }).waitFor({ state: 'visible' })
     await dialog.getByRole('button', { name: 'Task result', exact: true }).click()
-    const details = dialog.getByRole('textbox', { name: 'Feedback details' })
     await details.fill('x'.repeat(8193))
+    await dialog.getByText(disclosure, { exact: true }).waitFor({ state: 'visible' })
     await dialog.getByRole('button', { name: 'Submit', exact: true }).click()
     await page.getByRole('alert').filter({ hasText: 'The description is too long' }).waitFor({ timeout: 10_000 })
     expect(await dialog.count()).toBe(1)

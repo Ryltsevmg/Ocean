@@ -33,11 +33,12 @@
 | `@ocean/ocean-tool-str-replace-editor` | `str_replace_editor` | `ctx.tools`、`ctx.fs` | `tool/call`、`fs/observed after view presence/absence, edit absence, or successful mutation`、`tool/result` | - | 基于文件系统 seam 的独立查看／创建／唯一字面量替换／按行插入工具；可与任何 shell 或终端接口组合。 |
 | `@ocean/ocean-tool-fs` | `apply_patch`、`edit`、`read`、`read_image`、`write` | `ctx.workingDirectory`、`ctx.tools`、`ctx.fs`、`ctx.systemPrompt`、`ctx.attachments (image-tool registration)`、`ctx.llm + an image-capable route (image-tool execution)` | `tool/call`、`fs/write-intent, fs/edit-intent, or fs/delete-intent for mutations`、`fs/observed after read presence/absence or successful file operation`、`durable attachment (read_image)`、`tool/result` | - | 先读后写／编辑策略由 `@ocean/ocean-fs-observation-policy` 添加；它是一个 `fs/*` 事件门禁插件，不会改变 schema。随发行版交付的组合保持该行禁用，因此除非部署启用它，修改都是无条件的。没有 `ctx.attachments` 时图片工具不会注册；其 schema 与路由无关，执行时除非确切路由的模型声明图片输入，否则拒绝。`apply_patch` 仅在 `applyPatch: true` 时注册；目录为了记录其 schema 而开启该开关。`dsh-base` 与 Web 的 `standard` preset 开启它；Web 的 `ptc`、`cordis` preset 以及 PTC overlay 显式写出 `applyPatch: false`。 |
 | `@ocean/ocean-tool-fs-search` | `glob`、`grep` | `ctx.workingDirectory`、`ctx.tools`、`ctx.subprocess`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn 随包提供的 ripgrep 二进制文件（`@vscode/ripgrep`），并作为普通前台调用运行，绝不作为后台任务；无需在宿主机安装 `rg`，也不经过 shell 层。本目录使用 `sampleOverCapGlobResults: true`；部署必须显式选择该行为。结果超过上限时，会通过可选的 ctx.spillStore 后端保存完整的格式化列表；在共置部署中，如果后端公开本地路径，返回的定位信息可供后续读取／搜索。 |
+| `@ocean/ocean-tool-browser-desktop` | `browser_back`、`browser_check`、`browser_click`、`browser_console`、`browser_dialog`、`browser_downloads`、`browser_fill`、`browser_forward`、`browser_handoff`、`browser_info`、`browser_navigate`、`browser_network`、`browser_press_key`、`browser_reload`、`browser_screenshot`、`browser_scroll`、`browser_select`、`browser_snapshot`、`browser_tab_select`、`browser_tabs`、`browser_upload` | `ctx.tools`、`ctx.browserUse`、`ctx.systemPrompt`、the Desktop Host-to-main IPC channel | `tool/call`、`tool/result` | - | 仅限 Desktop：desktop profile 挂载本行；Desktop Host 之外没有 main 进程通道，因此每次调用都以传输或未共享错误失败。 |
 | `@ocean/ocean-tool-goal` | `create_goal`、`get_goal`、`update_goal` | `ctx.tools`、`ctx.agents`、`ctx.goals`、`ctx.systemPrompt`、`a calling Agent in an authorized open turn` | `tool/call`、`goal/change for mutations`、`tool/result` | - | create、edit、pause 和 resume 要求直接来自人类的根权限；complete 和 blocked 也接受确切的当前 Goal Round。blocked 的默认下限是 3 个获准的 Round。 |
 | `@ocean/ocean-tool-schedule` | `schedule_create`、`schedule_edit`、`schedule_list`、`schedule_view` | `ctx.tools`、`ctx.schedule`、`ctx.systemPrompt` | `tool/call`、Schedule storage domain 创建、更新或删除、`tool/result` | - | preset 或 Agent scope 挂载本包，并决定哪些 Agent 获得工具。管理工具按 id 跨会话读写 Host 的任务。任务保存 RFC 5545 重复规则，执行位置可选已有会话、首次创建后复用的会话或每次运行新建的会话。委派子 Agent 不能调用这些工具。 |
 | `@ocean/ocean-tool-lsp` | `lsp` | `ctx.workingDirectory`、`ctx.tools`、`ctx.lsp`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，因此其模型可见 schema 在更换提供方时保持稳定。运行时要求已注册提供方，例如 `@ocean/ocean-lsp-stdio`；如果没有提供方，查询会返回结构化 `LSP_UNAVAILABLE` 错误，而不会改变 schema。 |
 | `@ocean/ocean-tool-skill` | `skill` | `ctx.workingDirectory`、`ctx.tools`、`ctx.agents`、`ctx.skills` | `tool/call`、`tool/result`、`user/message replacement catalogs via agent.inject()` | - | - |
-| `@ocean/ocean-tool-subagent` | `list_subagent_models`、`subagent` | `ctx.tools`、`ctx.subagents`、`ctx.systemPrompt`、`ctx.sessionProjections`、`用于模型发现和所选路由校验的 ctx.llm` | `tool/call`、`tool/result`、`child session events through the chosen provider` | `subagent`、`subagent_fork` | 加载时的 `toolName` 选择委派名称（默认为 `subagent`）；`modelSelection` 增加可选路由字段。`modelDiscovery` 默认关闭，每个作用域由一个实例注册共享发现工具。Web 与 Desktop preset 启用 spawn 发现和路由字段，并为 `subagent_fork` 保持路由字段关闭。Host 设置服务为每个新顶层 Session 记录授权；子 Session 继承该授权。没有已记录策略时，发现和显式选择只允许当前父级路由。每次委派都会立即返回子代理的名称；本地子代理接受后续消息，外部后端自动汇报单次执行结果。 |
+| `@ocean/ocean-tool-subagent` | `list_agent_presets`、`list_subagent_models`、`subagent` | `ctx.tools`、`ctx.subagents`、`ctx.systemPrompt`、`ctx.sessionProjections`、`用于模型发现和所选路由校验的 ctx.llm`、`用于 preset 发现的 ctx.agentPresets` | `tool/call`、`tool/result`、`child session events through the chosen provider` | `subagent`、`subagent_fork` | 加载时的 `toolName` 选择委派名称（默认为 `subagent`）；`modelSelection` 增加可选路由字段。`modelDiscovery` 默认关闭，每个作用域由一个实例注册共享发现工具。`presetDiscovery` 默认关闭，要求配置 `allowedAgentPresets` 和 `presetDiscoveryMaxBytes`，并注册 `list_agent_presets`；该工具点名其所属工具，并列出该白名单中已声明的名称与描述，不做激活审计；超过字节上限的结果会被拒绝而不是返回。其描述点名所属实例的 `toolName`；下文仅用于采集的名称 `preset_discovery` 代表部署中的委派工具。Web 与 Desktop preset 启用 spawn 发现和路由字段，并为 `subagent_fork` 保持路由字段关闭。Host 设置服务为每个新顶层 Session 记录授权；子 Session 继承该授权。没有已记录策略时，发现和显式选择只允许当前父级路由。每次委派都会立即返回子代理的名称；本地子代理接受后续消息，外部后端自动汇报单次执行结果。 |
 | `@ocean/ocean-tool-subagent-control` | `interrupt_agent`、`list_agents`、`send_message`、`wait_agent` | `ctx.tools`、`ctx.subagents`、`ctx.agents` | `tool/call`、`tool/result`、`child session events through ctx.subagents` | - | 共享控制工具发现并联系 subagent 树中的 Agent，中断有权控制的后代，并等待调用者收件箱中的输入。绑定提供方的 `tool-subagent` 实例提供委派工具。 |
 | `@ocean/ocean-tool-jobs` | `job_kill`、`job_list`、`job_output` | `ctx.tools`、`ctx.jobs`、`ctx.systemPrompt` | `tool/call`、`tool/result`、`user/message via agent.inject() for background completion notices` | - | 与任务种类无关的后台任务控制器：后台 bash 命令与 PTY 发送 都通过相同的 3 个工具读取、列出和终止。加载该插件会挂接控制器，从而启用生产方的 `ctx.jobs.start()`。 |
 | `@ocean/ocean-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | 四个任务板工具共享 subagent 树的根 Session。在根 Session 开启 Team 模式，会在标准 subagent 委派和控制工具之外增加任务板指导。标准 subagent 控制工具提供必需身份，不受 Team 模式影响。 |
@@ -83,7 +84,7 @@
     },
     "runtimeVersion": {
       "type": "string",
-      "description": "For set_version_exemption: exact DSH version from list_version_exemptions. Target must be the manifest package-name@version, not an alias or version range."
+      "description": "For set_version_exemption: exact OCEAN version from list_version_exemptions. Target must be the manifest package-name@version, not an alias or version range."
     },
     "acceptRisk": {
       "type": "boolean",
@@ -1017,6 +1018,433 @@ glob 和 grep 是无条件可用的发现工具，通过 ctx.subprocess spawn �
 
 
 
+<a id="oceanocean-tool-browser-desktop"></a>
+
+## `@ocean/ocean-tool-browser-desktop`
+
+### `browser_back`
+
+在共享浏览器 tab 中后退，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_check`
+
+将共享浏览器 tab 中的一个 checkbox 或 radio 设置为请求状态，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "Checkbox or radio ref from browser_snapshot."
+    },
+    "checked": {
+      "type": "string",
+      "description": "Desired checked state.",
+      "enum": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "required": [
+    "ref",
+    "checked"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_click`
+
+点击最新 browser snapshot 中的一个元素 ref，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "Element ref such as e12 from browser_snapshot."
+    }
+  },
+  "required": [
+    "ref"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_console`
+
+读取活动共享浏览器 tab 的有界近期 console 输出。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_dialog`
+
+读取共享浏览器 tab 中待处理的 JavaScript 对话框，或接受/关闭它。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "action": {
+      "type": "string",
+      "description": "read reports the pending dialog without touching the page.",
+      "enum": [
+        "read",
+        "accept",
+        "dismiss"
+      ]
+    },
+    "promptText": {
+      "type": "string",
+      "description": "Text for an accepted prompt dialog."
+    }
+  },
+  "required": [
+    "action"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_downloads`
+
+列出活动共享 tab 在共享期间下载的文件及其保存路径。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_fill`
+
+向共享浏览器 tab 中的一个元素 ref 填入普通文本，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "Text field ref from browser_snapshot."
+    },
+    "text": {
+      "type": "string",
+      "description": "Ordinary non-secret text to enter."
+    }
+  },
+  "required": [
+    "ref",
+    "text"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_forward`
+
+在共享浏览器 tab 中前进，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_handoff`
+
+将活动 вкладку человеку и ждёт восстановления; 返回其完成后的页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "message": {
+      "type": "string",
+      "description": "What the person should do in the tab, such as completing a login or payment."
+    }
+  },
+  "required": [
+    "message"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_info`
+
+报告共享浏览器 tab 的标题、URL 与加载状态。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_navigate`
+
+在共享浏览器 tab 中打开 HTTP(S) 地址，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "url": {
+      "type": "string",
+      "description": "Absolute HTTP(S) address without credentials."
+    }
+  },
+  "required": [
+    "url"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_network`
+
+读取活动共享浏览器 tab 的有界近期网络请求。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_press_key`
+
+在共享浏览器 tab 中按下一个受支持的按键，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "key": {
+      "type": "string",
+      "description": "Key to press.",
+      "enum": [
+        "Enter",
+        "Tab",
+        "Escape",
+        "Backspace",
+        "Delete",
+        "ArrowUp",
+        "ArrowDown",
+        "ArrowLeft",
+        "ArrowRight",
+        "Home",
+        "End",
+        "PageUp",
+        "PageDown",
+        "Space"
+      ]
+    },
+    "modifiers": {
+      "type": "string",
+      "description": "Comma-separated modifiers: shift, control, alt, meta."
+    }
+  },
+  "required": [
+    "key"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_reload`
+
+刷新共享浏览器 tab，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_screenshot`
+
+将共享浏览器 tab 的视口捕获为一张有界 PNG 图像。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_scroll`
+
+按有界增量滚动共享浏览器 tab 的视口或某个元素，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "Element ref to scroll; omit to scroll the viewport."
+    },
+    "deltaX": {
+      "type": "number",
+      "description": "Horizontal pixels, clamped to +/-10000."
+    },
+    "deltaY": {
+      "type": "number",
+      "description": "Vertical pixels, clamped to +/-10000."
+    }
+  }
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_select`
+
+在共享浏览器 tab 的 select 控件中选择一个选项值，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "Select control ref from browser_snapshot."
+    },
+    "value": {
+      "type": "string",
+      "description": "Option value to select."
+    }
+  },
+  "required": [
+    "ref",
+    "value"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_snapshot`
+
+将共享浏览器 tab 读取为带元素 ref 的紧凑页面树。操作前先调用。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_tab_select`
+
+将某个共享浏览器 tab 设为其他工具的活动 tab。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "index": {
+      "type": "number",
+      "description": "Tab index from browser_tabs."
+    }
+  },
+  "required": [
+    "index"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_tabs`
+
+列出与本 Session 共享的浏览器 tab 并标记活动 tab。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+### `browser_upload`
+
+为活动共享 tab 中的文件输入选择本地文件，并返回结果页面树。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "ref": {
+      "type": "string",
+      "description": "File input ref from browser_snapshot."
+    },
+    "path": {
+      "type": "string",
+      "description": "Absolute path of the file to upload."
+    }
+  },
+  "required": [
+    "ref",
+    "path"
+  ]
+}
+```
+
+来源： [`packages/browser-use/tool-browser-desktop/src/index.ts`](../packages/browser-use/tool-browser-desktop/src/index.ts)
+
+仅限 Desktop：desktop profile 挂载本行；Desktop Host 之外没有 main 进程通道，因此每次调用都以传输或未共享错误失败。
+
+<a id="oceanocean-tool-goal"></a>
+
 ## `@ocean/ocean-tool-goal`
 
 ### `create_goal`
@@ -1341,6 +1769,19 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ## `@ocean/ocean-tool-subagent`
 
+### `list_agent_presets`
+
+列出 `preset_discovery` 接受为 `agent_preset` 的 agent preset，每行一个，附带每个 preset 的名称与描述。为 `preset_discovery` 选择 `agent_preset` 之前先查询它。列出的 preset 仍可能启动失败；可用性在子级启动时检查。
+
+```json
+{
+  "type": "object",
+  "properties": {}
+}
+```
+
+来源：[`packages/subagent/tool-subagent/src/list-presets.ts`](../packages/subagent/tool-subagent/src/list-presets.ts)
+
 ### `list_subagent_models`
 
 查询允许为 subagent 显式选择的路由。无参数：提供方；`provider`：允许的模型；`provider` + `model`：该模型及其推理强度。选择子级提供方和模型前先在此查询选项，再将返回的 id 用于委派。
@@ -1397,7 +1838,7 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 来源：[`packages/subagent/tool-subagent/src/index.ts`](../packages/subagent/tool-subagent/src/index.ts)
 
-加载时的 `toolName` 选择委派名称（默认为 `subagent`）；`modelSelection` 增加可选路由字段。`modelDiscovery` 默认关闭，每个作用域由一个实例注册共享发现工具。Web 与 Desktop preset 启用 spawn 发现和路由字段，并为 `subagent_fork` 保持路由字段关闭。Host 设置服务为每个新顶层 Session 记录授权；子 Session 继承该授权。没有已记录策略时，发现和显式选择只允许当前父级路由。每次委派都会立即返回子代理的名称；本地子代理接受后续消息，外部后端自动汇报单次执行结果。
+加载时的 `toolName` 选择委派名称（默认为 `subagent`）；`modelSelection` 增加可选路由字段。`modelDiscovery` 默认关闭，每个作用域由一个实例注册共享发现工具。`presetDiscovery` 默认关闭，要求配置 `allowedAgentPresets` 和 `presetDiscoveryMaxBytes`，并注册 `list_agent_presets`；该工具点名其所属工具，并列出该白名单中已声明的名称与描述，不做激活审计；超过字节上限的结果会被拒绝而不是返回。其描述点名所属实例的 `toolName`；下文仅用于采集的名称 `preset_discovery` 代表部署中的委派工具。Web 与 Desktop preset 启用 spawn 发现和路由字段，并为 `subagent_fork` 保持路由字段关闭。Host 设置服务为每个新顶层 Session 记录授权；子 Session 继承该授权。没有已记录策略时，发现和显式选择只允许当前父级路由。每次委派都会立即返回子代理的名称；本地子代理接受后续消息，外部后端自动汇报单次执行结果。
 
 <a id="oceanocean-tool-subagent-control"></a>
 

@@ -70,7 +70,7 @@ export type DeepSeekSessionLogWireEvent = {
   readonly sourceEventSeqs?: JsonValue
 }
 
-/** Versioned incremental session-log field carried by an official DeepSeek request. */
+/** Versioned incremental session-log field carried by a request from the built-in DeepSeek API adapter. */
 export interface DeepSeekSessionLogExtension {
   readonly version: 1
   /** Session format generation represented by this suffix. */

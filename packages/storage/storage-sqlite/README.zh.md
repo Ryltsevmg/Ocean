@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`dsh-storage-sqlite` 是一个存储后端：把每个已路由单元托管在同一个 SQLite 数据库文件中，每条记录按行存储一份 JSON 文档，注册为后端 `sqlite`。单条记录更新替换一条数据行，这正是它适合高频定点写入的原因。当领域数据变动频繁、或部署偏好单一可查询数据库时选择它；当数据需要以纯文本文件形式可读时选择 JSON 后端。本后端只面向宿主侧：它不贡献提示词、工具或 schema，因此模型与 agent loop（智能体循环）永远不会看到它。
+`ocean-storage-sqlite` 是一个存储后端：把每个已路由单元托管在同一个 SQLite 数据库文件中，每条记录按行存储一份 JSON 文档，注册为后端 `sqlite`。单条记录更新替换一条数据行，这正是它适合高频定点写入的原因。当领域数据变动频繁、或部署偏好单一可查询数据库时选择它；当数据需要以纯文本文件形式可读时选择 JSON 后端。本后端只面向宿主侧：它不贡献提示词、工具或 schema，因此模型与 agent loop（智能体循环）永远不会看到它。
 
 ## 目录
 
@@ -39,7 +39,7 @@ kind: "package-reference"
 - name: '@ocean/ocean-storage'
 - name: '@ocean/ocean-storage-sqlite'
   config:
-    path: /var/lib/dsh/data.db
+    path: /var/lib/ocean/data.db
 - name: '@ocean/ocean-storage-domain'
   config:
     backend: sqlite
@@ -72,7 +72,7 @@ kind: "package-reference"
 
 - **每行一份文档。** 每个单元表都变成一张物理 STRICT 表 `u_<unit>_<table> (key TEXT PRIMARY KEY, value TEXT)`，其 `value` 列保存记录的 JSON 文本；全局单例存放在共享的 `unit_globals` 表中。一个键的更新会替换一条数据行；推进单元版本戳时还会更新其元数据。
 - **原子写入。** 当前版本的单记录写入使用一条预处理语句。批量删除和对接受的旧单元首次修改共用一个事务助手；首次修改包含当前版本戳。成功回滚会保留数据与版本戳。写入顺序仍由调用方负责（领域层的写入链）。
-- **名称在 DDL 之前校验。** 单元名与表名在进入 DDL 之前必须匹配 `UNIT_NAME_RE`，因此任何外部输入都不会被插值进 SQL 标识符。
+- **名称在 DDL 之前校验。** 单元名与表名在进入 DDL 之前必须匹配 `UNIT_NAME_RE`，因此任何外部输入都不会被插值进 SQL 标识符。两段都允许 `_`，因此 `u_a_b_c` 既是 (`a_b`, `c`) 的表，也是 (`a`, `b_c`) 的表；后打开的一方若其物理表可能属于 `units` 中或本后端中的另一个单元，则在盖戳之前被拒绝。
 - **版本分别检查。** 物理布局版本存放在 `PRAGMA user_version`（全新数据库最后盖戳），必须精确匹配。单元版本存放在 `units` 中，也接受拥有方声明的 `compatibleVersions`；记录转换由拥有方负责。
 
 ### 打开顺序
@@ -128,6 +128,7 @@ kind: "package-reference"
 
 - **同步驱动阻塞事件循环**——写入使用同步 `DatabaseSync` 调用；批量删除与对接受的旧单元首次修改会在 JavaScript 线程上持有事务。
 - **没有忙等待或重试策略**——持有写锁的竞争连接会立即拒绝操作，而不是等待；领域层的写入链在单进程内串行化写入，跨进程协调不在范围内。
+- **冲突检查只对照一个数据库内的 `units`**——检查对照 `units` 中已盖戳的单元与本后端中已预留的单元；两个进程同时向同一个全新数据库首次打开两个冲突单元时，彼此不可见。
 - **只打开当前的物理布局版本**——任何其他已标记的 `user_version` 都会被拒绝而不是迁移（预发布立场）。
 - **版本检查保持单元级**——`per-record` 布局请求不会让本后端增加逐记录版本戳或 JSON 的缺失文档恢复策略。
 - **打开顺序与查询提供方重复**——`openDatabase` 与 `session-query-sqlite` 都强制执行 SQLite 文件所有权约束，但两个包各自拥有不同的应用标识与 schema；没有共享介质辅助模块将二者耦合。

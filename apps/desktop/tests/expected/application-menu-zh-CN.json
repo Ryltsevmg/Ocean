@@ -1,16 +1,29 @@
 [
   {
-    "label": "关于 Ocean-Chat",
+    "label": "关于 Ocean",
     "role": "about"
   },
   {
     "type": "separator"
   },
   {
+    "label": "连接远程 Host…",
+    "enabled": true
+  },
+  {
+    "label": "启动时运行本地 Host",
+    "type": "checkbox",
+    "checked": true
+  },
+  {
+    "label": "使用本地 Host",
+    "enabled": false
+  },
+  {
     "label": "检查更新…"
   },
   {
-    "label": "管理 dsh 命令…"
+    "label": "管理 ocean 命令…"
   },
   {
     "type": "separator"
@@ -24,7 +37,7 @@
   },
   {
     "role": "hide",
-    "label": "隐藏 Ocean-Chat"
+    "label": "隐藏 Ocean"
   },
   {
     "role": "hideOthers",
@@ -39,6 +52,6 @@
   },
   {
     "role": "quit",
-    "label": "退出 Ocean-Chat"
+    "label": "退出 Ocean"
   }
 ]

@@ -7,24 +7,35 @@ import { DesktopUpdateSettings } from './update-settings.ts'
 import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@ocean/ocean-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
+import { randomUUID } from 'node:crypto'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { hostname } from 'node:os'
 import { fileURLToPath } from 'node:url'
 import {
   app,
   BrowserWindow,
+  WebContentsView,
   dialog,
   ipcMain,
   Menu,
   powerMonitor,
   nativeImage,
   nativeTheme,
+  Notification,
   protocol,
+  safeStorage,
   session,
   shell,
   type IpcMainInvokeEvent,
   type MenuItemConstructorOptions,
+  type Session,
+  type WebContents,
 } from 'electron'
+import { DeviceClient, parsePairing, type PairingLink } from '@ocean/ocean-client-connection/device'
+import { provisionRemoteHost, SERVE_PORT_CANDIDATES } from './remote-ssh.ts'
+import { discoverHosts, readSshTargets, readTailscalePeers, type RemoteDiscovery } from './remote-discovery.ts'
+import { HarnessError } from '@ocean/ocean-error'
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
 import { DesktopHostFatalError, DesktopHostProcess, DesktopHostUncleanExitError } from './host-process.ts'
@@ -32,6 +43,17 @@ import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-vi
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
+import { RemoteConnectionStore } from './remote-connection-store.ts'
+import { findPairingArgument } from './remote-pairing.ts'
+import { answeringRoute, probeRoute } from './remote-routes.ts'
+import { currentHost, forwardHostPort, type PortForward } from './remote-port-forward.ts'
+import { openDeviceStreamSocket, RemoteStreamMuxClient } from '@ocean/ocean-api-gateway/device'
+import { createSessionNotifications } from './session-notifications.ts'
+import { startSessionNotificationStream } from './session-notification-stream.ts'
+import { RemoteDesktopHost } from './remote-host.ts'
+import { readDesktopHostPublication, type DesktopHostPublication } from './remote-publication.ts'
+import { resolveDesktopRemoteConfig } from './remote-configuration.ts'
+import { remoteErrorResult, remoteFailure, remotePasswordErrorResult, type DesktopRemoteResult } from './remote-result.ts'
 import { DesktopBackendController } from './backend-controller.ts'
 import { DESKTOP_IPC, SCHEME, assertDesktopSender, type DesktopUpdateState } from './ipc.ts'
 import { readDeviceInfo } from './device-info.ts'
@@ -59,10 +81,13 @@ import { desktopClientMetadata, desktopClientVersion } from './client-metadata.t
 import { DesktopMandatoryUpdateWindow } from './mandatory-update-window.ts'
 import { DesktopPolicyTestAuth } from './policy-test-auth.ts'
 import { readDesktopSettings } from './settings.ts'
+import { DesktopSettingsFile } from './settings-file.ts'
 import { readDesktopLocaleCache, writeDesktopLocaleCache } from './locale-cache.ts'
 import { DesktopUpdateDialog, type UpdateDialogOptions } from './update-dialog.ts'
 import { readDesktopRuntime } from './runtime-tree.ts'
 import { DesktopBrowserGuests } from './browser-guests.ts'
+import { isBrowserAgentCommand } from './browser-agent.ts'
+import { browserFallbackResult } from './browser-guests.ts'
 import { installDesktopShortcuts } from './keyboard.ts'
 import { DesktopUpdateOverlays } from './update-overlay.ts'
 import { DesktopQuitConfirmation } from './quit-confirmation.ts'
@@ -71,11 +96,12 @@ import { DesktopBackgroundNotice } from './background-notice.ts'
 
 // Wayland app_id and desktop-file identity must agree for shell icon lookup.
 if (process.platform === 'linux') {
-  app.setDesktopName(app.isPackaged ? 'ocean.desktop' : 'Ocean-Chat.desktop')
-  app.commandLine.appendSwitch('class', app.isPackaged ? 'ocean' : 'Ocean-Chat')
+  app.setDesktopName(app.isPackaged ? 'ocean.desktop' : 'Ocean.desktop')
+  app.commandLine.appendSwitch('class', app.isPackaged ? 'ocean' : 'Ocean')
 }
 
 let focusPrimaryWindow = (): void => {}
+let openPairingArgument = (_argv: readonly string[]): void => {}
 let stopForRecovery = async (): Promise<void> => { await stopOperationReports() }
 let shuttingDown = false
 /**
@@ -92,6 +118,23 @@ let windowsLanguage: string | undefined = readDesktopLocaleCache(app.getPath('us
 let backendReady = false
 /** Error-level console output of the primary window, attached to crash reports. */
 const rendererConsole = new RendererConsoleTail()
+
+/** Deadline for preparing and starting a Host on a remote machine over SSH. */
+const REMOTE_SSH_TIMEOUT_MS = 900_000
+/** Deadline for exchanging a pairing password for a device token. */
+const REMOTE_PAIR_PASSWORD_TIMEOUT_MS = 15_000
+/** Device label a Host without an ASCII hostname receives. */
+const DEVICE_LABEL_FALLBACK = 'Ocean Desktop'
+
+/**
+ * The label a password-paired device receives on the Host: this machine's name when the Host would
+ * accept it, else a fixed name.
+ * @returns A label of 1 to 128 printable ASCII characters.
+ */
+function deviceLabel(): string {
+  const name = hostname().trim()
+  return name.length > 0 && name.length <= 128 && /^[\x20-\x7e]+$/u.test(name) ? name : DEVICE_LABEL_FALLBACK
+}
 
 // Platform-conventional logs directory (macOS ~/Library/Logs/<name>, otherwise under userData);
 // set before ready so the first fatal report already resolves under it.
@@ -142,7 +185,7 @@ async function waitForOperationReports(): Promise<void> {
     const exited = await Promise.race([job.then(() => true), new Promise<false>((resolve) => {
       timer = setTimeout(() => { resolve(false) }, 500)
     })])
-    if (!exited) console.error('dsh desktop: operation report Worker has not exited; continuing shutdown')
+    if (!exited) console.error('ocean desktop: operation report Worker has not exited; continuing shutdown')
   } finally { clearTimeout(timer) }
 }
 
@@ -205,38 +248,42 @@ interface RuntimeResources {
   readonly nodeBin: string
   readonly node: string
   readonly pnpm: string
-  readonly dsh: string
+  readonly ocean: string
 }
 
 function runtimeResources(): RuntimeResources {
   const development = !app.isPackaged
-  // Linux Electron leaks GLib symbols into native addons such as sharp.
-  const node = process.platform === 'linux'
-    ? join(development ? developmentPrimaryRuntime() : join(process.resourcesPath, 'runtime', 'primary-runtime'), 'dependencies', 'node', 'bin', 'node')
-    : process.execPath
+  // Linux Electron leaks GLib symbols into native addons such as sharp. In development every
+  // platform runs the Host under the bundled plain Node: the internal-module addon validates the
+  // runtime fingerprint, and an unpackaged Electron can be ahead of its supported matrix.
+  const node = development
+    ? join(developmentPrimaryRuntime(), 'dependencies', 'node', 'bin', 'node')
+    : process.platform === 'linux'
+      ? join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node')
+      : process.execPath
   const nodeBin = development ? join(app.getAppPath(), 'scripts', 'node-bin') : join(process.resourcesPath, 'runtime', 'bin')
-  const pnpm = (development ? process.env.DSH_DESKTOP_PNPM_ENTRY : undefined)
+  const pnpm = (development ? process.env.OCEAN_DESKTOP_PNPM_ENTRY : undefined)
     ?? (development ? join(app.getAppPath(), 'node_modules', 'pnpm', 'bin', 'pnpm.mjs')
       : join(process.resourcesPath, 'runtime', 'primary-runtime', 'dependencies', 'pnpm', 'bin', 'pnpm.mjs'))
-  const dsh = (development ? process.env.DSH_DESKTOP_DSH_DIR : undefined)
-    ?? (development ? join(app.getAppPath(), '.desktop-build', 'development', 'project') : join(process.platform === 'linux' ? process.resourcesPath : app.getAppPath(), 'dsh'))
-  return { node, nodeBin, pnpm, dsh }
+  const ocean = (development ? process.env.OCEAN_DESKTOP_OCEAN_DIR : undefined)
+    ?? (development ? join(app.getAppPath(), '.desktop-build', 'development', 'project') : join(process.platform === 'linux' ? process.resourcesPath : app.getAppPath(), 'ocean'))
+  return { node, nodeBin, pnpm, ocean }
 }
 
 function developmentPrimaryRuntime(): string {
-  const directory = process.env.DSH_DESKTOP_PRIMARY_RUNTIME_DIR
+  const directory = process.env.OCEAN_DESKTOP_PRIMARY_RUNTIME_DIR
   if (directory === undefined || directory === '') {
-    throw new Error('dsh desktop: DSH_DESKTOP_PRIMARY_RUNTIME_DIR is required for an unpackaged launch')
+    throw new Error('ocean desktop: OCEAN_DESKTOP_PRIMARY_RUNTIME_DIR is required for an unpackaged launch')
   }
   return directory
 }
 
 function developmentHostInspectPort(enabled: boolean): number | undefined {
-  const configured = process.env.DSH_DESKTOP_HOST_INSPECT_PORT
+  const configured = process.env.OCEAN_DESKTOP_HOST_INSPECT_PORT
   if (!enabled || configured === undefined || configured === '') return undefined
   const port = Number(configured)
   if (!Number.isSafeInteger(port) || port < 1 || port > 65_535) {
-    throw new Error('dsh desktop: DSH_DESKTOP_HOST_INSPECT_PORT must be an integer from 1 through 65535')
+    throw new Error('ocean desktop: OCEAN_DESKTOP_HOST_INSPECT_PORT must be an integer from 1 through 65535')
   }
   return port
 }
@@ -390,8 +437,12 @@ function createWindow(preload: string, show = false, primary = false): BrowserWi
 
 async function main(): Promise<void> {
   const desktopSettings = await readDesktopSettings(app.getPath('userData'))
+  // Without a local Host the app only drives remote machines: nothing of the local workspace starts.
+  let startLocalHostAtLaunch = desktopSettings.localHost.startAtLaunch
+  const remoteOnly = !startLocalHostAtLaunch
+  const desktopSettingsFile = new DesktopSettingsFile(app.getPath('userData'))
   void pruneCrashReports(app.getPath('logs'))
-  const journalDirectory = process.env.DSH_DESKTOP_UPDATE_JOURNAL_DIR
+  const journalDirectory = process.env.OCEAN_DESKTOP_UPDATE_JOURNAL_DIR
   const updateJournal = journalDirectory === undefined ? undefined : new DesktopUpdateJournal(journalDirectory, app.getVersion())
   const resources = runtimeResources()
   const paths = resolveDesktopPaths()
@@ -420,7 +471,7 @@ async function main(): Promise<void> {
   const installFileDrag = (): (() => Promise<void>) => installDesktopFileDrag(
     event => assertProductSender(event),
     (address, signal) => {
-      const host = backend.host
+      const host = remoteConnection === undefined ? backend.host : undefined
       if (host === undefined) return Promise.reject(new Error('File drag Host unavailable'))
       return host.resolveDragResource(address, signal)
     },
@@ -498,7 +549,41 @@ async function main(): Promise<void> {
   const applicationUrl = `${SCHEME}://app/`
   let hostUrl: string | undefined
   let hostCookie: string | undefined
-  const browserGuests = new DesktopBrowserGuests(() => hostUrl)
+  type RemoteConnection = {
+    host: RemoteDesktopHost
+    browserSession: Session
+    contents?: WebContents
+    removeView?: () => void
+    setVisible?: (visible: boolean) => void
+    publication?: DesktopHostPublication
+    notifications?: { stop(): Promise<void> }
+    notificationClosing?: Promise<void>
+    bootFailed?: boolean
+    dispose(): Promise<void>
+  }
+  const remoteConnections = new Map<string, RemoteConnection>()
+  let localHostPublication: DesktopHostPublication | undefined
+  let hostSelectionRevision = 0
+  let remoteConnection: RemoteConnection | undefined
+  const remoteByContents = new WeakMap<WebContents, RemoteConnection>()
+  const applicationOwners = new WeakMap<WebContents, BrowserWindow>()
+  const activeContents = (): WebContents | undefined => remoteConnection?.contents ?? mainWindow?.webContents
+  let switchingHost = false
+  let remoteConnectionsClosing = false
+  let remoteConnectAbort: AbortController | undefined
+  let remoteDialog: BrowserWindow | undefined
+  let disconnectedRemoteAddress: string | undefined
+  let pendingPairing: PairingLink | undefined
+  let queuedPairing: PairingLink | undefined
+  const remoteDialogUrl = `${SCHEME}://shell/remote-connection.html`
+  const remoteStore = new RemoteConnectionStore(app.getPath('userData'), safeStorage)
+  const remoteConfig = resolveDesktopRemoteConfig(process.env)
+  const activeHostAddress = (): string | undefined => remoteConnection?.host.address ?? hostUrl
+  const browserGuests = new DesktopBrowserGuests(activeHostAddress, (request) => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.browserAgentHandoff, request)
+    }
+  })
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
   let reportedLaunch = false
@@ -512,13 +597,19 @@ async function main(): Promise<void> {
   let stopAccount: (() => void) | undefined
   let openedAttempt: string | undefined
   let returnedAttempt: string | undefined
-  const assertProductSender = (event: IpcMainInvokeEvent): BrowserWindow => {
+  const assertOwnedApplication = (event: IpcMainInvokeEvent): BrowserWindow => {
     assertDesktopSender(event, ['app'])
-    if (mainWindow === undefined || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents
-      || event.senderFrame === null || event.senderFrame !== mainWindow.webContents.mainFrame) {
-      throw new Error('dsh desktop: rejected IPC from an unowned renderer')
+    const owner = applicationOwners.get(event.sender)
+    if (owner === undefined || owner.isDestroyed() || event.senderFrame === null
+      || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('ocean desktop: rejected IPC from an unowned renderer')
     }
-    return mainWindow
+    return owner
+  }
+  const assertProductSender = (event: IpcMainInvokeEvent): BrowserWindow => {
+    const owner = assertOwnedApplication(event)
+    if (owner !== mainWindow || event.sender !== activeContents()) throw new Error('ocean desktop: rejected IPC from an inactive window')
+    return owner
   }
   let navigation: { window: BrowserWindow; url: string; promise: Promise<void> } | undefined
   const navigateMain = (url: string): Promise<void> => {
@@ -538,10 +629,28 @@ async function main(): Promise<void> {
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
+  const startNotifications = (mux: RemoteStreamMuxClient): { stop(): Promise<void> } => {
+    const consumer = createSessionNotifications({
+      locale: { get id() { return currentDesktopLocale().id }, get messages() { return currentDesktopLocale().messages } },
+      isFocused: () => BrowserWindow.getFocusedWindow() !== null,
+      focus: () => { focusPrimaryWindow() },
+      clock: { setTimeout, clearTimeout },
+      show: (copy, click, closed) => {
+        if (!Notification.isSupported()) throw new Error('Notifications unavailable')
+        const notification = new Notification(copy)
+        notification.once('click', click)
+        notification.once('close', () => { notification.removeAllListeners(); closed() })
+        notification.once('failed', () => { notification.removeAllListeners(); closed() })
+        try { notification.show() } catch (error) { notification.removeAllListeners(); throw error }
+        return { close: () => { notification.removeAllListeners(); notification.close() } }
+      },
+    })
+    return startSessionNotificationStream({ mux, consumer })
+  }
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
-    const host = new DesktopHostProcess(resources.node, resources.dsh, activeProject,
-      hostInspectPort, { ...hostEnvironment, DSH_CLIENT_VERSION: desktopClientVersion() }, onFailure,
+    const host = new DesktopHostProcess(resources.node, resources.ocean, activeProject,
+      hostInspectPort, { ...hostEnvironment, OCEAN_CLIENT_VERSION: desktopClientVersion() }, onFailure,
       primaryRuntime,
       resources, (next) => { platformView.setSession(next) }, (record) => {
         operationJournal ??= new OperationJournal(join(app.getPath('userData'), 'plugin-operations'), {
@@ -549,12 +658,22 @@ async function main(): Promise<void> {
         })
         operationJournal.enqueue(JSON.stringify(record))
       })
+    host.onMessage((message) => {
+      if (!isBrowserAgentCommand(message)) return false
+      void browserGuests.executeAgent(message.sessionId, message.method, message.args).then(
+        result => host.send({ ...result, requestId: message.requestId }),
+        () => host.send(browserFallbackResult(message.requestId)),
+      ).catch((error: unknown) => { console.error('desktop browser agent result delivery failed', error) })
+      return true
+    })
+    let notifications: { stop(): Promise<void> } | undefined
     return {
       start: async () => {
         const ready = await host.start()
         const cookie = await authenticateWebHost(ready.url)
         hostCookie = cookie
         hostUrl = ready.url
+        notifications = startNotifications(new RemoteStreamMuxClient(path => openDeviceStreamSocket(new URL(path, ready.url), cookie)))
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
@@ -584,6 +703,7 @@ async function main(): Promise<void> {
       stop: async () => {
         analyticsEnabled = false
         stopAccount?.()
+        try { await notifications?.stop() } catch (_error) { console.warn('desktop: notification stream cleanup failed') }
         try { await host.stop(requireCleanStop) }
         catch (error) {
           if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
@@ -617,9 +737,7 @@ async function main(): Promise<void> {
     updateJournal?.state(state)
     updateState = state
     mandatoryUI?.sync()
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(state))
-    }
+    publishApplicationEvent(DESKTOP_IPC.updatesPresentation, updatePresentation(state))
     if (state.phase === 'error' && state.failedOperation !== 'check' && state.failedOperation !== 'configuration') {
       if (state.failedOperation === 'install' && fileDragStopped && !quitting) {
         fileDragCleanups.add(installFileDrag())
@@ -631,6 +749,7 @@ async function main(): Promise<void> {
         operationReportStop = undefined
       }
       shellInstallerOwnsQuit = false
+      remoteConnectionsClosing = shuttingDown
       updateStoppedHost = false
       if (restoreHost) {
         // Only confirmed process exit permits replacement before another installation confirmation.
@@ -732,6 +851,7 @@ async function main(): Promise<void> {
         const stopFailure = updateStopFailure as DesktopHostUncleanExitError | undefined
         if (stopFailure !== undefined) throw new DesktopUpdatePreparationError('stop-failed', locale.messages.updateStopFailed, stopFailure.message)
         await operationJournal?.drain(500)
+        await closeRemoteConnections()
         updateJournal?.action('install-confirmed')
         shellInstallerOwnsQuit = true
       } catch (error) {
@@ -752,10 +872,8 @@ async function main(): Promise<void> {
   if (initialChannel.kind === 'error') updates.suspendConfiguration(initialChannel.error.path)
   const publishChannel = (state: DesktopChannelState): DesktopChannelState => {
     channelState = state
-    for (const window of BrowserWindow.getAllWindows()) {
-      window.webContents.send(DESKTOP_IPC.updatesChannelChanged, state)
-      window.webContents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(updates.state))
-    }
+    publishApplicationEvent(DESKTOP_IPC.updatesChannelChanged, state)
+    publishApplicationEvent(DESKTOP_IPC.updatesPresentation, updatePresentation(updates.state))
     return state
   }
 
@@ -781,43 +899,68 @@ async function main(): Promise<void> {
     window.once('closed', () => { resolve() })
   })
 
-  protocol.handle(SCHEME, (request) => {
+  const serveApplication = (request: Request, connection?: RemoteConnection): Response | Promise<Response> => {
     const url = new URL(request.url)
     // Shell-owned documents live in the application bundle and never pass through the Host.
-    if (url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
+    if (connection === undefined && url.hostname === 'shell') return serveWebDocument(request, join(app.getAppPath(),
       url.pathname === '/design-platform.css' ? 'lib/welcome' : 'renderer'))
     if (url.hostname === 'app') {
       if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname.startsWith('/assets/')
         || ['/favicon.svg', '/manifest.webmanifest'].includes(url.pathname)) {
-        return serveWebDocument(request, join(resources.dsh, 'node_modules', '@ocean', 'ocean-web-frontend', 'dist'))
+        return serveWebDocument(request, join(resources.ocean, 'node_modules', '@ocean', 'ocean-web-frontend', 'dist'))
+      }
+      if (shuttingDown) return new Response(null, { status: 503 })
+      if (connection !== undefined) {
+        return connection.contents === undefined ? new Response(null, { status: 503 }) : connection.host.forward(request)
       }
       if (backend.host === undefined || hostUrl === undefined || hostCookie === undefined) {
         return Promise.resolve(new Response(null, { status: 503 }))
       }
       return forwardWebRequest(request, hostUrl, hostCookie)
     }
-    return Promise.resolve(new Response(null, { status: 404 }))
-  })
+    return new Response(null, { status: 404 })
+  }
+  protocol.handle(SCHEME, request => serveApplication(request))
 
-  installDesktopDirectoryPicker(() => mainWindow)
-  installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents)
+  installDesktopDirectoryPicker(() => remoteConnection === undefined ? mainWindow : undefined)
+  installMicrophonePermissions(session.defaultSession, () => mainWindow?.webContents, 'local')
   const shortcuts = installDesktopShortcuts(() => mainWindow, app.getPath('userData'),
-    process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => updateOverlays.input(window))
+    process.platform === 'darwin' ? 'macos' : process.platform === 'win32' ? 'windows' : 'linux', () => { refreshApplicationMenu() }, window => updateOverlays.input(window), activeContents)
   app.on('will-quit', () => { shortcuts.dispose() })
 
   ipcMain.handle(DESKTOP_IPC.boot, async (event) => {
-    assertDesktopSender(event, ['app'])
+    const owner = assertOwnedApplication(event)
+    if (shuttingDown) throw new Error('Desktop Host is shutting down')
+    const selected = remoteByContents.get(event.sender)
+    if (selected !== undefined) {
+      delete selected.publication
+      publishHostSelection()
+      return {
+        injections: selected.host.injections, streamBaseUrl: selected.host.address, ownsHost: false,
+        forwardedPorts: forwardedPorts(),
+      }
+    }
     await startup
+    if (assertOwnedApplication(event) !== owner) throw new Error('Desktop application owner changed during startup')
     if (backend.host === undefined || hostUrl === undefined) throw new Error('Desktop Host is unavailable')
-    return { injections, streamBaseUrl: new URL(hostUrl).origin }
+    localHostPublication = undefined
+    publishHostSelection()
+    return { injections, streamBaseUrl: new URL(hostUrl).origin, ownsHost: true, forwardedPorts: [] }
   })
 
   ipcMain.handle(DESKTOP_IPC.bootFailed, (event, message: unknown) => {
     assertDesktopSender(event, ['app'])
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== event.sender.mainFrame) {
-      throw new Error('dsh desktop: rejected startup failure from a non-primary frame')
+    const remote = remoteByContents.get(event.sender)
+    if (remote !== undefined) {
+      assertOwnedApplication(event)
+      if (typeof message !== 'string') throw new Error('ocean desktop: startup failure must be text')
+      failRemoteView(remote)
+      return
     }
-    if (typeof message !== 'string') throw new Error('dsh desktop: startup failure must be text')
+    if (event.sender !== activeContents() || event.senderFrame !== event.sender.mainFrame) {
+      throw new Error('ocean desktop: rejected startup failure from a non-primary frame')
+    }
+    if (typeof message !== 'string') throw new Error('ocean desktop: startup failure must be text')
     reportFatal(new Error(message), 'web-boot')
   })
 
@@ -829,33 +972,62 @@ async function main(): Promise<void> {
     assertProductSender(event)
     return browserGuests.release(event.sender, lease)
   })
-
-  session.defaultSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://127.0.0.1/*'] }, (details, callback) => {
-    if (hostUrl === undefined || hostCookie === undefined || details.webContentsId !== mainWindow?.webContents.id) {
-      callback({})
-      return
-    }
-    const target = new URL(hostUrl)
-    const requested = new URL(details.url)
-    if (requested.host !== target.host || requested.protocol !== (target.protocol === 'https:' ? 'wss:' : 'ws:')) { callback({}); return }
-    const headers = Object.fromEntries(Object.entries(details.requestHeaders).map(([name, value]) => [name.toLowerCase(), value]))
-    if (headers.origin !== 'dsh-app://app') { callback({ cancel: true }); return }
-    callback({ requestHeaders: { ...headers, origin: target.origin, cookie: hostCookie, 'sec-fetch-site': 'same-origin' } })
+  ipcMain.handle(DESKTOP_IPC.browserAgentBind, (event, lease: unknown, sessionId: unknown) => {
+    assertProductSender(event)
+    browserGuests.bindAgent(event.sender, lease, sessionId)
+  })
+  ipcMain.handle(DESKTOP_IPC.browserAgentUnbind, (event, lease: unknown) => {
+    assertProductSender(event)
+    browserGuests.unbindAgent(event.sender, lease)
+  })
+  ipcMain.handle(DESKTOP_IPC.browserAgentResume, (event, lease: unknown) => {
+    assertProductSender(event)
+    browserGuests.resumeAgent(lease)
   })
 
-  const assertMainApplication = (event: IpcMainInvokeEvent): BrowserWindow => {
-    const owner = mainWindow
-    if (owner === undefined || event.sender !== owner.webContents || event.senderFrame !== owner.webContents.mainFrame
-      || !event.senderFrame.url.startsWith('dsh-app://app/')) throw new Error('Rejected Platform command')
-    return owner
+  const installHostSockets = (browserSession: Session, connection?: RemoteConnection): void => {
+    browserSession.webRequest.onBeforeSendHeaders({ urls: ['ws://127.0.0.1/*', 'wss://*/*'] }, (details, callback) => {
+      const owner = connection === undefined ? mainWindow?.webContents : connection.contents
+      if (shuttingDown || owner === undefined || details.webContentsId !== owner.id || details.resourceType !== 'webSocket') {
+        callback({})
+        return
+      }
+      if (remoteByContents.get(owner) !== connection) { callback({ cancel: true }); return }
+      const remote = connection?.host.transport
+      const address = remote?.address ?? hostUrl
+      const cookie = remote?.cookie ?? hostCookie
+      if (address === undefined || cookie === undefined) { callback({}); return }
+      const target = new URL(address)
+      const requested = new URL(details.url)
+      if (requested.host !== target.host || requested.protocol !== (target.protocol === 'https:' ? 'wss:' : 'ws:')) {
+        callback({})
+        return
+      }
+      const headers = Object.fromEntries(Object.entries(details.requestHeaders).map(([name, value]) => [name.toLowerCase(), value]))
+      if (headers.origin !== 'dsh-app://app') { callback({ cancel: true }); return }
+      if (remote !== undefined) {
+        const mux = new URL('api/remote.mux', target)
+        if (requested.pathname !== mux.pathname || requested.search !== '') { callback({ cancel: true }); return }
+      }
+      callback({ requestHeaders: { ...headers, origin: target.origin, cookie, 'sec-fetch-site': 'same-origin' } })
+    })
   }
-  installFileActions(assertMainApplication, () => hostUrl)
+  installHostSockets(session.defaultSession)
+
+  const assertMainApplication = (event: IpcMainInvokeEvent): BrowserWindow => {
+    if (!event.senderFrame?.url.startsWith('dsh-app://app/')) throw new Error('Rejected Platform command')
+    return assertProductSender(event)
+  }
+  const releaseDownloads = installFileActions(assertMainApplication,
+    contents => remoteByContents.get(contents)?.host.address ?? hostUrl,
+    contents => !remoteByContents.has(contents))
   ipcMain.on(PLATFORM_IPC.bootstrap, (event) => {
     try { event.returnValue = platformView.bootstrap(event) }
     catch { event.returnValue = null }
   })
   ipcMain.handle(PLATFORM_IPC.open, (event, page: unknown, bounds: unknown) => {
     const owner = assertMainApplication(event)
+    if (remoteConnection !== undefined) throw new Error('Platform view requires the local Host')
     if (page !== 'usage' && page !== 'top-up') throw new Error('Invalid Platform page')
     return platformView.open(owner, page, platformBounds(bounds))
   })
@@ -864,25 +1036,23 @@ async function main(): Promise<void> {
     platformView.setBounds(platformBounds(bounds))
   })
   ipcMain.handle(PLATFORM_IPC.close, (event) => { assertMainApplication(event); platformView.close() })
-  // Only the main window may synchronize its palette with the native material.
+  // The selected application frame owns the native palette.
   ipcMain.on(DESKTOP_IPC.nativeThemeSet, (event, source: unknown) => {
-    if (mainWindow === undefined || event.sender !== mainWindow.webContents
-      || event.senderFrame !== mainWindow.webContents.mainFrame
+    if (event.sender !== activeContents()
+      || event.senderFrame !== event.sender.mainFrame
       || !event.senderFrame.url.startsWith(`${SCHEME}://app/`)) return
     if (source !== 'light' && source !== 'dark' && source !== 'system') return
     nativeTheme.themeSource = source
   })
   ipcMain.handle(DESKTOP_IPC.localeBootstrap, async (event) => {
-    if (event.sender !== mainWindow?.webContents || event.senderFrame !== mainWindow.webContents.mainFrame
-      || new URL(event.senderFrame.url).origin !== new URL(applicationUrl).origin) {
-      throw new Error('desktop welcome: rejected locale request from an unowned frame')
-    }
+    assertOwnedApplication(event)
+    if (remoteByContents.has(event.sender)) return { languages: systemLanguages, preference: null }
     if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
     return { languages: systemLanguages, preference: await welcomeBackend.readLocalePreference() }
   })
   ipcMain.on(DESKTOP_IPC.localeChanged, (event, next: unknown) => {
     const window = mainWindow
-    if (window === undefined || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
+    if (window === undefined || event.sender !== activeContents() || event.senderFrame !== event.sender.mainFrame
       || typeof next !== 'string') return
     const current = resolveDesktopStartupLocale(next, systemLanguages)
     writeDesktopLocaleCache(app.getPath('userData'), current.id)
@@ -1145,7 +1315,7 @@ async function main(): Promise<void> {
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
   app.setAboutPanelOptions({
-    applicationName: 'Ocean-Chat',
+    applicationName: 'Ocean',
     applicationVersion: app.getVersion(),
     // The release has no separate build number; omit Electron's bundle version.
     version: '',
@@ -1195,6 +1365,34 @@ async function main(): Promise<void> {
         click: () => { void showAbout().catch((error: unknown) => { console.error(error) }) } }
       : { label: currentDesktopLocale().messages.aboutMenu, role: 'about' },
     { type: 'separator' },
+    { label: currentDesktopLocale().messages.remoteConnectMenu, enabled: !switchingHost,
+      click: () => { void openRemoteDialog() } },
+    { label: currentDesktopLocale().messages.remoteLocalHostLaunchMenu, type: 'checkbox', checked: startLocalHostAtLaunch,
+      click: () => { void toggleLocalHostAtLaunch() } },
+    ...(remoteOnly ? [] : [{
+      label: currentDesktopLocale().messages.remoteLocalMenu, enabled: remoteConnection !== undefined && !switchingHost,
+      click: () => { selectRemoteConnection() } },
+    ]),
+    ...remoteConnections.size === 0 ? [] : [{
+      label: currentDesktopLocale().messages.remoteHostsMenu, enabled: !switchingHost,
+      submenu: [...remoteConnections.values()].map(connection => ({
+        label: connection.host.address,
+        type: 'radio' as const,
+        checked: connection === remoteConnection,
+        click: () => { selectRemoteConnection(connection) },
+      })),
+    }],
+    ...remoteConnection === undefined ? [] : [{
+      label: currentDesktopLocale().messages.remoteDisconnectMenu, enabled: !switchingHost,
+      click: () => {
+        const connection = remoteConnection
+        if (connection === undefined) return
+        const disconnected = disconnectRemoteConnection(connection)
+        // Without a local workspace to return to, the form is what remains.
+        if (remoteOnly) void disconnected.then(() => { return openRemoteDialog() }).catch(reportRemoteCleanupFailure)
+        else void disconnected.catch(reportRemoteCleanupFailure)
+      },
+    }],
     { label: currentDesktopLocale().messages.checkUpdatesMenu, click: () => { void openUpdatePrompt(true) } },
     ...process.platform === 'darwin' || process.platform === 'win32'
       ? [{ label: currentDesktopLocale().messages.cliCommandMenu, click: () => { void commandManager.show() } }] : [],
@@ -1255,8 +1453,8 @@ async function main(): Promise<void> {
   if (process.platform === 'win32') {
     ipcMain.handle(DESKTOP_IPC.windowsMenu, (event, name: unknown, x: unknown, y: unknown) => {
       assertDesktopSender(event, ['app'])
-      if (mainWindow === undefined || event.sender !== mainWindow.webContents
-        || event.senderFrame !== mainWindow.webContents.mainFrame) throw new Error('desktop menu: rejected sender')
+      if (mainWindow === undefined || event.sender !== activeContents()
+        || event.senderFrame !== event.sender.mainFrame) throw new Error('desktop menu: rejected sender')
       if ((name !== 'application' && name !== 'edit')
         || typeof x !== 'number' || typeof y !== 'number' || !Number.isFinite(x) || !Number.isFinite(y)
         || x < 0 || y < 0 || x > 100_000 || y > 100_000) throw new Error('desktop menu: invalid popup request')
@@ -1280,7 +1478,7 @@ async function main(): Promise<void> {
         { type: 'separator' },
         editItem(currentDesktopLocale().messages.selectAll, 'A', ['control'], 'Ctrl+A'),
       ]
-      const zoom = mainWindow.webContents.getZoomFactor()
+      const zoom = event.sender.getZoomFactor()
       return new Promise<void>((resolve) => {
         Menu.buildFromTemplate(items).popup({ window, x: Math.round(x * zoom), y: Math.round(y * zoom), callback: resolve })
       })
@@ -1308,6 +1506,8 @@ async function main(): Promise<void> {
   }
   const createMainWindow = (): BrowserWindow => {
     const window = createWindow(appPreload, false, true)
+    const contents = window.webContents
+    applicationOwners.set(contents, window)
     mainWindow = window
     browserGuests.bind(window, (guest, name) => shortcuts.attachGuest(window, guest, name))
     shortcuts.attach(window)
@@ -1333,7 +1533,10 @@ async function main(): Promise<void> {
       window.on('focus', () => { sessionEnding = false })
       window.on('show', () => { sessionEnding = false })
     }
-    window.on('closed', () => { if (mainWindow === window) mainWindow = undefined })
+    window.on('closed', () => {
+      applicationOwners.delete(contents)
+      if (mainWindow === window) mainWindow = undefined
+    })
     window.webContents.on('console-message', (details) => {
       if (details.level !== 'error') return
       rendererConsole.push(`${details.sourceId}:${String(details.lineNumber)} ${details.message}`)
@@ -1363,15 +1566,750 @@ async function main(): Promise<void> {
     if (activate) window.show()
     else window.showInactive()
     enteredWorkspace = true
+    if (queuedPairing !== undefined) {
+      const pairing = queuedPairing
+      queuedPairing = undefined
+      void openRemoteDialog(undefined, pairing)
+    }
     if (raiseAfterUpdate) {
       raiseAfterUpdate = false
       window.moveTop()
       window.focus()
     }
-    if (activate && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
+    if (activate && development && process.env.OCEAN_DESKTOP_OPEN_DEVTOOLS !== '0') {
       window.webContents.openDevTools({ mode: 'detach' })
     }
   }
+  /**
+   * Show the connection form as the window's own document, the home of a Desktop that starts no local Host.
+   * The form and its handlers are the dialog's; the window differs, so nothing closes it.
+   * @param disconnectedAddress - Address to offer first, when a connection just ended.
+   * @returns After the form document loaded, or at once when it already shows.
+   */
+  async function showRemoteHome(disconnectedAddress?: string): Promise<void> {
+    const window = mainWindow
+    if (window === undefined || window.isDestroyed() || isQuitting() || isMandatory()) return
+    disconnectedRemoteAddress = disconnectedAddress
+    remoteDialog = window
+    await window.loadURL(remoteDialogUrl).catch((error: unknown) => { reportFatal(error, 'main') })
+  }
+
+  async function openRemoteDialog(disconnectedAddress?: string, pairing?: PairingLink): Promise<void> {
+    const parent = mainWindow
+    if (parent === undefined || parent.isDestroyed() || isQuitting() || isMandatory()) return
+    if (remoteOnly) {
+      pendingPairing = pairing
+      await showRemoteHome(disconnectedAddress)
+      return
+    }
+    if (remoteDialog !== undefined && pairing === undefined) { remoteDialog.focus(); return }
+    if (remoteDialog !== undefined) {
+      // A pairing link replaces whatever the open form was showing.
+      const replaced = remoteDialog
+      remoteDialog = undefined
+      remoteConnectAbort?.abort()
+      replaced.destroy()
+    }
+    pendingPairing = pairing
+    const window = new BrowserWindow({
+      parent, modal: true, show: false, useContentSize: true, width: 560, height: 620,
+      resizable: false, maximizable: false, fullscreenable: false,
+      title: locale.messages.remoteDialogTitle, autoHideMenuBar: true,
+      webPreferences: { preload: appPreload, sandbox: true, contextIsolation: true, nodeIntegration: false },
+    })
+    remoteDialog = window
+    disconnectedRemoteAddress = disconnectedAddress
+    window.setMenu(null)
+    window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
+    window.webContents.on('will-navigate', (event) => { event.preventDefault() })
+    window.once('closed', () => {
+      if (remoteDialog !== window) return
+      remoteConnectAbort?.abort()
+      remoteDialog = undefined
+      disconnectedRemoteAddress = undefined
+      pendingPairing = undefined
+    })
+    try {
+      await window.loadURL(remoteDialogUrl)
+      if (!window.isDestroyed()) window.show()
+    } catch (_error) {
+      if (!window.isDestroyed()) window.destroy()
+      await ordinaryMessageBox({ type: 'error', message: locale.messages.remoteSwitchFailed })
+    }
+  }
+
+  const assertRemoteDialog = (event: IpcMainInvokeEvent): BrowserWindow => {
+    const window = remoteDialog
+    if (window === undefined || event.sender !== window.webContents || event.senderFrame !== window.webContents.mainFrame
+      || event.senderFrame.url !== remoteDialogUrl) throw new Error('Rejected remote connection command')
+    return window
+  }
+  ipcMain.handle(DESKTOP_IPC.remoteForm, async (event) => {
+    assertRemoteDialog(event)
+    const disconnectedAddress = disconnectedRemoteAddress
+    // The list needs identities and routes only; tokens stay in the main process.
+    const saved = await remoteStore.machines().then(
+      machines => ({
+        addresses: machines.flatMap(machine => machine.routes),
+        machines: machines.map(({ hostId, routes }) => ({ hostId, routes })), unreadable: false,
+      }),
+      () => ({ addresses: [], machines: [], unreadable: true }),
+    )
+    return {
+      ...saved, address: disconnectedAddress ?? saved.addresses.at(-1), canSave: remoteStore.canSave,
+      pairing: pendingPairing === undefined ? undefined : { address: pendingPairing.address },
+      notice: disconnectedAddress !== undefined ? locale.messages.remoteSessionEnded
+        : saved.unreadable ? locale.messages.remoteSavedUnreadable : undefined,
+      messages: {
+        title: locale.messages.remoteDialogTitle, hint: locale.messages.remoteDialogHint, pairHint: locale.messages.remotePairHint,
+        address: locale.messages.remoteAddress, token: locale.messages.remoteToken, remember: locale.messages.remoteRemember,
+        connect: locale.messages.remoteConnect, forget: locale.messages.remoteForget,
+        cancel: locale.messages.cancel, failure: locale.messages.remoteSwitchFailed,
+        invalidAddress: locale.messages.remoteAddressInvalid, saveUnavailable: locale.messages.remoteSaveUnavailable,
+        incompatible: locale.messages.remoteProtocolIncompatible,
+        hostIdentity: locale.messages.remoteHostIdentity, hostRoutes: locale.messages.remoteHostRoutes,
+        hostDifferent: locale.messages.remoteHostDifferent,
+        sshLabel: locale.messages.remoteSshLabel, sshHint: locale.messages.remoteSshHint,
+        sshStart: locale.messages.remoteSshStart, sshStarting: locale.messages.remoteSshStarting,
+        logoutUnconfirmed: locale.messages.remoteLogoutUnconfirmed,
+        done: locale.messages.remoteDone, connecting: locale.messages.remoteConnecting,
+        machines: locale.messages.remoteMachinesLabel, savedBadge: locale.messages.remoteSavedBadge,
+        sshBadge: locale.messages.remoteSshBadge, tailscaleBadge: locale.messages.remoteTailscaleBadge,
+        setup: locale.messages.remoteSetupAction, pair: locale.messages.remotePairAction,
+        forgetMachine: locale.messages.remoteForgetMachine, discovering: locale.messages.remoteDiscovering,
+        refresh: locale.messages.remoteRefresh, tailscaleMissing: locale.messages.remoteTailscaleMissing,
+        otherWays: locale.messages.remoteOtherWays, password: locale.messages.remotePasswordLabel,
+        passwordHint: locale.messages.remotePasswordHint, back: locale.messages.remotePasswordBack,
+      },
+    }
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteProbe, async (event, address: unknown) => {
+    assertRemoteDialog(event)
+    const messages = currentDesktopLocale().messages
+    if (typeof address !== 'string' || address.length > 2048) return remoteFailure('invalid-input', messages)
+    try {
+      const mount = DeviceClient.parseAddress(address).href
+      const machines = await remoteStore.machines().catch(() => [])
+      const routed = machines.find(machine => machine.routes.includes(mount))
+      if (routed !== undefined) return { hostId: routed.hostId, known: true, saved: true, routes: routed.routes }
+      // A route the record does not know yet may still reach a saved machine; report it without sending a token.
+      const probe = await new DeviceClient(mount).probe(AbortSignal.timeout(10_000))
+      const machine = machines.find(entry => entry.hostId === probe.id)
+      return {
+        hostId: probe.id, known: machine !== undefined, saved: false,
+        ...machine === undefined ? {} : { routes: machine.routes },
+      }
+    } catch (error) { return remoteErrorResult(error, messages) }
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteSshStart, async (event, host: unknown) => {
+    assertRemoteDialog(event)
+    const messages = currentDesktopLocale().messages
+    if (switchingHost || remoteConnectionsClosing || isQuitting() || isMandatory()) return remoteFailure('busy', messages)
+    if (typeof host !== 'string' || host.length > 255) return remoteFailure('invalid-input', messages)
+    // Preparing a machine downloads and unpacks a release, so the deadline covers the whole run.
+    const signal = AbortSignal.timeout(REMOTE_SSH_TIMEOUT_MS)
+    let provisioned: Awaited<ReturnType<typeof provisionRemoteHost>>
+    try {
+      provisioned = await provisionRemoteHost({ host, version: app.getVersion(), signal })
+    } catch (error) {
+      console.error('[desktop] remote SSH provisioning failed:', error)
+      return remoteErrorResult(error, messages)
+    }
+    const pairing = parsePairing(provisioned.link)
+    if (pairing === undefined) return remoteFailure('pair-link-invalid', messages)
+    pendingPairing = pairing
+    queuedPairing = undefined
+    // The form then confirms the address it can reach, exactly as for a link typed by the user.
+    return { kind: 'pairing', address: pairing.address }
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteClose, (event) => {
+    const window = assertRemoteDialog(event)
+    // The home form has no window to close; a fresh form is what its Done state offers.
+    if (window === mainWindow) { void showRemoteHome(); return }
+    window.destroy()
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteForget, async (event, address: unknown) => {
+    assertRemoteDialog(event)
+    const messages = currentDesktopLocale().messages
+    if (switchingHost) return remoteFailure('busy', messages)
+    if (address !== undefined && (typeof address !== 'string' || address.length > 2048)) return remoteFailure('invalid-input', messages)
+    let mount: string | undefined
+    try {
+      mount = address === undefined ? undefined : DeviceClient.parseAddress(address).href
+      await remoteStore.remove(mount)
+    } catch (error) { return remoteErrorResult(error, messages) }
+    const connection = [...remoteConnections.values()].find(entry => entry.host.address === mount)
+    if (connection !== undefined) {
+      try { await disconnectRemoteConnection(connection) }
+      catch (_error) { return { kind: 'forgotten', logout: 'unconfirmed', message: messages.remoteLogoutUnconfirmed } }
+    }
+    return { kind: 'forgotten', logout: 'confirmed' }
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteConnect, async (event, address: unknown, token: unknown, remember: unknown) => {
+    const window = assertRemoteDialog(event)
+    if (typeof address !== 'string' || address.length > 2048 || typeof token !== 'string' || token.length > 512
+      || typeof remember !== 'boolean') return remoteFailure('invalid-input', currentDesktopLocale().messages)
+    return connectRemoteHost({ address, token, remember, window })
+  })
+  ipcMain.handle(DESKTOP_IPC.remotePairLink, (event, link: unknown) => {
+    assertRemoteDialog(event)
+    const messages = currentDesktopLocale().messages
+    const parsed = typeof link === 'string' && link.length <= 2048 ? parsePairing(link) : undefined
+    if (parsed === undefined) return remoteFailure('pair-link-invalid', messages)
+    pendingPairing = parsed
+    return { kind: 'pairing', address: parsed.address } satisfies DesktopRemoteResult
+  })
+  ipcMain.handle(DESKTOP_IPC.remotePair, async (event) => {
+    const window = assertRemoteDialog(event)
+    const pairing = pendingPairing
+    if (pairing === undefined) return remoteFailure('pair-link-invalid', currentDesktopLocale().messages)
+    const result = await connectRemoteHost({
+      address: pairing.address, token: '', remember: remoteStore.canSave, window, pairing: pairing.secret,
+    })
+    if (result.kind === 'connected' && pendingPairing === pairing) pendingPairing = undefined
+    return result
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteDiscover, async (event): Promise<RemoteDiscovery> => {
+    assertRemoteDialog(event)
+    const [targets, peers, machines] = await Promise.all([
+      readSshTargets(app.getPath('home')), readTailscalePeers(), remoteStore.machines().catch(() => []),
+    ])
+    // An SSH destination or a Tailscale route that reaches a saved machine is that machine, already paired.
+    const paired = new Set(machines.flatMap(machine => machine.routes).map(route => new URL(route).hostname.toLowerCase()))
+    const identities = new Set(machines.map(machine => machine.hostId))
+    const ssh = targets.filter(target => !paired.has(target.hostName.toLowerCase())).map(({ host, label }) => ({ host, label }))
+    if (!Array.isArray(peers)) return { kind: 'discovered', ssh, tailscale: [], tailscaleAvailable: false }
+    const hosts = await discoverHosts({ peers, ports: SERVE_PORT_CANDIDATES, probe: probeRoute })
+    return {
+      kind: 'discovered', ssh, tailscaleAvailable: true,
+      tailscale: hosts.map(host => ({ ...host, known: identities.has(host.hostId) })),
+    }
+  })
+  ipcMain.handle(DESKTOP_IPC.remotePairPassword, async (event, address: unknown, password: unknown): Promise<DesktopRemoteResult> => {
+    const window = assertRemoteDialog(event)
+    const messages = currentDesktopLocale().messages
+    if (typeof address !== 'string' || address.length > 2048 || typeof password !== 'string' || password.length === 0 || password.length > 256) {
+      return remoteFailure('invalid-input', messages)
+    }
+    let token: string
+    try {
+      const signal = AbortSignal.timeout(REMOTE_PAIR_PASSWORD_TIMEOUT_MS)
+      const paired = await new DeviceClient(address).pairWithPassword({ password, label: deviceLabel(), signal })
+      token = paired.token
+    } catch (error) { return remotePasswordErrorResult(error, address, messages) }
+    return connectRemoteHost({ address, token, remember: remoteStore.canSave, window })
+  })
+
+  function attachRemoteView(owner: BrowserWindow, connection: RemoteConnection): WebContents {
+    const view = new WebContentsView({ webPreferences: {
+      session: connection.browserSession,
+      preload: appPreload,
+      additionalArguments: ['--ocean-remote-host'],
+      nodeIntegration: false,
+      contextIsolation: true,
+      sandbox: true,
+      webSecurity: true,
+    } })
+    const contents = view.webContents
+    connection.contents = contents
+    applicationOwners.set(contents, owner)
+    remoteByContents.set(contents, connection)
+    const detachShortcuts = shortcuts.attachView(owner, contents)
+    const resize = (): void => {
+      const { width, height } = owner.getContentBounds()
+      view.setBounds({ x: 0, y: 0, width, height })
+    }
+    const release = (): void => {
+      if (connection.contents !== contents) return
+      owner.removeListener('resize', resize)
+      owner.removeListener('closed', release)
+      detachShortcuts()
+      delete connection.contents
+      applicationOwners.delete(contents)
+      remoteByContents.delete(contents)
+      if (!owner.isDestroyed()) owner.contentView.removeChildView(view)
+      if (!contents.isDestroyed()) contents.close({ waitForBeforeUnload: false })
+    }
+    connection.removeView = release
+    connection.setVisible = (visible) => { view.setVisible(visible) }
+    owner.on('resize', resize)
+    owner.once('closed', release)
+    contents.setWindowOpenHandler(({ url }) => {
+      if (['http:', 'https:'].includes(new URL(url).protocol)) void shell.openExternal(url)
+      return { action: 'deny' }
+    })
+    contents.on('will-navigate', (event) => { event.preventDefault() })
+    contents.on('will-redirect', (event) => { event.preventDefault() })
+    contents.on('preload-error', () => { failRemoteView(connection) })
+    contents.on('render-process-gone', (_event, details) => {
+      if (details.reason !== 'clean-exit') failRemoteView(connection)
+    })
+    view.setVisible(false)
+    owner.contentView.addChildView(view)
+    resize()
+    return contents
+  }
+
+  function configureRemoteBrowserSession(connection: RemoteConnection): void {
+    const { browserSession } = connection
+    browserSession.protocol.handle(SCHEME, request => serveApplication(request, connection))
+    installHostSockets(browserSession, connection)
+    installMuxSignOut(connection)
+    installMicrophonePermissions(browserSession, () => connection.contents, 'remote')
+  }
+
+  /** Watch the stream socket of the connection's current route; a refused sign-in there ends the connection. */
+  function installMuxSignOut(connection: RemoteConnection): void {
+    const { browserSession } = connection
+    const mux = new URL('api/remote.mux', connection.host.address)
+    mux.protocol = 'wss:'
+    browserSession.webRequest.onHeadersReceived({ urls: [mux.href] }, (details, reply) => {
+      reply({})
+      const owner = connection.contents
+      if (details.statusCode !== 401 || details.resourceType !== 'webSocket' || details.url !== mux.href
+        || owner === undefined || details.webContentsId !== owner.id || remoteConnections.get(connection.host.hostId) !== connection) return
+      const wasSelected = remoteConnection === connection
+      void disconnectRemoteConnection(connection).then(async () => {
+        if (wasSelected && remoteConnection === undefined) await openRemoteDialog(connection.host.address)
+      }).catch(reportRemoteError)
+    })
+  }
+
+  const routeSwitches = new Set<RemoteConnection>()
+
+  /**
+   * Move a connection whose route stopped answering to the first other route of its saved machine.
+   * A machine whose token is not saved cannot sign in again, and a route that still answers is kept.
+   * @param connection - Open connection whose page reported a lost Host.
+   * @returns After the connection follows a new route, or after nothing changed.
+   */
+  async function switchRemoteRoute(connection: RemoteConnection): Promise<void> {
+    if (routeSwitches.has(connection) || remoteConnections.get(connection.host.hostId) !== connection || isQuitting()) return
+    routeSwitches.add(connection)
+    const messages = currentDesktopLocale().messages
+    try {
+      const machine = (await remoteStore.machines().catch(() => [])).find(entry => entry.hostId === connection.host.hostId)
+      if (machine === undefined || isQuitting()) return
+      const current = connection.host.address
+      const signal = AbortSignal.timeout(15_000)
+      const route = await answeringRoute(machine, current, signal)
+      if (route === current || isQuitting() || remoteConnections.get(machine.hostId) !== connection) return
+      const next = await RemoteDesktopHost.connect(route, machine.token, signal, machine.hostId)
+      if (isQuitting() || remoteConnections.get(machine.hostId) !== connection) {
+        await next.close(AbortSignal.timeout(5_000))
+        return
+      }
+      const previous = connection.host
+      await stopRemoteNotifications(connection)
+      if (isQuitting() || remoteConnections.get(machine.hostId) !== connection) {
+        await next.close(AbortSignal.timeout(5_000))
+        return
+      }
+      connection.host = next
+      connection.notifications = startNotifications(new RemoteStreamMuxClient(path => next.openSocket(path, openDeviceStreamSocket)))
+      // The page dials the previous route until told; a refused sign-in there must not end the connection meanwhile.
+      installMuxSignOut(connection)
+      connection.contents?.send(DESKTOP_IPC.routeChanged, { streamBaseUrl: next.address })
+      const owner = mainWindow
+      if (remoteConnection === connection && owner !== undefined && !owner.isDestroyed()) {
+        owner.setTitle(formatDesktopMessage(messages.remoteWindowTitle, { host: new URL(next.address).host }))
+      }
+      refreshApplicationMenu()
+      publishHostSelection()
+      // The previous login ends when the route can be reached; otherwise the Host expires it.
+      await previous.close(AbortSignal.timeout(5_000)).catch(() => {
+        console.warn('ocean desktop: the login on the previous route of a switched Host was not closed')
+      })
+    } catch (error) {
+      reportRemoteError(error)
+    } finally {
+      routeSwitches.delete(connection)
+    }
+  }
+
+  ipcMain.on(DESKTOP_IPC.connectionLost, (event) => {
+    if (event.senderFrame === null || event.senderFrame !== event.sender.mainFrame) return
+    const connection = remoteByContents.get(event.sender)
+    if (connection !== undefined) void switchRemoteRoute(connection)
+  })
+
+  async function releaseRemoteBrowserSession(browserSession: Session): Promise<void> {
+    releaseDownloads(browserSession)
+    browserSession.protocol.unhandle(SCHEME)
+    browserSession.webRequest.onBeforeSendHeaders(null)
+    browserSession.webRequest.onHeadersReceived(null)
+    browserSession.setPermissionCheckHandler(() => false)
+    browserSession.setPermissionRequestHandler((_contents, _permission, reply) => { reply(false) })
+    await browserSession.closeAllConnections()
+    await browserSession.clearStorageData()
+  }
+
+  function stopRemoteNotifications(connection: RemoteConnection): Promise<void> {
+    if (connection.notificationClosing !== undefined) return connection.notificationClosing
+    const notifications = connection.notifications
+    delete connection.notifications
+    if (notifications === undefined) return Promise.resolve()
+    const closing = notifications.stop().catch((_error: unknown) => { console.warn('desktop: notification stream cleanup failed') })
+      .finally(() => { if (connection.notificationClosing === closing) delete connection.notificationClosing })
+    connection.notificationClosing = closing
+    return closing
+  }
+
+  async function disposeRemoteConnection(connection: RemoteConnection): Promise<void> {
+    const { host, browserSession } = connection
+    const closing = stopRemoteNotifications(connection)
+    const results = await Promise.allSettled([
+      closing,
+      host.close(AbortSignal.timeout(5_000)),
+      releaseRemoteBrowserSession(browserSession),
+    ])
+    const failures: unknown[] = []
+    for (const result of results) { if (result.status === 'rejected') failures.push(result.reason) }
+    if (failures.length > 0) throw new AggregateError(failures, 'Remote Host cleanup failed')
+  }
+
+  ipcMain.handle(DESKTOP_IPC.hostSelection, (event) => {
+    assertOwnedApplication(event)
+    const { remoteHostsMenu, remoteLocalMenu } = currentDesktopLocale().messages
+    const local = event.sender === mainWindow?.webContents
+    return {
+      label: remoteHostsMenu,
+      revision: hostSelectionRevision,
+      publicationRevision: (local ? localHostPublication : remoteByContents.get(event.sender)?.publication)?.revision ?? -1,
+      selected: remoteConnection?.host.hostId ?? '',
+      entries: [
+        ...(remoteOnly ? [] : [{ id: '', label: remoteLocalMenu, ...pendingHostWork(localHostPublication) }]),
+        ...[...remoteConnections.values()].map(({ host, publication }) => ({
+          id: host.hostId, label: host.address, ...pendingHostWork(publication),
+          ...(local && publication !== undefined ? { sessions: publication.sessions } : {}),
+        })),
+      ],
+    }
+  })
+  ipcMain.handle(DESKTOP_IPC.selectHost, (event, id: unknown) => {
+    assertProductSender(event)
+    selectRemoteConnection(resolveHostNavigation(id))
+  })
+
+  ipcMain.handle(DESKTOP_IPC.publishHostSessions, (event, values: unknown) => {
+    assertOwnedApplication(event)
+    const publication = readDesktopHostPublication(values)
+    if (publication === undefined) return
+    const connection = remoteByContents.get(event.sender)
+    const previous = connection === undefined ? localHostPublication : connection.publication
+    if (previous !== undefined && publication.revision <= previous.revision) return
+    if (connection === undefined) localHostPublication = publication
+    else connection.publication = publication
+    publishHostSelection()
+  })
+  ipcMain.handle(DESKTOP_IPC.openHostSession, (event, hostId: unknown, sessionId: unknown) => {
+    const owner = assertProductSender(event)
+    if (event.sender !== owner.webContents || typeof sessionId !== 'string') throw hostNavigationUnavailable()
+    const connection = resolveHostNavigation(hostId)
+    if (connection?.contents === undefined || !connection.publication?.sessions.some(row => row.id === sessionId)) {
+      throw hostNavigationUnavailable()
+    }
+    selectRemoteConnection(connection)
+    connection.contents.send(DESKTOP_IPC.openOwnedSession, sessionId)
+  })
+
+  function hostNavigationUnavailable(): HarnessError {
+    return new HarnessError(currentDesktopLocale().messages.remoteSwitchFailed, 'DESKTOP_HOST_NAVIGATION_UNAVAILABLE')
+  }
+
+  /** Reject unavailable destinations before changing selection or sending a Session command. */
+  function resolveHostNavigation(id: unknown): RemoteConnection | undefined {
+    if (typeof id !== 'string' || switchingHost || remoteConnectionsClosing || isQuitting() || isMandatory()) {
+      throw hostNavigationUnavailable()
+    }
+    if (id === '') {
+      if (remoteOnly) throw hostNavigationUnavailable()
+      return undefined
+    }
+    const connection = remoteConnections.get(id)
+    if (connection?.contents === undefined || connection.contents.isDestroyed() || connection.bootFailed) {
+      throw hostNavigationUnavailable()
+    }
+    return connection
+  }
+
+  function publishApplicationEvent(channel: string, ...values: readonly unknown[]): void {
+    const contents = new Set([
+      ...BrowserWindow.getAllWindows().map(window => window.webContents),
+      ...[...remoteConnections.values()].map(connection => connection.contents),
+    ])
+    for (const view of contents) {
+      if (view !== undefined && !view.isDestroyed()) view.send(channel, ...values)
+    }
+  }
+
+  function publishHostSelection(): void {
+    hostSelectionRevision++
+    const local = mainWindow?.isDestroyed() === false ? mainWindow.webContents : undefined
+    const contents = [local, ...[...remoteConnections.values()].map(connection => connection.contents)]
+    for (const view of contents) {
+      if (view !== undefined && !view.isDestroyed()) view.send(DESKTOP_IPC.hostSelectionChanged)
+    }
+  }
+
+  function pendingHostWork(publication: DesktopHostPublication | undefined): {
+    pendingApprovals?: number
+    pendingQuestions?: number
+  } {
+    return publication === undefined ? {} : {
+      pendingApprovals: publication.pendingApprovals, pendingQuestions: publication.pendingQuestions,
+    }
+  }
+
+  let portForwards: { ports: PortForward[]; controller: AbortController } | undefined
+  /** Bumped by every start and stop, so a start that awaited a previous stop cannot publish its own forwards. */
+  let forwardEpoch = 0
+
+  /** Loopback ports of this computer that reach the selected Host; empty when nothing is forwarded. */
+  const forwardedPorts = (): number[] => portForwards?.ports.map(forward => forward.port) ?? []
+
+  /** Tell the page on screen which Host ports it can reach on this computer's loopback. */
+  const publishForwardedPorts = (): void => {
+    const contents = activeContents()
+    if (contents !== undefined && !contents.isDestroyed()) contents.send(DESKTOP_IPC.forwardedPorts, forwardedPorts())
+  }
+
+  /** Close the listeners of the current forwards without superseding a start that is still running. */
+  const clearPortForwards = async (): Promise<void> => {
+    const current = portForwards
+    portForwards = undefined
+    if (current === undefined) return
+    publishForwardedPorts()
+    current.controller.abort()
+    await Promise.all(current.ports.map(port => port.close()))
+  }
+
+  const stopPortForwards = async (): Promise<void> => {
+    forwardEpoch += 1
+    await clearPortForwards()
+  }
+
+  /** Forward the configured Host ports of the selected connection to this computer's loopback. */
+  const followPortForwards = async (connection: RemoteConnection): Promise<void> => {
+    const epoch = ++forwardEpoch
+    await clearPortForwards()
+    // A newer selection or a stop superseded this one while the previous listeners closed.
+    if (epoch !== forwardEpoch || remoteConfig.forwardPorts.length === 0 || isQuitting()) return
+    const controller = new AbortController()
+    const current = { ports: [] as PortForward[], controller }
+    portForwards = current
+    for (const port of remoteConfig.forwardPorts) {
+      try {
+        const forward = await forwardHostPort(currentHost(connection), port, { signal: controller.signal })
+        if (epoch !== forwardEpoch) { await forward.close(); return }
+        current.ports.push(forward)
+      } catch (error) {
+        if (epoch !== forwardEpoch) return
+        // A port this computer already uses, or a Host that cannot be reached, leaves the other ports forwarded.
+        console.warn(`ocean desktop: Host port ${String(port)} was not forwarded`, error)
+      }
+    }
+    if (epoch === forwardEpoch) publishForwardedPorts()
+  }
+
+  function selectRemoteConnection(connection?: RemoteConnection): void {
+    const owner = mainWindow
+    if (owner === undefined || owner.isDestroyed() || isQuitting() || connection === remoteConnection) return
+    if (connection !== undefined && isMandatory()) return
+    if (connection !== undefined && remoteConnections.get(connection.host.hostId) !== connection) return
+    platformView.close()
+    remoteConnection?.setVisible?.(false)
+    remoteConnection = connection
+    connection?.setVisible?.(true)
+    owner.setTitle(connection === undefined ? app.name : formatDesktopMessage(currentDesktopLocale().messages.remoteWindowTitle,
+      { host: new URL(connection.host.address).host }))
+    void (connection === undefined ? stopPortForwards() : followPortForwards(connection))
+    const contents = activeContents()
+    if (contents !== undefined && !contents.isDestroyed()) {
+      contents.send(DESKTOP_IPC.updatesChannelChanged, channelState)
+      contents.send(DESKTOP_IPC.updatesPresentation, updatePresentation(updates.state))
+    }
+    activeContents()?.focus()
+    refreshApplicationMenu()
+    publishHostSelection()
+  }
+
+  function reportRemoteError(error: unknown): void {
+    console.error('Desktop remote operation failed', {
+      name: error instanceof Error ? error.name : 'Error',
+      code: error instanceof Error && 'code' in error && typeof error.code === 'string' ? error.code : undefined,
+    })
+  }
+
+  async function reportRemoteCleanupFailure(error: unknown): Promise<void> {
+    reportRemoteError(error)
+    if (isQuitting()) return
+    try { await ordinaryMessageBox({ type: 'error', message: currentDesktopLocale().messages.remoteDisconnectUnconfirmed }) }
+    catch (reportError) { reportRemoteError(reportError) }
+  }
+
+  function failRemoteView(connection: RemoteConnection): void {
+    if (connection.contents === undefined || connection.bootFailed || isQuitting()) return
+    connection.bootFailed = true
+    const selected = remoteConnection === connection
+    if (remoteConnections.get(connection.host.hostId) !== connection) return
+    void disconnectRemoteConnection(connection).catch(reportRemoteError)
+    if (selected) {
+      void ordinaryMessageBox({ type: 'error', message: currentDesktopLocale().messages.remoteSwitchFailed })
+        .catch(reportRemoteError)
+    }
+  }
+
+  async function disconnectRemoteConnection(connection: RemoteConnection): Promise<void> {
+    if (remoteConnections.get(connection.host.hostId) !== connection) return
+    remoteConnections.delete(connection.host.hostId)
+    if (remoteConnection === connection) selectRemoteConnection()
+    connection.removeView?.()
+    refreshApplicationMenu()
+    publishHostSelection()
+    await connection.dispose()
+  }
+
+  async function closeRemoteConnections(): Promise<void> {
+    remoteConnectionsClosing = true
+    remoteConnectAbort?.abort()
+    await stopPortForwards()
+    const openRemotes = [...remoteConnections.values()]
+    remoteConnections.clear()
+    remoteConnection = undefined
+    for (const connection of openRemotes) connection.removeView?.()
+    await Promise.all(openRemotes.map(connection => connection.dispose().catch(reportRemoteError)))
+  }
+
+  async function connectRemoteHost(input: {
+    address: string
+    token: string
+    remember: boolean
+    window: BrowserWindow
+    /** One-time pairing grant to exchange for a device token before signing in. */
+    pairing?: string
+  }): Promise<DesktopRemoteResult> {
+    const messages = currentDesktopLocale().messages
+    if (switchingHost || remoteConnectionsClosing || isQuitting() || isMandatory()) return remoteFailure('busy', messages)
+    switchingHost = true
+    const cancellation = new AbortController()
+    remoteConnectAbort = cancellation
+    refreshApplicationMenu()
+    let next: RemoteDesktopHost | undefined
+    let prepared: RemoteConnection | undefined
+    try {
+      let token = input.token.trim()
+      const enteredAddress = input.address.trim()
+      const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(15_000)])
+      let pinnedHostId: string | undefined
+      if (input.pairing !== undefined) {
+        const paired = await new DeviceClient(enteredAddress).pair(input.pairing, signal)
+        token = paired.token
+        pinnedHostId = paired.host.id
+      }
+      const machines = await remoteStore.machines().catch(() => [])
+      const address = enteredAddress || machines.at(-1)?.routes.at(-1)
+      if (!address) return remoteFailure('invalid-input', messages)
+      const mount = DeviceClient.parseAddress(address).href
+      const routed = machines.find(machine => machine.routes.includes(mount))
+      // An unsaved route with no entered token may still reach a known machine; ask the Host which one
+      // without sending a secret, so its saved token carries over. A saved route needs no probe, and an
+      // entered token is pinned by the login itself.
+      let routeHostId = pinnedHostId
+      if (routeHostId === undefined && routed === undefined && token === '') {
+        try { routeHostId = (await new DeviceClient(mount).probe(signal)).id } catch (_error) {
+          // The login reports the failure; the probe only decides whether a saved token can be reused.
+        }
+      }
+      const saved = token ? undefined : machines.find(machine => machine.hostId === routeHostId) ?? routed
+      if (token) next = await RemoteDesktopHost.connect(address, token, signal, routeHostId)
+      else if (saved !== undefined) {
+        // A saved machine may answer on another route when the chosen one does not; its token is pinned to its identity.
+        const route = await answeringRoute(saved, address, signal)
+        next = await RemoteDesktopHost.connect(route, saved.token, signal, saved.hostId)
+      } else return remoteFailure('token-required', messages)
+      signal.throwIfAborted()
+      if (isQuitting() || isMandatory() || input.window.isDestroyed()) return remoteFailure('cancelled', messages)
+      const authenticated = next
+      const existing = remoteConnections.get(next.hostId)
+      if (existing !== undefined) {
+        selectRemoteConnection(existing)
+      } else {
+        if (remoteConnections.size >= remoteConfig.maxConnections) return remoteFailure('host-limit', messages)
+        const owner = mainWindow
+        if (owner === undefined || owner.isDestroyed()) return remoteFailure('cancelled', messages)
+        const host = next
+        const browserSession = session.fromPartition(`ocean-remote-${randomUUID()}`, { cache: false })
+        let disposing: Promise<void> | undefined
+        const connection: RemoteConnection = {
+          host,
+          browserSession,
+          // A route switch replaces the host; disposal closes whichever one is current.
+          dispose: () => disposing ??= disposeRemoteConnection(connection),
+        }
+        prepared = connection
+        next = undefined
+        configureRemoteBrowserSession(prepared)
+        await attachRemoteView(owner, prepared).loadURL(applicationUrl)
+        signal.throwIfAborted()
+        if (prepared.bootFailed || isQuitting() || isMandatory() || owner.isDestroyed() || input.window.isDestroyed()) {
+          return remoteFailure('cancelled', messages)
+        }
+        remoteConnections.set(host.hostId, prepared)
+        prepared.notifications = startNotifications(new RemoteStreamMuxClient(path => host.openSocket(path, openDeviceStreamSocket)))
+        selectRemoteConnection(prepared)
+        prepared = undefined
+      }
+      let persistence: 'saved' | 'skipped' | 'failed' = 'skipped'
+      if (input.remember && token) {
+        try {
+          await remoteStore.save({ address: authenticated.address, hostId: authenticated.hostId, token })
+          persistence = 'saved'
+        } catch (error) {
+          reportRemoteError(error)
+          persistence = 'failed'
+        }
+      }
+      if (persistence !== 'failed' && !input.window.isDestroyed() && input.window !== mainWindow) input.window.destroy()
+      return { kind: 'connected', persistence, ...(persistence === 'failed' ? { message: messages.remoteSaveFailed } : {}) }
+    } catch (error) {
+      return remoteErrorResult(error, messages)
+    } finally {
+      prepared?.removeView?.()
+      await Promise.all([next?.close(AbortSignal.timeout(5_000)), prepared?.dispose()]).catch(reportRemoteCleanupFailure)
+      remoteConnectAbort = undefined
+      switchingHost = false
+      if (!isQuitting()) { refreshApplicationMenu(); publishHostSelection() }
+    }
+  }
+
+  /** Save whether the next launch starts a local Host; the running app keeps the mode it started in. */
+  const toggleLocalHostAtLaunch = async (): Promise<void> => {
+    const next = !startLocalHostAtLaunch
+    try {
+      await desktopSettingsFile.saveLocalHost(next)
+    } catch (error) {
+      console.error('desktop settings: could not save the local Host preference', error)
+      return
+    }
+    startLocalHostAtLaunch = next
+    refreshApplicationMenu()
+    await ordinaryMessageBox({ type: 'info', message: currentDesktopLocale().messages.remoteLocalHostLaunchNote })
+  }
+
+  /** Start without a local Host: show the window, then sign in to the most recent saved machine or ask for one. */
+  const openRemoteOnlyStart = async (): Promise<void> => {
+    const window = currentMainWindow()
+    if (window === undefined || window.isDestroyed() || isQuitting() || isMandatory()) return
+    window.show()
+    await openRemoteDialog()
+    const dialog = remoteDialog
+    if (dialog === undefined || dialog.isDestroyed() || switchingHost) return
+    const address = (await remoteStore.addresses().catch(() => [])).at(-1)
+    if (address === undefined) return
+    await connectRemoteHost({ address, token: '', remember: false, window: dialog })
+  }
+
   const openInitialWindow = async (): Promise<void> => {
     if (quitting || recovery.active) return
     const state = await readWelcomeState()
@@ -1390,20 +2328,39 @@ async function main(): Promise<void> {
     const window = mainWindow
     if (window === undefined || window.isDestroyed()) {
       try { createMainWindow() } catch (error) { reportFatal(error, 'main'); return }
-      void (backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl)).catch((error: unknown) => { reportFatal(error, 'main') })
+      void (remoteOnly ? openRemoteOnlyStart() : backend.state.phase === 'ready' ? openInitialWindow() : navigateMain(applicationUrl))
+        .catch((error: unknown) => { reportFatal(error, 'main') })
       return
     }
     // Startup and sign-out select the visible window before activation may reveal the workspace.
-    if (window === mainWindow && !enteredWorkspace) return
+    if (window === mainWindow && !enteredWorkspace && !remoteOnly) return
     if (window.isMinimized()) window.restore()
     window.show()
     window.focus()
+    // With no local workspace behind it, a window without a remote Host shows the form.
+    if (remoteOnly && remoteConnection === undefined) void openRemoteDialog()
   }
 
-  if (app.isPackaged || process.env.DSH_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('dsh')
+  if (app.isPackaged || process.env.OCEAN_DESKTOP_DEV_APP === '1') app.setAsDefaultProtocolClient('ocean')
+  const openPairingLink = (link: string): void => {
+    const parsed = parsePairing(link)
+    if (parsed === undefined) {
+      void ordinaryMessageBox({ type: 'error', message: locale.messages.remotePairLinkInvalid })
+      return
+    }
+    if (!enteredWorkspace) { queuedPairing = parsed; return }
+    focusPrimaryWindow()
+    void openRemoteDialog(undefined, parsed)
+  }
+  openPairingArgument = (argv) => {
+    const link = findPairingArgument(argv)
+    if (link !== undefined) openPairingLink(link)
+  }
+  openPairingArgument(process.argv)
   app.on('open-url', (event, url) => {
     event.preventDefault()
-    if (url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
+    if (url === 'ocean://open' || url === 'ocean://open/' || url === 'dsh://open' || url === 'dsh://open/') focusPrimaryWindow()
+    else if (url.startsWith('ocean://pair')) openPairingLink(url)
   })
 
   app.on('activate', (_event, hasVisibleWindows) => {
@@ -1431,6 +2388,7 @@ async function main(): Promise<void> {
         throw error
       }),
       platformView.dispose(),
+      closeRemoteConnections(),
       disposeFileDrag(),
     ].map(cleanup => cleanup.catch((error: unknown) => { console.error(error) })))
       .then(() => { app.quit() })
@@ -1460,9 +2418,9 @@ async function main(): Promise<void> {
 
   mainWindow = createMainWindow()
   if (typeof manifest !== 'object' || manifest === null) throw new Error('desktop policy: invalid application manifest')
-  const developmentPolicy = app.isPackaged ? undefined : process.env.DSH_DESKTOP_MANDATORY_UPDATE_CONFIG
+  const developmentPolicy = app.isPackaged ? undefined : process.env.OCEAN_DESKTOP_MANDATORY_UPDATE_CONFIG
   const policyInput: unknown = app.isPackaged
-    ? ('dshMandatoryUpdatePolicy' in manifest ? manifest.dshMandatoryUpdatePolicy : undefined)
+    ? ('oceanMandatoryUpdatePolicy' in manifest ? manifest.oceanMandatoryUpdatePolicy : undefined)
     : developmentPolicy === undefined ? undefined : JSON.parse(developmentPolicy) as unknown
   const policyConfig = resolveDesktopPolicyConfig(policyInput, !app.isPackaged)
   if (policyConfig !== undefined) {
@@ -1476,7 +2434,7 @@ async function main(): Promise<void> {
     mandatoryPolicy = new DesktopMandatoryUpdatePolicy(policyConfig, {
       platform: process.platform as 'win32' | 'darwin', arch: process.arch as 'x64' | 'arm64',
       get channel() { return updates.selectedChannel },
-      bundledDshVersion: app.isPackaged ? readDesktopRuntime(resources.dsh).release.version : app.getVersion(),
+      bundledOceanVersion: app.isPackaged ? readDesktopRuntime(resources.ocean).release.version : app.getVersion(),
     }, (state) => {
       if (state.error !== 'authentication-required') policyAuthenticationQueued = false
       if (state.blocking) {
@@ -1504,22 +2462,26 @@ async function main(): Promise<void> {
     }).catch((error: unknown) => { console.error(error) })
   }
   automaticCheck()
-  await reconcileBackend().catch(() => undefined)
+  if (remoteOnly) await openRemoteOnlyStart().catch((error: unknown) => { reportFatal(error, 'main') })
+  else await reconcileBackend().catch(() => undefined)
   // Window lifecycle callbacks run while backend startup is pending.
   if (isQuitting()) return
   const window = currentMainWindow()
-  if (window !== undefined && development && process.env.DSH_DESKTOP_OPEN_DEVTOOLS !== '0') {
+  if (window !== undefined && development && process.env.OCEAN_DESKTOP_OPEN_DEVTOOLS !== '0') {
     window.webContents.openDevTools({ mode: 'detach' })
   }
   publishUpdate(updateState)
 }
 
-const ownsDesktopInstance = claimDesktopSingleInstance(app, () => { focusPrimaryWindow() })
+const ownsDesktopInstance = claimDesktopSingleInstance(app, (argv) => {
+  if (findPairingArgument(argv) === undefined) focusPrimaryWindow()
+  else openPairingArgument(argv)
+})
 
 if (ownsDesktopInstance) void app.whenReady().then(main).catch(async (error: unknown) => {
   const message = error instanceof Error ? error.message : String(error)
   console.error(error)
-  const diagnosticFile = process.env.DSH_DESKTOP_DIAGNOSTIC_FILE
+  const diagnosticFile = process.env.OCEAN_DESKTOP_DIAGNOSTIC_FILE
   if (diagnosticFile !== undefined) {
     await writeFile(diagnosticFile, `${error instanceof Error ? error.stack ?? message : message}\n`).catch(() => undefined)
   }

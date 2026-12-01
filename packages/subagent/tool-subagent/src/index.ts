@@ -27,6 +27,8 @@ import {
   requestedAgentOptions,
 } from './model-selection.ts'
 import type { DelegationModelRequest } from './model-selection.ts'
+import { SubagentToolError } from './error.ts'
+import { registerListAgentPresets } from './list-presets.ts'
 import { registerListSubagentModels } from './list-models.ts'
 import { SubagentPresetSelection, type PresetSelectionConfig, type PresetSelectionRequest } from './preset-selection.ts'
 import {
@@ -40,6 +42,48 @@ export const inject = ['tools', 'subagents', 'systemPrompt', 'sessionProjections
 // Definition identity keeps shared guidance scoped to the actual visible tools,
 // including scoped overrides and independently loaded tool registries.
 const delegationTools = new Set<ToolDefinition>()
+
+/** Validated preset-discovery options. */
+interface PresetDiscoveryOptions {
+  /** Allowlist whose order `list_agent_presets` follows. */
+  readonly allowedAgentPresets: readonly string[]
+  /** Maximum UTF-8 bytes of one `list_agent_presets` result. */
+  readonly maxBytes: number
+}
+
+/**
+ * Validate preset discovery, which lists the allowlist and is therefore bounded explicitly.
+ * Direct `apply()` bypasses Schemastery, so the numeric constraint is repeated here.
+ * @param config - delegation-tool configuration.
+ * @returns the discovery options, or undefined when discovery is disabled.
+ * @throws SubagentToolError when `presetDiscovery` lacks `allowedAgentPresets` or a positive safe
+ *   integer `presetDiscoveryMaxBytes`, or when either option is set without `presetDiscovery`.
+ */
+function resolvePresetDiscovery(config: Config): PresetDiscoveryOptions | undefined {
+  if (config.presetDiscovery !== true) {
+    if (config.presetDiscoveryMaxBytes !== undefined) {
+      throw new SubagentToolError(
+        'tool-subagent: presetDiscoveryMaxBytes requires presetDiscovery',
+        'SUBAGENT_TOOL_INVALID_CONFIG',
+      )
+    }
+    return undefined
+  }
+  const { allowedAgentPresets, presetDiscoveryMaxBytes } = config
+  if (allowedAgentPresets === undefined) {
+    throw new SubagentToolError(
+      'tool-subagent: presetDiscovery requires allowedAgentPresets, because list_agent_presets lists that allowlist',
+      'SUBAGENT_TOOL_INVALID_CONFIG',
+    )
+  }
+  if (presetDiscoveryMaxBytes === undefined || !Number.isSafeInteger(presetDiscoveryMaxBytes) || presetDiscoveryMaxBytes < 1) {
+    throw new SubagentToolError(
+      'tool-subagent: presetDiscovery requires presetDiscoveryMaxBytes as a positive safe integer (the UTF-8 byte limit of one list_agent_presets result)',
+      'SUBAGENT_TOOL_INVALID_CONFIG',
+    )
+  }
+  return { allowedAgentPresets, maxBytes: presetDiscoveryMaxBytes }
+}
 
 /** Config: which registered provider this tool delegates to, plus child defaults. */
 export interface Config extends PresetSelectionConfig {
@@ -63,6 +107,21 @@ export interface Config extends PresetSelectionConfig {
    */
   modelDiscovery?: boolean
   /**
+   * Register the shared `list_agent_presets` tool for this scope. It names
+   * this tool and lists `allowedAgentPresets` with each preset's declared name
+   * and description, so that allowlist and `presetDiscoveryMaxBytes` are
+   * required. Enable on only one instance per scope; defaults to false and is
+   * removed when this instance unloads.
+   */
+  presetDiscovery?: boolean
+  /**
+   * Maximum UTF-8 bytes of one successful `list_agent_presets` result, line
+   * breaks included; a larger list is refused with `SUBAGENT_TOOL_RESULT_TOO_LARGE`,
+   * never truncated. Failures, the tool schema, and pipeline wrappers are outside
+   * this bound. A positive safe integer required together with `presetDiscovery`.
+   */
+  presetDiscoveryMaxBytes?: number
+  /**
    * Agent options applied to every child; omitted fields use child-loop defaults.
    */
   agentOptions?: AgentOptions
@@ -84,6 +143,8 @@ export const Config: z<Config> = z.object({
   toolName: z.string().default('subagent'),
   modelSelection: z.boolean().default(false),
   modelDiscovery: z.boolean().default(false),
+  presetDiscovery: z.boolean().default(false),
+  presetDiscoveryMaxBytes: z.number().step(1).min(1).max(Number.MAX_SAFE_INTEGER),
   // Prevent Schemastery from materializing omitted agentOptions as `{}`.
   agentOptions: z.object({
     provider: z.string(),
@@ -152,6 +213,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
       throw new Error(`tool-subagent: ${field} is no longer supported; configure persona and tool plugins in an Agent Preset and select it with agentPreset (spawn only)`)
     }
   }
+  const presetDiscovery = resolvePresetDiscovery(config)
   const presets = new SubagentPresetSelection(config)
   if (presets.configured && ctx.get('agentPresets') === undefined) {
     throw new Error('tool-subagent: agent preset selection requires the agent-presets service')
@@ -197,6 +259,15 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
   // Load order and HMR replacement can change provider availability while
   // this fiber remains active.
   let mounted: { subagentProvider: SubagentProvider; definition: ToolDefinition; disposeTool: () => void } | undefined
+  if (presetDiscovery !== undefined) {
+    registerListAgentPresets(ctx, {
+      toolName,
+      allowedAgentPresets: presetDiscovery.allowedAgentPresets,
+      agentPreset: config.agentPreset,
+      maxBytes: presetDiscovery.maxBytes,
+      ownerDefinition: () => mounted?.definition,
+    })
+  }
   const mount = (subagentProvider: SubagentProvider): void => {
     assertSubagentProviderConfiguration(subagentProvider)
     const wording = providerWording(subagentProvider.inheritsParentContext)
