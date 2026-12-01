@@ -1,5 +1,6 @@
+import { McpToolContract } from './tool-contract.ts'
 import type { Fiber } from '@deepseek-ai/cordis'
-import type { McpCloseResult, McpConnectionStatus } from './types.ts'
+import type { McpCloseResult, McpConnectionStatus, McpToolContractReview } from './types.ts'
 
 /**
  * Connection status and cleanup results keyed by the owning Cordis Fiber.
@@ -31,10 +32,30 @@ export interface McpConnectionStatusHandle {
   onChange(callback: (status: McpConnectionStatus) => void | Promise<void>): () => void
 }
 
+/** Management-only access to the one live contract review. Not a tool registration. */
+export interface McpContractReviewer {
+  /** @returns The current bounded contract diff, if one is waiting for review. */
+  inspect(): McpToolContractReview | undefined
+  /**
+   * Re-fetch and admit the exact currently reviewed contract.
+   * @param revision - exact live revision issued by inspect.
+   * @param signal - Remote request lifetime.
+   */
+  approve(revision: string, signal: AbortSignal): Promise<void>
+}
+
 /** Writable status cell retained across supervisors on the same Fiber. */
 export class McpStatusCell implements McpConnectionStatusHandle {
   private value: McpConnectionStatus = { state: 'connecting', attempt: 0 }
   private closeResult: McpCloseResult = { closeConfirmed: true }
+  private reviewer: McpContractReviewer | undefined
+  readonly toolContract = new McpToolContract()
+
+  /** @returns The current supervisor's management capability. */
+  contractReviewer(): McpContractReviewer | undefined { return this.reviewer }
+
+  /** @param reviewer - Capability for the live supervisor, or undefined on disposal. */
+  setContractReviewer(reviewer: McpContractReviewer | undefined): void { this.reviewer = reviewer }
 
   closure(): McpCloseResult { return this.closeResult }
 
@@ -130,4 +151,13 @@ export function registerStatusCell(fiber: Fiber, warn: (message: string, error: 
  */
 export function connectionStatusIn(fiber: Fiber): McpConnectionStatusHandle | undefined {
   return cellsByFiber.get(fiber.ctx.fiber)
+}
+
+/**
+ * Look up the live supervisor's review capability through its own Fiber.
+ * @param fiber - exact Fiber or thenable handle returned by ctx.plugin.
+ * @returns undefined when no supervisor is live.
+ */
+export function connectionContractReviewerIn(fiber: Fiber): McpContractReviewer | undefined {
+  return cellsByFiber.get(fiber.ctx.fiber)?.contractReviewer()
 }

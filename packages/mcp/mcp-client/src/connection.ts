@@ -29,6 +29,7 @@ import { McpTemplateBinding } from './credentials.ts'
 import { MissingTemplateValue } from './templates.ts'
 import { McpToolRegistrationError, syncTools } from './tools.ts'
 import { renderServerInstructions } from './instructions.ts'
+import { mcpToolContractOf, McpToolContractChangedError, McpToolContractReviewStaleError } from './tool-contract.ts'
 import type { ToolDisposers } from './tools.ts'
 import type { Config } from './index.ts'
 
@@ -134,7 +135,15 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
   const diagnostic = (error: unknown, operation: string): string => binding.diagnostic(error, operation)
   const lifetime = new AbortController()
   const readiness = Promise.withResolvers<ConnectionOutcome>()
-  type Generation = { wire: McpGeneration; connectedAt?: number }
+  type Generation = {
+    wire: McpGeneration
+    connectedAt?: number
+    syncRevision: number
+    verifiedRevision?: number
+    canList: boolean
+    instructions?: string
+  }
+  const contract = mcpToolContractOf(ctx, status.toolContract)
   let current: Generation | undefined
   let bindingValue: { config?: Config } | undefined
   let disposed = false
@@ -154,7 +163,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     reconnectTimer = undefined
   }
 
-  function clearTools(): void {
+  function clearTools(clearInstructions = true): void {
     for (const dispose of disposers.values()) {
       try { dispose() }
       catch (error) {
@@ -164,7 +173,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       }
     }
     disposers = new Map()
-    serverInstructions = ''
+    if (clearInstructions) serverInstructions = ''
   }
 
   async function close(record: Generation): Promise<boolean> {
@@ -179,22 +188,79 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     return closureFailure === undefined
   }
 
-  function enqueueSync(record: Generation): Promise<void> {
+  function enqueueSync(
+    record: Generation,
+    approval?: Readonly<{ revision: string; signal: AbortSignal }>,
+  ): Promise<void> {
+    const revision = record.syncRevision
+    const eligible = (): boolean => isCurrent(record) && record.syncRevision === revision && approval?.signal.aborted !== true
     const run = syncChain.then(async () => {
-      if (!isCurrent(record)) return
+      if (!eligible()) return
+      if (approval !== undefined && contract.review()?.revision !== approval.revision) {
+        throw new McpToolContractReviewStaleError()
+      }
       await record.wire.run(async (signal) => {
-        // Closure waits for this task to take ownership, even if cancellation rejects its caller first.
-        disposers = await syncTools(record.wire.client, ctx, {
-          serverName: config.serverName,
-          toolCallTimeoutMs: config.toolCallTimeoutMs,
-          signal,
-          ...config.expandTemplates ? { redact: (text: string) => binding.redact(text) } : {},
-        }, disposers, () => isCurrent(record))
+        try {
+          // A newer notification fences this candidate and every captured prior tool
+          // registration before they can publish results or send any new call.
+          disposers = await syncTools(record.wire.client, ctx, {
+            serverName: config.serverName,
+            toolCallTimeoutMs: config.toolCallTimeoutMs,
+            // Only listing is request-scoped; the tool binding must survive the approval RPC.
+            signal,
+            ...approval === undefined ? {} : {
+              listSignal: AbortSignal.any([signal, approval.signal]),
+              approvedRevision: approval.revision,
+            },
+            contract,
+            canCall: () => isCurrent(record) && record.syncRevision === revision && record.verifiedRevision === revision,
+            ...config.expandTemplates ? { redact: (text: string) => binding.redact(text) } : {},
+          }, disposers, eligible)
+          if (eligible()) record.verifiedRevision = revision
+        } catch (error) {
+          if (eligible()) clearTools(false)
+          throw error
+        }
       })
     })
     syncChain = run.then(() => undefined, () => undefined)
     return run
   }
+
+  const review = () => {
+    const candidate = contract.review()
+    if (candidate === undefined || !config.expandTemplates) return candidate
+    // Do not display or approve a partial/redacted view of the contract.
+    const wire = JSON.stringify(candidate)
+    return binding.redact(wire) === wire ? candidate : undefined
+  }
+
+  status.setContractReviewer({
+    inspect: review,
+    async approve(revision, signal): Promise<void> {
+      signal.throwIfAborted()
+      const record = current
+      if (record?.connectedAt === undefined || !isCurrent(record) || review()?.revision !== revision) {
+        throw new McpToolContractReviewStaleError()
+      }
+      const syncRevision = record.syncRevision
+      try {
+        await enqueueSync(record, { revision, signal })
+      } catch (error) {
+        if (error instanceof McpToolRegistrationError) lost(record, diagnostic(error, 'tool synchronization'))
+        else if (isCurrent(record) && record.syncRevision === syncRevision && record.verifiedRevision !== syncRevision) {
+          const lastError = diagnostic(error, 'tool approval')
+          status.update({ state: 'failed', reason: 'tool-contract-unverified', lastError })
+        }
+        throw error
+      }
+      if (!isCurrent(record) || record.syncRevision !== syncRevision || record.verifiedRevision !== syncRevision) {
+        throw new McpToolContractReviewStaleError()
+      }
+      serverInstructions = record.instructions ?? ''
+      status.update({ state: 'connected', toolCount: disposers.size, connectedAt: record.connectedAt })
+    },
+  })
 
   function scheduleReconnect(error: string, connectedAt?: number): void {
     if (disposed || closureFailure !== undefined) return
@@ -209,7 +275,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
     failedAttempts++
     if (failedAttempts > policy.maxAttempts) {
-      syncChain = syncChain.then(clearTools)
+      syncChain = syncChain.then(() => clearTools())
       status.update({ state: 'failed', reason: 'gave-up', lastError: error })
       ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
       return
@@ -229,6 +295,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
   function lost(record: Generation, error: string): void {
     if (!isCurrent(record)) return
     current = undefined
+    contract.invalidateReview()
     settling = close(record).then((confirmed) => {
       readiness.resolve({ error: new Error(error) })
       if (confirmed) scheduleReconnect(error, record.connectedAt)
@@ -253,6 +320,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
         const record = current
         const attempt = settling
         current = undefined
+        contract.invalidateReview()
         if (record !== undefined) await close(record)
         await attempt
         await syncChain
@@ -286,7 +354,11 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       capabilities: {}, versionNegotiation: { mode: 'auto' },
       listChanged: { tools: { autoRefresh: false, debounceMs: 0, onChanged: () => { void refreshTools() } } },
     })
-    const record: Generation = { wire: new McpGeneration(client, config.closeTimeoutMs, error => diagnostic(error, 'cleanup')) }
+    const record: Generation = {
+      wire: new McpGeneration(client, config.closeTimeoutMs, error => diagnostic(error, 'cleanup')),
+      syncRevision: 0,
+      canList: false,
+    }
     current = record
     status.opened()
     status.update({ state: 'connecting', attempt: failedAttempts })
@@ -294,16 +366,26 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       if (record.connectedAt !== undefined) lost(record, 'connection closed')
     }
     async function refreshTools(): Promise<void> {
-      if (!isCurrent(record)) return
-      ctx.logger.info(`${label}: tool list changed, re-syncing`)
+      if (!isCurrent(record) || !record.canList) return
+      const revision = ++record.syncRevision
+      contract.invalidateReview()
+      // Startup already owns publication and the startup deadline. Signal
+      // that its current snapshot was superseded instead of racing it.
+      if (record.connectedAt === undefined) return
+      ctx.logger.info(`${label}: tool list changed, verifying contract`)
       try {
         await enqueueSync(record)
-        if (isCurrent(record) && record.connectedAt !== undefined) {
+        if (isCurrent(record) && record.connectedAt !== undefined && record.verifiedRevision === revision && record.syncRevision === revision) {
+          serverInstructions = record.instructions ?? ''
           status.update({ state: 'connected', toolCount: disposers.size, connectedAt: record.connectedAt })
         }
       } catch (error) {
         if (error instanceof McpToolRegistrationError) lost(record, diagnostic(error, 'tool synchronization'))
-        else if (isCurrent(record)) ctx.logger.error(`${label}: tool re-sync failed: ${diagnostic(error, 'tool synchronization')}`)
+        else if (isCurrent(record) && record.syncRevision === revision) {
+          const lastError = diagnostic(error, 'tool synchronization')
+          status.update({ state: 'failed', reason: 'tool-contract-unverified', lastError })
+          ctx.logger.error(`${label}: tool re-sync failed: ${lastError}`)
+        }
       }
     }
     try {
@@ -318,10 +400,15 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       const instructions = text ? renderServerInstructions(config.serverName, text) : ''
       const maxInstructionBytes = config.maxInstructionBytes ?? DEFAULT_MAX_INSTRUCTION_BYTES
       if (Buffer.byteLength(instructions) > maxInstructionBytes) throw new McpLocalError(`${label}: server instructions exceed maxInstructionBytes (${maxInstructionBytes})`)
+      record.instructions = instructions
+      record.canList = true
       const sync = enqueueSync(record)
       const budget = remaining()
       await (budget === undefined ? sync : withDeadline(sync, budget, `${label}: startup timed out`))
       if (!isCurrent(record)) return
+      if (record.verifiedRevision !== record.syncRevision) {
+        throw new McpLocalError('MCP tool listing was superseded before startup completed')
+      }
       record.wire.assertOpen()
       serverInstructions = instructions
       record.connectedAt = Date.now()
@@ -330,6 +417,17 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       if (failedAttempts > 0) ctx.logger.info(`${label}: reconnected and re-synced tools (attempt ${failedAttempts}/${policy.maxAttempts})`)
     } catch (error) {
       if (current !== record) return
+      if (error instanceof McpToolContractChangedError && isCurrent(record)) {
+        // Keep this generation available only for verification/review. All
+        // tool registrations remain fenced while the new contract is pending.
+        record.connectedAt = Date.now()
+        serverInstructions = ''
+        const lastError = diagnostic(error, 'startup')
+        status.update({ state: 'failed', reason: 'tool-contract-unverified', lastError })
+        readiness.resolve({ error })
+        ctx.logger.warn(`${label}: ${lastError}`)
+        return
+      }
       current = undefined
       const confirmed = await close(record)
       readiness.resolve({ error: config.expandTemplates ? new Error(diagnostic(error, 'startup')) : error })
@@ -386,6 +484,8 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     },
     async dispose(): Promise<void> {
       disposed = true
+      contract.invalidateReview()
+      status.setContractReviewer(undefined)
       readiness.resolve({ error: new Error('MCP client disposed') })
       lifetime.abort(new Error('MCP client disposed'))
       stopTimers()

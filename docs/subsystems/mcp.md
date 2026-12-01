@@ -164,6 +164,26 @@ register(name: string, entry: McpServerRegistration): () => void
 @Remote async restart(name: string): Promise<void>
 
 /**
+ * List live servers waiting for an MCP contract decision from the Host owner.
+ * @returns server keys with a quarantined contract.
+ */
+@Remote listToolContractReviews(): string[]
+
+/**
+ * Read a bounded MCP contract diff for the authenticated Host owner.
+ * @param name - configured or registered server key.
+ * @returns exact current contract review, or absence if there is none.
+ */
+@Remote inspectToolContract(name: string): McpToolContractReview | undefined
+
+/**
+ * Approve only the exact currently reviewed contract after fresh verification.
+ * @param name - configured or registered server key.
+ * @param revision - opaque revision received from inspectToolContract.
+ */
+@Remote async approveToolContract(name: string, revision: string): Promise<void>
+
+/**
  * Probe one server for a management surface; see {@link McpServerManager.probe}.
  * @param name - the configured or registered server key.
  * @param signal - caller cancellation.

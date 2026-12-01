@@ -1681,6 +1681,23 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when the manager is disposed, no such entry exists, or cleanup is incomplete.'],
       },
       {
+        signature: '@Remote listToolContractReviews(): string[]',
+        description: 'List live servers waiting for an MCP contract decision from the Host owner.',
+        parameters: [],
+        returns: 'server keys with a quarantined contract.',
+      },
+      {
+        signature: '@Remote inspectToolContract(name: string): McpToolContractReview | undefined',
+        description: 'Read a bounded MCP contract diff for the authenticated Host owner.',
+        parameters: [{ name: 'name', description: 'configured or registered server key.' }],
+        returns: 'exact current contract review, or absence if there is none.',
+      },
+      {
+        signature: '@Remote async approveToolContract(name: string, revision: string): Promise<void>',
+        description: 'Approve only the exact currently reviewed contract after fresh verification.',
+        parameters: [{ name: 'name', description: 'configured or registered server key.' }, { name: 'revision', description: 'opaque revision received from inspectToolContract.' }],
+      },
+      {
         signature: '@Remote(\'probe\') probeFromClient(name: string, signal: AbortSignal): Promise<McpProbeResult>',
         description: 'Probe one server for a management surface; see McpServerManager.probe.',
         parameters: [{ name: 'name', description: 'the configured or registered server key.' }, { name: 'signal', description: 'caller cancellation.' }],
@@ -6359,7 +6376,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'McpConnectionStatus',
-    declaration: 'export type McpConnectionStatus = {\n    state: \'closed\';\n    result: McpCloseResult;\n} | {\n    state: \'waiting-credentials\';\n    lastError: string;\n} | {\n    state: \'connecting\';\n    attempt: number;\n} | {\n    state: \'connected\';\n    toolCount: number;\n    connectedAt: number;\n} | {\n    state: \'reconnecting\';\n    attempt: number;\n    maxAttempts: number;\n    nextRetryAtMs: number;\n    lastError: string;\n} | {\n    state: \'failed\';\n    reason: \'gave-up\' | \'reconnect-disabled\' | \'unclosed-generation\';\n    lastError?: string;\n};',
+    declaration: 'export type McpConnectionStatus = {\n    state: \'closed\';\n    result: McpCloseResult;\n} | {\n    state: \'waiting-credentials\';\n    lastError: string;\n} | {\n    state: \'connecting\';\n    attempt: number;\n} | {\n    state: \'connected\';\n    toolCount: number;\n    connectedAt: number;\n} | {\n    state: \'reconnecting\';\n    attempt: number;\n    maxAttempts: number;\n    nextRetryAtMs: number;\n    lastError: string;\n} | {\n    state: \'failed\';\n    reason: \'gave-up\' | \'reconnect-disabled\' | \'unclosed-generation\' | \'tool-contract-unverified\';\n    lastError?: string;\n};',
   },
   {
     name: 'McpManagedServerStatus',
@@ -6400,6 +6417,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'McpServerRegistration',
     declaration: 'export type McpServerRegistration = Omit<EntryInput, \'enabled\'>;',
+  },
+  {
+    name: 'McpToolContractDiff',
+    declaration: 'export interface McpToolContractDiff {\n    readonly name: string;\n    readonly before?: string;\n    readonly after?: string;\n}',
+  },
+  {
+    name: 'McpToolContractReview',
+    declaration: 'export interface McpToolContractReview {\n    readonly revision: string;\n    readonly changes: readonly McpToolContractDiff[];\n}',
   },
   {
     name: 'Message',

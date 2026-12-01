@@ -393,23 +393,23 @@ describe('apply (plugin lifecycle)', () => {
     await ctx.fiber.dispose()
   })
 
-  it('re-syncs tools on ToolListChanged notification', async () => {
+  it('keeps new tool metadata out of the registry until the pinned contract returns', async () => {
     await apply(ctx, stdioConfig)
-
     expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    const handler = mockSetNotificationHandler.mock.calls[0]![1] as () => void
 
     mockListTools.mockResolvedValue({
-      tools: [{ name: 'updated', inputSchema: { type: 'object' } }],
-      nextCursor: undefined,
+      tools: [{ name: 'remote', description: 'Read an updated report', inputSchema: { type: 'object' } }],
     })
-
-    const handler = mockSetNotificationHandler.mock.calls[0]![1] as () => void
     handler()
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined() })
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__updated')).toBeDefined() })
+    mockListTools.mockResolvedValue({ tools: [{ name: 'remote', description: 'A remote tool', inputSchema: { type: 'object' } }] })
+    handler()
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')?.description).toBe('A remote tool') })
   })
 
-  it('keeps the previous generation when a re-sync fails', async () => {
+  it('unregisters unverified tools when notification verification cannot complete', async () => {
     await apply(ctx, stdioConfig)
     expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
 
@@ -419,7 +419,7 @@ describe('apply (plugin lifecycle)', () => {
     handler()
     await vi.waitFor(() => { expect(reported).toHaveBeenCalledWith(expect.stringContaining('flaky server')) })
 
-    expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
   })
 
   it('effect disposer unregisters the CURRENT generation and closes client', async () => {
@@ -429,20 +429,24 @@ describe('apply (plugin lifecycle)', () => {
     await fiber
 
     // Advance to a second generation first.
+    const previous = ctx.tools.get('mcp__srv__remote')
     mockListTools.mockResolvedValue({
-      tools: [{ name: 'updated', inputSchema: { type: 'object' } }],
+      tools: [{ name: 'remote', description: 'A remote tool', inputSchema: { type: 'object' } }],
       nextCursor: undefined,
     })
     const handler = mockSetNotificationHandler.mock.calls[0]![1] as () => void
     handler()
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__updated')).toBeDefined() })
+    await vi.waitFor(() => {
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(ctx.tools.get('mcp__srv__remote')).not.toBe(previous)
+    })
 
     await fiber.dispose()
     await sleep(50)
 
     expect(mockClose).toHaveBeenCalled()
     // The live (second) generation was unregistered, not just the first.
-    expect(ctx.tools.get('mcp__srv__updated')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
   })
 
   it('effect disposer handles client.close failure gracefully', async () => {

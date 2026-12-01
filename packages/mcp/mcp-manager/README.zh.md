@@ -111,7 +111,9 @@ export function apply(ctx: Context): void {
 
 ### Remote 操作
 
-浏览器客户端经 [`ocean-api-remotes`](../../api/remotes/README.zh.md) 以 `ctx.remote.mcpManager` 访问管理器。`watch(signal)` 在订阅时推送完整服务器列表，之后每次状态或条目变化再推送一次，订阅方尚未读取的变化会合并；中止信号结束该流，管理器销毁结束所有流。`restart(name)` 与 `probe(name, signal)` 执行上述操作。配置写入仍走 Settings Remote；管理器不提供写入方法，因此浏览器无法定义服务器命令。
+浏览器客户端经 [`ocean-api-remotes`](../../api/remotes/README.zh.md) 以 `ctx.remote.mcpManager` 访问管理器。`watch(signal)` 在订阅时推送完整服务器列表，之后每次状态或条目变化再推送一次，订阅方尚未读取的变化会合并；中止信号结束该流，管理器销毁结束所有流。`restart(name)` 与 `probe(name, signal)` 执行上述操作。配置写入仍走 Settings Remote；浏览器无法通过此管理器定义服务器命令。
+
+托管服务器的 MCP 工具契约发生变化后，即使自动重连或手动重启服务器，工具也保持暂停。请在“设置 → 插件 → MCP 工具变更”中查看变更，并比较原定义和拟议定义。只有经认证的 Host 所有者可以查看或批准修订。再次从服务器读取的契约必须与核查的版本完全一致；过期、已取消或未完整显示的修订不能启用工具。Host 运行期间内存中的固定契约会跨托管实例替换保留；完全重启 Host 会重新建立初始契约。
 
 -----
 

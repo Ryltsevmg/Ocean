@@ -48,11 +48,12 @@ export type McpConnectionStatus =
      * exhausted the per-outage attempt budget and unregistered the tools;
      * `reconnect-disabled` lost (or never made) the connection with reconnect
      * off; `unclosed-generation` blocks replacement because transport closure
-     * or local cleanup is incomplete.
+     * or local cleanup is incomplete. `tool-contract-unverified` pauses tools
+     * until a later verified notification restores the admitted contract.
      */
     state: 'failed'
     /** Which supervisor stop produced this terminal state. */
-    reason: 'gave-up' | 'reconnect-disabled' | 'unclosed-generation'
+    reason: 'gave-up' | 'reconnect-disabled' | 'unclosed-generation' | 'tool-contract-unverified'
     /** Most recent connection failure, when one was observed. */
     lastError?: string
   }
@@ -85,3 +86,20 @@ export interface McpProbeFailure {
 
 /** Outcome of one MCP server probe. */
 export type McpProbeResult = (McpProbeSuccess | McpProbeFailure) & McpCloseResult
+
+/** Inert owner-facing preview of one bounded, live MCP schema revision. */
+export interface McpToolContractReview {
+  /** Opaque, single-use revision issued by the live connection supervisor. */
+  readonly revision: string
+  /** Added, removed, or changed tool rows. Values are escaped display text, not markup. */
+  readonly changes: readonly McpToolContractDiff[]
+}
+
+/** One tool contract difference; text is escaped for display, not evaluation. */
+export interface McpToolContractDiff {
+  readonly name: string
+  /** The old definition, absent for additions. */
+  readonly before?: string
+  /** The proposed definition, absent for removals. */
+  readonly after?: string
+}
