@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-product-analytics",
   "description": "Desktop product event collection and authenticated Host reporting",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -37,7 +37,7 @@
     },
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-gateway"

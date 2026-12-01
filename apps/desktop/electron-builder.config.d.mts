@@ -5,16 +5,16 @@ export interface DesktopElectronBuilderConfig {
   readonly appId: string
   readonly copyright: string
   readonly artifactName: string
-  readonly protocols: readonly [{ readonly name: 'Ocean-Chat'; readonly schemes: readonly ['dsh'] }]
+  readonly protocols: readonly [{ readonly name: 'Ocean'; readonly schemes: readonly ['ocean', 'dsh'] }]
   readonly directories: {
     readonly output: string
   }
   readonly files: readonly [
     ...string[],
-    { readonly from: string, readonly to: 'dsh', readonly filter: readonly ['**/*'] },
-    { readonly from: string, readonly to: 'dsh/node_modules', readonly filter: readonly ['**/*'] },
+    { readonly from: string, readonly to: 'ocean', readonly filter: readonly ['**/*'] },
+    { readonly from: string, readonly to: 'ocean/node_modules', readonly filter: readonly ['**/*'] },
   ]
-  readonly extraMetadata: { readonly dshDesktopAppId: string }
+  readonly extraMetadata: { readonly oceanDesktopAppId: string }
   readonly asarUnpack: readonly string[]
   readonly extraResources: readonly [
     { readonly from: string, readonly to: 'runtime' },
@@ -38,7 +38,18 @@ export interface DesktopElectronBuilderConfig {
     readonly sign: boolean
     readonly writeUpdateInfo: boolean
   }
+  readonly appImage: {
+    readonly artifactName: string
+  }
+  readonly linux: {
+    readonly executableName: 'ocean'
+    readonly icon: string
+    readonly desktop: { readonly entry: { readonly StartupWMClass: 'ocean' } }
+    readonly category: 'Development'
+    readonly target: readonly string[]
+  }
   readonly win: {
+    readonly target: readonly string[]
     readonly forceCodeSigning: boolean
     readonly signtoolOptions: {
       readonly publisherName: string | undefined

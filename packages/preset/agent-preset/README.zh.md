@@ -42,14 +42,17 @@ kind: "package-reference"
 | `id` | 必填 | 稳定的 preset 标识符 |
 | `plugins` | 必填 | 子插件行列表 |
 | `name` | 未设置 | 展示名称 |
-| `description` | 未设置 | 展示说明 |
+| `description` | 未设置 | preset 的用途；在列表旁显示，并在委派工具启用 preset 发现时通过 `list_agent_presets` 提供给模型（[tool-subagent](../../subagent/tool-subagent/README.zh.md#selecting-a-child-preset)） |
 | `order` | 未设置 | 列表排序 |
+| `hidden` | 未设置 | 内部 preset：从新会话选择器和设置页列表中移除；引用它的会话、preset 引用或 `list_agent_presets` 行仍可选中或列出它 |
+
+`hidden: true` 用于运维方为自己会话提供的 preset，例如执行器的 worker 组合。它不改变任何组合，也不改变已保存的会话：preset 仍留在列表中，因此已在使用该 preset 的会话仍能显示其名称，而新会话选择器与设置页列表不再提供它。省略该字段表示可以选中。
 
 声明行的 `id` 是 Loader 编辑地址；`config.id` 是会话保存的 preset 标识符。子插件可省略行 ID，由 Loader 分配。
 
-本包还随包出货创造模式通过 `skill-filesystem` 挂载的 `skills/` 目录。该目录只包含一个 skill，即 `dsh-doc`：一份简短的 `SKILL.md`，规定查找 DSH 事实的顺序（运行时检查工具可用时先做运行时检查，再查阅已安装的文档与包源码），并说明加载该 skill 不授权任何文件或 profile 修改；另有按需读取的 `references/` 与可复制的 `templates/` 组合包。参考文件涵盖定位文档、插件开发、组合包展示元数据与详情文档、Web UI 插件、MCP 组合包、扩展实践、用户操作、验证与用户体验评审、图标与功能配图绘制、Agent preset、Loader 补丁方言、工具设计、跨 DSH 版本升级，以及 `references/packages.md`；后者由 `scripts/gen-plugin-packages.ts` 生成，并在 `doc-sync` 中做新鲜度门禁。渲染后的 `SKILL.md` 与除 `packages.md` 外的每个参考文件在带行号读取时都保持在 8192 字符阈值之下；标准 preset 的工具结果修剪器会裁剪超过该阈值的结果。
+本包还随包出货创造模式通过 `skill-filesystem` 挂载的 `skills/` 目录。该目录只包含一个 skill，即 `ocean-doc`：一份简短的 `SKILL.md`，规定查找 OCEAN 事实的顺序（运行时检查工具可用时先做运行时检查，再查阅已安装的文档与包源码），并说明加载该 skill 不授权任何文件或 profile 修改；另有按需读取的 `references/` 与可复制的 `templates/` 组合包。参考文件涵盖定位文档、插件开发、组合包展示元数据与详情文档、Web UI 插件、MCP 组合包、扩展实践、用户操作、验证与用户体验评审、图标与功能配图绘制、Agent preset、Loader 补丁方言、工具设计、跨 OCEAN 版本升级，以及 `references/packages.md`；后者由 `scripts/gen-plugin-packages.ts` 生成，并在 `doc-sync` 中做新鲜度门禁。渲染后的 `SKILL.md` 与除 `packages.md` 外的每个参考文件在带行号读取时都保持在 8192 字符阈值之下；标准 preset 的工具结果修剪器会裁剪超过该阈值的结果。
 
-工具设计规则在 [skills/dsh-doc/references/tool-design.md](skills/dsh-doc/references/tool-design.md) 中编辑。仓库 skill `.agents/skills/agent-experience/SKILL.md` 只包含指向该文件的链接。
+工具设计规则在 [skills/ocean-doc/references/tool-design.md](skills/ocean-doc/references/tool-design.md) 中编辑。仓库 skill `.agents/skills/agent-experience/SKILL.md` 只包含指向该文件的链接。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

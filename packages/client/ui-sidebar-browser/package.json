@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-sidebar-browser",
   "description": "Sandboxed Web browser tabs for the right Sidebar",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -25,16 +25,20 @@
     "./types": {
       "types": "./lib/types/types.d.ts"
     },
+    "./agent-protocol": {
+      "types": "./lib/types/agent-protocol.d.ts"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-workspace-controller",
-        "@ocean/ocean-client-ui-sidebar-right",
-        "@ocean/ocean-client-ui-session"
+        "@ocean/ocean-client-ui-commands",
+        "@ocean/ocean-client-ui-session",
+        "@ocean/ocean-client-ui-sidebar-right"
       ],
       "platform": "web"
     }
@@ -54,6 +58,7 @@
     "@ocean/ocean-client-locale": "workspace:*",
     "@ocean/ocean-client-shortcuts": "workspace:*",
     "@ocean/ocean-client-store": "workspace:*",
+    "@ocean/ocean-client-ui-commands": "workspace:*",
     "@ocean/ocean-client-ui-dockkit": "workspace:*",
     "@ocean/ocean-client-ui-primitives": "workspace:*",
     "@ocean/ocean-client-ui-renderer": "workspace:*",

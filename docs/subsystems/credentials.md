@@ -2,9 +2,16 @@
 
 English | [中文](credentials.zh.md)
 
-The credential seam of [dsh-credentials](../../packages/credentials/credentials) keeps secrets out of configuration: settings sections and `cordis.yml` entries carry *references* (environment-variable names), providers such as [dsh-credentials-local](../../packages/credentials/credentials-local) own the values, and consumers resolve a reference once per operation — the LLM adapters resolve once per model request, so a rotated credential reaches the very next request without any restart. One seam-wide rule binds every provider: an empty stored value is absent everywhere.
+The credential seam of [ocean-credentials](../../packages/credentials/credentials) keeps secrets out of configuration: settings sections and `cordis.yml` entries carry *references* (environment-variable names), providers such as [ocean-credentials-local](../../packages/credentials/credentials-local) own the values, and consumers resolve a reference once per operation — the LLM adapters resolve once per model request, so a rotated credential reaches the very next request without any restart. One seam-wide rule binds every provider: an empty stored value is absent everywhere.
 
 Source: [`packages/credentials/credentials/src/index.ts`](../../packages/credentials/credentials/src/index.ts)
+
+<a id="remote-device-credentials"></a>
+## Remote device credentials
+
+The [Connection provider](../../packages/client/connection/README.md#browser-authentication-and-request-trust) owns remote-device records through the credential provider’s serialized `modifyRecord` operation. `DeviceId` is a validated UUID branded as `DeviceId`; it identifies one issued device record and is distinct from an account device identifier or the Host’s durable identity. `DeviceMetadata` contains only `id: DeviceId`, `label: string`, and `revoked: boolean`; administrative inventory never includes token hashes or session credentials. Both types are exported by `@ocean/ocean-client-connection`.
+
+`ctx.deviceBootstrap.issue(label)` returns the committed device identifier and a newly issued bearer shown once. `ctx.deviceBootstrap.list()` returns `DeviceMetadata[]` from the credential provider’s current snapshot. This local-only service has no network listener and does not revoke or rotate live sessions. The [deployment cookbook](../cookbook/deploying-remote-host.md) covers live administration and credential-home recovery.
 
 ## Identity
 
@@ -396,6 +403,68 @@ watch(signal: AbortSignal, includeIdentityChanges: boolean = false): AsyncIterab
 
 Source: [`packages/credentials/deepseek-account/src/index.ts`](../../packages/credentials/deepseek-account/src/index.ts)
 
+<a id="ctxdevicebootstrap--devicebootstrap"></a>
+
+### `ctx.deviceBootstrap` — `DeviceBootstrap`
+
+Uses the selected credential provider's serialization and file-access policy.
+
+```ts cordis-catalog
+/**
+ * Create a device in the local credential home without exposing a listener.
+ * @param label - User-visible name for the device.
+ * @param scopes - Rights the device receives; absent grants every scope.
+ * @returns The device identifier and its token, shown once after the write commits.
+ */
+issue(label: string, scopes?: readonly DeviceScope[]): Promise<{ id: DeviceId; token: string }>
+
+/**
+ * Read local device metadata without credential material.
+ * @returns The credential provider's current device inventory.
+ */
+list(): Promise<DeviceMetadata[]>
+
+/**
+ * Set or clear the pairing password in the local credential home.
+ * @param password - New pairing password, 8 to 256 characters after trimming; `null` removes it.
+ * @throws When the password is outside the rule (`DEVICE_PAIRING_PASSWORD_INVALID`), or the provider fails.
+ */
+setPairingPassword(password: string | null): Promise<void>
+```
+
+Source: [`packages/client/connection/src/device-bootstrap.ts`](../../packages/client/connection/src/device-bootstrap.ts)
+
+<a id="ctxdevicecontroller--devicecontroller"></a>
+
+### `ctx.deviceController` — `DeviceController`
+
+Host service backing the generated `ctx.remote.devices` namespace.
+
+```ts cordis-catalog
+/**
+ * List every device the Host's registry holds, revoked ones included, so an
+ * owner can tell an active device from one that is already out.
+ * @returns the inventory in registry order, without credential material.
+ * @throws RemoteError `devices/unavailable` when this Host runs without a device registry.
+ */
+@Remote('list') async list(): Promise<readonly DeviceRecord[]>
+
+/**
+ * Revoke one device through the Connection registry, which also closes the
+ * device's live transports: the next login attempt is refused, and a Peer
+ * that is already connected loses its leases. The id is resolved against the
+ * registry first so an unknown device reports its own failure instead of
+ * reading as an already-revoked one.
+ * @param request - device to revoke, as `list` reported it.
+ * @returns the receipt for a device that is now revoked.
+ * @throws RemoteError `devices/not-found` for an id the registry does not hold, or
+ *   `devices/unavailable` when this Host runs without a device registry.
+ */
+@Remote('revoke') async revoke(request: DeviceRevokeRequest): Promise<DeviceRevokeValue>
+```
+
+Source: [`packages/api/device-controller/src/index.ts`](../../packages/api/device-controller/src/index.ts)
+
 <a id="authorization-events"></a>
 
 ### `authorization/*` events
@@ -519,4 +588,4 @@ Source: [`packages/credentials/deepseek-account/src/index.ts`](../../packages/cr
 
 The account Service Definition exposes getState, getProfile, getBalance, getNotifications, getNotificationContent, reportNotificationEvent, startSignIn, cancelSignIn, signOut, watch, and Host-only resolveToken and getPlatformSession. The platform provider implements it with an AuthorizationFlow and a private GrantRecord. AccountView distinguishes stored presence from server validation; attempt IDs bind cancellation to one local flow. AccountUpdate carries a complete AccountView in state and a type of snapshot for initial or progress updates, or credentials-changed for credential writes and removal. Pending credential changes take priority over progress updates. See [the account package](../../packages/credentials/deepseek-account/README.md).
 
-`AccountClientMetadata` carries `version` from the caller’s `DSH_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.
+`AccountClientMetadata` carries `version` from the caller’s `OCEAN_CLIENT_VERSION`, its active UI `locale`, and `timezoneOffsetSeconds` sampled when the operation begins. The offset is local time minus UTC in seconds: UTC+8 is `28800`. It contains no credentials. Login attempts retain their initiating metadata through exchange and cancellation; sign-out retains its metadata for revocation retries.

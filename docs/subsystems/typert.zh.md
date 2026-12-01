@@ -2,7 +2,14 @@
 
 [English](typert.md) | 中文
 
-以下类型由生成的 Remote 产物、Host Gateway 与消费方 API assembly 共用。本页记录 [`dsh-typert-protocol`](../../packages/typert/protocol/src/types.ts) 和 [`dsh-api-gateway`](../../packages/api/gateway/src/types.ts) 中公共约定的字面定义。
+以下类型由生成的 Remote 产物、Host Gateway 与消费方 API assembly 共用。本页记录 [`ocean-typert-protocol`](../../packages/typert/protocol/src/types.ts) 和 [`ocean-api-gateway`](../../packages/api/gateway/src/types.ts) 中公共约定的字面定义。
+
+`RemoteEventAgentId` 标识与作用域 Remote 事件关联的 Agent。其品牌类型用于区分其他不透明的 wire ID。
+
+```ts type-equiv
+/** Opaque Agent identity carried by one scoped Remote Event. */
+type RemoteEventAgentId = Branded<'RemoteEventAgentId'>
+```
 
 ## Lookup 与上下文声明
 
@@ -210,6 +217,9 @@ interface PrincipalMap {
 }
 ```
 
+Connection 为 `PrincipalMap` 扩展 `remote-device: { readonly kind: 'remote-device'; readonly deviceId: DeviceId }`。[设备标识](credentials.zh.md#remote-device-credentials)指向已签发的凭据记录；principal 不包含持有者令牌、校验值或会话 Cookie。Host 从已认证的登录生成它，Gateway 在解析目标服务之前应用已注册的远程设备资源策略。
+
+
 ```ts type-equiv
 /** One caller identity; the authorization layer reads only this. */
 type Principal = PrincipalMap[keyof PrincipalMap]
@@ -286,7 +296,7 @@ interface RemoteInvocation {
 
 ## Remote 访问资源
 
-每个 Remote 方法都受 [`dsh-api-remote-access`](../../packages/api/remote-access/README.zh.md) 的访问控制：只有当该 principal 种类的 policy 在调用访问的每个资源上都绑定了列出该端点 action 的 role 时，非 owner 调用才被放行。拥有某个身份类型的包把其资源种类声明合并进 `TypertResourceMap`；内置的无身份资源 `global` 从不是其中的种类。Gateway 从 `@Remote({ resources })` 或 `@RemoteScope(key, { resources })` 的 `resources` 读取函数读取某个种类的身份，其次是把该种类声明为 `resource` 的 lookup 参数或作用域 Context，再次是在 `typert.resources` 中登记的默认字段或 resolver；不指向任何资源的调用访问 `global`。
+每个 Remote 方法都受 [`ocean-api-remote-access`](../../packages/api/remote-access/README.zh.md) 的访问控制：只有当该 principal 种类的 policy 在调用访问的每个资源上都绑定了列出该端点 action 的 role 时，非 owner 调用才被放行。拥有某个身份类型的包把其资源种类声明合并进 `TypertResourceMap`；内置的无身份资源 `global` 从不是其中的种类。Gateway 从 `@Remote({ resources })` 或 `@RemoteScope(key, { resources })` 的 `resources` 读取函数读取某个种类的身份，其次是把该种类声明为 `resource` 的 lookup 参数或作用域 Context，再次是在 `typert.resources` 中登记的默认字段或 resolver；不指向任何资源的调用访问 `global`。
 
 ```ts type-equiv
 /**
@@ -447,6 +457,26 @@ interface TypertGateway {
   /** @returns detached metadata for all unsettled forwarded events in arrival order. */
   getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
   /**
+   * Read the identities of pending forwarded interactions without payloads.
+   * @returns Detached identities and event names of pending forwarded interactions.
+   */
+  getPendingInteractions(): readonly PendingInteractionInfo[]
+  /**
+   * Observe one Agent's pending inventory in the calling Context's lifetime.
+   * Revision changes synchronously with the inventory; callbacks coalesce and request a reread.
+   * Listener failures are reported without affecting event settlement.
+   * @param agentId - Agent whose pending inventory is observed.
+   * @param listener - Called after an inventory change.
+   * @returns Current revision and an idempotent subscription disposer.
+   */
+  onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+  /**
+   * Observe all pending inventory changes in the calling Context's lifetime.
+   * @param listener - Called after coalesced changes.
+   * @returns Current revision and an idempotent disposer.
+   */
+  onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
+  /**
    * Register the application-selected forwarded-event source.
    * @param source - stream factory installed by the Remote assembly.
    * @param host - stable Host facts included in each Client generation's opening frame.
@@ -508,6 +538,32 @@ interface TypertClientRemote extends TypertRemoteNamespaceMap {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.zh.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxportforwardcontroller--portforwardcontroller"></a>
+
+### `ctx.portForwardController` — `PortForwardController`
+
+Host service backing the generated `ctx.remote.portForward` namespace.
+
+```ts cordis-catalog
+/**
+ * Connect `127.0.0.1:<port>` on this Host and relay bytes both ways. The
+ * stream reports `connected`, then every byte the port sends as base64 `data`
+ * frames as they arrive, and ends with `end` when the port closes its end or
+ * `failed` when the connection is refused or breaks. Client `data` items are
+ * written to the socket in order, waiting for the socket to drain before the
+ * next item whenever the port reads slowly; a Client `end` item, or the Client
+ * ending its uplink, half-closes the socket. Cancelling the stream destroys
+ * the socket.
+ * @param request - loopback port of this Host.
+ * @param signal - carrier cancellation; destroys the socket.
+ * @returns the downlink frames in wire order.
+ * @throws RemoteError `port-forward/invalid-port` for a port outside 1…65535.
+ */
+@Remote({ mode: 'stream' }) open(request: PortForwardRequest, signal: AbortSignal): RemoteStream<PortForwardFrame, PortForwardInput>
+```
+
+Source: [`packages/api/port-forward-controller/src/index.ts`](../../packages/api/port-forward-controller/src/index.ts)
+
 <a id="ctxremoteaccess--remoteaccessservice"></a>
 
 ### `ctx.remoteAccess` — `RemoteAccessService`
@@ -553,15 +609,23 @@ invalidate(principal?: Principal): void
 decide(request: RemoteAccessRequest<Principal>): RemoteAccessDecision
 
 /**
+ * Decide access using the caller identity carried by a live Peer.
+ * @param peer - The calling Peer.
+ * @param request - Action, resources, and optional validated arguments.
+ * @returns The decision, or a denial when the Peer is disposed.
+ */
+decideForPeer(peer: PeerScope, request: Omit<RemoteAccessRequest<Principal>, 'principal'>): RemoteAccessDecision
+
+/**
  * Filter items inside a Remote method. The invocation is read from the
  * Context that accessed this service, so call it as
  * `this.ctx.remoteAccess.allows(resource)` from the Remote method. Each
  * check reads the policy's bindings again, so a long-running stream sees
  * binding changes from the next check on.
  * @param resource - resource of one result item.
- * @returns true for the owner and outside a Remote call; otherwise whether
+ * @returns true outside a Remote call or for a live owner Peer; otherwise whether
  *   the invocation's endpoint action is allowed on `resource` without call
- *   arguments, false when the policy is absent or fails.
+ *   arguments, false when the Peer is disposed or the policy is absent or fails.
  */
 allows(resource: RemoteAccessResource): boolean
 
@@ -575,12 +639,20 @@ allows(resource: RemoteAccessResource): boolean
 snapshotFor(principal: Principal): RemoteAccessBaseline
 
 /**
+ * Read the calling Peer's access snapshot.
+ * @param peer - The Peer whose identity and lifetime determine the snapshot.
+ * @returns An empty non-owner baseline after Peer disposal.
+ */
+snapshotForPeer(peer: PeerScope): RemoteAccessBaseline
+
+/**
  * Stream the calling Peer's access snapshot: one baseline, then `upsert`
  * and `remove` frames after each `invalidate()` and each policy
  * registration or removal that changes a grant. The owner receives only
- * `{ owner: true }`. The generation ends when `signal` aborts or this
- * service unloads, so a reloaded service starts every reader from a fresh
- * baseline.
+ * `{ owner: true }`. The generation ends when `signal` or the calling Peer's
+ * signal aborts or this service unloads, so a reloaded service starts every reader from a fresh
+ * baseline. Sixteen consecutive invalidated snapshot reads fail with
+ * `remote-access/snapshot-unstable`; the Client must reload to retry.
  * @param signal - generation cancellation.
  * @returns the access frames of one generation.
  */
@@ -671,6 +743,26 @@ hasLiveClient(): boolean
  * @returns detached event names and Agent identities.
  */
 getPendingRemoteEvents(): readonly PendingRemoteEventInfo[]
+
+/**
+ * Read the identities of pending forwarded interactions without payloads.
+ * @returns Detached identities and event names of pending forwarded interactions.
+ */
+getPendingInteractions(): readonly PendingInteractionInfo[]
+
+/**
+ * Observe one Agent's pending inventory in the calling Context's lifetime.
+ * @param agentId - Agent whose inventory is observed.
+ * @param listener - Called after an inventory change.
+ * @returns Current revision and an idempotent disposer.
+ */
+onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }
+
+/** Observe all pending inventory changes.
+ * @param listener - Called after coalesced changes.
+ * @returns Current revision and an idempotent disposer.
+ */
+onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }
 
 /**
  * Register the sole application-selected forwarded-event source.

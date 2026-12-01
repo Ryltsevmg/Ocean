@@ -2,9 +2,10 @@ import { parsePluginOperationRecord } from '@ocean/ocean-plugin-manager/diagnost
 import type { DesktopHostProcess } from '../src/host-process.ts'
 import type { AccountView } from '@ocean/ocean-deepseek-account/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from '../src/windows-layout.ts'
-import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi, type Mock } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
+import { connect as netConnect, createServer as createNetServer } from 'node:net'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
@@ -14,9 +15,11 @@ import { DesktopHostFatalError, DesktopHostUncleanExitError } from '../src/host-
 import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
+import { RemoteConnectionStore } from '../src/remote-connection-store.ts'
 import { runOperationReportJob } from '../src/operation-report-job.ts'
+import type { DiscoveryRun } from '../src/remote-discovery.ts'
 
-type InvokeEvent = { sender?: unknown; senderFrame: { url: string } }
+type InvokeEvent = { sender?: unknown; senderFrame: { url: string } | null }
 type InvokeHandler = (event: InvokeEvent, ...args: unknown[]) => unknown
 
 const fileDrag = vi.hoisted(() => ({ dispose: vi.fn<() => Promise<void>>(), install: vi.fn() }))
@@ -27,6 +30,14 @@ vi.mock('../src/web-document.ts', () => ({
   removeLegacyHostCookies: harness.removeLegacyHostCookies,
 }))
 vi.mock('../src/operation-report-job.ts', () => ({ runOperationReportJob: vi.fn(async () => ({ appended: false, timedOut: false, cancelled: false })) }))
+// Machine discovery runs `tailscale` through the provisioning hook and labels a password-paired
+// device with the hostname; both are replaced so no test spawns a process or reads this machine's name.
+const sshRunner = vi.hoisted(() => ({ run: vi.fn<DiscoveryRun>(async () => ({ status: null, stdout: '', stderr: '', error: new Error('spawn ssh ENOENT') })) }))
+vi.mock('../src/remote-ssh.ts', async importOriginal => ({
+  ...await importOriginal<typeof import('../src/remote-ssh.ts')>(),
+  remoteSsh: { run: sshRunner.run },
+}))
+vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof import('node:os')>(), hostname: harness.hostname }))
 // Report persistence has its own unit tests; here it resolves within microtasks so the fatal
 // dialog never outlives the test that triggered it.
 vi.mock('../src/crash-report.ts', async importOriginal => ({
@@ -68,7 +79,7 @@ const harness = await vi.hoisted(async () => {
   let platformCloseDeferred: ReturnType<typeof deferred> | undefined
   const platformCloseAndWait = vi.fn(() => platformCloseDeferred?.promise ?? Promise.resolve())
   const readLoginShell = async (base: NodeJS.ProcessEnv) => ({
-    environment: { ...base, DSH_TEST_LOGIN_SHELL: 'login' }, failures: [{ shell: '/account/shell', reason: 'timeout' }],
+    environment: { ...base, OCEAN_TEST_LOGIN_SHELL: 'login' }, failures: [{ shell: '/account/shell', reason: 'timeout' }],
   })
   const loginShell = vi.fn((base: NodeJS.ProcessEnv, _config: unknown, _options: { signal?: AbortSignal }) => readLoginShell(base))
   const updateCheck = vi.fn(async (_manual?: boolean): Promise<DesktopUpdateState> => updateState)
@@ -95,7 +106,7 @@ const harness = await vi.hoisted(async () => {
       focus: vi.fn(),
       sendInputEvent: vi.fn(),
       send: vi.fn((channel: string, state: { policy?: { blocking: boolean } }) => {
-        if (channel === 'dsh-desktop:mandatory-state' && state.policy?.blocking) policyBlocked.resolve()
+        if (channel === 'ocean-desktop:mandatory-state' && state.policy?.blocking) policyBlocked.resolve()
       }),
     })
     readonly shown = deferred()
@@ -111,7 +122,7 @@ const harness = await vi.hoisted(async () => {
     readonly setTitleBarOverlay = vi.fn()
     readonly setVibrancy = vi.fn()
     readonly setBackgroundColor = vi.fn()
-    constructor(readonly options: { show: boolean; modal?: boolean }) {
+    constructor(readonly options: { show: boolean; modal?: boolean; webPreferences?: { session?: object } }) {
       super(); if (windowFailure !== undefined) throw windowFailure; windows.push(this)
     }
     isDestroyed() { return this.destroyed }
@@ -142,9 +153,11 @@ const harness = await vi.hoisted(async () => {
   }
   const views: FakeView[] = []
   class FakeView extends FakeWindow {
-    constructor() {
-      super({ show: false })
+    setVisible(visible: boolean) { this.visible = visible }
+    constructor(options?: { webPreferences?: { session?: object } }) {
+      super({ show: false, ...options })
       windows.pop()
+      this.webContents.id = 43 + views.length
       views.push(this)
       Object.assign(this.webContents, {
         loadURL: (url: string) => this.loadURL(url),
@@ -166,6 +179,17 @@ const harness = await vi.hoisted(async () => {
       this.ready.reject(new Error('child stopped'))
       return this.exited.promise
     })
+    readonly messageListeners = new Set<(message: unknown) => boolean>()
+    readonly onMessage = vi.fn((listener: (message: unknown) => boolean) => {
+      this.messageListeners.add(listener)
+      return () => { this.messageListeners.delete(listener) }
+    })
+    readonly send = vi.fn(async (_message: object) => {})
+    /** Deliver one Host message through the registered private-channel listeners. */
+    emit(message: unknown): boolean {
+      for (const listener of this.messageListeners) if (listener(message)) return true
+      return false
+    }
     constructor(
       readonly node: string, readonly runtime: string, readonly profile: string,
       readonly inspectPort?: number, readonly environment?: NodeJS.ProcessEnv, readonly onFailure?: (error: Error) => void,
@@ -185,7 +209,6 @@ const harness = await vi.hoisted(async () => {
     getAppPath: (): string => 'desktop-test-app',
     setAppLogsPath: vi.fn(),
     getPath: vi.fn<(name: string) => string>(),
-    dock: { setIcon: vi.fn() },
     setAboutPanelOptions: vi.fn<(options: Electron.AboutPanelOptionsOptions) => void>(),
     requestSingleInstanceLock: () => true,
     setDesktopName: vi.fn(),
@@ -226,6 +249,14 @@ const harness = await vi.hoisted(async () => {
     failWindow(error: Error) { windowFailure = error },
     windows, views, hosts, handlers, app, FakeWindow, FakeView, FakeHost, powerMonitor, nativeTheme, analytics,
     trays, FakeTray, backgroundNotice, shellDialog,
+    hostname: vi.fn((): string => 'desktop-test'),
+    // Storage reports encryption as unavailable until a test turns it on to seed a saved machine.
+    safeStorage: {
+      isEncryptionAvailable: (): boolean => false,
+      getSelectedStorageBackend: (): string => 'basic_text',
+      encryptString: (plaintext: string): Buffer => Buffer.from(plaintext, 'utf8'),
+      decryptString: (ciphertext: Buffer): string => ciphertext.toString('utf8'),
+    },
     menu, popup, socketHeaders: vi.fn(), connectWelcome: vi.fn(), removeLegacyHostCookies: vi.fn(async () => {}), hostCookies: {},
     loginShell, readLoginShell, updateCheck, updateDownload, updateInstall,
     platformDispose,
@@ -313,6 +344,16 @@ vi.mock('../src/policy-test-auth.ts', () => ({ DesktopPolicyTestAuth: class {
   readonly request: typeof fetch = (input, init) => fetch(input, init)
 } }))
 
+const { remoteCarrier, makeRemoteCarrier, fromPartition } = vi.hoisted(() => {
+  const makeRemoteCarrier = () => ({
+    protocol: { handle: vi.fn<(scheme: string, serve: (request: Request) => Response | Promise<Response>) => void>(), unhandle: vi.fn() },
+    webRequest: { onBeforeSendHeaders: vi.fn(), onHeadersReceived: vi.fn() },
+    setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(),
+    closeAllConnections: vi.fn(async () => {}), clearStorageData: vi.fn(async () => {}),
+  })
+  const remoteCarrier = makeRemoteCarrier()
+  return { remoteCarrier, makeRemoteCarrier, fromPartition: vi.fn(() => remoteCarrier) }
+})
 vi.mock('electron', () => ({
   app: harness.app,
   BrowserWindow: harness.FakeWindow,
@@ -320,6 +361,7 @@ vi.mock('electron', () => ({
   dialog: harness.dialog,
   shell: { openExternal: harness.openExternal, showItemInFolder: harness.showItemInFolder },
   nativeTheme: harness.nativeTheme,
+  safeStorage: harness.safeStorage,
   ipcMain: {
     on: harness.ipcOn,
     handle: (channel: string, handler: InvokeHandler) => {
@@ -329,14 +371,14 @@ vi.mock('electron', () => ({
     removeHandler: (channel: string) => { harness.handlers.delete(channel) },
   },
   Menu: { setApplicationMenu: harness.menu.setApplicationMenu, buildFromTemplate: harness.menu },
-  session: { defaultSession: {
+  session: { fromPartition, defaultSession: {
     on: vi.fn(), cookies: harness.hostCookies,
     setPermissionCheckHandler: vi.fn(), setPermissionRequestHandler: vi.fn(), webRequest: { onBeforeSendHeaders: harness.socketHeaders },
   } },
   protocol: { registerSchemesAsPrivileged: vi.fn(), handle: harness.protocolHandle },
   powerMonitor: harness.powerMonitor,
   Tray: harness.FakeTray,
-  nativeImage: { createFromPath: (path: string) => Object.defineProperty({ path }, 'isEmpty', { value: () => false }) },
+  nativeImage: { createFromPath: (path: string) => ({ path }) },
 }))
 vi.mock('../src/background-notice.ts', () => ({ DesktopBackgroundNotice: class {
   constructor(options: { markerPath: string }) { harness.backgroundNotice.markerPath = options.markerPath }
@@ -347,7 +389,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof import('node:fs/promises')>()
   return { ...original, readFile: vi.fn((path: Parameters<typeof original.readFile>[0], encoding?: 'utf8') => {
     if (path === join('desktop-test-app', 'package.json')) {
-      return Promise.resolve(JSON.stringify({ dshDesktopAppId: 'com.deepseek.dsh', dshMandatoryUpdatePolicy: harness.embeddedPolicy }))
+      return Promise.resolve(JSON.stringify({ oceanDesktopAppId: 'com.deepseek.ocean', oceanMandatoryUpdatePolicy: harness.embeddedPolicy }))
     }
     return encoding === undefined ? original.readFile(path) : original.readFile(path, encoding)
   }) }
@@ -449,10 +491,10 @@ function invoke(channel: string, origin = channel === DESKTOP_IPC.boot ? 'app' :
   return handler({ senderFrame: { url: `dsh-app://${origin}/index.html` } }, ...args)
 }
 
-function applicationMenuItems(): MenuItemConstructorOptions[] {
+function applicationMenuItems(activeView?: (typeof harness.views)[number]): MenuItemConstructorOptions[] {
   const native = harness.menu.mock.calls.findLast(([items]) => Array.isArray(items[0]?.submenu))?.[0][0]?.submenu
   if (Array.isArray(native)) return native
-  const sender = harness.windows[0]!.webContents
+  const sender = (activeView ?? harness.windows.findLast(window => !window.isDestroyed() && window.urls.includes('dsh-app://app/'))!).webContents
   void harness.handlers.get(DESKTOP_IPC.windowsMenu)!({ sender, senderFrame: sender.mainFrame }, 'application', 0, 0)
   return harness.menu.mock.lastCall![0]
 }
@@ -466,7 +508,7 @@ beforeEach(() => {
   testAuth.login.mockResolvedValue('cancelled')
   vi.useFakeTimers()
   harness.reset()
-  const userData = mkdtempSync(join(tmpdir(), 'dsh-main-user-data-'))
+  const userData = mkdtempSync(join(tmpdir(), 'ocean-main-user-data-'))
   onTestFinished(() => { rmSync(userData, { recursive: true, force: true }) })
   harness.app.getPath.mockImplementation(name => name === 'userData' ? userData : join(userData, `desktop-test-${name}`))
   vi.mocked(writeCrashReport).mockResolvedValue(join(harness.app.getPath('logs'), 'crash-test.log'))
@@ -478,15 +520,16 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {})
   vi.spyOn(console, 'info').mockImplementation(() => {})
   vi.spyOn(console, 'warn').mockImplementation(() => {})
-  vi.stubEnv('DSH_DESKTOP_PNPM_ENTRY', 'test-pnpm')
-  vi.stubEnv('DSH_DESKTOP_DSH_DIR', 'test-runtime')
-  vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', 'test-primary-runtime')
+  vi.stubEnv('OCEAN_DESKTOP_PNPM_ENTRY', 'test-pnpm')
+  vi.stubEnv('OCEAN_DESKTOP_OCEAN_DIR', 'test-runtime')
+  vi.stubEnv('OCEAN_DESKTOP_PRIMARY_RUNTIME_DIR', 'test-primary-runtime')
   vi.stubGlobal('process', { ...process, platform: 'win32', arch: 'x64', resourcesPath: 'desktop-test-resources' })
-  vi.stubEnv('DSH_DESKTOP_HOST_INSPECT_PORT', undefined)
-  vi.stubEnv('DSH_DESKTOP_DEV_PROJECT_DIR', undefined)
-  vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
-  vi.stubEnv('DSH_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
-  vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
+  vi.stubEnv('OCEAN_DESKTOP_HOST_INSPECT_PORT', undefined)
+  vi.stubEnv('OCEAN_DESKTOP_DEV_PROJECT_DIR', undefined)
+  vi.stubEnv('OCEAN_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
+  vi.stubEnv('OCEAN_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
+  vi.stubEnv('OCEAN_CLIENT_VERSION', '1.2.3')
+  vi.stubEnv('OCEAN_CLIENT_COMMIT_HASH', undefined)
   harness.analyticsEnabled = true
 })
 
@@ -512,15 +555,24 @@ describe('desktop main startup', () => {
     await readyForUpdate()
     const primary = packaged ? join('desktop-test-resources', 'runtime', 'primary-runtime') : 'test-primary-runtime'
     expect(harness.hosts[0]!.node).toBe(join(primary, 'dependencies', 'node', 'bin', 'node'))
-    if (packaged) expect(harness.hosts[0]!.runtime).toBe(join('desktop-test-resources', 'dsh'))
+    if (packaged) expect(harness.hosts[0]!.runtime).toBe(join('desktop-test-resources', 'ocean'))
     expect(harness.windows[0]!.options).toMatchObject({ webPreferences: { sandbox: true, contextIsolation: true } })
+  })
+
+  it.each(['darwin', 'win32'])('runs the unpackaged Host under the bundled Node on %s', async (platform) => {
+    vi.stubGlobal('process', { ...process, platform, arch: 'arm64', resourcesPath: 'desktop-test-resources' })
+    harness.app.isPackaged = false
+    await readyForUpdate()
+    expect(harness.hosts[0]!.node).toBe(join('test-primary-runtime', 'dependencies', 'node', 'bin', 'node'))
   })
 
   it.each([true, false])('selects the package manager before Host startup (packaged=%s)', async (packaged) => {
     harness.app.isPackaged = packaged
     await readyForUpdate()
     const host = harness.hosts[0]!
-    expect(host.node).toBe(process.execPath)
+    // The unpackaged Host runs under the bundled plain Node on every platform: an unpackaged
+    // Electron can be ahead of the internal-module addon's supported runtime matrix.
+    expect(host.node).toBe(packaged ? process.execPath : join('test-primary-runtime', 'dependencies', 'node', 'bin', 'node'))
     expect(host.primaryRuntime).toBe(packaged
       ? join('desktop-test-resources', 'runtime', 'primary-runtime') : 'test-primary-runtime')
     expect(host.packageManager).toMatchObject({
@@ -529,6 +581,24 @@ describe('desktop main startup', () => {
         : 'test-pnpm',
       nodeBin: packaged ? join('desktop-test-resources', 'runtime', 'bin') : join('desktop-test-app', 'scripts', 'node-bin'),
     })
+  })
+
+  it('answers Agent browser commands over the private Host channel', async () => {
+    await readyForUpdate()
+    const host = harness.hosts[0]!
+    expect(host.emit({ type: 'browser-agent-command', requestId: 7, sessionId: 'session-x', method: 'snapshot', args: {} })).toBe(true)
+    await vi.waitFor(() => { expect(host.send).toHaveBeenCalled() })
+    expect(host.send.mock.calls[0]![0]).toMatchObject({
+      type: 'browser-agent-result', requestId: 7, ok: false, error: { code: 'BROWSER_NOT_SHARED' },
+    })
+    host.send.mockClear()
+    expect(host.emit({ type: 'browser-agent-command', requestId: 8, sessionId: 'session-x', method: 'tabs', args: {} })).toBe(true)
+    await vi.waitFor(() => { expect(host.send).toHaveBeenCalled() })
+    expect(host.send.mock.calls[0]![0]).toMatchObject({
+      type: 'browser-agent-result', requestId: 8, ok: false, error: { code: 'BROWSER_NOT_SHARED' },
+    })
+    expect(harness.handlers.has(DESKTOP_IPC.browserAgentResume)).toBe(true)
+    expect(host.emit({ type: 'ready', url: 'http://127.0.0.1:1/' })).toBe(false)
   })
 
   it('persists a channel through product IPC and ignores external edits during the process', async () => {
@@ -745,11 +815,11 @@ describe('desktop main startup', () => {
   })
 
   it('starts the Host without resolving Kit or writing a diagnostic file', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-main-office-'))
+    const root = mkdtempSync(join(tmpdir(), 'ocean-main-office-'))
     onTestFinished(() => { rmSync(root, { recursive: true, force: true }) })
     writeFileSync(join(root, 'app.asar'), 'archive fixture')
     harness.app.isPackaged = false
-    vi.stubEnv('DSH_DESKTOP_DSH_DIR', join(root, 'app.asar', 'dsh'))
+    vi.stubEnv('OCEAN_DESKTOP_OCEAN_DIR', join(root, 'app.asar', 'ocean'))
     const host = await readyForUpdate()
     await vi.waitFor(() => { expect(harness.analytics.mock.calls.some(([event]) => (event as { eventName: string }).eventName === 'desktop_app_launch')).toBe(true) })
     expect(host.primaryRuntime).toBe('test-primary-runtime')
@@ -834,7 +904,7 @@ describe('desktop main startup', () => {
     const menu = applicationMenuItems()
     const visible = menu.filter(item => item.visible !== false)
     expect(visible.map(item => item.role === 'quit' ? 'quit' : item.label ?? item.type)).toEqual([
-      messages.aboutMenu, 'separator', messages.checkUpdatesMenu,
+      messages.aboutMenu, 'separator', messages.remoteConnectMenu, messages.remoteLocalHostLaunchMenu, messages.remoteLocalMenu, messages.checkUpdatesMenu,
       ...platform === 'linux' ? [] : [messages.cliCommandMenu],
       'separator', ...packaged ? [] : [messages.reloadPageMenu, messages.restartAppHostMenu],
       messages.toggleDevToolsMenu, 'separator',
@@ -894,7 +964,7 @@ describe('desktop main startup', () => {
     await vi.advanceTimersByTimeAsync(0)
     const zh = locale === 'zh-CN'
     expect(harness.dialog.showMessageBox).toHaveBeenLastCalledWith(expect.objectContaining({
-      type: 'info', title: zh ? '关于 Ocean-Chat' : 'About Ocean-Chat', message: 'Ocean-Chat',
+      type: 'info', title: zh ? '关于 Ocean' : 'About Ocean', message: 'Ocean',
       detail: zh ? '版本 V1.0.0' : 'Version V1.0.0', buttons: [zh ? '确定' : 'OK'], cancelId: 0,
     }))
     // A dialog that cannot open is logged, not surfaced as an unhandled rejection.
@@ -1117,9 +1187,9 @@ describe('desktop main startup', () => {
   })
 
   it('persists opt-in update evidence from the real main entry without private diagnostics', async () => {
-    const directory = mkdtempSync(join(tmpdir(), 'dsh-main-update-journal-'))
+    const directory = mkdtempSync(join(tmpdir(), 'ocean-main-update-journal-'))
     try {
-      vi.stubEnv('DSH_DESKTOP_UPDATE_JOURNAL_DIR', directory)
+      vi.stubEnv('OCEAN_DESKTOP_UPDATE_JOURNAL_DIR', directory)
       await readyForUpdate()
       harness.publishUpdate({ phase: 'error', failedOperation: 'download', version: '1.2.3', message: 'ENOSPC secret-url' })
       const checkUpdates = applicationMenuItems().find(item => item.label === en.checkUpdatesMenu)!.click as () => void
@@ -1216,23 +1286,6 @@ describe('desktop main startup', () => {
       await vi.waitFor(() => { expect(window.show).toHaveBeenCalledOnce() })
       expect(host.fetch).toHaveBeenCalledOnce()
     })
-  })
-
-  it('keeps the dark brand icon when the Ocean theme changes', async () => {
-    vi.spyOn(process, 'platform', 'get').mockReturnValue('darwin')
-    await import('../src/main.ts')
-    await harness.preparing.promise
-    for (const [source, systemDark] of [
-      ['light', true], ['dark', false], ['system', true], ['system', false],
-    ] as const) {
-      harness.nativeTheme.themeSource = source
-      harness.nativeTheme.systemDark = systemDark
-      harness.nativeTheme.emit('updated')
-      expect(harness.app.dock.setIcon).toHaveBeenLastCalledWith(expect.objectContaining({
-        path: expect.stringContaining('dock-dark.png'),
-      }))
-    }
-    expect(harness.app.dock.setIcon).toHaveBeenCalledTimes(1)
   })
 
   it('tracks effective appearance changes and removes the listener when closed', async () => {
@@ -1420,7 +1473,7 @@ describe('desktop main startup', () => {
     expect(() => handler(event, 'application', NaN, 34)).toThrow('invalid popup request')
     const application = handler(event, 'application', 48, 34)
     expect(harness.menu.buildFromTemplate.mock.lastCall![0].map(item => item.label ?? item.type)).toEqual([
-      '关于 Ocean-Chat', 'separator', '检查更新…', '管理 dsh 命令…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
+      '关于 Ocean', 'separator', zh.remoteConnectMenu, zh.remoteLocalHostLaunchMenu, zh.remoteLocalMenu, '检查更新…', '管理 ocean 命令…', 'separator', zh.toggleDevToolsMenu, 'separator', '退出',
     ])
     expect(harness.popup.mock.lastCall![0]).toMatchObject({ window, x: 48, y: 34 })
     expect(harness.popup.mock.lastCall![0].callback).toBeTypeOf('function')
@@ -1468,8 +1521,8 @@ describe('desktop main startup', () => {
       : undefined)
     const application = template[0]!.submenu as MenuItemConstructorOptions[]
     expect(application.filter(item => item.visible !== false).map(describeItem)).toEqual(platform === 'darwin'
-      ? ['about', 'separator', en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
-      : ['about', 'separator', en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
+      ? ['about', 'separator', en.remoteConnectMenu, en.remoteLocalHostLaunchMenu, en.remoteLocalMenu, en.checkUpdatesMenu, en.cliCommandMenu, 'separator', 'toggleDevTools', 'separator', 'hide', 'hideOthers', 'unhide', 'separator', 'quit']
+      : ['about', 'separator', en.remoteConnectMenu, en.remoteLocalHostLaunchMenu, en.remoteLocalMenu, en.checkUpdatesMenu, 'separator', 'toggleDevTools', 'separator', 'quit'])
     expect(harness.menu.setApplicationMenu).toHaveBeenCalledOnce()
   })
 
@@ -1500,12 +1553,12 @@ describe('desktop main startup', () => {
     expect(harness.connectWelcome).toHaveBeenCalledWith(`${protocol}//127.0.0.1:3080/?token=test`, 'test-cookie')
     expect(harness.removeLegacyHostCookies).toHaveBeenCalledWith(harness.hostCookies, `${protocol}//127.0.0.1:3080/?token=test`)
     const handler = harness.socketHeaders.mock.calls[0]![1] as (
-      details: { url: string; webContentsId: number; requestHeaders: Record<string, string> },
+      details: { url: string; resourceType: string; webContentsId: number; requestHeaders: Record<string, string> },
       callback: (result: unknown) => void,
     ) => void
     const callback = vi.fn()
     const socketProtocol = protocol === 'https:' ? 'wss:' : 'ws:'
-    const details = { url: `${socketProtocol}//127.0.0.1:3080/api/remote.mux`, webContentsId: 42, requestHeaders: { Origin: 'dsh-app://app' } }
+    const details = { url: `${socketProtocol}//127.0.0.1:3080/api/remote.mux`, webContentsId: 42, resourceType: 'webSocket', requestHeaders: { Origin: 'dsh-app://app' } }
     handler(details, callback)
     expect(callback).toHaveBeenLastCalledWith({ requestHeaders: {
       origin: `${protocol}//127.0.0.1:3080`, cookie: 'test-cookie', 'sec-fetch-site': 'same-origin',
@@ -1518,6 +1571,1106 @@ describe('desktop main startup', () => {
     expect(callback).toHaveBeenLastCalledWith({})
     handler({ ...details, url: `${socketProtocol === 'wss:' ? 'ws:' : 'wss:'}//127.0.0.1:3080/api/remote.mux` }, callback)
     expect(callback).toHaveBeenLastCalledWith({})
+  })
+
+  it.each([204, 503, 'crashed', 'install'] as const)('releases the remote partition after %s', async (outcome) => {
+    await import('../src/main.ts')
+    await harness.preparing.promise
+    harness.prepared.resolve()
+    await harness.hostStarted.promise
+    harness.hosts[0]!.ready.resolve()
+    await harness.windows[0]!.shown.promise
+
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: {
+        'ocean-device-protocol': '1', 'ocean-device-host': 'fixture-host', 'ocean-device-epoch': 'fixture-epoch',
+        'set-cookie': '__Host-ocean-device=fixture-login; Secure; HttpOnly',
+      } }))
+      .mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+      .mockResolvedValueOnce(new Response(null, { status: typeof outcome === 'number' ? outcome : 204 }))
+    vi.stubGlobal('fetch', send)
+    const connectMenu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(connectMenu as { click: () => void }).click()
+    const dialog = harness.windows.find(window => window.urls.includes('dsh-app://shell/remote-connection.html'))!
+    const owner = { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }
+    const handler = harness.handlers.get(DESKTOP_IPC.remoteConnect)!
+    await expect(handler({ sender: harness.windows[0]!.webContents, senderFrame: owner.senderFrame },
+      'https://ocean.example/mount/', 'fixture-token', false)).rejects.toThrow('Rejected remote connection command')
+    await expect(handler(owner, 'https://ocean.example/mount/', 'fixture-token', false)).resolves.toEqual({ kind: 'connected', persistence: 'skipped' })
+    const remoteWindow = harness.views.at(-1)!
+    expect(harness.windows[0]!.isDestroyed()).toBe(false)
+    expect(harness.windows[0]!.setTitle).toHaveBeenCalledWith('Ocean — ocean.example')
+    expect(remoteWindow.options.webPreferences?.session).toBe(remoteCarrier)
+    const localProtocol = harness.protocolHandle.mock.calls[0]![1]
+    const appRequest = new Request('dsh-app://app/api/session/list')
+    await localProtocol(appRequest)
+    const { forwardWebRequest } = await import('../src/web-document.ts')
+    expect(forwardWebRequest).toHaveBeenCalledWith(appRequest, expect.stringMatching(/^http:\/\/127\.0\.0\.1/), 'test-cookie')
+    await expect(harness.handlers.get(DESKTOP_IPC.boot)!({
+      sender: remoteWindow.webContents, senderFrame: remoteWindow.webContents.mainFrame,
+    })).resolves.toMatchObject({ ownsHost: false, streamBaseUrl: 'https://ocean.example/mount/' })
+    const destinations = send.mock.calls.map(([target]) =>
+      target instanceof URL ? target.href : target instanceof Request ? target.url : target)
+    expect(destinations).toEqual([
+      'https://ocean.example/mount/connect', 'https://ocean.example/mount/connect/bootstrap',
+    ])
+    const socketHandler = remoteCarrier.webRequest.onBeforeSendHeaders.mock.calls[0]![1] as (
+      details: object, callback: (result: unknown) => void,
+    ) => void
+    const result = vi.fn()
+    const details = {
+      webContentsId: remoteWindow.webContents.id, resourceType: 'webSocket', requestHeaders: { Origin: 'dsh-app://app' },
+    }
+    socketHandler({ ...details, url: 'wss://ocean.example/mount/api/remote.mux' }, result)
+    expect(result).toHaveBeenLastCalledWith({ requestHeaders: {
+      origin: 'https://ocean.example', cookie: '__Host-ocean-device=fixture-login', 'sec-fetch-site': 'same-origin',
+    } })
+    socketHandler({ ...details, url: 'wss://ocean.example/api/remote.mux' }, result)
+    expect(result).toHaveBeenLastCalledWith({ cancel: true })
+    socketHandler({ ...details, webContentsId: remoteWindow.webContents.id + 1,
+      url: 'wss://ocean.example/mount/api/remote.mux' }, result)
+    expect(result).toHaveBeenLastCalledWith({})
+
+    if (outcome === 204) {
+      const remoteSender = remoteWindow.webContents
+      const remoteEvent = { sender: remoteSender, senderFrame: remoteSender.mainFrame }
+      const localSender = harness.windows[0]!.webContents
+      const localEvent = { sender: localSender, senderFrame: localSender.mainFrame }
+      expect(remoteSender.send).toHaveBeenCalledWith(DESKTOP_IPC.updatesPresentation, expect.any(Object))
+      localSender.send.mockClear()
+      remoteSender.send.mockClear()
+      harness.publishUpdate({ phase: 'checking' })
+      expect(localSender.send).toHaveBeenCalledWith(DESKTOP_IPC.updatesPresentation, expect.any(Object))
+      expect(remoteSender.send).toHaveBeenCalledWith(DESKTOP_IPC.updatesPresentation,
+        localSender.send.mock.calls.find(([channel]) => channel === DESKTOP_IPC.updatesPresentation)![1])
+      await harness.handlers.get(DESKTOP_IPC.updatesChannelSet)!(remoteEvent, 'stable')
+      expect(remoteSender.send).toHaveBeenCalledWith(DESKTOP_IPC.updatesChannelChanged,
+        expect.objectContaining({ channel: 'stable', changing: false }))
+      const theme = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.nativeThemeSet)![1]
+      theme(remoteEvent, 'dark')
+      expect(harness.nativeTheme.themeSource).toBe('dark')
+      theme(localEvent, 'light')
+      expect(harness.nativeTheme.themeSource).toBe('dark')
+      const publish = harness.handlers.get(DESKTOP_IPC.publishHostSessions)!
+      const read = harness.handlers.get(DESKTOP_IPC.hostSelection)!
+      const open = harness.handlers.get(DESKTOP_IPC.openHostSession)!
+      const session = { id: 'shared-id', title: 'Remote project' }
+      await publish(remoteEvent, { revision: 1, sessions: [session], pendingApprovals: 2, pendingQuestions: 1 })
+      expect(await read(localEvent)).toMatchObject({ entries: [
+        { id: '' }, { id: 'fixture-host', sessions: [session], pendingApprovals: 2, pendingQuestions: 1 },
+      ] })
+      const initial = await read(localEvent) as { revision: number }
+      await publish(remoteEvent, { revision: 1, sessions: [], pendingApprovals: 0, pendingQuestions: 0 })
+      await publish(remoteEvent, { revision: 0, sessions: [], pendingApprovals: 0, pendingQuestions: 0 })
+      expect(await read(localEvent)).toMatchObject({ revision: initial.revision, entries: [
+        { id: '' }, { id: 'fixture-host', sessions: [session], pendingApprovals: 2 },
+      ] })
+      expect(JSON.stringify(await read(remoteEvent))).not.toContain(session.title)
+      const useLocal = applicationMenuItems(remoteWindow).find(item => item.label === en.remoteLocalMenu)!
+      ;(useLocal as { click: () => void }).click()
+      await publish(remoteEvent, { revision: 2, sessions: [session], pendingApprovals: 3, pendingQuestions: 2 })
+      await publish(localEvent, { revision: 1, sessions: [], pendingApprovals: 1, pendingQuestions: 0 })
+      expect(await read(remoteEvent)).toMatchObject({ entries: [
+        { id: '', pendingApprovals: 1 }, { id: 'fixture-host', pendingApprovals: 3, pendingQuestions: 2 },
+      ] })
+      const unavailable = { name: 'HarnessError', code: 'DESKTOP_HOST_NAVIGATION_UNAVAILABLE', message: en.remoteSwitchFailed }
+      for (const args of [['unknown-host', session.id], ['fixture-host', 'stale-session'], ['fixture-host', null]]) {
+        await expect(Promise.resolve().then(() => open(localEvent, ...args))).rejects.toMatchObject(unavailable)
+      }
+      const select = harness.handlers.get(DESKTOP_IPC.selectHost)!
+      for (const id of ['unknown-host', null]) {
+        await expect(Promise.resolve().then(() => select(localEvent, id))).rejects.toMatchObject(unavailable)
+      }
+      expect(remoteSender.send).not.toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, session.id)
+      expect(await read(localEvent)).toMatchObject({ selected: '' })
+      await open(localEvent, 'fixture-host', session.id)
+      expect(remoteSender.send).toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, session.id)
+      expect(await read(remoteEvent)).toMatchObject({ publicationRevision: 2 })
+      await harness.handlers.get(DESKTOP_IPC.boot)!(remoteEvent)
+      const reloading = await read(remoteEvent) as { publicationRevision: number; entries: object[] }
+      expect(reloading.publicationRevision).toBe(-1)
+      expect(reloading.entries[1]).not.toHaveProperty('pendingApprovals')
+      expect(reloading.entries[0]).toMatchObject({ pendingApprovals: 1 })
+      await publish(remoteEvent, { revision: 0, sessions: [session], pendingApprovals: 4, pendingQuestions: 0 })
+      expect(await read(localEvent)).toMatchObject({ publicationRevision: 1, entries: [
+        { id: '' }, { id: 'fixture-host', pendingApprovals: 4 },
+      ] })
+    }
+
+    if (outcome === 'install') {
+      const host = harness.hosts[0]!
+      harness.dialog.showMessageBox.mockResolvedValueOnce({ response: 0 })
+      const preparing = harness.prepareUpdate()
+      await host.stopping.promise
+      expect(remoteWindow.isDestroyed()).toBe(false)
+      host.exited.resolve()
+      await expect(preparing).resolves.toBe(true)
+    } else {
+      const command = outcome === 'crashed' ? en.remoteLocalMenu : en.remoteDisconnectMenu
+      const localMenu = applicationMenuItems(remoteWindow).find(item => item.label === command)!
+      ;(localMenu as { click: () => void }).click()
+    }
+    if (outcome === 'crashed') {
+      expect(remoteWindow.isDestroyed()).toBe(false)
+      remoteWindow.webContents.emit('render-process-gone', {}, { reason: 'crashed' })
+    }
+    await vi.waitFor(() => { expect(remoteWindow.isDestroyed()).toBe(true) })
+    expect(harness.windows[0]!.isDestroyed()).toBe(false)
+    const remoteProtocol = remoteCarrier.protocol.handle.mock.calls[0]![1]
+    expect((await remoteProtocol(appRequest)).status).toBe(503)
+    expect(send.mock.calls.at(-1)?.[1]).toMatchObject({ method: 'DELETE' })
+    expect(remoteCarrier.protocol.unhandle).toHaveBeenCalledWith('dsh-app')
+    expect(remoteCarrier.closeAllConnections).toHaveBeenCalledOnce()
+    await vi.waitFor(() => { expect(remoteCarrier.clearStorageData).toHaveBeenCalledOnce() })
+    if (outcome === 503) await vi.waitFor(() => {
+      expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({
+        message: en.remoteDisconnectUnconfirmed,
+      }))
+    })
+  })
+
+  it('opens the same Session ID on two Hosts and revokes only the affected background view', async () => {
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const carriers = [makeRemoteCarrier(), makeRemoteCarrier()]
+    for (const carrier of carriers) fromPartition.mockReturnValueOnce(carrier)
+    const event = (view: typeof local) => ({ sender: view.webContents, senderFrame: view.webContents.mainFrame })
+    const hosts = ['first-host', 'second-host']
+    const sessionId = 'same-session-id'
+    const send = vi.fn<typeof fetch>()
+    for (const id of hosts) {
+      send.mockResolvedValueOnce(new Response(null, { status: 204, headers: {
+        'ocean-device-protocol': '1', 'ocean-device-host': id, 'ocean-device-epoch': 'launch',
+        'set-cookie': `__Host-ocean-device=${id}-login; Secure; HttpOnly`,
+      } })).mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+    }
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', send)
+    const runMenu = (label: string, active?: (typeof harness.views)[number]): void => {
+      const item = applicationMenuItems(active).find(candidate => candidate.label === label)!
+      ;(item as { click: () => void }).click()
+    }
+    const views: (typeof harness.views)[number][] = []
+    for (const id of hosts) {
+      runMenu(en.remoteConnectMenu, views.at(-1))
+      const dialog = harness.windows.at(-1)!
+      expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(event(dialog),
+        `https://${id}.example/`, 'fixture-token', false)).toEqual({ kind: 'connected', persistence: 'skipped' })
+      const view = harness.views.at(-1)!
+      views.push(view)
+      await harness.handlers.get(DESKTOP_IPC.publishHostSessions)!(event(view), {
+        revision: 1, sessions: [{ id: sessionId, title: id }], pendingApprovals: 0, pendingQuestions: 0,
+      })
+    }
+    const [first, second] = [views[0]!, views[1]!]
+    expect(first.isDestroyed()).toBe(false)
+    expect(second.isVisible()).toBe(true)
+    runMenu(en.remoteLocalMenu, second)
+    await harness.handlers.get(DESKTOP_IPC.openHostSession)!(event(local), hosts[0], sessionId)
+    expect(first.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, sessionId)
+    expect(second.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, sessionId)
+    const rejected = carriers[1]!.webRequest.onHeadersReceived.mock.calls[0]![1] as (
+      details: object, callback: (result: unknown) => void,
+    ) => void
+    rejected({ statusCode: 401, webContentsId: second.webContents.id, resourceType: 'webSocket',
+      url: 'wss://second-host.example/api/remote.mux' }, vi.fn())
+    await vi.waitFor(() => { expect(carriers[1]!.clearStorageData).toHaveBeenCalledOnce() })
+    expect(second.isDestroyed()).toBe(true)
+    expect(first.isVisible()).toBe(true)
+    expect(first.isDestroyed()).toBe(false)
+    expect(carriers[0]!.clearStorageData).not.toHaveBeenCalled()
+    expect(send.mock.lastCall?.[0]).toEqual(new URL('https://second-host.example/connect'))
+    expect(send.mock.lastCall?.[1]).toMatchObject({ method: 'DELETE' })
+    const firstEvent = event(first)
+    await expect(Promise.resolve().then(() => harness.handlers.get(DESKTOP_IPC.selectHost)!(firstEvent, hosts[1])))
+      .rejects.toMatchObject({ name: 'HarnessError', code: 'DESKTOP_HOST_NAVIGATION_UNAVAILABLE' })
+    expect(first.isVisible()).toBe(true)
+  })
+
+  it.each(['connecting', 'mandatory'] as const)('rejects Host navigation while %s without switching or opening a Session', async (blocker) => {
+    const pending = Promise.withResolvers<Response>()
+    const policy = Promise.withResolvers<Response>()
+    if (blocker === 'mandatory') {
+      harness.embeddedPolicy = { origin: 'https://policy.example.com', allowedPageOrigins: ['https://downloads.example.com'] }
+    }
+    const send = vi.fn<typeof fetch>().mockImplementation(async (input, init) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.hostname === 'policy.example.com') return policy.promise
+      if (url.hostname === 'pending.example') return pending.promise
+      if (init?.method === 'DELETE') return new Response(null, { status: 204 })
+      if (url.pathname === '/connect') return new Response(null, { status: 204, headers: {
+        'ocean-device-protocol': '1', 'ocean-device-host': 'fixture-host', 'ocean-device-epoch': 'fixture-epoch',
+        'set-cookie': '__Host-ocean-device=fixture-login; Secure; HttpOnly',
+      } })
+      return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+    })
+    vi.stubGlobal('fetch', send)
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const localEvent = { sender: local.webContents, senderFrame: local.webContents.mainFrame }
+    const connect = harness.handlers.get(DESKTOP_IPC.remoteConnect)!
+    const openDialog = (): (typeof harness.windows)[number] => {
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      return harness.windows.at(-1)!
+    }
+    const dialog = openDialog()
+    expect(await connect({ sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame },
+      'https://fixture.example/', 'fixture-token', false)).toMatchObject({ kind: 'connected' })
+    const remote = harness.views.at(-1)!
+    const remoteEvent = { sender: remote.webContents, senderFrame: remote.webContents.mainFrame }
+    await harness.handlers.get(DESKTOP_IPC.publishHostSessions)!(remoteEvent,
+      { revision: 1, sessions: [{ id: 'session-id', title: 'Private title' }], pendingApprovals: 0, pendingQuestions: 0 })
+    await harness.handlers.get(DESKTOP_IPC.selectHost)!(remoteEvent, '')
+    let connection: unknown
+    if (blocker === 'connecting') {
+      const next = openDialog()
+      connection = connect({ sender: next.webContents, senderFrame: next.webContents.mainFrame },
+        'https://pending.example/', 'fixture-token', false)
+    } else {
+      policy.resolve(Response.json({ code: 40005, data: { show_content: { title: 'Update', detail: 'Required' },
+        desktop_app_link: 'https://downloads.example.com/' } }))
+      await harness.policyBlocked.promise
+    }
+    try {
+      for (const [channel, args] of [
+        [DESKTOP_IPC.selectHost, ['fixture-host']], [DESKTOP_IPC.selectHost, ['']],
+        [DESKTOP_IPC.openHostSession, ['fixture-host', 'session-id']],
+      ] as const) {
+        await expect(Promise.resolve().then(() => harness.handlers.get(channel)!(localEvent, ...args)))
+          .rejects.toMatchObject({ name: 'HarnessError', code: 'DESKTOP_HOST_NAVIGATION_UNAVAILABLE', message: en.remoteSwitchFailed })
+      }
+      expect(remote.isVisible()).toBe(false)
+      expect(remote.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, 'session-id')
+      expect(await harness.handlers.get(DESKTOP_IPC.hostSelection)!(localEvent)).toMatchObject({ selected: '' })
+    } finally {
+      pending.resolve(new Response(null, { status: 401 }))
+      await connection
+    }
+  })
+
+  it('aborts an in-flight remote login when its connection dialog closes and permits another attempt', async () => {
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const started = Promise.withResolvers<AbortSignal>()
+    const send = vi.fn<typeof fetch>().mockImplementationOnce((_input, options) => new Promise((_resolve, reject) => {
+      const signal = options?.signal
+      if (signal === undefined || signal === null) throw new Error('The login must carry its cancellation signal')
+      signal.addEventListener('abort', () => { reject(new DOMException('Login cancelled', 'AbortError')) }, { once: true })
+      started.resolve(signal)
+    })).mockResolvedValueOnce(new Response(null, { status: 401 }))
+    vi.stubGlobal('fetch', send)
+    const connect = harness.handlers.get(DESKTOP_IPC.remoteConnect)!
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    const pending = connect({ sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame },
+      'https://ocean.example/', 'fixture-token', false)
+    const signal = await started.promise
+    expect(signal.aborted).toBe(false)
+    dialog.destroy()
+    expect(signal.aborted).toBe(true)
+    await expect(pending).resolves.toEqual({ kind: 'failed', code: 'DESKTOP_REMOTE_CANCELLED', message: en.remoteSwitchFailed })
+    expect(harness.views).toHaveLength(0)
+    expect(local.isDestroyed()).toBe(false)
+    const retryMenu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(retryMenu as { click: () => void }).click()
+    const next = harness.windows.at(-1)!
+    expect(next).not.toBe(dialog)
+    await expect(connect({ sender: next.webContents, senderFrame: next.webContents.mainFrame },
+      'https://ocean.example/', 'fixture-retry-token', false)).resolves.toMatchObject({ kind: 'failed', code: 'DEVICE_AUTH_REJECTED' })
+    expect(send).toHaveBeenCalledTimes(2)
+  })
+
+  it('signs in to a saved machine through the first route that answers as that machine', async () => {
+    vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
+    const store = new RemoteConnectionStore(harness.app.getPath('userData'), harness.safeStorage)
+    await store.save({ address: 'https://lan.example/', hostId: 'machine', token: 'saved-token' })
+    await store.save({ address: 'https://tail.example/', hostId: 'machine', token: 'saved-token' })
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    const send = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      // The LAN route is out of reach, as it is away from that network.
+      if (url.hostname === 'lan.example') throw new TypeError('fetch failed')
+      if (url.pathname === '/connect') {
+        return new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } })
+      }
+      return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+    })
+    vi.stubGlobal('fetch', send)
+    await readyForUpdate()
+    await harness.windows[0]!.shown.promise
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+      { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, 'https://lan.example/', '', false,
+    )).toEqual({ kind: 'connected', persistence: 'skipped' })
+    const requests = send.mock.calls.map(([input, init]) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      return `${init?.method ?? 'GET'} ${url.href}`
+    })
+    expect(requests).toEqual([
+      'HEAD https://lan.example/connect', 'HEAD https://tail.example/connect',
+      'HEAD https://tail.example/connect', 'POST https://tail.example/connect', 'GET https://tail.example/connect/bootstrap',
+    ])
+    expect(harness.views.at(-1)!.isVisible()).toBe(true)
+  })
+
+  it('signs in to a saved machine with one route without probing it first', async () => {
+    vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
+    const store = new RemoteConnectionStore(harness.app.getPath('userData'), harness.safeStorage)
+    await store.save({ address: 'https://only.example/', hostId: 'machine', token: 'saved-token' })
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    const send = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.pathname === '/connect') {
+        return new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } })
+      }
+      return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+    })
+    vi.stubGlobal('fetch', send)
+    await readyForUpdate()
+    await harness.windows[0]!.shown.promise
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+      { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, 'https://only.example/', '', false,
+    )).toEqual({ kind: 'connected', persistence: 'skipped' })
+    const methods = send.mock.calls.map(([, init]) => init?.method ?? 'GET')
+    expect(methods).toEqual(['HEAD', 'POST', 'GET'])
+  })
+
+  type RemoteView = (typeof harness.views)[number]
+
+  /** Open a saved machine through its LAN route, with a second route left for a switch. */
+  async function openMachineThroughLan(): Promise<{
+    view: RemoteView
+    send: Mock<typeof fetch>
+    carrier: ReturnType<typeof makeRemoteCarrier>
+    reachLan: (reachable: boolean) => void
+  }> {
+    vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
+    const store = new RemoteConnectionStore(harness.app.getPath('userData'), harness.safeStorage)
+    await store.save({ address: 'https://lan.example/', hostId: 'machine', token: 'saved-token' })
+    await store.save({ address: 'https://tail.example/', hostId: 'machine', token: 'saved-token' })
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    let lanReachable = true
+    const send = vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.hostname === 'lan.example' && !lanReachable) throw new TypeError('fetch failed')
+      if (url.pathname === '/connect') {
+        return new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } })
+      }
+      return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+    })
+    const carrier = makeRemoteCarrier()
+    fromPartition.mockReturnValueOnce(carrier)
+    vi.stubGlobal('fetch', send)
+    await readyForUpdate()
+    await harness.windows[0]!.shown.promise
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+      { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, 'https://lan.example/', '', false,
+    )).toEqual({ kind: 'connected', persistence: 'skipped' })
+    const view = harness.views.at(-1)!
+    view.webContents.send.mockClear()
+    send.mockClear()
+    return { view, send, carrier, reachLan: (reachable: boolean): void => { lanReachable = reachable } }
+  }
+
+  /** Deliver the page's report that it lost its Host. */
+  function reportLostHost(view: { webContents: RemoteView['webContents'] }): void {
+    const listener = harness.ipcOn.mock.calls.find(([channel]) => channel === DESKTOP_IPC.connectionLost)![1]
+    listener({ sender: view.webContents, senderFrame: view.webContents.mainFrame })
+  }
+
+  const requestsOf = (send: Mock<typeof fetch>): string[] => send.mock.calls.map(([input, init]) => {
+    const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+    return `${init?.method ?? 'GET'} ${url.href}`
+  })
+
+  it('moves an open connection to another route of its machine when its page reports a lost Host', async () => {
+    const { view, send, carrier, reachLan } = await openMachineThroughLan()
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    reachLan(false)
+    reportLostHost(view)
+    await vi.waitFor(() => { expect(view.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.routeChanged, { streamBaseUrl: 'https://tail.example/' }) })
+    await vi.waitFor(() => { expect(requestsOf(send).at(-1)).toBe('DELETE https://lan.example/connect') })
+    expect(requestsOf(send)).toEqual([
+      'HEAD https://lan.example/connect', 'HEAD https://tail.example/connect',
+      'HEAD https://tail.example/connect', 'POST https://tail.example/connect', 'GET https://tail.example/connect/bootstrap',
+      'DELETE https://lan.example/connect',
+    ])
+    // The refused-sign-in watch follows the route the page now dials, and the window names it.
+    expect(carrier.webRequest.onHeadersReceived.mock.calls.at(-1)![0]).toEqual({ urls: ['wss://tail.example/api/remote.mux'] })
+    expect(harness.windows[0]!.setTitle).toHaveBeenLastCalledWith('Ocean — tail.example')
+    expect(view.isDestroyed()).toBe(false)
+    // An unreachable route keeps its login until the Host expires it; that is reported, not raised.
+    expect(warn.mock.calls.filter(([message]) => message === 'ocean desktop: the login on the previous route of a switched Host was not closed'))
+      .toHaveLength(1)
+  })
+
+  it('keeps the route and tells the page nothing when no other route of the machine answers', async () => {
+    const { view, send, reachLan } = await openMachineThroughLan()
+    reachLan(false)
+    send.mockImplementation(async () => { throw new TypeError('fetch failed') })
+    reportLostHost(view)
+    await vi.waitFor(() => { expect(send).toHaveBeenCalledTimes(2) })
+    expect(requestsOf(send)).toEqual(['HEAD https://lan.example/connect', 'HEAD https://tail.example/connect'])
+    expect(view.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.routeChanged, expect.anything())
+    expect(harness.windows[0]!.setTitle).toHaveBeenLastCalledWith('Ocean — lan.example')
+  })
+
+  it('attempts one switch for repeated reports of a lost Host', async () => {
+    const gate = Promise.withResolvers<Response>()
+    const { view, send, reachLan } = await openMachineThroughLan()
+    reachLan(false)
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    send.mockImplementation((input) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.hostname === 'lan.example') throw new TypeError('fetch failed')
+      return url.pathname === '/connect'
+        ? Promise.resolve(new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } }))
+        : gate.promise
+    })
+    reportLostHost(view)
+    await vi.waitFor(() => { expect(send).toHaveBeenCalledTimes(5) })
+    reportLostHost(view)
+    gate.resolve(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+    await vi.waitFor(() => { expect(view.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.routeChanged, { streamBaseUrl: 'https://tail.example/' }) })
+    expect(requestsOf(send).filter(request => request.startsWith('HEAD'))).toHaveLength(3)
+  })
+
+  it('does nothing for a lost Host report from a connection whose token is not saved', async () => {
+    await readyForUpdate()
+    await harness.windows[0]!.shown.promise
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } }))
+      .mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+    vi.stubGlobal('fetch', send)
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+      { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, 'https://unsaved.example/', 'fixture-token', false,
+    )).toEqual({ kind: 'connected', persistence: 'skipped' })
+    const view = harness.views.at(-1)!
+    send.mockClear()
+    reportLostHost(view)
+    reportLostHost(harness.windows[0]!)
+    await Promise.resolve()
+    expect(send).not.toHaveBeenCalled()
+    expect(view.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.routeChanged, expect.anything())
+  })
+
+  /** Write the Desktop settings document before the application starts. */
+  function configureLocalHost(startAtLaunch: boolean): void {
+    const directory = join(harness.app.getPath('userData'), 'desktop')
+    mkdirSync(directory, { recursive: true })
+    writeFileSync(join(directory, 'settings.json'), JSON.stringify({
+      updates: { allowTestAuthPopupWindow: false }, localHost: { startAtLaunch },
+    }))
+  }
+
+  /** Start the application the way a launch does. The update gate opens only with a local Host, so none is awaited. */
+  async function readyWithoutLocalHost(): Promise<void> {
+    await import('../src/main.ts')
+    await vi.waitFor(() => { expect(harness.windows[0]?.isVisible()).toBe(true) })
+  }
+
+  const FORM = 'dsh-app://shell/remote-connection.html'
+  const mainEvent = () => ({ sender: harness.windows[0]!.webContents, senderFrame: harness.windows[0]!.webContents.mainFrame })
+  /** Call an IPC handler as the application page would; without a local Host only a connected Host has one. */
+  const asApplicationPage = <T>(call: () => T): T => {
+    const frame = harness.windows[0]!.webContents.mainFrame
+    const shown = frame.url
+    frame.url = 'dsh-app://app/'
+    try { return call() } finally { frame.url = shown }
+  }
+  /** The application menu as a page of the application requests it. */
+  const remoteOnlyMenu = (): MenuItemConstructorOptions[] => {
+    asApplicationPage(() => {
+      const owner = harness.windows[0]!
+      const event = { sender: owner.webContents, senderFrame: owner.webContents.mainFrame }
+      harness.handlers.get(DESKTOP_IPC.windowsMenu)!(event, 'application', 0, 0)
+    })
+    return harness.menu.mock.lastCall![0]
+  }
+  const menuItem = (label: string): { checked?: boolean; click: () => void } | undefined =>
+    remoteOnlyMenu().find(item => item.label === label) as { checked?: boolean; click: () => void } | undefined
+
+  it('starts without a local Host and shows the connection form as the window', async () => {
+    configureLocalHost(false)
+    await readyWithoutLocalHost()
+    expect(harness.hosts).toHaveLength(0)
+    expect(harness.windows).toHaveLength(1)
+    expect(harness.windows[0]!.urls).toEqual([FORM])
+    // Nothing in the menu leads to a local workspace; the preference is a checkbox that applies to the next launch.
+    expect(menuItem(en.remoteLocalMenu)).toBeUndefined()
+    expect(menuItem(en.remoteLocalHostLaunchMenu)).toMatchObject({ checked: false })
+    expect(await asApplicationPage(() => harness.handlers.get(DESKTOP_IPC.hostSelection)!(mainEvent()))).toMatchObject({ entries: [] })
+    await expect(Promise.resolve().then(() => asApplicationPage(() => harness.handlers.get(DESKTOP_IPC.selectHost)!(mainEvent(), ''))))
+      .rejects.toMatchObject({ code: 'DESKTOP_HOST_NAVIGATION_UNAVAILABLE' })
+    // The form's own Close gives it a fresh form instead of a window it cannot close.
+    await harness.handlers.get(DESKTOP_IPC.remoteClose)!(mainEvent())
+    await vi.waitFor(() => { expect(harness.windows[0]!.urls).toEqual([FORM, FORM]) })
+  })
+
+  it('signs in to the most recent saved machine at start over the form', async () => {
+    configureLocalHost(false)
+    vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
+    const store = new RemoteConnectionStore(harness.app.getPath('userData'), harness.safeStorage)
+    await store.save({ address: 'https://machine.example/', hostId: 'machine', token: 'saved-token' })
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.pathname === '/connect') {
+        return new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } })
+      }
+      return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+    }))
+    await readyWithoutLocalHost()
+    await vi.waitFor(() => { expect(harness.views.at(-1)?.isVisible()).toBe(true) })
+    expect(harness.hosts).toHaveLength(0)
+    expect(harness.windows).toHaveLength(1)
+    expect(harness.windows[0]!.isDestroyed()).toBe(false)
+    expect(harness.windows[0]!.urls).toEqual([FORM])
+    expect(harness.windows[0]!.setTitle).toHaveBeenLastCalledWith('Ocean — machine.example')
+    const view = harness.views.at(-1)!
+    expect(await harness.handlers.get(DESKTOP_IPC.hostSelection)!({ sender: view.webContents, senderFrame: view.webContents.mainFrame }))
+      .toMatchObject({ selected: 'machine', entries: [{ id: 'machine' }] })
+  })
+
+  it('saves the launch preference from the menu checkbox and names when it applies', async () => {
+    configureLocalHost(false)
+    await readyWithoutLocalHost()
+    const read = (): unknown => JSON.parse(readFileSync(join(harness.app.getPath('userData'), 'desktop', 'settings.json'), 'utf8'))
+    expect(read()).toMatchObject({ localHost: { startAtLaunch: false }, updates: { allowTestAuthPopupWindow: false } })
+    menuItem(en.remoteLocalHostLaunchMenu)!.click()
+    await vi.waitFor(() => { expect(menuItem(en.remoteLocalHostLaunchMenu)).toMatchObject({ checked: true }) })
+    expect(read()).toMatchObject({ localHost: { startAtLaunch: true }, updates: { allowTestAuthPopupWindow: false } })
+    // The running application keeps the mode it started in.
+    expect(harness.hosts).toHaveLength(0)
+    const shown = harness.dialog.showMessageBox.mock.calls.flat() as ({ message?: string } | undefined)[]
+    expect(shown.some(argument => argument?.message === en.remoteLocalHostLaunchNote)).toBe(true)
+  })
+
+  it('returns to the connection form when the last remote Host is disconnected', async () => {
+    configureLocalHost(false)
+    await readyWithoutLocalHost()
+    const carrier = makeRemoteCarrier()
+    fromPartition.mockReturnValueOnce(carrier)
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, {
+        status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' },
+      }))
+      .mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+      .mockResolvedValue(new Response(null, { status: 204 })))
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(mainEvent(), 'https://machine.example/', 'fixture-token', false))
+      .toEqual({ kind: 'connected', persistence: 'skipped' })
+    const view = harness.views.at(-1)!
+    expect(view.isVisible()).toBe(true)
+    expect(harness.windows[0]!.setTitle).toHaveBeenLastCalledWith('Ocean — machine.example')
+    const disconnect = applicationMenuItems(view).find(item => item.label === en.remoteDisconnectMenu) as { click: () => void }
+    disconnect.click()
+    await vi.waitFor(() => { expect(harness.windows[0]!.urls).toEqual([FORM, FORM]) })
+    expect(view.isDestroyed()).toBe(true)
+    expect(harness.windows[0]!.setTitle).toHaveBeenLastCalledWith(harness.app.name)
+  })
+
+  /** Whether this computer's loopback accepts a connection on the port. */
+  const loopbackAccepts = (port: number): Promise<boolean> => new Promise((resolve) => {
+    const socket = netConnect(port, '127.0.0.1')
+    socket.on('connect', () => { socket.destroy(); resolve(true) })
+    socket.on('error', () => { resolve(false) })
+  })
+
+  /** The forwarded-port lists the carrier sent to one window or view, in order. */
+  function sentForwardedPorts(target: { webContents: { send: { mock: { calls: unknown[][] } } } }): unknown[] {
+    return (target.webContents.send.mock.calls as [string, unknown][])
+      .filter(([channel]) => channel === DESKTOP_IPC.forwardedPorts).map(([, ports]) => ports)
+  }
+
+  /** A loopback port that is free right now. */
+  async function freePort(): Promise<number> {
+    const probe = createNetServer()
+    await new Promise<void>((resolve) => { probe.listen(0, '127.0.0.1', () => { resolve() }) })
+    const port = (probe.address() as { port: number }).port
+    await new Promise<void>((resolve) => { probe.close(() => { resolve() }) })
+    return port
+  }
+
+  it('forwards the configured Host ports of the selected Host and stops them when it is left', async () => {
+    const port = await freePort()
+    vi.stubEnv('OCEAN_DESKTOP_FORWARD_PORTS', `${String(port)},${String(port)}`)
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'machine', 'ocean-device-epoch': 'launch' }
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } }))
+      .mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+      .mockResolvedValue(new Response(null, { status: 204 })))
+    await readyForUpdate()
+    await harness.windows[0]!.shown.promise
+    expect(await loopbackAccepts(port)).toBe(false)
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+      { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, 'https://machine.example/', 'fixture-token', false,
+    )).toEqual({ kind: 'connected', persistence: 'skipped' })
+    const view = harness.views.at(-1)!
+    await vi.waitFor(async () => { expect(await loopbackAccepts(port)).toBe(true) })
+    // The page learns which loopback ports reach the Host, so the command palette can offer them.
+    await vi.waitFor(() => { expect(sentForwardedPorts(view)).toEqual([[port]]) })
+    // Leaving the Host for the local workspace ends its forwards.
+    const useLocal = applicationMenuItems(view).find(item => item.label === en.remoteLocalMenu) as { click: () => void }
+    useLocal.click()
+    await vi.waitFor(async () => { expect(await loopbackAccepts(port)).toBe(false) })
+    // The local page starts from its own empty list; the carrier also cleared the one it published last.
+    expect([...sentForwardedPorts(harness.windows[0]!), ...sentForwardedPorts(view)]).toContainEqual([])
+  })
+
+  it('leaves no listener behind when the Host is left while another forward is still closing', async () => {
+    const port = await freePort()
+    vi.stubEnv('OCEAN_DESKTOP_FORWARD_PORTS', String(port))
+    const machines = ['machine-one', 'machine-two']
+    vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+      const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+      if (url.pathname === '/connect') {
+        const host = machines.shift()!
+        return new Response(null, {
+          status: 204,
+          headers: {
+            'ocean-device-protocol': '1', 'ocean-device-host': host, 'ocean-device-epoch': 'launch',
+            'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly',
+          },
+        })
+      }
+      return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+    }))
+    await readyForUpdate()
+    await harness.windows[0]!.shown.promise
+    /** Open the connection form from the page on screen and sign in to one address; a successful sign-in closes the form. */
+    const connect = async (page: (typeof harness.views)[number], address: string): Promise<unknown> => {
+      ;(applicationMenuItems(page).find(item => item.label === en.remoteConnectMenu) as { click: () => void }).click()
+      const dialog = harness.windows.at(-1)!
+      return harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+        { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, address, 'fixture-token', false,
+      )
+    }
+    const first = harness.windows[0]!
+    await vi.waitFor(() => { expect(first.urls).toEqual(['dsh-app://app/']) })
+    ;(applicationMenuItems().find(item => item.label === en.remoteConnectMenu) as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(
+      { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }, 'https://first.example/', 'fixture-token', false,
+    )).toEqual({ kind: 'connected', persistence: 'skipped' })
+    await vi.waitFor(async () => { expect(await loopbackAccepts(port)).toBe(true) })
+    // The second Host starts by closing the first Host's listener; leaving for the local Host lands inside that close.
+    const firstView = harness.views.at(-1)!
+    expect(await connect(firstView, 'https://second.example/')).toEqual({ kind: 'connected', persistence: 'skipped' })
+    const second = harness.views.at(-1)!
+    ;(applicationMenuItems(second).find(item => item.label === en.remoteLocalMenu) as { click: () => void }).click()
+    await vi.waitFor(async () => { expect(await loopbackAccepts(port)).toBe(false) })
+    await vi.advanceTimersByTimeAsync(500)
+    expect(await loopbackAccepts(port)).toBe(false)
+    const published = [...sentForwardedPorts(harness.windows[0]!), ...sentForwardedPorts(second)]
+    expect(published.at(-1)).toEqual([])
+  })
+
+  it('keeps a connection live when encrypted token saving fails', async () => {
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const send = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(null, { status: 204, headers: {
+        'ocean-device-protocol': '1', 'ocean-device-host': 'saved-host', 'ocean-device-epoch': 'launch',
+        'set-cookie': '__Host-ocean-device=fixture-login; Secure; HttpOnly',
+      } })).mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+    vi.stubGlobal('fetch', send)
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const window = harness.windows.at(-1)!
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(event, 'https://ocean.example/', 'fixture-token', true))
+      .toEqual({ kind: 'connected', persistence: 'failed', message: en.remoteSaveFailed })
+    expect(window.isDestroyed()).toBe(false)
+    expect(harness.views.at(-1)!.isVisible()).toBe(true)
+    expect(send).toHaveBeenCalledTimes(2)
+    await harness.handlers.get(DESKTOP_IPC.remoteClose)!(event)
+    expect(window.isDestroyed()).toBe(true)
+    expect(harness.views.at(-1)!.isVisible()).toBe(true)
+  })
+
+  it('rejects foreign frames and malformed arguments before remote operations', async () => {
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const window = harness.windows.at(-1)!
+    const event = { sender: window.webContents, senderFrame: window.webContents.mainFrame }
+    const send = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', send)
+    for (const channel of [
+      DESKTOP_IPC.remoteForm, DESKTOP_IPC.remoteConnect, DESKTOP_IPC.remoteForget, DESKTOP_IPC.remoteClose,
+      DESKTOP_IPC.remoteDiscover, DESKTOP_IPC.remotePairPassword,
+    ]) {
+      const handle = harness.handlers.get(channel)!
+      for (const invalid of [
+        { sender: local.webContents, senderFrame: event.senderFrame },
+        { sender: event.sender, senderFrame: { url: event.senderFrame.url } },
+        { sender: event.sender, senderFrame: null },
+      ]) {
+        await expect(Promise.resolve().then(() => handle(invalid, 'https://ocean.example/', 'fixture-token', false)))
+          .rejects.toThrow('Rejected remote connection command')
+      }
+    }
+    for (const args of [[1, '', false], ['', null, false], ['', '', 'yes'], ['x'.repeat(2049), '', false], ['', 'x'.repeat(513), false]]) {
+      expect(await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(event, ...args)).toMatchObject({ kind: 'failed', code: 'DESKTOP_REMOTE_INVALID_INPUT' })
+    }
+    expect(send).not.toHaveBeenCalled()
+    expect(harness.views).toHaveLength(0)
+    for (const channel of [
+      DESKTOP_IPC.hostSelection, DESKTOP_IPC.publishHostSessions, DESKTOP_IPC.selectHost, DESKTOP_IPC.openHostSession,
+    ]) {
+      await expect(Promise.resolve().then(() => harness.handlers.get(channel)!(event, {}))).rejects.toThrow('rejected IPC')
+    }
+  })
+
+  it('closes the connection dialog on its own dismissal request', async () => {
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+    ;(menu as { click: () => void }).click()
+    const dialog = harness.windows.at(-1)!
+    expect(dialog.urls).toContain('dsh-app://shell/remote-connection.html')
+    expect(dialog.isDestroyed()).toBe(false)
+    await harness.handlers.get(DESKTOP_IPC.remoteClose)!({
+      sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame,
+    })
+    expect(dialog.isDestroyed()).toBe(true)
+    expect(local.isDestroyed()).toBe(false)
+  })
+
+  describe('pairing links', () => {
+    const grant = `${'a'.repeat(8)}-aaaa-4aaa-8aaa-${'a'.repeat(12)}.${'B'.repeat(43)}`
+    const token = `${'c'.repeat(8)}-cccc-4ccc-8ccc-${'c'.repeat(12)}.${'D'.repeat(43)}`
+    const identity = { 'ocean-device-protocol': '1', 'ocean-device-host': 'paired-host', 'ocean-device-epoch': 'epoch' }
+    const link = `ocean://pair?host=${encodeURIComponent('https://ocean.example/mount')}&label=Phone#${grant}`
+
+    /** Answer the pairing exchange, the pinned preflight, the login, and the bootstrap. */
+    function stubPairingHost(requests: string[]): void {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+        const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+        const method = init?.method ?? 'GET'
+        requests.push(`${method} ${url.pathname}`)
+        if (url.pathname.endsWith('/connect/pair')) return Response.json({ id: 'device-id', token }, { headers: identity })
+        if (url.pathname.endsWith('/connect') && method === 'HEAD') return new Response(null, { status: 204, headers: identity })
+        if (url.pathname.endsWith('/connect') && method === 'POST') {
+          return new Response(null, { status: 204, headers: { ...identity, 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } })
+        }
+        if (method === 'DELETE') return new Response(null, { status: 204 })
+        return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+      }))
+    }
+
+    async function openedDialog() {
+      const dialog = harness.windows.at(-1)!
+      await vi.waitFor(() => { expect(dialog.urls).toContain('dsh-app://shell/remote-connection.html') })
+      return { dialog, event: { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame } }
+    }
+
+    it('opens the form on a link, keeps the grant in the main process, and signs in pinned to the issuing Host after confirmation', async () => {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const requests: string[] = []
+      stubPairingHost(requests)
+      harness.app.emit('open-url', { preventDefault: vi.fn() }, link)
+      const { event } = await openedDialog()
+      const form = await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)
+      expect(form).toMatchObject({ pairing: { address: 'https://ocean.example/mount/' } })
+      expect(JSON.stringify(form)).not.toContain(grant)
+      expect(requests).toEqual([])
+      const result = await harness.handlers.get(DESKTOP_IPC.remotePair)!(event)
+      expect(result).toMatchObject({ kind: 'connected' })
+      expect(requests.slice(0, 3)).toEqual(['POST /mount/connect/pair', 'HEAD /mount/connect', 'POST /mount/connect'])
+      expect(harness.views).toHaveLength(1)
+      await expect(Promise.resolve().then(() => harness.handlers.get(DESKTOP_IPC.remotePair)!(event))).rejects.toThrow('Rejected remote connection command')
+    })
+
+    it('replaces an open form when a link arrives and refuses a malformed link without opening anything', async () => {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const first = harness.windows.at(-1)!
+      harness.app.emit('open-url', { preventDefault: vi.fn() }, link)
+      const { dialog } = await openedDialog()
+      expect(dialog).not.toBe(first)
+      expect(first.isDestroyed()).toBe(true)
+      const count = harness.windows.length
+      harness.app.emit('open-url', { preventDefault: vi.fn() }, 'ocean://pair?host=nope')
+      expect(harness.windows).toHaveLength(count)
+      await vi.waitFor(() => {
+        expect(harness.dialog.showMessageBox).toHaveBeenCalledWith(expect.objectContaining({ message: en.remotePairLinkInvalid }))
+      })
+    })
+
+    it('stays pending after a failed attempt, then reports a rejected grant without exposing it', async () => {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async () => new Response(null, { status: 401 })))
+      harness.app.emit('open-url', { preventDefault: vi.fn() }, link)
+      const { event } = await openedDialog()
+      const rejected = await harness.handlers.get(DESKTOP_IPC.remotePair)!(event)
+      expect(rejected).toEqual({ kind: 'failed', code: 'DEVICE_PAIRING_REJECTED', message: en.remotePairingRejected })
+      expect(JSON.stringify(rejected)).not.toContain(grant)
+      expect(harness.views).toHaveLength(0)
+      expect(await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)).toMatchObject({ pairing: { address: 'https://ocean.example/mount/' } })
+    })
+
+    it('accepts a pasted link from the form only through its own frame and validates it', async () => {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const { event } = await openedDialog()
+      const pairLink = harness.handlers.get(DESKTOP_IPC.remotePairLink)!
+      const foreign = { sender: harness.windows[0]!.webContents, senderFrame: event.senderFrame }
+      await expect(Promise.resolve().then(() => pairLink(foreign, link))).rejects.toThrow('Rejected remote connection command')
+      for (const invalid of [undefined, 42, 'ocean://pair?host=nope', 'x'.repeat(2049)]) {
+        expect(pairLink(event, invalid)).toMatchObject({ kind: 'failed', code: 'DESKTOP_REMOTE_PAIR_LINK_INVALID' })
+      }
+      expect(pairLink(event, link)).toEqual({ kind: 'pairing', address: 'https://ocean.example/mount/' })
+      expect(await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)).toMatchObject({ pairing: { address: 'https://ocean.example/mount/' } })
+    })
+
+    it('refuses to pair when no link is waiting', async () => {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const { event } = await openedDialog()
+      expect(await harness.handlers.get(DESKTOP_IPC.remotePair)!(event))
+        .toMatchObject({ kind: 'failed', code: 'DESKTOP_REMOTE_PAIR_LINK_INVALID' })
+    })
+
+    it('holds a link received during startup until the workspace is open, and reads one from a later launch', async () => {
+      await import('../src/main.ts')
+      await harness.preparing.promise
+      harness.app.emit('open-url', { preventDefault: vi.fn() }, link)
+      expect(harness.windows.some(window => window.urls.includes('dsh-app://shell/remote-connection.html'))).toBe(false)
+      harness.prepared.resolve()
+      await harness.hostStarted.promise
+      harness.hosts[0]!.ready.resolve()
+      await harness.navigated.promise
+      await vi.waitFor(() => {
+        expect(harness.windows.some(window => window.urls.includes('dsh-app://shell/remote-connection.html'))).toBe(true)
+      })
+      const first = harness.windows.at(-1)!
+      harness.app.emit('second-instance', {}, ['Ocean', link.replace('Phone', 'Tablet')])
+      await vi.waitFor(() => { expect(first.isDestroyed()).toBe(true) })
+    })
+  })
+
+  describe('machine discovery and password pairing', () => {
+    const identity = (host: string) => ({ 'ocean-device-protocol': '1', 'ocean-device-host': host, 'ocean-device-epoch': 'launch' })
+    const password = 'correct horse battery staple'
+    const token = `${'c'.repeat(8)}-cccc-4ccc-8ccc-${'c'.repeat(12)}.${'D'.repeat(43)}`
+    const tailscale = JSON.stringify({
+      Self: { ID: 'nMac', DNSName: 'macbook-air.tail71ee4f.ts.net.', Online: true },
+      Peer: {
+        nBigpc: { ID: 'nBigpc', DNSName: 'bigpc.tail71ee4f.ts.net.', Online: true },
+        nSilent: { ID: 'nSilent', DNSName: 'silent.tail71ee4f.ts.net.', Online: true },
+        nOld: { ID: 'nOld', DNSName: 'old.tail71ee4f.ts.net.', Online: false },
+        nAir: { ID: 'nAir', DNSName: 'air.tail71ee4f.ts.net.', Online: true },
+      },
+    })
+
+    /** A home directory whose SSH files name the paired machine, one more destination, and one known host. */
+    function homeWithSsh(): string {
+      const userData = harness.app.getPath('userData')
+      const home = join(userData, 'home')
+      mkdirSync(join(home, '.ssh'), { recursive: true })
+      writeFileSync(join(home, '.ssh', 'config'), 'Host bigpc\n  HostName bigpc.tail71ee4f.ts.net\nHost dev\n')
+      writeFileSync(join(home, '.ssh', 'known_hosts'), 'github.com ssh-rsa AAAAB3NzaC1yc2E\n')
+      harness.app.getPath.mockImplementation(name => name === 'home' ? home : name === 'userData' ? userData : join(userData, `desktop-test-${name}`))
+      return home
+    }
+
+    /** Answer the probes of the online peers: bigpc on 10443 as the saved machine, air on 443 as a stranger. */
+    function stubPeers(requests: string[]): void {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input) => {
+        const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+        requests.push(`${url.hostname}${url.port === '' ? ':443' : `:${url.port}`}`)
+        if (url.pathname !== '/connect') return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+        if (url.hostname === 'bigpc.tail71ee4f.ts.net' && url.port === '10443') return new Response(null, { status: 204, headers: identity('host-bigpc') })
+        if (url.hostname === 'air.tail71ee4f.ts.net' && url.port === '') return new Response(null, { status: 204, headers: identity('host-air') })
+        throw new TypeError('fetch failed')
+      }))
+    }
+
+    async function openedDialog() {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const dialog = harness.windows.at(-1)!
+      await vi.waitFor(() => { expect(dialog.urls).toContain('dsh-app://shell/remote-connection.html') })
+      return { dialog, event: { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame } }
+    }
+
+    it('lists saved machines with their discovered Tailscale route, SSH destinations, and Tailscale machines without a token', async () => {
+      homeWithSsh()
+      vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
+      const store = new RemoteConnectionStore(harness.app.getPath('userData'), harness.safeStorage)
+      await store.save({ address: 'https://bigpc.tail71ee4f.ts.net:10443/', hostId: 'host-bigpc', token: 'saved-token' })
+      sshRunner.run.mockResolvedValue({ status: 0, stdout: tailscale })
+      const requests: string[] = []
+      stubPeers(requests)
+      const { event, dialog } = await openedDialog()
+      const discover = harness.handlers.get(DESKTOP_IPC.remoteDiscover)!
+      expect(await discover(event)).toEqual({
+        kind: 'discovered', tailscaleAvailable: true,
+        // The SSH alias of the paired machine is not offered: that machine already has a token.
+        ssh: [{ host: 'dev', label: 'dev' }, { host: 'github.com', label: 'github.com' }],
+        tailscale: [
+          { address: 'https://bigpc.tail71ee4f.ts.net:10443/', hostId: 'host-bigpc', known: true },
+          { address: 'https://air.tail71ee4f.ts.net/', hostId: 'host-air', known: false },
+        ],
+      })
+      expect(sshRunner.run.mock.calls).toEqual([['tailscale', ['status', '--json']]])
+      // Every online peer is asked on 443 first; a peer that answers on no port is asked on each candidate.
+      expect(requests.slice(0, 3)).toEqual(['bigpc.tail71ee4f.ts.net:443', 'silent.tail71ee4f.ts.net:443', 'air.tail71ee4f.ts.net:443'])
+      expect(requests.filter(request => request.startsWith('silent.'))).toHaveLength(4)
+      expect(dialog.isDestroyed()).toBe(false)
+      // The form lists the saved machine without its token.
+      const form = await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)
+      expect(form).toMatchObject({ machines: [{ hostId: 'host-bigpc', routes: ['https://bigpc.tail71ee4f.ts.net:10443/'] }] })
+      expect(JSON.stringify(form)).not.toContain('saved-token')
+    })
+
+    it('reports Tailscale as unavailable when no CLI answers and still lists the SSH destinations', async () => {
+      homeWithSsh()
+      sshRunner.run.mockResolvedValue({ status: null, stdout: '' })
+      const send = vi.fn<typeof fetch>()
+      vi.stubGlobal('fetch', send)
+      const { event } = await openedDialog()
+      expect(await harness.handlers.get(DESKTOP_IPC.remoteDiscover)!(event)).toEqual({
+        kind: 'discovered', tailscaleAvailable: false, tailscale: [],
+        ssh: [{ host: 'bigpc', label: 'bigpc' }, { host: 'dev', label: 'dev' }, { host: 'github.com', label: 'github.com' }],
+      })
+      // This Desktop runs on Windows, where no app bundle copy exists to try.
+      expect(sshRunner.run.mock.calls).toEqual([['tailscale', ['status', '--json']]])
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    it('refuses malformed password-pairing arguments before sending anything', async () => {
+      const send = vi.fn<typeof fetch>()
+      vi.stubGlobal('fetch', send)
+      const { event } = await openedDialog()
+      const pairPassword = harness.handlers.get(DESKTOP_IPC.remotePairPassword)!
+      for (const args of [[undefined, password], ['x'.repeat(2049), password], ['https://ocean.example/', ''], ['https://ocean.example/', 42], ['https://ocean.example/', 'x'.repeat(257)]]) {
+        expect(await pairPassword(event, ...args)).toMatchObject({ kind: 'failed', code: 'DESKTOP_REMOTE_INVALID_INPUT' })
+      }
+      expect(send).not.toHaveBeenCalled()
+    })
+
+    /** Answer a password pairing, the login, and the bootstrap, recording the headers of the pairing request. */
+    function stubPasswordHost(requests: string[], reply: () => Response): void {
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, init) => {
+        const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+        const method = init?.method ?? 'GET'
+        requests.push(`${method} ${url.pathname}`)
+        if (url.pathname.endsWith('/connect/pair')) {
+          requests.push(`pairing ${String(new Headers(init?.headers).get('ocean-device-pairing'))} label ${String(new Headers(init?.headers).get('ocean-device-label'))} bearer ${String(new Headers(init?.headers).get('authorization'))}`)
+          return reply()
+        }
+        if (url.pathname.endsWith('/connect') && method === 'POST') {
+          return new Response(null, { status: 204, headers: { ...identity('paired-host'), 'set-cookie': '__Host-ocean-device=login; Secure; HttpOnly' } })
+        }
+        return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+      }))
+    }
+
+    it('exchanges a pairing password for a token under the hostname label, signs in with it, and keeps the password in the main process', async () => {
+      const requests: string[] = []
+      stubPasswordHost(requests, () => Response.json({ id: 'device-id', token }, { headers: identity('paired-host') }))
+      const { event, dialog } = await openedDialog()
+      const result = await harness.handlers.get(DESKTOP_IPC.remotePairPassword)!(event, 'https://ocean.example/mount/', password)
+      expect(result).toMatchObject({ kind: 'connected' })
+      expect(requests.slice(0, 3)).toEqual([
+        'POST /mount/connect/pair',
+        `pairing password label desktop-test bearer Bearer ${Buffer.from(password, 'utf8').toString('base64url')}`,
+        'POST /mount/connect',
+      ])
+      expect(JSON.stringify(result)).not.toContain(password)
+      expect(harness.views).toHaveLength(1)
+      expect(dialog.isDestroyed()).toBe(true)
+    })
+
+    it('labels a device whose hostname is not printable ASCII with the fixed Desktop name', async () => {
+      harness.hostname.mockReturnValueOnce('макбук')
+      const requests: string[] = []
+      stubPasswordHost(requests, () => Response.json({ id: 'device-id', token }, { headers: identity('paired-host') }))
+      const { event } = await openedDialog()
+      expect(await harness.handlers.get(DESKTOP_IPC.remotePairPassword)!(event, 'https://ocean.example/', password)).toMatchObject({ kind: 'connected' })
+      expect(requests[1]).toBe(`pairing password label Ocean Desktop bearer Bearer ${Buffer.from(password, 'utf8').toString('base64url')}`)
+    })
+
+    it.each([
+      [404, 'DEVICE_PAIRING_PASSWORD_UNSET', en.remotePasswordUnset.replace('{address}', 'https://ocean.example/mount/')],
+      [401, 'DEVICE_PAIRING_REJECTED', en.remotePasswordWrong],
+      [429, 'DEVICE_RATE_LIMITED', en.remoteRateLimited],
+    ] as const)('reports a %s of the pairing password without exposing it, and keeps the form open', async (status, code, message) => {
+      const requests: string[] = []
+      stubPasswordHost(requests, () => new Response(null, { status, headers: { ...identity('paired-host'), 'ocean-device-pairing': 'password' } }))
+      const { event, dialog } = await openedDialog()
+      const result = await harness.handlers.get(DESKTOP_IPC.remotePairPassword)!(event, 'https://ocean.example/mount/', password)
+      expect(result).toEqual({ kind: 'failed', code, message })
+      expect(JSON.stringify(result)).not.toContain(password)
+      expect(requests.filter(request => request.startsWith('POST'))).toEqual(['POST /mount/connect/pair'])
+      expect(harness.views).toHaveLength(0)
+      expect(dialog.isDestroyed()).toBe(false)
+    })
+  })
+
+  it('refuses a new Host at the configured limit without disconnecting the existing Host', async () => {
+    vi.stubEnv('OCEAN_DESKTOP_MAX_REMOTE_HOSTS', '1')
+    await readyForUpdate()
+    const local = harness.windows[0]!
+    await local.shown.promise
+    const send = vi.fn<typeof fetch>()
+    for (const host of ['first', 'second']) {
+      send.mockResolvedValueOnce(new Response(null, { status: 204, headers: {
+        'ocean-device-protocol': '1', 'ocean-device-host': host, 'ocean-device-epoch': 'launch',
+        'set-cookie': `__Host-ocean-device=${host}-login; Secure; HttpOnly`,
+      } })).mockResolvedValueOnce(Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }]))
+    }
+    send.mockResolvedValueOnce(new Response(null, { status: 204 }))
+    vi.stubGlobal('fetch', send)
+    for (const host of ['first', 'second']) {
+      const menu = applicationMenuItems(harness.views.at(-1)).find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const dialog = harness.windows.at(-1)!
+      const event = { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame }
+      const result = await harness.handlers.get(DESKTOP_IPC.remoteConnect)!(event, `https://${host}.example/`, 'fixture-token', false)
+      expect(result).toMatchObject(host === 'first' ? { kind: 'connected' } : { kind: 'failed', code: 'DESKTOP_REMOTE_HOST_LIMIT' })
+    }
+    expect(harness.views).toHaveLength(1)
+    expect(harness.views[0]!.isVisible()).toBe(true)
+    expect(send.mock.lastCall?.[0]).toEqual(new URL('https://second.example/connect'))
+    expect(send.mock.lastCall?.[1]).toMatchObject({ method: 'DELETE' })
   })
 
   it('logs a legacy Host cookie cleanup failure without blocking boot', async () => {
@@ -1586,7 +2739,7 @@ describe('desktop main startup', () => {
     const handler = harness.handlers.get(DESKTOP_IPC.boot)!
     await expect(handler({ senderFrame: { url: 'https://other.example/' } })).rejects.toThrow('unowned renderer')
     let settled = false
-    const boot = Promise.resolve(handler({ senderFrame: { url: 'dsh-app://app/' } })).then((value) => { settled = true; return value })
+    const boot = Promise.resolve(invoke(DESKTOP_IPC.boot)).then((value) => { settled = true; return value })
     await Promise.resolve()
     expect(settled).toBe(false)
     expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
@@ -1594,7 +2747,7 @@ describe('desktop main startup', () => {
     await harness.hostStarted.promise
     expect(settled).toBe(false)
     harness.hosts[0]!.ready.resolve()
-    await expect(boot).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3080' })
+    await expect(boot).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3080', ownsHost: true, forwardedPorts: [] })
     expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
   })
 
@@ -1677,7 +2830,7 @@ describe('desktop main startup', () => {
       expect(window.show.mock.invocationCallOrder[0]).toBeLessThan(window.moveTop.mock.invocationCallOrder[0]!)
     }
     window.destroy()
-    harness.app.emit('second-instance')
+    harness.app.emit('second-instance', {}, [])
     const replacement = harness.windows[1]!
     await replacement.shown.promise
     expect(replacement.show).toHaveBeenCalledOnce()
@@ -1718,7 +2871,7 @@ describe('desktop main startup', () => {
     expect(harness.dialog.showMessageBox).not.toHaveBeenCalled()
     expect(window.hide).toHaveBeenCalledOnce()
     await host.stopping.promise
-    harness.app.emit('second-instance')
+    harness.app.emit('second-instance', {}, [])
     expect(window.show).not.toHaveBeenCalled()
     expect(window.focus).not.toHaveBeenCalled()
     host.exited.resolve()
@@ -1742,7 +2895,7 @@ describe('desktop main startup', () => {
     harness.trays[0]!.emit('click')
     expect(window.show).toHaveBeenCalledOnce()
     expect(window.focus).toHaveBeenCalled()
-    harness.app.emit('second-instance')
+    harness.app.emit('second-instance', {}, [])
     expect(window.show).toHaveBeenCalledTimes(2)
     // Locale changes relabel the tray together with the application menu.
     const relabels = harness.trays[0]!.setContextMenu.mock.calls.length
@@ -2022,9 +3175,9 @@ describe('desktop main startup', () => {
   })
 
   it('shares the failed-check deadline across focus and resume, while explicit checks reset polling', async () => {
-    vi.stubEnv('DSH_DESKTOP_UPDATE_CHECK_INTERVAL_MS', '1000')
-    vi.stubEnv('DSH_DESKTOP_UPDATE_CHECK_MAX_BACKOFF_MS', '4000')
-    vi.stubEnv('DSH_DESKTOP_UPDATE_CHECK_JITTER', '0')
+    vi.stubEnv('OCEAN_DESKTOP_UPDATE_CHECK_INTERVAL_MS', '1000')
+    vi.stubEnv('OCEAN_DESKTOP_UPDATE_CHECK_MAX_BACKOFF_MS', '4000')
+    vi.stubEnv('OCEAN_DESKTOP_UPDATE_CHECK_JITTER', '0')
     harness.updateCheck.mockResolvedValue({ phase: 'error', failedOperation: 'check', message: 'offline' })
     const host = await readyForUpdate()
     await vi.advanceTimersByTimeAsync(0)
@@ -2053,7 +3206,7 @@ describe('desktop main startup', () => {
   it('blocks subsequent product operations without stopping the Host and clears only on a fresh no-force policy', async () => {
     harness.embeddedPolicy = { origin: 'https://policy.example.com',
       allowedPageOrigins: ['https://downloads.example.com'], intervalMs: 10_000, jitter: 0 }
-    vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', '{invalid environment override}')
+    vi.stubEnv('OCEAN_DESKTOP_MANDATORY_UPDATE_CONFIG', '{invalid environment override}')
     const request = vi.fn<typeof fetch>().mockImplementation(async () => Response.json({ code: 40005,
       data: { show_content: { title: 'Update required', detail: 'Please update' }, desktop_app_link: 'https://downloads.example.com/' } }))
     vi.stubGlobal('fetch', request)
@@ -2608,7 +3761,7 @@ describe('desktop main startup', () => {
     expect(replacement.updateTasks).not.toHaveBeenCalled()
     replacement.ready.resolve()
     await vi.waitFor(() => { expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/', 'dsh-app://app/']) })
-    await expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3099' })
+    await expect(Promise.resolve(invoke(DESKTOP_IPC.boot))).resolves.toEqual({ injections: [], streamBaseUrl: 'http://127.0.0.1:3099', ownsHost: true, forwardedPorts: [] })
     if (mandatory) await answerMandatory('later')
     await expect(retry).resolves.toBe(false)
     expect(replacement.updateTasks.mock.calls).toEqual([['inspect']])
@@ -2864,7 +4017,7 @@ describe('desktop main startup', () => {
       level: 'error', message: 'client-modules: bundle script plugins/??a/client.js&rev=1 failed to load',
       sourceId: 'dsh-app://app/assets/entry.js', lineNumber: 12,
     })
-    host.onFailure!(new Error('dsh desktop host exited with 1: fatal uncaught exception: ENOENT'))
+    host.onFailure!(new Error('ocean desktop host exited with 1: fatal uncaught exception: ENOENT'))
     await host.stopping.promise
     expect(writeCrashReport).toHaveBeenCalledOnce()
     const [directory, report] = vi.mocked(writeCrashReport).mock.calls[0]!
@@ -2927,7 +4080,7 @@ describe('desktop main startup', () => {
         expect(quitCompleted).toBe(false)
         await vi.advanceTimersByTimeAsync(1)
         expect(workerExited).toBe(false)
-        expect(console.error).toHaveBeenCalledWith('dsh desktop: operation report Worker has not exited; continuing shutdown')
+        expect(console.error).toHaveBeenCalledWith('ocean desktop: operation report Worker has not exited; continuing shutdown')
       } else {
         finishReport()
         await vi.advanceTimersByTimeAsync(0)
@@ -2970,7 +4123,7 @@ describe('desktop main startup', () => {
     else finishReport({ appended: false, timedOut: false, cancelled: true })
     await harness.quitCompleted.promise
     if (stuck) {
-      expect(console.error).toHaveBeenCalledWith('dsh desktop: operation report Worker has not exited; continuing shutdown')
+      expect(console.error).toHaveBeenCalledWith('ocean desktop: operation report Worker has not exited; continuing shutdown')
       finishReport({ appended: false, timedOut: false, cancelled: true })
     }
     expect(harness.app.relaunch).toHaveBeenCalledTimes(response === 0 ? 0 : 1)
@@ -2998,7 +4151,7 @@ describe('desktop main startup', () => {
     expect(harness.hosts).toHaveLength(0)
     finishRead()
     await harness.hostStarted.promise
-    expect(harness.hosts[0]!.environment?.DSH_TEST_LOGIN_SHELL).toBe('login')
+    expect(harness.hosts[0]!.environment?.OCEAN_TEST_LOGIN_SHELL).toBe('login')
     harness.hosts[0]!.ready.resolve()
     await Promise.all([boot, harness.navigated.promise])
     const { signal } = harness.loginShell.mock.calls[0]![2]
@@ -3027,13 +4180,13 @@ describe('desktop main startup', () => {
     expect(harness.applyRelease).toHaveBeenCalledTimes(1)
     expect(harness.hosts[0]).toMatchObject({
       node: process.execPath,
-      runtime: join(harness.app.getAppPath(), 'dsh'),
+      runtime: join(harness.app.getAppPath(), 'ocean'),
       primaryRuntime: join('desktop-test-resources', 'runtime', 'primary-runtime'),
       profile: 'desktop-test-profile',
     })
     expect(harness.hosts[0]!.environment).not.toBe(process.env)
-    expect(harness.hosts[0]!.environment?.DSH_CLIENT_VERSION).toBe('1.2.3')
-    expect(harness.hosts[0]!.environment?.DSH_TEST_LOGIN_SHELL).toBe('login')
+    expect(harness.hosts[0]!.environment?.OCEAN_CLIENT_VERSION).toBe('1.2.3')
+    expect(harness.hosts[0]!.environment?.OCEAN_TEST_LOGIN_SHELL).toBe('login')
     expect(console.warn).toHaveBeenCalledWith('desktop login shell: /account/shell failed (timeout)')
     expect(harness.analytics).toHaveBeenCalledExactlyOnceWith({ eventName: 'desktop_app_launch', timestamp: Date.now(), attributes: {} })
     expect(harness.hosts[0]!.start).toHaveBeenCalledTimes(1)
@@ -3043,13 +4196,13 @@ describe('desktop main startup', () => {
 
   it('prepares an independent plugin profile for the unpackaged Host', async () => {
     harness.app.isPackaged = false
-    vi.stubEnv('DSH_DESKTOP_DSH_DIR', undefined)
+    vi.stubEnv('OCEAN_DESKTOP_OCEAN_DIR', undefined)
     await import('../src/main.ts')
     await harness.preparing.promise
     harness.prepared.resolve()
     await harness.hostStarted.promise
     const project = join(harness.app.getAppPath(), '.desktop-build', 'development', 'project')
-    expect(harness.hosts[0]).toMatchObject({ node: process.execPath, runtime: project,
+    expect(harness.hosts[0]).toMatchObject({ node: join('test-primary-runtime', 'dependencies', 'node', 'bin', 'node'), runtime: project,
       primaryRuntime: 'test-primary-runtime', profile: 'desktop-test-profile' })
     expect(harness.applyRelease).toHaveBeenCalledOnce()
     harness.hosts[0]!.ready.resolve()
@@ -3059,11 +4212,11 @@ describe('desktop main startup', () => {
 
   it('fails an unpackaged launch that receives no primary runtime directory', async () => {
     harness.app.isPackaged = false
-    vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', undefined)
+    vi.stubEnv('OCEAN_DESKTOP_PRIMARY_RUNTIME_DIR', undefined)
     await import('../src/main.ts')
     await harness.dialogShown.promise
     const options = harness.dialog.showMessageBox.mock.calls[0]![0] as MessageBoxOptions
-    expect(options.detail).toContain('DSH_DESKTOP_PRIMARY_RUNTIME_DIR is required for an unpackaged launch')
+    expect(options.detail).toContain('OCEAN_DESKTOP_PRIMARY_RUNTIME_DIR is required for an unpackaged launch')
     expect(harness.hosts).toHaveLength(0)
   })
 
@@ -3078,7 +4231,7 @@ describe('desktop main startup', () => {
     await harness.dialogShown.promise
     expect(harness.windows[0]!.urls).toEqual(['dsh-app://app/'])
     expect(harness.dialog.showMessageBox).toHaveBeenCalledOnce()
-    expect(harness.handlers.has('dsh-desktop:backend-retry')).toBe(false)
+    expect(harness.handlers.has('ocean-desktop:backend-retry')).toBe(false)
     expect(harness.hosts).toHaveLength(1)
   })
 
@@ -3125,7 +4278,7 @@ describe('desktop main startup', () => {
   })
 })
 
-it.each(['failed', 'expired'] as const)('focuses DSH once when browser authorization becomes %s', async (phase) => {
+it.each(['failed', 'expired'] as const)('focuses OCEAN once when browser authorization becomes %s', async (phase) => {
   await import('../src/main.ts')
   await harness.preparing.promise
   harness.prepared.resolve()

@@ -7,8 +7,8 @@ import { apply, type AccountSectionInjected } from '../src/client/index.ts'
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs() })
 
 it.each(['accepted', 'refused', 'disconnected', 'pending'] as const)('initializes account models and keeps reading account state: %s', async (outcome) => {
-  vi.stubGlobal('dshDesktop', {})
-  vi.stubEnv('DSH_CLIENT_VERSION', '0.0.0-test')
+  vi.stubGlobal('oceanDesktop', {})
+  vi.stubEnv('OCEAN_CLIENT_VERSION', '0.0.0-test')
   const log = vi.spyOn(console, 'error').mockImplementation(() => {})
   const observed: { status: string | undefined; failed: boolean | undefined }[] = []
   const abort = new AbortController()
@@ -29,6 +29,7 @@ it.each(['accepted', 'refused', 'disconnected', 'pending'] as const)('initialize
   const disposers: (() => void)[] = []
   let operations: AccountSectionInjected | undefined
   const ctx = {
+    get: () => undefined,
     on: () => () => {}, provide: () => {}, emit: () => {}, parallel: async () => [],
     effect: (install: () => (() => void) | undefined) => { const dispose = install(); if (dispose) disposers.push(dispose) },
     locale: { register: () => () => {}, bind: () => (key: string) => key, getSnapshot: () => ({ active: 'en' }) },

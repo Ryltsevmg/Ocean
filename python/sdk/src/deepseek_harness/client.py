@@ -26,10 +26,10 @@ UserQuestionHandler: TypeAlias = Callable[[UserQuestionRequest, threading.Event]
 class HarnessConfig:
     """Configuration for launching the local Ocean SDK runtime."""
 
-    dsh_bin: str | None = None
+    ocean_bin: str | None = None
     profile: str = "sdk"
     patches: tuple[str, ...] = ()
-    dsh_home: str | None = None
+    ocean_home: str | None = None
     cwd: str | None = None
     env: dict[str, str] | None = None
     initialize_timeout_seconds: float = 30.0
@@ -37,6 +37,9 @@ class HarnessConfig:
     shutdown_timeout_seconds: float | None = 1.0
     # Callbacks run outside the reader; observe the Event to release work on cancellation.
     on_user_question: UserQuestionHandler | None = None
+    # Compatibility options; explicit Ocean options take precedence.
+    dsh_bin: str | None = None
+    dsh_home: str | None = None
 
 
 class HarnessClient:
@@ -65,6 +68,7 @@ class HarnessClient:
         self._stderr_thread: threading.Thread | None = None
         self._question_tasks: dict[str, tuple[threading.Event, threading.Thread]] = {}
         self._closing = False
+        self._terminal_error: BaseException | None = None
         self._user_question_handler: UserQuestionHandler | None = None
 
     def __enter__(self) -> "HarnessClient":
@@ -80,7 +84,11 @@ class HarnessClient:
         with self._lock:
             self._session_parents.clear()
             self._question_tasks.clear()
+            # Delivery queues belong to one process; the previous close() left its terminal error in them.
+            self._notifications = queue.Queue()
+            self._requests = queue.Queue()
             self._closing = False
+            self._terminal_error = None
             self._user_question_handler = self.config.on_user_question
         env = os.environ.copy()
         if self.config.env:
@@ -101,7 +109,7 @@ class HarnessClient:
         self._start_stderr_thread()
 
     def close(self) -> None:
-        """Close the runtime after a bounded opportunity to flush durable state."""
+        """Close after bounded durable flushing; fail subscriptions even before start()."""
         with self._lock:
             self._closing = True
             question_tasks = list(self._question_tasks.values())
@@ -109,6 +117,7 @@ class HarnessClient:
                 cancelled.set()
         proc = self._proc
         if proc is None:
+            self._fail_waiters(self._runtime_closed_error("Ocean runtime closed"))
             return
         shutdown_completed = False
         try:
@@ -186,7 +195,7 @@ class HarnessClient:
             )
         except TimeoutError as error:
             self.close()
-            raise TimeoutError(f"{error}\nselected dsh profile {self.config.profile!r}") from error
+            raise TimeoutError(f"{error}\nselected ocean profile {self.config.profile!r}") from error
         except BaseException as error:
             self.close()
             diagnostics = self._runtime_diagnostics()
@@ -297,10 +306,16 @@ class HarnessClient:
         self,
         notification_filter: NotificationFilter | None = None,
     ) -> "NotificationSubscription":
+        """Subscribe to notifications; a terminated runtime produces an already-failed handle."""
         subscription_id = str(uuid.uuid4())
         notifications: queue.Queue[Notification | BaseException] = queue.Queue()
         with self._lock:
-            self._notification_subscribers[subscription_id] = (notifications, notification_filter)
+            if self._terminal_error is not None:
+                notifications.put(self._terminal_error)
+            elif self._closing:
+                notifications.put(TransportClosedError("Ocean runtime is closing"))
+            else:
+                self._notification_subscribers[subscription_id] = (notifications, notification_filter)
         return NotificationSubscription(self, subscription_id, notifications)
 
     def subscribe_session_notifications(self, session_id: str) -> "NotificationSubscription":
@@ -344,6 +359,8 @@ class HarnessClient:
         temp_subscription: NotificationSubscription | None = None
         subscription = notification_subscription
         with self._lock:
+            if self._terminal_error is not None:
+                raise self._terminal_error
             self._responses[request_id] = waiter
         if on_notification is not None and subscription is None:
             temp_subscription = self.subscribe_notifications(notification_filter)
@@ -412,11 +429,11 @@ class HarnessClient:
             raise self._runtime_closed_error("Failed to write to Ocean runtime") from exc
 
     def _start_reader_thread(self) -> None:
-        self._reader_thread = threading.Thread(target=self._reader_loop, name="dsh-runtime-reader", daemon=True)
+        self._reader_thread = threading.Thread(target=self._reader_loop, name="ocean-runtime-reader", daemon=True)
         self._reader_thread.start()
 
     def _start_stderr_thread(self) -> None:
-        self._stderr_thread = threading.Thread(target=self._stderr_loop, name="dsh-runtime-stderr", daemon=True)
+        self._stderr_thread = threading.Thread(target=self._stderr_loop, name="ocean-runtime-stderr", daemon=True)
         self._stderr_thread.start()
 
     def _reader_loop(self) -> None:
@@ -497,6 +514,9 @@ class HarnessClient:
 
     def _fail_waiters(self, exc: BaseException) -> None:
         with self._lock:
+            if self._terminal_error is not None:
+                return
+            self._terminal_error = exc
             for cancelled, _thread in self._question_tasks.values():
                 cancelled.set()
             waiters = list(self._responses.values())
@@ -545,7 +565,7 @@ class HarnessClient:
                     if current is not None and current[0] is cancelled:
                         self._question_tasks.pop(request.request_id, None)
 
-        thread = threading.Thread(target=answer, name="dsh-user-question", daemon=True)
+        thread = threading.Thread(target=answer, name="ocean-user-question", daemon=True)
         with self._lock:
             if self._closing:
                 return
@@ -586,26 +606,30 @@ class HarnessClient:
         return "\n".join(parts)
 
     def _default_launch_args(self, env: dict[str, str]) -> tuple[str, ...]:
-        if self.config.dsh_bin is None:
+        executable = self.config.ocean_bin if self.config.ocean_bin is not None else self.config.dsh_bin
+        home = self.config.ocean_home if self.config.ocean_home is not None else self.config.dsh_home
+        if executable is None:
             try:
                 from deepseek_harness_runtime import resolve_bundled_launch_args
             except ImportError as exc:
                 raise FileNotFoundError(
-                    "Unable to locate the bundled Ocean dsh runtime. "
+                    "Unable to locate the bundled Ocean ocean runtime. "
                     "Install deepseek-harness-runtime-bin."
                 ) from exc
             base = resolve_bundled_launch_args()
         else:
-            base = (str(Path(self.config.dsh_bin).expanduser().resolve()),)
+            base = (str(Path(executable).expanduser().resolve()),)
 
-        if self.config.dsh_home is not None:
-            if not self.config.dsh_home.strip():
-                raise ValueError("HarnessConfig requires a non-empty dsh_home")
-            env["DSH_HOME"] = str(Path(self.config.dsh_home).expanduser().resolve())
-        elif not env.get("DSH_HOME", "").strip():
+        if home is not None:
+            if not home.strip():
+                raise ValueError("HarnessConfig requires a non-empty ocean_home")
+            env["OCEAN_HOME"] = str(Path(home).expanduser().resolve())
+        elif "OCEAN_HOME" not in env and "DSH_HOME" in env:
+            env["OCEAN_HOME"] = env["DSH_HOME"]
+        if not env.get("OCEAN_HOME", "").strip():
             raise ValueError(
-                "HarnessConfig requires an explicit dsh_home or non-empty DSH_HOME; "
-                "the Python SDK never uses ~/.dsh implicitly"
+                "HarnessConfig requires an explicit ocean_home or non-empty OCEAN_HOME; "
+                "the Python SDK never uses ~/.ocean implicitly"
             )
 
         patches = tuple(
@@ -615,9 +639,10 @@ class HarnessClient:
         )
         return (*base, "--profile", self.config.profile, *patches)
 
-    def _unsubscribe_notifications(self, subscription_id: str) -> None:
+    def _unsubscribe_notifications(self, subscription_id: str) -> bool:
+        """Remove the registration; False when the client already settled this subscription."""
         with self._lock:
-            self._notification_subscribers.pop(subscription_id, None)
+            return self._notification_subscribers.pop(subscription_id, None) is not None
 
     def _record_session_relationship_locked(self, notification: Notification) -> None:
         if notification.method != "subagent.started":
@@ -685,18 +710,21 @@ class NotificationSubscription:
         self.close()
 
     def close(self) -> None:
+        """End delivery; a parked next() raises TransportClosedError and later reads keep raising it."""
         if self._closed:
             return
         self._closed = True
-        self._client._unsubscribe_notifications(self._subscription_id)
+        if self._client._unsubscribe_notifications(self._subscription_id):
+            self._notifications.put(TransportClosedError("notification subscription closed"))
 
     def next(self, timeout_seconds: float | None = None) -> Notification:
-        """Read one notification; an optional timeout stops only this local wait."""
+        """Read one notification, then retain terminal errors; timeout bounds only this wait."""
         try:
             item = self._notifications.get(timeout=timeout_seconds)
         except queue.Empty as exc:
             raise TimeoutError("timed out waiting for an SDK notification") from exc
         if isinstance(item, BaseException):
+            self._notifications.put(item)
             raise item
         return item
 
@@ -707,6 +735,7 @@ class NotificationSubscription:
             except queue.Empty:
                 return
             if isinstance(item, BaseException):
+                self._notifications.put(item)
                 raise item
             on_notification(item)
 

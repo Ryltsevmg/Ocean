@@ -1,4 +1,4 @@
-/** The bundle package names the dsh installation selects, offers, installs on demand, or retires. */
+/** The bundle package names the ocean installation selects, offers, installs on demand, or retires. */
 
 /** Installation-owned defaults used when a shipped profile is first opened. */
 export interface ProfileTemplate {
@@ -12,6 +12,15 @@ export const PROFILE_TEMPLATES: Record<string, ProfileTemplate> = {
     bundles: ['@ocean/ocean-base', '@ocean/ocean-acp-app'],
   },
   web: {
+    bundles: ['@ocean/ocean-base', '@ocean/ocean-web-app'],
+  },
+  connect: {
+    bundles: ['@ocean/ocean-base', '@ocean/ocean-web-app'],
+  },
+  'remote-device': {
+    bundles: ['@ocean/ocean-base', '@ocean/ocean-web-app'],
+  },
+  serve: {
     bundles: ['@ocean/ocean-base', '@ocean/ocean-web-app'],
   },
   headless: {
@@ -33,7 +42,7 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
   headless: ['@ocean/ocean-base', '@ocean/ocean-web-app', '@ocean/ocean-headless'],
 }
 
-/** Bundles an earlier release shipped and the installation no longer carries; app-boot removes them from profiles. */
+/** Bundle names app-boot removes from profiles unless the profile holds the version in {@link REUSED_BUNDLE_VERSIONS}. */
 export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // The Web composition mounts Schedule itself
   // ([upgrade guide](../../../../docs/upgrade-guide/v0.2.0-rc.2/schedule-bundle-retired/guide.md)).
@@ -109,12 +118,32 @@ export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   '@ocean/ocean-webhook-github',
 ])
 
-/** The bundle list a `dsh plugin` init uses for a name with no shipped template. */
+/** Exact package versions eligible to keep a profile selection under a reused {@link RETIRED_BUNDLES} name. */
+export const REUSED_BUNDLE_VERSIONS: ReadonlyMap<string, string> = new Map([
+  ['@ocean/ocean-cua-bundle', '1.0.0'],
+  ['@ocean/ocean-experimental-auto-review', '1.1.0'],
+  ['@ocean/ocean-experimental-forge-bundle', '1.1.0'],
+  ['@ocean/ocean-experimental-inspector-profile', '1.1.0'],
+  ['@ocean/ocean-experimental-session-titles-bundle', '1.1.0'],
+  ['@ocean/ocean-experimental-voice-input-bundle', '1.1.0'],
+])
+
+/**
+ * Check the package identity against profile startup's retirement policy.
+ * @param name - Bare package name.
+ * @param version - Exact package version.
+ * @returns Whether an installed bundle with this identity may be selected by the profile.
+ */
+export function canSelectBundleVersion(name: string, version: string): boolean {
+  return !RETIRED_BUNDLES.has(name) || REUSED_BUNDLE_VERSIONS.get(name) === version
+}
+
+/** The bundle list a `ocean plugin` init uses for a name with no shipped template. */
 export const DEFAULT_PROFILE_BUNDLES: readonly string[] = ['@ocean/ocean-base']
 
 /**
- * The bundles the dsh installation ships for a person to switch on: each a
- * runtime dependency of the installation that declares `dsh.bundle.patch`,
+ * The bundles the ocean installation ships for a person to switch on: each a
+ * runtime dependency of the installation that declares `ocean.bundle.patch`,
  * an `icon`, and `./locale/*.json` display metadata, selected by no shipped
  * template, and offered switched off by the plugin manager.
  */
@@ -122,7 +151,7 @@ export const OPTIONAL_BUNDLES: readonly string[] = [
   '@ocean/ocean-subagent-codex',
 ]
 
-/** Public DSH release members available through the ordinary on-demand bundle installer. */
+/** Public OCEAN release members available through the ordinary on-demand bundle installer. */
 export const ON_DEMAND_BUNDLES: readonly string[] = [
   '@ocean/ocean-subagent-claude-code',
 ]

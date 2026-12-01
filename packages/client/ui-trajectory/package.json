@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-trajectory",
   "description": "Trajectory event ledger and timing overview with live tool-result inspection",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -37,7 +37,7 @@
       "types": "./lib/types/types.d.ts"
     }
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-session-controller",

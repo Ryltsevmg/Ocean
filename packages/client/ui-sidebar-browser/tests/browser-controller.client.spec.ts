@@ -3,14 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TabId } from '@ocean/ocean-client-ui-dockkit'
 import { BrowserController, createBrowserControllers } from '../src/client/browser/BrowserController.ts'
 import { createBrowserStore } from '../src/client/browser/store.ts'
-import { createIframePage } from '../src/client/pages.ts'
+import { createIframePage } from '../src/client/browser/pages.ts'
 import type { BrowserPageFactory, BrowserPageOptions } from '../src/client/browser/BrowserPage.ts'
 import { browserAddressCheckpoint } from '../src/client/browser/BrowserPersistence.ts'
 import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { emptyBrowserFrame, type BrowserFrameState } from '../src/client/browser/BrowserFrame.ts'
 
 const TAB = 'tab' as TabId
-const APP = 'https://dsh.example'
+const APP = 'https://ocean.example'
 const lifetimes = new Set<AbortController>()
 const disposables: { dispose(): Promise<void> }[] = []
 const hosts: HTMLElement[] = []
@@ -139,6 +139,14 @@ describe('BrowserController', () => {
     expect(openTab).toHaveBeenCalledOnce()
   })
 
+  it('ignores Agent sharing on a carrier without the control', () => {
+    const h = harness()
+    const tabLifetime = lifetime()
+    h.mount(tabLifetime.signal)
+    expect(() => { h.face.setAgentEnabled(TAB, true) }).not.toThrow()
+    expect(() => { h.face.resumeAgent(TAB) }).not.toThrow()
+    expect(h.face.keyedHooks.browserState(TAB)!.getSnapshot().frame.agentEnabled).toBeUndefined()
+  })
   it('ignores navigation commands after its tab occurrence ends', async () => {
     const store = createBrowserStore().create('browser-controller-ended-test')
     const tabLifetime = lifetime()

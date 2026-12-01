@@ -107,7 +107,7 @@ export async function assertWarningDialogLayout(dialog: Locator): Promise<void> 
 }
 
 /**
- * The built copy of a workspace package, as the dsh installation resolves it.
+ * The built copy of a workspace package, as the ocean installation resolves it.
  * The Host plugins a scaffold profile loads run from built packages through
  * Node's own loader; a scaffold call that must share their module state
  * (app-boot keeps the root Include it mounted per context) has to run that
@@ -276,7 +276,7 @@ export function requireDist(): void {
   }
 }
 
-/** OS-assigned free port, released before use (the spawned `dsh web` needs a concrete --port). */
+/** OS-assigned free port, released before use (the spawned `ocean web` needs a concrete --port). */
 export function probeFreePort(): Promise<number> {
   return new Promise((resolvePort, reject) => {
     const probe = createServer()
@@ -451,20 +451,24 @@ export function conversationContextKey(kind: string, id: string): string {
   return `${kind.length}:${kind}${id}`
 }
 
-/** Open Settings through the sidebar account menu.
+/** Open Settings through the sidebar.
  * @param page - browser page with the mounted sidebar.
  * @param locale - current UI language.
  */
 export async function openSettings(page: Page, locale: 'en' | 'zh' | 'ja'): Promise<void> {
   const labels = { en: ['Account menu', 'Settings'], zh: ['账号菜单', '设置'], ja: ['アカウントメニュー', '設定'] } as const
-  const trigger = page.getByRole('button', {
-    name: labels[locale][0], exact: true, includeHidden: true,
-  })
+  const account = page.getByRole('button', { name: labels[locale][0], exact: true, includeHidden: true })
+  const settings = page.getByRole('button', { name: labels[locale][1], exact: true, includeHidden: true })
+  const trigger = account.or(settings).first()
   await trigger.waitFor({ state: 'attached' })
   await revealNavigationDrawer(page, locale)
   if (!await trigger.isVisible()) {
     await page.getByRole('button', { name: { en: 'Open sidebar', zh: '打开侧边栏', ja: 'サイドバーを開く' }[locale], exact: true }).click()
   }
-  await trigger.click()
-  await page.getByRole('menuitem', { name: labels[locale][1], exact: true }).click()
+  if (await account.isVisible()) {
+    await account.click()
+    await page.getByRole('menuitem', { name: labels[locale][1], exact: true }).click()
+  } else {
+    await settings.click()
+  }
 }

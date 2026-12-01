@@ -1,5 +1,7 @@
 /** Generic unary RPC contracts shared by the Host and Client Connection halves. */
 
+import type { DeviceId, DeviceMetadata } from './device-metadata.ts'
+import type { DeviceScope } from './device-scopes.ts'
 import type { Branded } from '@ocean/ocean-brand'
 import type { PeerScope, Principal } from '@ocean/ocean-typert-protocol'
 
@@ -127,7 +129,7 @@ export type ConnectionAdmission =
     /** Remove and dispose an API Peer; browser releases leave the shared browser Peer intact. */
     readonly release: () => Promise<void>
   }
-  | { readonly rejection: 401 | 403 | 409 }
+  | { readonly rejection: 401 | 403 | 409 | 503 }
 
 /**
  * Handler invoked after Connection has decoded the transport envelope.
@@ -155,12 +157,13 @@ export interface ConnectionFetchRoute {
   readonly path: string
   /** Methods this route owns. Other methods continue through normal shared-channel dispatch. */
   readonly methods: readonly ConnectionFetchMethod[]
-  /** Buffered requests obey the configured JSON cap; streaming requests arrive with backpressure and no aggregate cap. */
+  /** Streaming requests deliver chunks with backpressure. HTTP device uploads also obey the configured body cap. */
   readonly requestBody: ConnectionRequestBodyMode
+  /** Allow authenticated devices on this route. The route owner must enforce any resource restrictions. */
+  readonly allowRemoteDevice?: true
   /**
    * Handle one request after the physical carrier has applied its trust and
-   * authentication policy. Only owner Peers reach an exact route; the shared
-   * handler answers 403 for every other principal.
+   * authentication policy. Owners and explicitly enabled devices reach the route.
    */
   readonly fetch: (request: Request) => Promise<Response>
 }
@@ -254,6 +257,59 @@ export interface HostConnectionHandle {
    * API admission synchronously without cancelling independent HTTP calls.
    */
   admitConnection(request: ConnectionTrustRequest): ConnectionAdmission
+
+  /**
+   * Authenticate a network request and return an owned transport lease.
+   * @param request - Incoming HTTP request or upgrade.
+   * @param socket - Whether the request upgrades to a socket.
+   * @returns A rejection or the Peer and its release callback.
+   */
+  admitTransport(request: ConnectionTrustRequest & { readonly destroyed: boolean }, socket: boolean): Promise<ConnectionAdmission>
+
+  /**
+   * Admit an index render for a logged-in device where device mode is enabled.
+   * @param request - Browser document request.
+   * @returns A render lease or rejection, or undefined for legacy index login.
+   */
+  admitDeviceDocument?(request: Request): Promise<ConnectionAdmission | undefined>
+
+  /**
+   * Check whether a request may answer an event delivered to a device stream.
+   * @param first - Request Peer.
+   * @param second - Event stream Peer.
+   * @returns Whether the Peers share a live device login.
+   */
+  sharesDeviceSession?(first: PeerScope, second: PeerScope): boolean
+
+  /**
+   * Read scopes from this exact live device Peer.
+   * @param peer - Transport Peer whose lease grants the scopes.
+   * @returns Its scopes, all scopes for a legacy device, or undefined when its lease is unavailable or invalid.
+   */
+  devicePeerScopes?(peer: PeerScope): readonly DeviceScope[] | undefined
+
+  /**
+   * Read the rights of the device behind a live login.
+   * @param deviceId - Device the Peer's principal names.
+   * @returns Its scopes, every scope for a device created before scopes, or undefined during revocation or
+   * rotation or without a live, unexpired transport Peer.
+   */
+  deviceScopes?(deviceId: string): readonly DeviceScope[] | undefined
+
+  /**
+   * Read the durable device inventory for an owner-facing administrative surface.
+   * @returns Every device's identity, label, revocation state, and stored scopes, without credential material.
+   * @throws {Error} when the Host runs without device login.
+   */
+  listDevices(): Promise<readonly DeviceMetadata[]>
+
+  /**
+   * Revoke one device durably and finish the cleanup of its live transport Peers.
+   * @param id - Device identifier as `listDevices` reported it.
+   * @returns Whether the device was found and is now revoked.
+   * @throws {Error} when the Host runs without device login, or when the durable write and live cleanup disagree.
+   */
+  revokeDevice(id: DeviceId): Promise<boolean>
 
   /**
    * Authenticate one frontend index request, owning a token redirect or 401.

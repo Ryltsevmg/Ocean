@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-plugin-manager",
-  "description": "Plugin management for the dsh web client: the sidebar Plugins panel installs, enables, disables, retries, and composes installed plugin packages",
-  "version": "1.0.0",
+  "description": "Plugin management for the ocean web client: the sidebar Plugins panel installs, enables, disables, retries, and composes installed plugin packages",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
     },
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-remotes",

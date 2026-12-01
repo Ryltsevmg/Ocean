@@ -3,11 +3,14 @@
       name: '@ocean/ocean-agent-preset'
       config:
         id: delegate-a
+        description: Delegates reviews to other presets.
         plugins:
           - name: '@ocean/ocean-tool-subagent'
             config:
               provider: spawn
-              allowedAgentPresets: [standard, ptc, minimal]
+              presetDiscovery: true
+              presetDiscoveryMaxBytes: 1024
+              allowedAgentPresets: [standard, ptc, minimal, delegate-b]
           - name: '@ocean/ocean-tool-subagent'
             config:
               provider: fork
@@ -16,11 +19,14 @@
       name: '@ocean/ocean-agent-preset'
       config:
         id: delegate-b
+        description: Delegates reviews to other presets.
         plugins:
           - name: '@ocean/ocean-tool-subagent'
             config:
               provider: spawn
-              allowedAgentPresets: [standard, ptc, minimal]
+              presetDiscovery: true
+              presetDiscoveryMaxBytes: 1024
+              allowedAgentPresets: [standard, ptc, minimal, delegate-a]
           - name: '@ocean/ocean-tool-subagent'
             config:
               provider: fork

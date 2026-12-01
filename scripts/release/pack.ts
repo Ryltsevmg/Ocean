@@ -7,7 +7,7 @@
  * every tarball from one commit, and hands the publish step exactly those bytes.
  */
 
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, lstatSync, mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
 import { pnpmInvocation } from '../pnpm-invocation.ts'
@@ -82,8 +82,26 @@ export function parsePackConcurrency(raw: string | undefined): number {
 }
 
 /**
+ * Refuse to replace a destination that holds anything packing did not produce, so a mistyped `--out`
+ * cannot delete a working tree. Packing owns `*.tgz` tarballs and the publish order file only; a
+ * Desktop build adds one more tarball to the same directory between runs.
+ * @param destination - Absolute staging directory the caller selected.
+ * @throws If the destination exists, is not a directory, or holds an entry packing did not produce.
+ */
+function assertStagingReplaceable(destination: string): void {
+  const stats = lstatSync(destination, { throwIfNoEntry: false })
+  if (stats === undefined) return
+  if (!stats.isDirectory()) throw new Error(`release pack: --out ${destination} exists and is not a directory`)
+  const foreign = readdirSync(destination).filter(name => name !== PUBLISH_ORDER_FILE && !name.endsWith('.tgz'))
+  if (foreign.length > 0) {
+    throw new Error(`release pack: --out ${destination} holds entries packing did not produce (${foreign.join(', ')}); name an empty directory or a previous staging directory`)
+  }
+}
+
+/**
  * Replace a staging directory with validated family tarballs without a publication record.
  * The caller must verify any client build profile and artifact hashes its packaging mode requires.
+ * The destination must be absent or hold only tarballs and a publish order file; anything else refuses the run.
  * @param root - Repository containing the family members.
  * @param family - Package selection, version, and payload policy.
  * @param destination - Absolute staging directory owned by this packing invocation.
@@ -95,6 +113,7 @@ export async function packFamilyMembers(
 ): Promise<string[]> {
   const members = family.publishOrder(family.members(root)).order
   family.verifyVersions(members)
+  assertStagingReplaceable(destination)
   rmSync(destination, { recursive: true, force: true })
   mkdirSync(destination, { recursive: true })
   return packMembers(family, members, destination, concurrency)
@@ -106,7 +125,7 @@ async function main(): Promise<void> {
     options: { family: { type: 'string' }, out: { type: 'string' }, concurrency: { type: 'string' } },
     allowPositionals: false,
   })
-  if (values.family === undefined) throw new Error('usage: pack.ts --family <dsh|vendor> [--out dist/npm] [--concurrency 1]')
+  if (values.family === undefined) throw new Error('usage: pack.ts --family <ocean|vendor> [--out dist/npm] [--concurrency 1]')
   const concurrency = parsePackConcurrency(values.concurrency)
 
   const family = releaseFamily(values.family)

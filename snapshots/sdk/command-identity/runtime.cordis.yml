@@ -1,7 +1,11 @@
+- id: session-log-deepseek
+  config:
+    enabled: true
+
 - insert:
     - id: command-identity-fixture
       name: './runtime.mjs'
     - id: command-identity-capture
       name: '../manual-compact/capture-requests.mjs'
       config:
-        path: !!js dshHomePath('command-identity-requests.jsonl')
+        path: !!js oceanHomePath('command-identity-requests.jsonl')

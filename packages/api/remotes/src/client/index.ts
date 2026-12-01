@@ -28,6 +28,8 @@ import sessionReferencesRemote from '@ocean/ocean-session-reference/remote'
 import subagentsRemote from '@ocean/ocean-subagent/remote'
 import sessionRemote from '@ocean/ocean-api-session-controller/remote'
 import jobRemote from '@ocean/ocean-api-job-controller/remote'
+import deviceRemote from '@ocean/ocean-api-device-controller/remote'
+import portForwardRemote from '@ocean/ocean-api-port-forward-controller/remote'
 import workspaceRemote from '@ocean/ocean-api-workspace-controller/remote'
 import terminalRemote from '@ocean/ocean-api-terminal-controller/remote'
 import workspaceFilesRemote from '@ocean/ocean-api-workspace-files/remote'
@@ -41,7 +43,7 @@ export type {
   PluginChange, PluginEntryId, PluginInfo, PluginInspectProblem, PluginInstallCancellation, PluginInstallFailureKind,
   PluginInstallLogChunk, PluginInstallProgress, PluginInstallRequestId, PluginRegistries, PluginSpecInspection,
   PluginUpdateProgress, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, RegistryAttempt,
-  ReadOnlyReason, Registry, RestartReason,
+  PublishedCatalog, PublishedPluginInstallOptions, PublishedPluginOffer, PublishedPluginTarget, ReadOnlyReason, Registry, RestartReason,
 } from '@ocean/ocean-plugin-manager/types'
 export type { McpManagedServerStatus, McpManagedServerView } from '@ocean/ocean-mcp-manager/types'
 export type {} from '@ocean/ocean-plugin-manager/remote'
@@ -71,6 +73,10 @@ export type {} from '@ocean/ocean-api-session-controller/remote'
 export type * from '@ocean/ocean-api-session-controller/types'
 export type {} from '@ocean/ocean-api-job-controller/remote'
 export type * from '@ocean/ocean-api-job-controller/types'
+export type {} from '@ocean/ocean-api-device-controller/remote'
+export type * from '@ocean/ocean-api-device-controller/types'
+export type {} from '@ocean/ocean-api-port-forward-controller/remote'
+export type * from '@ocean/ocean-api-port-forward-controller/types'
 export type {} from '@ocean/ocean-api-workspace-controller/remote'
 export type * from '@ocean/ocean-api-workspace-controller/types'
 export type {} from '@ocean/ocean-api-workspace-files/remote'
@@ -166,7 +172,7 @@ export type { SessionReferenceMentionCandidate } from '@ocean/ocean-session-refe
 // The Remote failure vocabulary, re-exported so business packages keep naming
 // this assembly alone. Types only: a value export would make spec imports load
 // this module's owner /remote artifacts; specs take RemoteError from
-// dsh-client-test-runtime instead.
+// ocean-client-test-runtime instead.
 export type {
   RemoteErrorCode, RemoteErrorDetailsMap, RemoteFailure, RemoteResult,
 } from '@ocean/ocean-typert-protocol'
@@ -197,7 +203,8 @@ export async function apply(ctx: Context): Promise<() => Promise<void>> {
       toolResultsRemote,
       messageFeedbackRemote, sessionFeedbackRemote,
       fileUploadsRemote, sessionReferencesRemote,
-      permissionPresetsRemote, subagentsRemote, sessionRemote, jobRemote, workspaceRemote, workspaceFilesRemote, terminalRemote,
+      permissionPresetsRemote, subagentsRemote, sessionRemote, jobRemote, deviceRemote, workspaceRemote,
+      workspaceFilesRemote, terminalRemote, portForwardRemote,
       officeKitRemote, userQuestionsRemote, webRemote,
     ]) {
       disposers.push(await ctx.remote.$mount(contribution))

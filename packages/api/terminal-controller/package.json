@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-api-terminal-controller",
   "description": "Session-owned interactive terminals with shell discovery, screen recovery and typed Remote control",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -38,7 +38,7 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-gateway"
@@ -72,9 +72,11 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@ocean/ocean-agent": "workspace:*",
     "@ocean/ocean-api-gateway": "workspace:*",
+    "@ocean/ocean-api-remote-access": "workspace:*",
     "@ocean/ocean-brand": "workspace:*",
     "@ocean/ocean-client-connection": "workspace:*",
     "@ocean/ocean-client-store": "workspace:*",
+    "@ocean/ocean-client-ui-primitives": "workspace:*",
     "@ocean/ocean-fs": "workspace:*",
     "@ocean/ocean-remote-mock": "workspace:*",
     "@ocean/ocean-sandbox": "workspace:*",

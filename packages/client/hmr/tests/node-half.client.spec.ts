@@ -3,7 +3,7 @@
  * report through clientModuleHost.rebuilt, and everything dies with the fiber.
  */
 import { EventEmitter } from 'node:events'
-import type { ServerResponse, IncomingMessage } from 'node:http'
+import { ServerResponse, type IncomingMessage } from 'node:http'
 import { mkdtempSync, rmSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -18,7 +18,7 @@ const POLL_MS = 20
 
 let dir: string
 
-beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'dsh-hmr-')) })
+beforeEach(() => { dir = mkdtempSync(join(tmpdir(), 'ocean-hmr-')) })
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
 /**
@@ -87,6 +87,17 @@ function fakeHttpServer(routes: WebRoute[]): WebServer {
     port: 0,
   }
   return fake as WebServer
+}
+
+/** A real response recording the writeHead/write/end calls the route makes on it. */
+function recordedResponse(request: IncomingMessage) {
+  const response = new ServerResponse(request)
+  return {
+    response,
+    writeHead: vi.spyOn(response, 'writeHead'),
+    write: vi.spyOn(response, 'write'),
+    end: vi.spyOn(response, 'end'),
+  }
 }
 
 async function mount(clientModuleHost: FakeHost, webServer: WebServer) {
@@ -264,6 +275,7 @@ it('broadcasts the desired graph without waiting for Host activation or cleanup'
   const routes: WebRoute[] = []
   ctx.provide('clientModules', host)
   ctx.provide('webServer', fakeHttpServer(routes))
+  ctx.provide('connection', { requestRejection: () => undefined } as never)
   let release!: () => void
   let cleaned!: () => void
   let started!: () => void
@@ -336,4 +348,37 @@ it('broadcasts the desired graph without waiting for Host activation or cleanup'
     await fiber.dispose()
     await ctx.fiber.dispose()
   }
+})
+
+it('refuses the stream when Connection rejects the request', async () => {
+  const ctx = new Context()
+  const routes: WebRoute[] = []
+  ctx.provide('clientModules', fakeClientModuleHost(new Map()))
+  ctx.provide('webServer', fakeHttpServer(routes))
+  ctx.provide('connection', { requestRejection: () => 403 } as never)
+  const fiber = ctx.plugin({ inject, Config, apply }, { pollIntervalMs: POLL_MS })
+  await fiber.await()
+  const request = { method: 'GET', headers: { origin: 'https://evil.example' } } as IncomingMessage
+  const response = recordedResponse(request)
+  await routes[0]!.handler(request, response.response)
+  expect(response.writeHead).toHaveBeenCalledWith(403)
+  expect(response.write).not.toHaveBeenCalled()
+  expect(response.end).toHaveBeenCalledOnce()
+  await fiber.dispose()
+})
+
+it('refuses the stream without a Connection service', async () => {
+  const ctx = new Context()
+  const routes: WebRoute[] = []
+  ctx.provide('clientModules', fakeClientModuleHost(new Map()))
+  ctx.provide('webServer', fakeHttpServer(routes))
+  const fiber = ctx.plugin({ inject, Config, apply }, { pollIntervalMs: POLL_MS })
+  await fiber.await()
+  const request = { method: 'GET', headers: {} } as IncomingMessage
+  const response = recordedResponse(request)
+  await routes[0]!.handler(request, response.response)
+  expect(response.writeHead).toHaveBeenCalledWith(401)
+  expect(response.write).not.toHaveBeenCalled()
+  expect(response.end).toHaveBeenCalledOnce()
+  await fiber.dispose()
 })

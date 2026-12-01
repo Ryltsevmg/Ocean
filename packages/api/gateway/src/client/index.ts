@@ -27,14 +27,14 @@ import {
   ClientUplinkQueue,
   RemoteStreamCarrierError,
   RemoteStreamMuxClient,
-} from './stream-client.ts'
+} from '../stream-client.ts'
 import { ClientRemoteEvents } from './remote-events.ts'
 import {
   RemoteStream,
   type RemoteStreamOptions,
 } from './remote-stream.ts'
 
-export { RemoteStreamCarrierError } from './stream-client.ts'
+export { ClientUplinkQueue, RemoteStreamCarrierError, RemoteStreamMuxClient } from '../stream-client.ts'
 export { RemoteJournalStream } from './journal-stream.ts'
 export type {
   RemoteJournalChange,
@@ -872,7 +872,7 @@ function rebuiltFailure(error: { code: string; message: string; details: object 
 }
 
 type MarkedConnectionStreamFailure = Error & {
-  readonly dshRemoteStreamFailure?:
+  readonly oceanRemoteStreamFailure?:
     | { readonly kind: 'remote'; readonly code: string; readonly details: object }
     | { readonly kind: 'carrier' }
 }
@@ -883,7 +883,7 @@ async function *normalizeConnectionStream(source: AsyncIterable<unknown>): Async
     yield * source
   } catch (error) {
     if (!(error instanceof Error)) throw error
-    const marker = (error as MarkedConnectionStreamFailure).dshRemoteStreamFailure
+    const marker = (error as MarkedConnectionStreamFailure).oceanRemoteStreamFailure
     if (marker?.kind === 'remote') {
       throw new RemoteError(marker.code as never, error.message, marker.details as never)
     }

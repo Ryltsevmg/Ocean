@@ -12,7 +12,7 @@ import { createWebConnectionRpc, type RpcFetch, type RpcStreamOpen } from './rpc
 import { isLoopbackHostname } from '../loopback-hostname.ts'
 import type { ClientConnectionRpc } from '../rpc.ts'
 import { resolveConnectionConfig } from '../recovery-config.ts'
-import type { ConnectionInteractions } from '../connect-protocol.ts'
+import { CONNECT_PATH, DEVICE_PROTOCOL_HEADER, DEVICE_PROTOCOL_VERSION, type ConnectionInteractions } from '../connect-protocol.ts'
 import { openConnectionWebSocket, type ConnectionWebSocket, type ConnectionWebSocketFactory } from './socket.ts'
 
 export type { ConnectionInteractions } from '../connect-protocol.ts'
@@ -117,12 +117,25 @@ export interface ClientTransportHooks {
   createWebSocket?: ConnectionWebSocketFactory
   /** Host base URL for desktop or Node sockets; omission uses the document base. */
   streamBaseUrl?: string
+  /**
+   * The carrier moves the page to another route of the same Host once the page keeps failing to reach it.
+   * It is called on the third failed retry in a row and then on every tenth, and not while the browser is offline,
+   * when no route can be reached at all. A served page has no carrier, and a page that owns its Host has no other route.
+   */
+  onConnectionLost?(): void
+  /**
+   * The carrier calls the listener after it changes {@link ClientTransportHooks.streamBaseUrl}, so the page reconnects
+   * at once instead of waiting for its next retry.
+   * @param listener - Callback for one route change.
+   * @returns A function that ends the notifications.
+   */
+  onRouteChanged?(listener: () => void): () => void
 }
 
 /** Page global carrying {@link ClientTransportHooks}; absent in the served web app. */
 interface ClientTransportGlobal {
-  __DSH_TRANSPORT__?: ClientTransportHooks
-  __DSH_CONNECTION_RECOVERY__?: unknown
+  __OCEAN_TRANSPORT__?: ClientTransportHooks
+  __OCEAN_CONNECTION_RECOVERY__?: unknown
 }
 
 /** Browser location fields used to classify loopback authority. */
@@ -140,6 +153,11 @@ export interface ConnectionInstallOptions {
   readonly recovery?: ConnectionRecoveryConfig
   /** Page location; omit for a non-browser composition. */
   readonly location?: ConnectionLocation
+  /** Same-origin admission check for a browser document served to a remote device. */
+  readonly deviceDocument?: {
+    readonly connectUrl: URL
+    readonly signIn: () => void
+  }
 }
 
 /**
@@ -147,6 +165,8 @@ export interface ConnectionInstallOptions {
  * and reset callbacks; Connection stays independent of downstream domain state.
  */
 export interface ConnectionHandle {
+  /** End this browser login and return to the Host sign-in form. Available on device documents. */
+  endDeviceSession?: () => Promise<void>
   /** Forwarded-event participation selected at installation. */
   readonly interactions: ConnectionInteractions
   /**
@@ -220,6 +240,11 @@ function watchBrowserNetwork(controller: ConnectionController): () => void {
   }
 }
 
+/** Retries in a row after which the page first reports a Host it cannot reach. */
+const LOSS_REPORT_RETRIES = 3
+/** Retries between later reports of the same loss. */
+const LOSS_REPORT_INTERVAL_RETRIES = 10
+
 /**
  * Install one Context-owned Connection service from explicit composition inputs.
  * @param ctx - client Cordis context.
@@ -228,6 +253,7 @@ function watchBrowserNetwork(controller: ConnectionController): () => void {
 export function installConnection(ctx: Context, options: ConnectionInstallOptions = {}): void {
   const pageLocation = options.location
   const transport = options.transport
+  const deviceDocument = options.deviceDocument
   const recovery = options.recovery ?? {}
   const interactions = options.interactions ?? (pageLocation === undefined ? 'none' : 'answer')
   const rpc = transport?.rpc ?? createWebConnectionRpc(transport?.fetch, transport?.openStream)
@@ -269,9 +295,21 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
     publishState(undefined)
   }
   const handle: ConnectionHandle = {
+    ...(deviceDocument === undefined ? {} : {
+      async endDeviceSession() {
+        const response = await fetch(deviceDocument.connectUrl, {
+          method: 'DELETE', credentials: 'same-origin', redirect: 'error',
+          headers: { [DEVICE_PROTOCOL_HEADER]: DEVICE_PROTOCOL_VERSION },
+        })
+        if (response.status !== 204) throw new Error(`Ocean device sign-out failed (HTTP ${response.status})`)
+        if (owner !== undefined) releaseOwner(owner)
+        deviceDocument.signIn()
+      },
+    }),
     interactions,
     openWebSocket: path => openConnectionWebSocket(path, transport?.createWebSocket, transport?.streamBaseUrl),
-    isLoopback: transport?.ownsHost === true || pageLocation === undefined || isLoopbackHostname(pageLocation.hostname),
+    isLoopback: deviceDocument === undefined
+      && (transport?.ownsHost === true || pageLocation === undefined || isLoopbackHostname(pageLocation.hostname)),
     generation: {
       getSnapshot: () => generation,
       subscribe: (listener) => {
@@ -308,9 +346,35 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
       if (source === undefined) throw new Error('connection: no generation source is registered')
       const token = {}
       const ownsGeneration = (): boolean => owner?.token === token
-      const controller = new ConnectionController(source, {
+      let retries = 0
+      const reconnectRequested = sinks.onReconnectRequested
+      const startGeneration: ConnectionGenerationSource = deviceDocument === undefined ? source : async (signal, ready) => {
+        const response = await fetch(deviceDocument.connectUrl, {
+          method: 'HEAD', credentials: 'same-origin', redirect: 'error', cache: 'no-store', signal,
+        })
+        signal.throwIfAborted()
+        if (response.status === 401) {
+          const current = owner
+          /* v8 ignore next -- owner replacement or release aborts this generation first, so throwIfAborted already threw. */
+          if (current?.token === token) {
+            releaseOwner(current)
+            deviceDocument.signIn()
+          }
+          return
+        }
+        if (response.status !== 204) throw new Error(`Ocean device session check failed (HTTP ${response.status})`)
+        await source(signal, ready)
+      }
+      const controller = new ConnectionController(startGeneration, {
         ...sinks,
+        onReconnectRequested: () => {
+          reconnectRequested?.()
+          // Every failed attempt asks for the next one; report the loss rarely enough for a carrier to react.
+          retries += 1
+          if (retries === LOSS_REPORT_RETRIES || retries % LOSS_REPORT_INTERVAL_RETRIES === 0) transport?.onConnectionLost?.()
+        },
         onConnected: (host) => {
+          retries = 0
           const nextGeneration = { id: ++generationId, host }
           publishGeneration(nextGeneration)
           if (!ownsGeneration() || !Object.is(generation, nextGeneration)) return
@@ -334,6 +398,8 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
     },
   }
   ctx.provide('connection', handle)
+  const stopRouteChanges = transport?.onRouteChanged?.(() => { handle.reconnect() })
+  if (stopRouteChanges !== undefined) ctx.effect(() => stopRouteChanges, 'connection: route changes')
 }
 
 /**
@@ -343,10 +409,19 @@ export function installConnection(ctx: Context, options: ConnectionInstallOption
 export function apply(ctx: Context): void {
   const globals = globalThis as ClientTransportGlobal
   const pageLocation = typeof location === 'undefined' ? undefined : location
-  const transport = globals.__DSH_TRANSPORT__
+  const transport = globals.__OCEAN_TRANSPORT__
+  const deviceBase = transport === undefined && typeof document !== 'undefined'
+    ? document.querySelector<HTMLBaseElement>('base[data-ocean-device]')
+    : null
   installConnection(ctx, {
     ...(transport === undefined ? {} : { transport }),
-    recovery: resolveConnectionConfig(globals.__DSH_CONNECTION_RECOVERY__),
+    recovery: resolveConnectionConfig(globals.__OCEAN_CONNECTION_RECOVERY__),
     ...(pageLocation === undefined ? {} : { location: pageLocation }),
+    ...(deviceBase == null || pageLocation === undefined ? {} : {
+      deviceDocument: {
+        connectUrl: new URL(CONNECT_PATH.slice(1), deviceBase.href),
+        signIn: () => { pageLocation.reload() },
+      },
+    }),
   })
 }

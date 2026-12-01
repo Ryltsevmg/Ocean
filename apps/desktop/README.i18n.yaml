@@ -5,87 +5,87 @@
 /:
   en: 0d36989eb614345d
   zh: a0a1a18c07621393
-/ocean-chat-desktop:
-  en: 28d56d124b84dc29
-  zh: 98a5db39017aa7cb
-/ocean-chat-desktop/summary:
+/ocean-desktop:
+  en: 53a42269761783b9
+  zh: ef106ba900ab839e
+/ocean-desktop/summary:
   en: 7bc8bf30de693222
   zh: e85993d8852b6cab
-/ocean-chat-desktop/table-of-contents:
-  en: 127ea90553cb6af7
-  zh: 7b1c5aec8558c684
-/ocean-chat-desktop/application-overview:
-  en: 93b77d6d34f6e3c3
-  zh: a71a3cc6688e8ce3
-/ocean-chat-desktop/terminal-command:
-  en: 5f2d25a1d8472647
-  zh: 2acb5c5d7d1917e2
-/ocean-chat-desktop/closing-the-window-and-quitting:
-  en: 27538644f95626c5
-  zh: 7176d6bc8518daba
-/ocean-chat-desktop/key-technical-decisions:
-  en: cfd36f53aea3f892
-  zh: 78a919a0d7067e40
-/ocean-chat-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 3cea7effb46a5580
-  zh: a894a5f97ca870d2
-/ocean-chat-desktop/bundled-command-runtime:
-  en: a0c449a835d5fef7
-  zh: e49470d07eb1ff85
-/ocean-chat-desktop/installation-ownership:
-  en: a8bcb3c69b3e1f46
-  zh: 72afc533f5cc7ff0
-/ocean-chat-desktop/installation-ownership/runtime-and-plugin-activation:
-  en: 895b2e6940cb831d
-  zh: 4815e709be9edd1b
-/ocean-chat-desktop/installation-ownership/host-environment:
-  en: 98cf848762482d48
-  zh: 74f9100a39ec8c2f
-/ocean-chat-desktop/develop:
-  en: 1c45c693b2371327
-  zh: 10f501b2156cbd62
-/ocean-chat-desktop/develop/startup-onboarding:
-  en: 189b118962fe839d
-  zh: 6c36b9122d63be1c
-/ocean-chat-desktop/develop/retained-welcome-window-appearance:
+/ocean-desktop/table-of-contents:
+  en: 5537b5eb2aad2629
+  zh: 8edc061bc75a3ce5
+/ocean-desktop/application-overview:
+  en: fc41e2b7b5755d64
+  zh: 7f04dfaeed6c0726
+/ocean-desktop/terminal-command:
+  en: 641c23d1a5346750
+  zh: 6908767567a154b9
+/ocean-desktop/closing-the-window-and-quitting:
+  en: 63835a3806c4dc0e
+  zh: 7c711954a962089e
+/ocean-desktop/key-technical-decisions:
+  en: a9e551c02813937e
+  zh: 3c69aee2712f17d4
+/ocean-desktop/key-technical-decisions/bundled-workspace-dependencies:
+  en: 37bb4a26b66556cc
+  zh: 3b775f2cd0c8dfd6
+/ocean-desktop/bundled-command-runtime:
+  en: 95412271501d9274
+  zh: 518f45b127e58322
+/ocean-desktop/installation-ownership:
+  en: 5116d2cf7b473d74
+  zh: e3d8bcd68fa86db2
+/ocean-desktop/installation-ownership/runtime-and-plugin-activation:
+  en: 33fa9909d3d17d3e
+  zh: d6d80fa8ca73e82c
+/ocean-desktop/installation-ownership/host-environment:
+  en: 7cc37261f2abbd0a
+  zh: c85ce709a15a99ef
+/ocean-desktop/develop:
+  en: 0eaa8c0a87e9d280
+  zh: c7ea3ac224a228c6
+/ocean-desktop/develop/startup-onboarding:
+  en: 7591e8769dd9dc9a
+  zh: e8b198a4bf05f40c
+/ocean-desktop/develop/retained-welcome-window-appearance:
   en: f2b211b9b8966283
   zh: 619f598d74df0d9c
-/ocean-chat-desktop/package:
-  en: 03c8abb4fbfc0345
-  zh: 952c5a17b1b8c6ff
-/ocean-chat-desktop/windows-installer-interface:
-  en: f1302ed4a3ab58bb
-  zh: cb53b9b349815028
-/ocean-chat-desktop/updates:
-  en: 8b0b9efeb83727ef
-  zh: 5ee95de48ceab392
-/ocean-chat-desktop/updates/local-desktop-settings:
-  en: 892a5a2d74776dce
-  zh: 5ff72c6fb2dfbfd1
-/ocean-chat-desktop/updates/mandatory-update-policy:
-  en: 182a9c6705213e13
-  zh: 681762f83490f4c6
-/ocean-chat-desktop/updates/local-updater-qualification:
-  en: 2ee83720cb9510c0
-  zh: 686752847724ad6a
-/ocean-chat-desktop/low-level-development-overrides:
-  en: 8264b135871e8978
-  zh: 0939aafb1b2961fc
-/ocean-chat-desktop/known-limitations:
-  en: 9cb0845c95a27157
-  zh: b880c98e73142826
-/ocean-chat-desktop/dev-note:
+/ocean-desktop/package:
+  en: 98d8b475fd089f7e
+  zh: 4754da8894db3701
+/ocean-desktop/windows-installer-interface:
+  en: 57b4ebbe6467d7f0
+  zh: fc52ed74732102e6
+/ocean-desktop/updates:
+  en: 4cff726771832180
+  zh: 658c5ed954e2164d
+/ocean-desktop/updates/local-desktop-settings:
+  en: 984bdd73ce734ebc
+  zh: 48e95c1b6786d2fb
+/ocean-desktop/updates/mandatory-update-policy:
+  en: 78e1188b3bd3e88b
+  zh: 4a367e5429d48f62
+/ocean-desktop/updates/local-updater-qualification:
+  en: 249110091734b61c
+  zh: 83c69a67b1d2d04f
+/ocean-desktop/low-level-development-overrides:
+  en: 746a76dc7e5e1888
+  zh: aa1d28445afd141c
+/ocean-desktop/known-limitations:
+  en: 1d9218f437b0995c
+  zh: 036e924d16c44579
+/ocean-desktop/dev-note:
   en: b5f95137422b927a
   zh: 4781e3a7ea037901
-/ocean-chat-desktop/ocean-chat-fork-release-isolation:
-  en: 56b04e2c846e496d
-  zh: 7ae1219511f0f0f8
-/ocean-chat-desktop/local-linux-archives:
-  en: 4a379dae0b5c5ab2
-  zh: df0e8ee1d054da58
-/ocean-chat-desktop/workspace-first-startup:
-  en: ec0d4811c2c8cd2e
-  zh: d18b2c68caa3ffd8
-/ocean-chat-desktop/workspace-first-startup/linux-native-host-runtime:
-  en: 844c932eef86b529
-  zh: f3b090eff74c3ab8
+/ocean-desktop/ocean-fork-release-isolation:
+  en: 37f6c625956ad73a
+  zh: 0174463f5d72f801
+/ocean-desktop/linux-archives-and-release-updates:
+  en: 8ebd4dbfad683d8f
+  zh: d47b098ea77c439d
+/ocean-desktop/workspace-first-startup:
+  en: 81be2324a85cb1fe
+  zh: 942821bb7e931e4b
+/ocean-desktop/workspace-first-startup/linux-native-host-runtime:
+  en: d5e5c6cb00e1ce19
+  zh: 78456d1bfd17519b

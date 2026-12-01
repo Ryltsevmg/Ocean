@@ -2,7 +2,7 @@
 // reveals the caret, and holds no second scroll offset.
 //
 // The composer is ONE contenteditable surface (see
-// packages/client/ui-conversation/src/client/skeleton/InputBar.module.css):
+// packages/client/ui-conversation/src/client/input/view/InputBar.module.css):
 // the Lexical editor's root carries the glyphs, the selection and the caret
 // together, grows with its content, and `[data-input-scroll]` — the
 // composer's single scrolling box — caps it at 14 lines. With one surface
@@ -222,7 +222,7 @@ describe('web e2e: composer draft scrolling', () => {
     await page.mouse.wheel(0, -2000)
     await expect.poll(async () => (await measureComposer(page)).scrollTop, { timeout: 10_000 }).toBe(0)
     const metrics = await measureComposer(page)
-    // The cap is the composer seat's `--dsh-composer-text-max-height` (336px =
+    // The cap is the composer seat's `--ocean-composer-text-max-height` (336px =
     // 14 x 24px lines). The count, not the pixels: it is the figma constant and
     // survives a device-pixel-ratio change.
     expect(metrics.visibleLines).toBe(14)

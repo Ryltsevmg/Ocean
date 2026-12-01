@@ -80,8 +80,11 @@
   transition: border-color 120ms ease, box-shadow 120ms ease;
 }
 
-.detail::placeholder {
-  color: var(--dsw-alias-label-caption);
+.hint {
+  margin: 8px 0 0;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--dsw-alias-label-secondary);
 }
 
 .detail:focus {

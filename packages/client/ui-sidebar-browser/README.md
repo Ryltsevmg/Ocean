@@ -44,7 +44,15 @@ Client plugins can open a tab through `ctx.sidebarRight.openTab('browser', { par
 
 The `browser.new` command opens a separate Browser page in the focused dock pane, replacing a guide and retaining existing content pages. From the conversation or a floating content page, it uses the active dock pane. Desktop defaults to Cmd+T on macOS and Ctrl+T on Windows; Windows and macOS Web use the [shortcut service’s platform defaults](../shortcuts/README.md); Linux Web leaves the command unbound. The guide button uses a blue globe and displays the effective shortcut inline without a duplicate tooltip.
 
+
+The `/ports` command lists the Host ports Desktop forwards to this computer's loopback and opens the chosen one in a Browser tab as `http://localhost:<port>`. The list comes from the Desktop carrier ([`ocean-desktop`](../../../apps/desktop/README.md) forwards the ports named by `OCEAN_DESKTOP_FORWARD_PORTS`); the command is unavailable in Web and for a local Host, where nothing is forwarded.
+
 The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Web also offers a per-tab sandbox toggle; disabling it is temporary and displays an amber warning with neutral text. Desktop shows the observed page title. After a restart, Browser shows the saved title and URL; Restore or Reload opens that address only when requested.
+
+<a id="desktop-agent-sharing"></a>
+### Desktop Agent sharing
+
+Desktop adds a per-tab **Share with agent** control. Sharing binds the mounted guest to the current Session's Agent; the Desktop Host then exposes `browser_info`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_fill`, `browser_back`, `browser_forward`, and `browser_reload` over a private Host-to-main channel. The Agent receives a compact semantic tree with element refs, never arbitrary JavaScript or raw HTML. Sharing starts off for every tab, can be revoked from the toolbar at any time, and is limited to one shared tab per Session. Closing the tab or disabling sharing revokes access; the next tab starts private.
 
 -----
 
@@ -56,17 +64,19 @@ The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Web 
 
 ### Protocol policy
 
-The address parser accepts HTTP and HTTPS, including loopback targets. It rejects `file:` URLs, script/data/blob input, embedded credentials, the DSH application origin, and malformed addresses. Document Preview owns local-file rendering.
+The address parser accepts HTTP and HTTPS, including loopback targets. It rejects `file:` URLs, script/data/blob input, embedded credentials, the OCEAN application origin, and malformed addresses. Document Preview owns local-file rendering.
 
 ### Iframe carrier
 
-Web uses `sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox"` by default. The frame has no direct download or top-navigation flag. Popups leave the sandbox; in Web, an escaped popup retains its opener and can navigate the top-level application. The visited origin can use its own cookies and Web storage but a cross-origin target cannot read DSH DOM, storage, or API responses. The iframe sends no referrer and adds no package-owned Permissions Policy, so browser defaults and user grants apply. The toolbar can remove the sandbox for the current tab occurrence; the choice is not persisted. An unsandboxed page can navigate the top-level application under browser activation rules and use downloads, modal dialogs, and input locks. The package does not proxy or probe remote pages.
+Web uses `sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-popups-to-escape-sandbox"` by default. The frame has no direct download or top-navigation flag. Popups leave the sandbox; in Web, an escaped popup retains its opener and can navigate the top-level application. The visited origin can use its own cookies and Web storage but a cross-origin target cannot read OCEAN DOM, storage, or API responses. The iframe sends no referrer and adds no package-owned Permissions Policy, so browser defaults and user grants apply. The toolbar can remove the sandbox for the current tab occurrence; the choice is not persisted. An unsandboxed page can navigate the top-level application under browser activation rules and use downloads, modal dialogs, and input locks. The package does not proxy or probe remote pages.
 
 Web records toolbar submissions and typed tab opens. A navigation state machine treats the first iframe load for each controlled revision as known and a later load as proof that the page changed to an unreadable URL. In that unknown state the address is marked, Back, Forward, and external-open are disabled, and Reload returns to the last controlled URL. A remounted body reloads the latest application-known URL and uses its optional initial URL only before the first controlled target. History API and fragment changes that emit no iframe load remain invisible. An iframe `error` event displays a transient load-failure notice until the next controlled load without changing URL history.
 
 ### Controller
 
 Each tab's `BrowserController` owns address validation, commands and explicit restoration. `BrowserFrame` supplies carrier-neutral navigation state; `IframeImpl` uses `BrowserNavigation`, while `ElectronWebViewImpl` observes Chromium history. `BrowserPresentation` owns physical DOM attachment. Slot injection supplies `useBrowserState` and plain callbacks, keeping provider objects and observables out of the React body.
+
+`src/client/index.ts` registers the Browser feature. Its navigation, view, and Electron adapter live together under `src/client/browser/`; `view/` and `electron/` are internal parts of that feature, with page factories joining each navigation provider to its presentation.
 
 Desktop's main process approves guest leases and enforces attachment, navigation and permission policy. Preload exposes only scoped Browser operations. Shared declarations use the standard `/types` export with `import type`; the Host and Client compile through separate tsconfig files. Desktop Browser tabs declare `keepMounted`, so Sidebar preserves their DOM across tab changes, Session switches, collapse and floating.
 
@@ -87,11 +97,11 @@ The page refresh shortcut calls the same reload operation as the toolbar. Its to
 <a id="model-experience"></a>
 ## Model Experience
 
-None, as Browser tabs are user-facing presentation state and register no tool, prompt section, or Session event.
+None, as this package registers no tool, prompt section, or Session event; the Desktop Host's optional `browser_*` tools are described under [Desktop Agent sharing](#desktop-agent-sharing).
 
 #### KV Cache effect
 
-None; browsing does not enter a model request.
+No effect from this package; a browser tool result from the Desktop Host is ordinary Session content and enters the next model request once appended.
 
 ## Known Limitations and Deferred Work
 
@@ -106,6 +116,9 @@ The isolation policy deliberately gives up some browser compatibility:
 - Saved title and URL survive reloads and plugin unload while the tab remains in Sidebar's layout. Closing the tab removes its checkpoint. Restart restoration does not recover page memory, unsaved forms or Chromium's history stack.
 - Local files are rejected and remain owned by Document Preview.
 - Desktop shares process-local storage partitions by canonical workspace CWD; Sessions without a resolved Workspace are isolated separately. Cookies and Web storage do not survive application restart. Guest permissions, downloads and native popups are denied; approved HTTP(S) popup requests open Sidebar tabs. Host-address filtering is not a general private-network or DNS-rebinding firewall.
+- Agent sharing is Desktop-only and explicit per tab. A new tab starts private, closing the tab or disabling sharing revokes access, and a Session can share only one tab at a time. The first share attempt after a bind failure requires another user action.
+- Desktop Agent tools expose semantic observations plus a single click and ordinary text fill. Screenshots, uploads and downloads, tab management, console/network inspection, CDP, dialogs, and keyboard or drag primitives remain deferred.
+- A page can change or spoof `data-ocean-agent-ref`; refs are best-effort identifiers, not authorization. The Agent must re-read after navigation, and consequential actions still rely on the person's awareness rather than an enforced confirmation step.
 
 <a id="dev-note"></a>
 ### Dev Note

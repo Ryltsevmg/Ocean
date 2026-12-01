@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-web-fetch-http",
   "description": "Anonymous HTTP(S) fetch provider for the Ocean web capability seam (ctx.web)",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -38,6 +38,7 @@
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
+    "@ocean/ocean-http-proxy": "workspace:*",
     "undici": "8.12.2"
   },
   "devDependencies": {

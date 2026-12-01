@@ -21,7 +21,19 @@
       "path": "../../packages/credentials/deepseek-account"
     },
     {
+      "path": "../../packages/api/port-forward-controller"
+    },
+    {
+      "path": "../../packages/api/remote-access/tsconfig.host.json"
+    },
+    {
+      "path": "../../packages/typert/registry"
+    },
+    {
       "path": "../../packages/api/gateway/tsconfig.host.json"
+    },
+    {
+      "path": "../../packages/client/connection/tsconfig.host.json"
     },
     {
       "path": "../../packages/client/ui-sidebar-browser/tsconfig.host.json"
@@ -46,6 +58,9 @@
     },
     {
       "path": "../../packages/client/ui-file-actions"
+    },
+    {
+      "path": "../../packages/util/error"
     }
   ],
   "exclude": [

@@ -90,7 +90,7 @@ async function setupWith(
   let disposePersistence: (() => Promise<void>) | undefined
   let root: string | undefined
   if (options.persistence !== false) {
-    root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
+    root = mkdtempSync(join(tmpdir(), 'ocean-subagent-continuation-'))
     const persistedRoot = root
     const persistenceFiber = await ctx.plugin(JsonlSessionPersistence, { root })
     disposePersistence = () => persistenceFiber.dispose()
@@ -1589,26 +1589,40 @@ describe('continuable durability and teardown', () => {
     await waitNoActivation(ctx, started.childId)
   })
 
-  it('settles despite the persistence backend being disposed mid-run', async () => {
+  it('drains a cancelled child durably when its persistence backend unloads mid-run', async () => {
     const releaseResponse = Promise.withResolvers<undefined>()
     const adapter = new GatedAdapter([
       { chunks: textResponse('unconfirmed answer'), gate: releaseResponse.promise },
     ])
-    const { ctx, parent, disposePersistence } = await setupWith(adapter)
+    const { ctx, parent, disposePersistence, root } = await setupWith(adapter)
     const warnings: string[] = []
     ctx.logger.warn = (message: string) => { warnings.push(message) }
 
-    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
-    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
-    // Tear down the whole backend under the child's open write path: its
-    // teardown closes the handle (draining what was buffered) and detaches
-    // the durability listeners, so the final flush finds no participant and
-    // never pins the Activation.
-    await disposePersistence!()
-    releaseResponse.resolve(undefined)
+    let disposal: Promise<void> | undefined
+    try {
+      const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+      const child = ctx.agents.get(started.childId)!
+      disposal = disposePersistence!()
+      await vi.waitFor(() => { expect(adapter.requests[0]?.signal?.aborted).toBe(true) })
+      releaseResponse.resolve(undefined)
+      await disposal
 
-    await waitNoActivation(ctx, started.childId)
-    expect(warnings.join('\n')).not.toContain('final session flush')
+      await waitNoActivation(ctx, started.childId)
+      const reader = new Context()
+      try {
+        await reader.plugin(JsonlSessionPersistence, { root: root! })
+        const stored = await loadStoredSession(reader.sessionPersistence, started.childId)
+        expect(stored.events).toEqual(child.session.snapshotEvents())
+        expect(stored.events.at(-1)).toMatchObject({ type: 'turn/end' })
+      } finally {
+        await reader.fiber.dispose()
+      }
+      expect(warnings.join('\n')).not.toContain('final session flush')
+    } finally {
+      releaseResponse.resolve(undefined)
+      await disposal
+    }
   })
 
   it('logs a failed final flush after every listener settles without failing the Activation', async () => {
@@ -3152,7 +3166,7 @@ describe('continuable settlement delivery', () => {
       { chunks: textResponse('parent ack') },
     ])
     const { ctx, parent } = await setupWith(adapter)
-    // The shipped durability checkpoint (`dsh-session-checkpoint-policy`) is
+    // The shipped durability checkpoint (`ocean-session-checkpoint-policy`) is
     // fail-closed at the step boundary, so a rejected write ends the turn after
     // it claimed its messages and before it entered a step.
     ctx.on('agent/pre-step', async ({ agent: subject, turn }, next) => {
@@ -3946,7 +3960,7 @@ describe('continuable errors', () => {
     const adapter = new GatedAdapter([{ chunks: textResponse('child'), gate: hold.promise }])
     const ctx = new Context()
     await mountAgentLoopTestDependencies(ctx)
-    const root = mkdtempSync(join(tmpdir(), 'dsh-subagent-continuation-'))
+    const root = mkdtempSync(join(tmpdir(), 'ocean-subagent-continuation-'))
     const persistenceFiber = await ctx.plugin(JsonlSessionPersistence, { root })
     cleanups.push(async () => {
       await persistenceFiber.dispose()

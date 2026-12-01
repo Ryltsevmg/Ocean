@@ -40,10 +40,12 @@ const CHILD_NAMES = Object.keys(CHILD_SPECS) as Array<keyof typeof CHILD_SPECS>
 
 /**
  * Section ids the web-app roster registers, in nav order: this package, then
- * ui-settings-models, ui-settings-plugins, the Codex subscription vendor, and
- * ui-agent-preset. A plugin adding a section changes this list.
+ * ui-settings-models, ui-settings-plugins, and ui-agent-preset. A plugin
+ * adding a section changes this list. ui-settings-devices registers nothing
+ * here: the assembled client is an owner, and its Host answers the first read
+ * with `devices/unavailable`, as an owner-login Host without device mode does.
  */
-const PRODUCT_SECTIONS: readonly string[] = ['general', 'models', 'plugins', 'codex-subscription', 'agent-presets']
+const PRODUCT_SECTIONS: readonly string[] = ['general', 'models', 'plugins', 'agent-presets']
 /** Onboarding steps the web-app roster registers, in coordinator order; both come from ui-settings-models. */
 const PRODUCT_ONBOARDING: readonly { id: string; order: number }[] = [
   { id: 'welcome-notice', order: -100 },
@@ -57,7 +59,7 @@ describe('ui-settings-general shell', () => {
     const off = vi.fn()
     const subscribe = vi.fn((listener: typeof publish) => { publish = listener; return off })
     const open = vi.fn(async () => {})
-    vi.stubGlobal('dshDesktop', { protocolVersion: 1, updates: { status: () => initial.promise, subscribe, open } })
+    vi.stubGlobal('oceanDesktop', { protocolVersion: 1, updates: { status: () => initial.promise, subscribe, open } })
     onTestFinished(() => { vi.unstubAllGlobals(); initial.resolve({ phase: 'idle' }) })
     const c = await start()
     const row = injectedOf(c)

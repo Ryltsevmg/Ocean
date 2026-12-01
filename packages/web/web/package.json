@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-web",
   "description": "Abstract web access capability seam (ctx.web) for the Ocean — search/fetch provider registry, registration-order-independent selection, request/result vocabulary, and the WebError taxonomy",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -50,6 +50,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@ocean/ocean-agent": "workspace:*",
     "@ocean/ocean-llm": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   },
@@ -59,6 +60,7 @@
     "@ocean/ocean-typert-protocol": "workspace:*"
   },
   "devDependencies": {
+    "@ocean/ocean-agent": "workspace:*",
     "@ocean/ocean-llm": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~"
   }

@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-base",
-  "description": "The shared dsh core as a profile bundle: the first patch layer of base-backed profiles, inserting core rows over the empty profile root",
-  "version": "1.0.0",
+  "description": "The shared ocean core as a profile bundle: the first patch layer of base-backed profiles, inserting core rows over the empty profile root",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -31,7 +31,7 @@
     "src"
   ],
   "license": "MIT",
-  "dsh": {
+  "ocean": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }
@@ -48,6 +48,7 @@
     "@ocean/ocean-attachment-local": "workspace:*",
     "@ocean/ocean-authorization": "workspace:*",
     "@ocean/ocean-bash-sandbox": "workspace:*",
+    "@ocean/ocean-browser-use": "workspace:*",
     "@ocean/ocean-command-compact": "workspace:*",
     "@ocean/ocean-command-feedback": "workspace:*",
     "@ocean/ocean-command-goal": "workspace:*",

@@ -2,9 +2,16 @@
 
 [English](credentials.md) | 中文
 
-[dsh-credentials](../../packages/credentials/credentials) 的凭据 seam 把机密挡在配置之外：settings 分节与 `cordis.yml` 条目携带的是*引用*（环境变量名），值归 [dsh-credentials-local](../../packages/credentials/credentials-local) 这类提供方所有，消费方每个操作解析一次引用——LLM（大语言模型）适配器每次模型请求解析一次，因此轮换后的凭据无需任何重启即可作用于紧随其后的下一次请求。一条 seam 级规则约束每个提供方：空的存储值在任何地方都视为不存在。
+[ocean-credentials](../../packages/credentials/credentials) 的凭据 seam 把机密挡在配置之外：settings 分节与 `cordis.yml` 条目携带的是*引用*（环境变量名），值归 [ocean-credentials-local](../../packages/credentials/credentials-local) 这类提供方所有，消费方每个操作解析一次引用——LLM（大语言模型）适配器每次模型请求解析一次，因此轮换后的凭据无需任何重启即可作用于紧随其后的下一次请求。一条 seam 级规则约束每个提供方：空的存储值在任何地方都视为不存在。
 
 来源：[`packages/credentials/credentials/src/index.ts`](../../packages/credentials/credentials/src/index.ts)
+
+<a id="remote-device-credentials"></a>
+## 远程设备凭据
+
+[Connection 提供方](../../packages/client/connection/README.zh.md#browser-authentication-and-request-trust)通过凭据提供方串行化的 `modifyRecord` 操作拥有远程设备记录。`DeviceId` 是经过验证并带有 `DeviceId` 品牌的 UUID，标识一条已签发的设备记录，不同于账号设备标识或 Host 的持久标识。`DeviceMetadata` 只包含 `id: DeviceId`、`label: string` 和 `revoked: boolean`；管理清单不包含令牌散列或会话凭据。两个类型均由 `@ocean/ocean-client-connection` 导出。
+
+`ctx.deviceBootstrap.issue(label)` 返回已提交的设备标识及只展示一次的新持有者令牌。`ctx.deviceBootstrap.list()` 从凭据提供方的当前快照返回 `DeviceMetadata[]`。该本地服务不启动网络监听器，也不撤销或轮换活动会话。[部署指南](../cookbook/deploying-remote-host.zh.md)说明活动管理与凭据目录恢复。
 
 ## 标识
 
@@ -396,6 +403,68 @@ watch(signal: AbortSignal, includeIdentityChanges: boolean = false): AsyncIterab
 
 Source: [`packages/credentials/deepseek-account/src/index.ts`](../../packages/credentials/deepseek-account/src/index.ts)
 
+<a id="ctxdevicebootstrap--devicebootstrap"></a>
+
+### `ctx.deviceBootstrap` — `DeviceBootstrap`
+
+Uses the selected credential provider's serialization and file-access policy.
+
+```ts cordis-catalog
+/**
+ * Create a device in the local credential home without exposing a listener.
+ * @param label - User-visible name for the device.
+ * @param scopes - Rights the device receives; absent grants every scope.
+ * @returns The device identifier and its token, shown once after the write commits.
+ */
+issue(label: string, scopes?: readonly DeviceScope[]): Promise<{ id: DeviceId; token: string }>
+
+/**
+ * Read local device metadata without credential material.
+ * @returns The credential provider's current device inventory.
+ */
+list(): Promise<DeviceMetadata[]>
+
+/**
+ * Set or clear the pairing password in the local credential home.
+ * @param password - New pairing password, 8 to 256 characters after trimming; `null` removes it.
+ * @throws When the password is outside the rule (`DEVICE_PAIRING_PASSWORD_INVALID`), or the provider fails.
+ */
+setPairingPassword(password: string | null): Promise<void>
+```
+
+Source: [`packages/client/connection/src/device-bootstrap.ts`](../../packages/client/connection/src/device-bootstrap.ts)
+
+<a id="ctxdevicecontroller--devicecontroller"></a>
+
+### `ctx.deviceController` — `DeviceController`
+
+Host service backing the generated `ctx.remote.devices` namespace.
+
+```ts cordis-catalog
+/**
+ * List every device the Host's registry holds, revoked ones included, so an
+ * owner can tell an active device from one that is already out.
+ * @returns the inventory in registry order, without credential material.
+ * @throws RemoteError `devices/unavailable` when this Host runs without a device registry.
+ */
+@Remote('list') async list(): Promise<readonly DeviceRecord[]>
+
+/**
+ * Revoke one device through the Connection registry, which also closes the
+ * device's live transports: the next login attempt is refused, and a Peer
+ * that is already connected loses its leases. The id is resolved against the
+ * registry first so an unknown device reports its own failure instead of
+ * reading as an already-revoked one.
+ * @param request - device to revoke, as `list` reported it.
+ * @returns the receipt for a device that is now revoked.
+ * @throws RemoteError `devices/not-found` for an id the registry does not hold, or
+ *   `devices/unavailable` when this Host runs without a device registry.
+ */
+@Remote('revoke') async revoke(request: DeviceRevokeRequest): Promise<DeviceRevokeValue>
+```
+
+Source: [`packages/api/device-controller/src/index.ts`](../../packages/api/device-controller/src/index.ts)
+
 <a id="authorization-events"></a>
 
 ### `authorization/*` events
@@ -519,4 +588,4 @@ Source: [`packages/credentials/deepseek-account/src/index.ts`](../../packages/cr
 
 账号服务定义提供 getState、getProfile、getBalance、getNotifications、getNotificationContent、reportNotificationEvent、startSignIn、cancelSignIn、signOut、watch 及仅限 Host 的 resolveToken 和 getPlatformSession。平台提供者使用 AuthorizationFlow 和私有 GrantRecord 实现这些操作。AccountView 区分本地存在与服务器验证；尝试 ID 将取消绑定到单次本地流程。AccountUpdate 的 state 携带完整 AccountView，type 为 snapshot 时表示首次或进度更新，为 credentials-changed 时表示凭据写入或删除。待发送的凭据变化优先于进度更新。参见[账号包](../../packages/credentials/deepseek-account/README.zh.md)。
 
-`AccountClientMetadata` 携带调用方 `DSH_CLIENT_VERSION` 提供的 `version`、当前界面 `locale`，以及操作发起时采样的 `timezoneOffsetSeconds`。偏移为本地时间减 UTC 的秒数：UTC+8 对应 `28800`。其中不含凭证。登录申请在兑换及取消期间保留发起时的元数据；退出操作为撤销重试保留其元数据。
+`AccountClientMetadata` 携带调用方 `OCEAN_CLIENT_VERSION` 提供的 `version`、当前界面 `locale`，以及操作发起时采样的 `timezoneOffsetSeconds`。偏移为本地时间减 UTC 的秒数：UTC+8 对应 `28800`。其中不含凭证。登录申请在兑换及取消期间保留发起时的元数据；退出操作为撤销重试保留其元数据。

@@ -3,15 +3,16 @@
 import { execFileSync } from 'node:child_process'
 import { createHash, randomUUID } from 'node:crypto'
 import { cpSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, writeFileSync } from 'node:fs'
-import { cp } from 'node:fs/promises'
+import { cp, open } from 'node:fs/promises'
 import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join, resolve } from 'node:path'
+import { basename, dirname, join, posix, resolve } from 'node:path'
 import { parseArgs } from 'node:util'
-import extractZip from 'extract-zip'
+import { fromFd, type Entry } from 'yauzl'
 import { x as extractTar } from 'tar'
 import { copyPrimaryRuntime, parsePrimaryRuntime, workspaceDependencyPaths, type PrimaryRuntimeManifest } from '@ocean/ocean-tool-workspace-dependencies'
 import { acceptsNpmPlatform } from '../npm-platform.ts'
+import { extractRuntimeZip } from '../extract-runtime-zip.ts'
 import lock from './lock.json' with { type: 'json' }
 import { prunePrimaryRuntimePythonTests } from './prune-python-tests.ts'
 
@@ -31,8 +32,8 @@ export async function downloadPrimaryRuntimeAsset(url: string, sha256: string, c
   try { bytes = readFileSync(destination) } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
     cached = false
-    const timeout = Number(process.env.DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS ?? '300000')
-    if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) throw new Error('DSH_RESOURCE_DOWNLOAD_TIMEOUT_MS must be an integer from 1 to 2147483647')
+    const timeout = Number(process.env.OCEAN_RESOURCE_DOWNLOAD_TIMEOUT_MS ?? '300000')
+    if (!Number.isSafeInteger(timeout) || timeout < 1 || timeout > 2_147_483_647) throw new Error('OCEAN_RESOURCE_DOWNLOAD_TIMEOUT_MS must be an integer from 1 to 2147483647')
     const response = await fetch(url, { signal: AbortSignal.timeout(timeout) })
     if (!response.ok) throw new Error(`primary runtime download: ${String(response.status)} ${url}`)
     bytes = Buffer.from(await response.arrayBuffer())
@@ -92,9 +93,9 @@ export async function downloadNodeRuntime(target: PrimaryRuntimeTarget, destinat
   const artifact = lock.targets[target]
   const filename = `node-v${lock.nodeVersion}-${artifact.nodeArchive}`
   const archive = await downloadPrimaryRuntimeAsset(`https://nodejs.org/dist/v${lock.nodeVersion}/${filename}`, artifact.nodeSha256, cache)
-  const staging = mkdtempSync(join(tmpdir(), 'dsh-node-'))
+  const staging = mkdtempSync(join(tmpdir(), 'ocean-node-'))
   try {
-    if (target === 'win-x64') await extractZip(archive, { dir: staging })
+    if (target === 'win-x64') await extractRuntimeZip(archive, staging)
     else await extractTar({ file: archive, cwd: staging })
     const source = join(staging, filename.replace(/\.(?:zip|tar\.gz)$/u, ''))
     mkdirSync(join(destination, 'bin'), { recursive: true })
@@ -135,18 +136,41 @@ export function primaryRuntimePayloadDigest(
  * Unpack a locked library wheel, retaining auxiliary scripts in its distribution data directory.
  * @param archive - Hash-verified wheel archive.
  * @param destination - Absolute site-packages directory.
- * @returns Resolves after extraction without command wrappers; rejects other wheel installation schemes.
+ * @returns Resolves after extraction without command wrappers; rejects unsupported schemes and duplicate paths before writing.
  */
 export async function unpackPrimaryRuntimeWheel(archive: string, destination: string): Promise<void> {
-  await extractZip(archive, {
-    dir: destination,
-    onEntry: (entry) => {
-      const [directory, scheme] = entry.fileName.split('/')
-      if (directory?.endsWith('.data') && scheme !== '' && scheme !== 'scripts') {
-        throw new Error(`primary runtime: wheel requires unsupported installation paths: ${entry.fileName}`)
-      }
-    },
-  })
+  await validateWheelEntries(archive)
+  await extractRuntimeZip(archive, destination)
+}
+
+/** Validate all wheel metadata before writing files; close the reader before native extraction. */
+async function validateWheelEntries(archive: string): Promise<void> {
+  const file = await open(archive, 'r')
+  try {
+    await new Promise<void>((resolve, reject) => {
+      fromFd(file.fd, { lazyEntries: true, autoClose: false, strictFileNames: true }, (error, zip) => {
+        if (error) { reject(error); return }
+        const seen = new Set<string>()
+        zip.once('error', reject)
+        zip.once('end', resolve)
+        zip.on('entry', (entry: Entry) => {
+          const name = posix.normalize(entry.fileName)
+          const [directory, scheme] = name.split('/')
+          if (directory?.endsWith('.data') && scheme !== '' && scheme !== 'scripts') {
+            reject(new Error(`primary runtime: wheel requires unsupported installation paths: ${entry.fileName}`))
+            return
+          }
+          if (seen.has(name)) {
+            reject(new Error(`primary runtime: wheel contains duplicate entry: ${entry.fileName}`))
+            return
+          }
+          seen.add(name)
+          zip.readEntry()
+        })
+        zip.readEntry()
+      })
+    })
+  } finally { await file.close() }
 }
 
 /**
@@ -201,7 +225,7 @@ export async function preparePrimaryRuntime(options: PreparePrimaryRuntimeOption
   const paths = { runtime: resolve(options.output), downloads: resolve(options.cache) }
   mkdirSync(paths.runtime, { recursive: true })
   mkdirSync(paths.downloads, { recursive: true })
-  const staging = mkdtempSync(join(tmpdir(), 'dsh-primary-'))
+  const staging = mkdtempSync(join(tmpdir(), 'ocean-primary-'))
   try {
     const output = join(staging, 'payload')
     const dependencies = join(output, 'dependencies')
@@ -291,7 +315,7 @@ if (import.meta.main) {
   const output = resolve(values.output)
   await preparePrimaryRuntime({
     target: values.target as PrimaryRuntimeTarget, output,
-    cache: values.cache ?? join(tmpdir(), 'dsh-primary-runtime-downloads'), version,
+    cache: values.cache ?? join(tmpdir(), 'ocean-primary-runtime-downloads'), version,
     pythonOnly: values['python-only'],
   })
   smokePrimaryRuntime(join(output, 'primary-runtime'))
