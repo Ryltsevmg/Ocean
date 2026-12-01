@@ -4,8 +4,8 @@
  * text-storage mechanics — resolve, stat, read/stream, list, the atomic
  * write and the read-match-write edit critical section — are the local
  * implementation's, verbatim; this package adds only the per-call POLICY fence
- * on all five mutations. Reads pass through, except the harness credential
- * store, which no mode ever returns to a model-facing read.
+ * on mutations. The Host-owned credential store and run directory are
+ * unavailable through this filesystem's read and mutation operations.
  *
  * The fence is a policy check in TRUSTED code over a MODEL-CONTROLLED path,
  * NOT a kernel boundary — the operations are the seam's own (open, rename),
@@ -39,13 +39,12 @@ import type {} from '@ocean/ocean-sandbox-policy'
 import { isPathUnder } from './containment.ts'
 
 /**
- * The harness credential store, resolved like `@ocean/ocean-home-paths`:
+ * The harness home, resolved like `@ocean/ocean-home-paths`:
  * `$OCEAN_HOME`, then `$DSH_HOME`, else `~/.ocean`.
- * @returns the absolute credential-store path.
+ * @returns the harness home path.
  */
-function credentialsStorePath(): string {
-  const home = process.env['OCEAN_HOME']?.trim() || process.env['DSH_HOME']?.trim() || join(homedir(), '.ocean')
-  return join(home, '.credentials.yaml')
+function harnessHomePath(): string {
+  return process.env['OCEAN_HOME']?.trim() || process.env['DSH_HOME']?.trim() || join(homedir(), '.ocean')
 }
 
 /**
@@ -68,23 +67,24 @@ export class SandboxedFileSystem extends LocalFileSystem {
   static inject = ['sandboxPolicy']
 
   private readonly defaultMode: SandboxMode
-  /** Paths whose contents no read operation returns, whatever the mode. */
-  private readonly deniedReadRoots: string[] = [credentialsStorePath()]
+  private readonly privateRoots: readonly string[]
   constructor(ctx: Context, config: Config) {
     super(ctx, config)
     this.defaultMode = ctx.sandboxPolicy.defaultMode
+    const home = harnessHomePath()
+    this.privateRoots = [join(home, '.credentials.yaml'), join(home, 'run')]
   }
 
   /**
-   * Refuse a read of the harness credential store before any bytes are read.
-   * The fence covers the model-facing read tools; confined shell processes see
-   * the kernel sandbox, not this check.
-   * @param target - the resolved target about to be read.
+   * Refuse content access to Host-owned paths regardless of sandbox mode.
+   * Confined shell processes see the kernel sandbox, not this check.
+   * @param target - the resolved operation target.
+   * @param operation - action to name in the refusal.
    */
-  private async assertReadable(target: FsTarget): Promise<void> {
-    for (const root of this.deniedReadRoots) {
+  private async assertPublicPath(target: FsTarget, operation: 'read' | 'write'): Promise<void> {
+    for (const root of this.privateRoots) {
       if (await isPathUnder(target.targetKey, root)) {
-        throw new FsError(`cannot read "${target.displayPath}": file access denied under the sandbox read policy`, 'FS_SANDBOX_DENIED')
+        throw new FsError(`cannot ${operation} "${target.displayPath}": file access denied under the Host-private path policy`, 'FS_SANDBOX_DENIED')
       }
     }
   }
@@ -96,8 +96,19 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * @returns the decoded file content.
    */
   override async readText(target: FsTarget, signal?: AbortSignal): Promise<string> {
-    await this.assertReadable(target)
+    await this.assertPublicPath(target, 'read')
     return await super.readText(target, signal)
+  }
+
+  /**
+   * Fence a streamed read before returning the iterator.
+   * @param target - the resolved target to read.
+   * @param signal - aborts the read.
+   * @returns the decoded file chunks.
+   */
+  override async streamText(target: FsTarget, signal?: AbortSignal): Promise<AsyncIterable<string>> {
+    await this.assertPublicPath(target, 'read')
+    return await super.streamText(target, signal)
   }
 
   /**
@@ -108,7 +119,7 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * @returns the raw file content.
    */
   override async readBytes(target: FsTarget, signal: AbortSignal | undefined, maxBytes: number): Promise<Uint8Array> {
-    await this.assertReadable(target)
+    await this.assertPublicPath(target, 'read')
     return await super.readBytes(target, signal, maxBytes)
   }
 
@@ -120,7 +131,7 @@ export class SandboxedFileSystem extends LocalFileSystem {
    * @returns the window's bytes.
    */
   override async readByteRange(target: FsTarget, range: { offset: number; length: number }, signal?: AbortSignal): Promise<Uint8Array> {
-    await this.assertReadable(target)
+    await this.assertPublicPath(target, 'read')
     return await super.readByteRange(target, range, signal)
   }
 
@@ -219,14 +230,20 @@ export class SandboxedFileSystem extends LocalFileSystem {
   private async checkedTarget(target: FsTarget, sandboxPolicy?: SandboxExecutionPolicy): Promise<FsTarget> {
     const policy = sandboxPolicy ?? this.ctx.sandboxPolicy.resolve()
     const { mode } = policy
-    if (mode === 'danger-full-access') return target
     if (mode === 'read-only') {
       throw new FsError(`cannot write "${target.displayPath}": file access denied under read-only mode`, 'FS_SANDBOX_DENIED')
+    }
+    // Even full-access mutations must not return a diff with private content;
+    // preserve that mode's original canonical target identity.
+    if (mode === 'danger-full-access') {
+      await this.assertPublicPath(target, 'write')
+      return target
     }
     // workspace-write: containment on the FRESH canonical path (catches a
     // symlink ancestor swapped since the tool resolved this target), and the
     // mutation delegates with THIS fresh target — never the stale one.
     const fresh = await this.resolve(target.displayPath)
+    await this.assertPublicPath(fresh, 'write')
     let contained = false
     for (const root of writableRoots(policy)) {
       if (await isPathUnder(fresh.targetKey, root)) {

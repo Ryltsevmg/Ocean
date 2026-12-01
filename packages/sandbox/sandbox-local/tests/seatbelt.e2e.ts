@@ -1,9 +1,9 @@
 import { execFileSync, spawnSync } from 'node:child_process'
 import { existsSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { homedir, tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SandboxPolicy } from '@ocean/ocean-sandbox'
 import { LocalSandboxProvider } from '@ocean/ocean-sandbox-local'
@@ -31,6 +31,7 @@ let ctx: Context | undefined
 const tempDirs: string[] = []
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   await ctx?.fiber.dispose()
   ctx = undefined
   await Promise.all(tempDirs.splice(0).map(dir => rm(dir, { recursive: true, force: true })))
@@ -60,6 +61,23 @@ async function runConfined(sandbox: LocalSandboxProvider, command: string, polic
 }
 
 describe.skipIf(!seatbeltUsable)('sandbox-local: real Seatbelt confinement through sandbox-exec', () => {
+  it.each(['read-only', 'workspace-write'] as const)('Seatbelt keeps Host run data private in %s', async mode => {
+    const root = await tempDir(homedir())
+    const home = join(root, 'ocean-home')
+    const privateRun = join(home, 'run')
+    await mkdir(privateRun, { recursive: true })
+    await writeFile(join(privateRun, 'synthetic.txt'), 'private fixture')
+    await writeFile(join(home, 'public.txt'), 'public fixture')
+    vi.stubEnv('OCEAN_HOME', home)
+    const sandbox = await provider()
+    const argv = ['sh', '-c', 'test -r "$1" && test ! -r "$2"', 'policy-check',
+      join(home, 'public.txt'), join(privateRun, 'synthetic.txt')]
+    const confined = await sandbox.confine(argv, { mode, workspaceRoot: root })
+    const result = spawnSync(confined.argv[0]!, confined.argv.slice(1), { timeout: 5_000, encoding: 'utf8' })
+    expect(result.error).toBeUndefined()
+    expect(result.status, result.stderr).toBe(0)
+  })
+
   it('grants explicit directories while denying unrelated and read-only writes', async () => {
     await checkExtraWrites(await provider(), tempDir)
   })
