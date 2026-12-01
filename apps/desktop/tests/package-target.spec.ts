@@ -164,6 +164,18 @@ it.each(['arm64', 'x64'] as const)('prepares local Linux %s archives with matchi
   expect(target.builderPlatform).toBe('--linux')
   const invocation = parseDesktopPackageInvocation([`linux-${arch}`], 'linux', arch)
   expect(invocation.unsigned).toBe(true)
+  expect(invocation.release).toBe(false)
   expect(() => resolveDesktopPackageTarget(`linux-${arch}`, 'darwin', arch)).toThrow(/matching Linux/u)
   expect(() => parseDesktopPackageInvocation([`linux-${arch}`, '--skip-notarization'], 'linux', arch)).toThrow(/macOS/u)
+})
+
+it.each(['arm64', 'x64'] as const)('parses a publishable Linux %s release without a signing mode', (arch) => {
+  const invocation = parseDesktopPackageInvocation([`linux-${arch}`, '--release'], 'linux', arch)
+  expect(invocation).toMatchObject({ unsigned: false, release: true, target: { name: `linux-${arch}` } })
+  expect(parseDesktopPackageInvocation([`linux-${arch}`, '--release', '--dir'], 'linux', arch).directory).toBe(true)
+})
+
+it('rejects release mode outside Linux and alongside unsigned', () => {
+  expect(() => parseDesktopPackageInvocation(['mac-arm64', '--release'], 'darwin', 'arm64')).toThrow(/only Linux/u)
+  expect(() => parseDesktopPackageInvocation(['linux-x64', '--release', '--unsigned'], 'linux', 'x64')).toThrow(/cannot use --unsigned/u)
 })

@@ -6,6 +6,7 @@
 
 import type {
   Principal,
+  PeerScope,
   RemoteAccessResource,
   RemoteAccessResourceKind,
   RemoteAccessResourceOf,
@@ -48,13 +49,14 @@ export type RemoteAccessDecision =
  *   types with lookup parameters as wire identities; `args` is absent for
  *   events, snapshots, and list filtering, where the condition answers for
  *   the action alone.
+ * @param peer - Calling Peer for peer-aware decisions; absent for principal-only decisions.
  * @returns allow, or deny with the reason a refused call reports.
  */
 export type RemoteAccessCondition<K extends RemoteAccessResourceKind> = (request: {
   readonly action: RemoteAccessAction
   readonly resource: RemoteAccessResourceOf<K>
   readonly args?: Readonly<Record<string, unknown>>
-}) => RemoteAccessDecision
+}, peer?: PeerScope) => RemoteAccessDecision
 
 /** One role on one resource of the role's kind; the resource type follows from the role. */
 export type RemoteAccessBinding = {
@@ -86,7 +88,7 @@ export interface RemoteAccessRequest<P extends Principal> {
  * Global actions of one principal. Declared as a method type, as `bindings` is, so a policy for one
  * principal kind remains assignable where the service stores policies of every kind.
  */
-type PrincipalActions<P extends Principal> = { bivarianceHack(principal: P): ReadonlySet<RemoteAccessAction> }['bivarianceHack']
+type PrincipalActions<P extends Principal> = { bivarianceHack(principal: P, peer?: PeerScope): ReadonlySet<RemoteAccessAction> }['bivarianceHack']
 
 /**
  * Business rules for one non-owner principal kind. Every member answers
@@ -102,16 +104,18 @@ export interface RemoteAccessPolicy<P extends Principal> {
    * List the principal's bindings. Called once per `decide()`, once per
    * `allows()`, and once per snapshot computation; never cached.
    * @param principal - non-owner caller of this policy's kind.
+   * @param peer - Calling Peer for peer-aware decisions; absent for principal-only decisions.
    * @returns every binding the principal holds now.
    */
-  bindings(principal: P): readonly RemoteAccessBinding[]
+  bindings(principal: P, peer?: PeerScope): readonly RemoteAccessBinding[]
   /**
    * Name the reason for a request no binding allows; called only after the
    * decision is already a deny, so it never changes the decision.
    * @param request - the refused request.
+   * @param peer - Calling Peer for peer-aware decisions; absent for principal-only decisions.
    * @returns the reason a refused call reports, or `undefined` for `no-allow`.
    */
-  explain?(request: RemoteAccessRequest<P>): string | undefined
+  explain?(request: RemoteAccessRequest<P>, peer?: PeerScope): string | undefined
 }
 
 /** Details of a refused non-owner call. */
@@ -130,6 +134,7 @@ export interface RemoteAccessDeniedDetails {
 
 declare module '@ocean/ocean-typert-protocol' {
   interface RemoteErrorDetailsMap {
+    'remote-access/snapshot-unstable': Record<string, never>
     'remote-access/denied': RemoteAccessDeniedDetails
   }
 }

@@ -18,6 +18,7 @@ Build macOS and Windows Desktop installers locally or through Actions, choose de
 - [Windows Actions packaging](#windows-actions)
 - [macOS self-hosted packaging](#macos-actions)
 - [Unsigned Windows test installer](#unsigned-windows-test-installer)
+- [Microsoft Store package](#microsoft-store-package)
 - [Local macOS DMG without release signing](#local-macos-dmg-without-release-signing)
 - [macOS release signing and diagnostics](#macos-release-signing)
 - [Directory builds and preparation](#directory-and-preparation)
@@ -97,7 +98,7 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. This guide covers macOS and Windows installer and release pipelines. For local Linux unsigned directory/archive builds and the native Host runtime, see the [Desktop README](../README.md).
+The macOS arm64 command requires Apple Silicon. The macOS x64 command runs on Intel macOS or Apple Silicon with Rosetta. The Windows x64 command requires Windows x64. This guide covers macOS and Windows installer and release pipelines. For Linux, use the local unsigned directory/archive commands or `package:linux:<arch>:release` to build the AppImage feed; the native Host runtime is described in the [Desktop README](../README.md). The [Ocean Linux release workflow](../../../.github/workflows/ocean-release-linux.yml) builds both architectures and can publish the feed release.
 
 Both release and local unsigned macOS DMGs use LZMA compression (`dmg.format: 'ULMO'`) in [the electron-builder configuration](../scripts/electron-builder-config.mjs). A [build-time patch](../../../patches/app-builder-lib@26.17.0.patch) adds this format to the pinned builder's validation and TypeScript declarations.
 
@@ -162,6 +163,38 @@ pnpm run package:desktop:win:x64:unsigned
 The command reads `.env.windows` and requires `OCEAN_DESKTOP_APP_ID` and the [mandatory-update policy settings](../README.md#mandatory-update-policy), including a real HTTPS service origin. The local run and CI use Node 24; the remaining tools are the root `packageManager` version of pnpm, Git, PowerShell 7 (`pwsh`), tar, Python, Visual C++ Build Tools and a Windows SDK. Set `PYTHON` when Python is absent from `PATH`. It writes the installer to `.desktop-build/targets/win-x64/unsigned-artifacts/`, omits ordinary automatic-update configuration, strips signing credentials, and creates no release completion record. EV and upload credentials are unnecessary. Signed packaging and upload retain their release requirements.
 
 Run `pnpm install --frozen-lockfile`, then `pnpm run package:desktop:win:x64:unsigned --check` to validate configuration and tooling before the full command above. Packaging performs its own complete build and isolated runtime smoke without an online model. Stage logs remain under `.desktop-build/packaging-runs/`; a successful build alone does not qualify the installer. Dependency installation and runtime preparation need access to npm, GitHub release assets and nodejs.org; use the existing registry and proxy configuration when the network requires it. Caches and tool locations belong to the build machine, not tracked personal paths.
+
+<a id="microsoft-store-package"></a>
+
+## Microsoft Store package
+
+The Store artifact is an unsigned x64 AppX built from the same unpacked application as the unsigned test installer. Microsoft re-signs the package when it ingests a submission, so the upload carries no certificate and no separate signing identity applies. The [Store packaging workflow](../../../.github/workflows/ocean-package-store-windows.yml) builds and retains the package without submitting it to Partner Center.
+
+Build locally from `apps/desktop`:
+
+```sh
+pnpm run package:win:x64:unsigned --dir
+pnpm exec electron-builder --config electron-builder.store.config.mjs --win appx --x64 --prepackaged .desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked --publish never
+```
+
+`node scripts/desktop-store-version.mjs` prints the package version. The fourth part stays `0` because the Store reserves it for its own sequencing, prerelease versions are rejected, and every submission must raise a numeric part. The package declares the `ocean` and `dsh` schemes because a packaged application cannot register protocol handlers at runtime, and it omits `app-update.yml`: the Store owns updates, so the Desktop updater stays inactive.
+
+Local installation signs a copy with a temporary self-signed certificate whose subject equals the reserved publisher identity; the signed copy is a test artifact and must never be submitted. WACK requires an elevated shell and runs on that copy:
+
+```pwsh
+$publisher = 'CN=78CF6652-2933-4046-9EE6-A0931E27E1CA'
+$certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject $publisher -CertStoreLocation Cert:\CurrentUser\My
+$password = ConvertTo-SecureString -String 'local-store-test' -AsPlainText -Force
+Export-PfxCertificate -Cert $certificate -FilePath store-test.pfx -Password $password
+Export-Certificate -Cert $certificate -FilePath store-test.cer
+Import-Certificate -FilePath store-test.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople
+Copy-Item .desktop-build\store-artifacts\ocean-<version>-store-x64.appx store-test.appx
+signtool sign /fd SHA256 /f store-test.pfx /p local-store-test store-test.appx
+Add-AppxPackage store-test.appx
+appcert.exe test -appxpackagepath store-test.appx -reportoutputpath wack.xml
+```
+
+The identity `RMGSoftware.oceanharness`, the publisher `CN=78CF6652-2933-4046-9EE6-A0931E27E1CA` and the display name `RMG Software` are reserved in Partner Center; a submission that changes them is rejected. `signtool` and `appcert.exe` come from the Windows SDK.
 
 <a id="local-macos-dmg-without-release-signing"></a>
 

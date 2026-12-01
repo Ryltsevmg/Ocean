@@ -134,6 +134,15 @@ it.each([
   expect(c.downloads()).toBe(0)
 })
 
+it('refuses version-2 fields in the metadata-only version-1 index', async () => {
+  const c = await channel()
+  expect((await c.source.list()).status).toBe('ready')
+  c.setIndex({ schemaVersion: 1, plugins: [{ ...c.offer, detail: 'Artwork-enabled index only.' }] })
+  expect(await c.source.list()).toEqual({ status: 'stale', plugins: [
+    { ...target, title: c.offer.title, description: c.offer.description, compatible: true },
+  ] })
+})
+
 it('refuses an index whose schema version it does not know', async () => {
   const c = await channel()
   c.setIndex({ schemaVersion: 3, plugins: [c.offer] })

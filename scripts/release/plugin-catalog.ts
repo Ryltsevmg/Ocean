@@ -25,9 +25,10 @@ const MANIFEST_LIMIT = 1024 * 1024
 const MANIFEST_PATH = 'package/package.json'
 /** Largest package icon the catalogue carries, matching the manifest declaration's own limit. */
 const ICON_LIMIT = 256 * 1024
-/** Largest detail document stored per language. */
+/** Limit on bytes read from a detail document and on characters emitted for one language. */
 const DETAIL_LIMIT = 64 * 1024
-const USAGE = 'Usage: pnpm exec tsx scripts/release/plugin-catalog.ts --inventory <file>'
+const DETAIL_TEXT_LIMIT = 32 * 1024
+const USAGE = 'Usage: pnpm exec tsx scripts/release/plugin-catalog.ts --inventory <file> [--schema-version 1|2]'
 const utf8 = new TextDecoder('utf-8', { fatal: true })
 
 /** Languages the catalogue stores a detail document for, in display-preference order. */
@@ -115,7 +116,7 @@ function neededContent(path: string): boolean {
   if (path === MANIFEST_PATH) return true
   const name = path.slice(path.lastIndexOf('/') + 1)
   return /\.(?:md|markdown)$/iu.test(name) || README_NAMES.includes(name)
-    || /^locale\/[^/]+\.json$/u.test(path.slice('package/'.length)) || /^icon\.(?:png|jpe?g|svg|webp)$/iu.test(name)
+    || /^locale\/[^/]+\.json$/u.test(path.slice('package/'.length)) || ICON_TYPES.has(path.slice(path.lastIndexOf('.')).toLowerCase())
 }
 
 function inspectArchive(bytes: Buffer): {
@@ -248,9 +249,10 @@ async function detailText(contents: ReadonlyMap<string, Buffer>): Promise<Record
     // A language that only reaches the English document, or a document with no text beside its images, adds nothing.
     if (document.path === english && language !== 'en') continue
     const text = withoutRelativeImages(document.markdown)
+    if (text.length > DETAIL_TEXT_LIMIT) throw new Error(`detail document exceeds ${DETAIL_TEXT_LIMIT} characters: ${document.path}`)
     if (text !== '') documents.set(language, text)
   }
-  return documents.size === 0 ? undefined : Object.fromEntries(documents)
+  return documents.has('en') ? Object.fromEntries(documents) : undefined
 }
 
 function checkPlatformDeclaration(manifest: Record<string, unknown>, bundle: Record<string, unknown>, approved: ApprovedPlugin): void {

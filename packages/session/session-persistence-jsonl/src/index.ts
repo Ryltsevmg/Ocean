@@ -312,6 +312,13 @@ class JsonlSessionPersistence extends SessionPersistence {
   private readonly coldLogMemo = new Map<SessionId, StoredLog>()
   /** One joinable decode/migration operation per selected historical Session file revision. */
   private readonly migrationPreparations = new Map<SessionId, MigrationPreparation>()
+  /**
+   * Created sessions whose log this process published but whose directory sync
+   * then failed, keyed by id with the event count that publication made
+   * durable. Only that sync is pending: the handle's next write retries it
+   * instead of publishing again, and the handle's close forgets the entry.
+   */
+  private readonly unconfirmedPublications = new Map<SessionId, number>()
 
   constructor(ctx: Context, public config: Config, private readonly tracker: JsonlBackendTracker) {
     super(ctx)
@@ -903,37 +910,52 @@ class JsonlSessionPersistence extends SessionPersistence {
 
   /**
    * Durably append one validated batch; lazily materializes on the first write.
+   * A failure before publication leaves nothing on disk. A failure after it
+   * rejects although the log is published, because its durability is
+   * unconfirmed; the next write on the same handle finishes that publication
+   * instead of repeating it.
    * @param header - the session's stored header.
    * @param events - the validated contiguous batch, in seq order.
    * @param isMaterialized - whether the session already has a durable artifact.
    * @param inheritedEventCount - the exact fork-inherited prefix length written into a materializing header line.
+   * @returns the number of leading `events` the stored log already held when
+   *   this call resolved: all of them after a publication, or the published
+   *   prefix when this call finished an earlier unconfirmed publication (the
+   *   remaining events were appended here).
    */
   async persistBatch(
     header: SessionHeader,
     events: readonly SessionEvent[],
     isMaterialized: boolean,
     inheritedEventCount: SessionLogOffsetType,
-  ): Promise<void> {
+  ): Promise<number> {
     this.coldLogMemo.delete(header.id)
     await this.ensureRootEncoding()
     if (isMaterialized) {
       await this.appendLines(header, events)
-    } else {
-      await this.materialize(header, inheritedEventCount, events)
-      this.tracker.materialized(header.id)
+      return 0
     }
+    const published = await this.materialize(header, inheritedEventCount, events)
+    if (published < events.length) await this.appendLines(header, events.slice(published))
+    this.tracker.materialized(header.id)
+    return published
   }
 
   /**
-   * Materialize a header-only artifact for an explicitly durable empty session.
+   * Materialize a header-only artifact for an explicitly durable empty session,
+   * or finish an earlier publication whose directory sync failed.
    * @param header - the session's stored header.
    * @param inheritedEventCount - the exact fork-inherited prefix length written into the header line.
+   * @returns the number of events the stored log already held when this call
+   *   resolved: 0 after this call published the artifact, or the full count of
+   *   an earlier unconfirmed publication it finished.
    */
-  async persistHeader(header: SessionHeader, inheritedEventCount: SessionLogOffsetType): Promise<void> {
+  async persistHeader(header: SessionHeader, inheritedEventCount: SessionLogOffsetType): Promise<number> {
     this.coldLogMemo.delete(header.id)
     await this.ensureRootEncoding()
-    await this.materialize(header, inheritedEventCount, [])
+    const published = await this.materialize(header, inheritedEventCount, [])
     this.tracker.materialized(header.id)
+    return published
   }
 
   /**
@@ -957,11 +979,14 @@ class JsonlSessionPersistence extends SessionPersistence {
   }
 
   /**
-   * Release one handle's backend bookkeeping on close.
+   * Release one handle's backend bookkeeping on close. An unfinished
+   * publication is forgotten with the handle; its published log stays on disk
+   * for the next writer.
    * @param handle - the closing handle.
    * @param materialized - whether the session reached durable storage.
    */
   releaseHandle(handle: JsonlSessionHandle, materialized: boolean): void {
+    this.unconfirmedPublications.delete(handle.id)
     this.tracker.release(handle, materialized)
   }
 
@@ -1261,23 +1286,35 @@ class JsonlSessionPersistence extends SessionPersistence {
 
   // --- materialization / append / repair (file mechanics) ---
 
-  /** Atomically write the header line + first batch (temp-write, fsync, publish). */
+  /**
+   * Atomically write the header line + first batch (temp-write, fsync, publish),
+   * or finish an earlier publication whose directory sync failed, whose log
+   * then already holds `published` events and needs only that sync.
+   * @returns the number of `events` the stored log held durably once this call
+   *   resolved: every event after a publication, `published` after a finished one.
+   */
   private async materialize(
     meta: SessionHeader,
     inheritedEventCount: SessionLogOffsetType,
     events: readonly SessionEvent[],
-  ): Promise<void> {
+  ): Promise<number> {
     const project = projectDir(this.root, meta.cwd)
     const dir = sessionDir(this.root, meta.cwd, meta.id)
     const finalPath = logPath(this.root, meta.cwd, meta.id, this.compression)
+    const unconfirmed = this.unconfirmedPublications.get(meta.id)
+    if (unconfirmed !== undefined) {
+      await this.syncPublishedDir(meta.id, dir, unconfirmed)
+      return unconfirmed
+    }
     await this.rejectOppositeArtifact(meta.cwd, meta.id)
     const content = await this.encodeMaterialization(meta, inheritedEventCount, events)
     /* v8 ignore next -- native Windows coverage exercises this platform dispatch; Linux covers the POSIX peer */
     if (process.platform === 'win32') {
       await this.materializeWin32(project, dir, finalPath, meta.id, content)
     } else {
-      await this.materializePosix(project, dir, finalPath, meta.id, content)
+      await this.materializePosix(project, dir, finalPath, meta.id, events.length, content)
     }
+    return events.length
   }
 
   /* v8 ignore start -- Windows uses the Win32 durable-publish path; POSIX coverage exercises this peer. */
@@ -1286,6 +1323,7 @@ class JsonlSessionPersistence extends SessionPersistence {
     dir: string,
     finalPath: string,
     id: SessionId,
+    eventCount: number,
     content: Buffer | string,
   ): Promise<void> {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
@@ -1311,15 +1349,20 @@ class JsonlSessionPersistence extends SessionPersistence {
     }
     // link() succeeded — the log is published. fsync the directory so the new
     // entry survives a power loss: the new link is not crash-durable until the
-    // parent directory's metadata is synced.
-    await this.syncDirPosix(dir)
-    // Best-effort temp cleanup: the log is already published and durable, so a
-    // failure to remove the redundant temp hard link must NOT reject the
-    // append. Swallow only the rm failure; nothing else of consequence runs here.
+    // parent directory's metadata is synced. A failed sync rejects with the
+    // published state and leaves the publication recorded for the retry.
     try {
-      await rm(tmp, { force: true })
-    } catch {
-      /* v8 ignore next -- redundant temp link; publish already durable, rm failure is an unreachable IO edge */
+      await this.syncPublishedDir(id, dir, eventCount)
+    } finally {
+      // Best-effort temp cleanup: the log is already published, so a failure to
+      // remove the redundant temp hard link must NOT reject the append; the
+      // sync's own outcome is reported separately. Swallow only the rm
+      // failure; nothing else of consequence runs here.
+      try {
+        await rm(tmp, { force: true })
+      } catch {
+        /* v8 ignore next -- redundant temp link of a published log; rm failure is an unreachable IO edge */
+      }
     }
   }
   /* v8 ignore stop */
@@ -1358,14 +1401,27 @@ class JsonlSessionPersistence extends SessionPersistence {
     }
   }
 
+  /**
+   * Write and fsync `content` into a new exclusive temporary file beside
+   * `finalPath`. A write or sync failure closes and removes that file before
+   * rejecting, so nothing unpublished remains on disk.
+   * @param finalPath - the published path the temporary file sits beside.
+   * @param content - the complete encoded artifact.
+   * @returns the synced temporary path, ready to publish.
+   */
   private async writeSyncedTempFile(finalPath: string, content: Buffer | string): Promise<string> {
     const tmp = `${finalPath}.${randomBytes(6).toString('hex')}.tmp`
     const handle = await open(tmp, 'wx', 0o600)
+    let synced = false
     try {
       await handle.writeFile(content)
       await handle.sync()
+      synced = true
     } finally {
       await handle.close()
+      // An unpublished temporary file is removed once closed, so a failed
+      // materialization leaves no artifact behind.
+      if (!synced) await rm(tmp, { force: true })
     }
     return tmp
   }
@@ -1402,6 +1458,23 @@ class JsonlSessionPersistence extends SessionPersistence {
     } finally {
       await handle.close()
     }
+  }
+
+  /**
+   * fsync the directory of a log this handle just published, so its new entry
+   * survives a power loss. A failed sync leaves the log published with its
+   * durability unconfirmed: the rejection says so, and the publication stays
+   * recorded so the handle's next write retries this sync instead of
+   * publishing again.
+   */
+  private async syncPublishedDir(id: SessionId, dir: string, eventCount: number): Promise<void> {
+    try {
+      await this.syncDirPosix(dir)
+    } catch (error) {
+      this.unconfirmedPublications.set(id, eventCount)
+      throw new Error(`session "${id}": the log is published but its directory entry could not be synced; durability is unconfirmed — retry the write on this handle`, { cause: error })
+    }
+    this.unconfirmedPublications.delete(id)
   }
   /* v8 ignore stop */
 

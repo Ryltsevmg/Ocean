@@ -92,6 +92,30 @@ class MinimalImageAdapter extends LlmAdapter {
     yield { type: 'finish', reason: { kind: first ? 'tool-calls' : 'stop' } }
   }
 }
+/** Emits one `list_agent_presets` call, then retains the request that follows it. */
+class PresetDiscoveryAdapter extends LlmAdapter {
+  readonly requests: GenerateOptions[] = []
+
+  override resolveModel(provider: string, model: string): Promise<LlmResolvedModelInfo> {
+    return Promise.resolve({ provider, id: model, name: model, context: { contextWindow: 100_000 } })
+  }
+
+  override async * stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+    if (options.purpose !== undefined) {
+      yield { type: 'block-start', index: 0, blockType: 'text' }
+      yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Ready.' } }
+      yield { type: 'finish', reason: { kind: 'stop' } }
+      return
+    }
+    this.requests.push(options)
+    const first = this.requests.length === 1
+    yield { type: 'block-start', index: 0, blockType: first ? 'tool-call' : 'text' }
+    yield { type: 'block-end', index: 0, block: first
+      ? { type: 'tool-call', id: ToolCallId('preset-discovery-list'), name: 'list_agent_presets', arguments: '{}' }
+      : { type: 'text', text: 'Ready.' } }
+    yield { type: 'finish', reason: { kind: first ? 'tool-calls' : 'stop' } }
+  }
+}
 const MINIMAL_BASH_DESCRIPTION = `Run commands in a bash shell
 * When invoking this tool, the contents of the "command" parameter does NOT need to be XML-escaped.
 * Network access depends on the task environment. Prefer configured mirrors/proxies when they are available.
@@ -623,7 +647,7 @@ describe('the shipped Web composition', () => {
       })
       expect(loaded.isError).toBe(false)
       const output = loaded.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
-      expect(output).toContain('<skill_content name="ocean-doc">')
+      expect(output).toContain('<skill_content name="ocean-doc" source="custom">')
       expect(output).toContain(`Base directory for this skill: ${join(packageSkills, 'ocean-doc')}`)
       expect(output).toContain('Loading this skill does not authorize changes.')
       // The composed `read` tool, behind the fs sandbox, returns each whole reference below the
@@ -851,9 +875,44 @@ describe('preset-selected delegation through the Web Loader', () => {
         const request = adapter.requests.find(request => request.purpose === undefined)
         expect(request?.tools?.map(tool => tool.name)).toEqual(expect.arrayContaining(['subagent', 'subagent_fork']))
         expect(request?.tools?.find(tool => tool.name === 'subagent'))
-          .toHaveProperty('parameters.properties.agent_preset.enum', ['standard', 'ptc', 'minimal'])
+          .toHaveProperty('parameters.properties.agent_preset.enum', ['standard', 'ptc', 'minimal', 'delegate-b'])
         const header = agent.session.snapshotEvents().find(event => event.type === 'request/header')
         expect(header?.data.header.tools).toEqual(request?.tools)
+      } finally { await configured.fiber.dispose() }
+    } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
+  })
+
+  it('lists the allowed presets with their descriptions through list_agent_presets', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ocean-preset-discovery-'))
+    try {
+      const configured = await bootWeb(root, loadOverlayPatches('preset-discovery',
+        join(REPO_ROOT, 'apps/cli/tests/profiles/subagent-preset-switch.overlay.yml')))
+      try {
+        const adapter = new PresetDiscoveryAdapter()
+        configured.llm.registerAdapter(['preset-discovery'], adapter)
+        const { agent } = await configured.agents.create({
+          sessionId: SessionId(`preset-discovery-${randomUUID()}`),
+          agentOptions: { provider: 'preset-discovery', model: 'preset-discovery' },
+          setup: owner => configured.agentPresets.mount(owner, 'delegate-a').then(() => undefined),
+        })
+        agent.followup(createUserMessage({ content: [{ type: 'text', text: 'List the agent presets, then reply with Ready.' }], source: { kind: 'user' } }))
+        await agent.whenIdle()
+        expect(adapter.requests[0]?.tools?.map(tool => tool.name)).toContain('list_agent_presets')
+        const events = agent.session.snapshotEvents()
+        const call = events.find(event => event.type === 'tool/call' && event.data.name === 'list_agent_presets')
+        const callId = call?.type === 'tool/call' ? call.data.callId : undefined
+        const result = events.find(event => event.type === 'tool/result' && event.data.message.toolCallId === callId)
+        expect(result?.type).toBe('tool/result')
+        // The registry's session default (`standard`) carries no marker: omitting `agent_preset` inherits the caller.
+        const listed = result?.type === 'tool/result'
+          ? result.data.message.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('')
+          : ''
+        expect(listed).toBe(
+          'standard — (no description)\n'
+          + 'ptc — (no description)\n'
+          + 'minimal — (no description)\n'
+          + 'delegate-b — delegate-b: Delegates reviews to other presets.',
+        )
       } finally { await configured.fiber.dispose() }
     } finally { await rm(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) }
   })
@@ -998,8 +1057,32 @@ describe('the standard preset documentation skill', () => {
       const requests = adapter.requests.filter(request => request.purpose === undefined)
       expect(requests).toHaveLength(2)
       expect(requests[0]?.tools).toEqual(requests[1]?.tools)
+      const catalogText = (messages: typeof catalogs) => messages.flatMap(message =>
+        message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('')
+      const beforeText = catalogText(baselineCatalogs)
+      const afterText = catalogText(catalogs)
+      const docLine = `- \`ocean-doc\` [custom]: ${definition.description}`
+      if (withOfficeSkills) {
+        const parts = afterText.split(`${docLine}\n`)
+        expect(parts).toHaveLength(2)
+        expect(parts.join('')).toBe(beforeText)
+      } else {
+        expect(beforeText).toBe('')
+        expect(afterText).toBe([
+          '<system-reminder>',
+          'A skill is a reusable set of task-specific instructions. The following skills are available in this session:',
+          '',
+          '<available_skills>',
+          docLine,
+          '</available_skills>',
+          '',
+          "If the user names a skill, or the task clearly matches a skill's description, call the `skill` tool with the exact skill name before taking task actions. Load all applicable skills, then follow their full instructions. This catalog contains summaries only; do not infer or follow a skill's instructions until it has been loaded.",
+          'A user may also invoke a skill directly; its <skill_content> block then appears in this conversation. Follow it, and do not call the `skill` tool again for that skill.',
+          '</system-reminder>',
+        ].join('\n'))
+      }
       const catalogSize = (messages: typeof catalogs) => {
-        const text = messages.flatMap(message => message.content.flatMap(block => block.type === 'text' ? [block.text] : [])).join('')
+        const text = catalogText(messages)
         return {
           utf8Bytes: Buffer.byteLength(text, 'utf8'), codePoints: Array.from(text).length,
           heuristicTokens: messages.reduce((total, message) => total + testCtx.tokenMeter.estimateMessage(message), 0),
@@ -1011,7 +1094,9 @@ describe('the standard preset documentation skill', () => {
         utf8Bytes: afterCatalog.utf8Bytes - beforeCatalog.utf8Bytes,
         codePoints: afterCatalog.codePoints - beforeCatalog.codePoints,
         heuristicTokens: afterCatalog.heuristicTokens - beforeCatalog.heuristicTokens,
-      }).toEqual({ utf8Bytes: 500, codePoints: 500, heuristicTokens: 125 })
+      }).toEqual(withOfficeSkills
+        ? { utf8Bytes: 508, codePoints: 508, heuristicTokens: 127 }
+        : { utf8Bytes: 1191, codePoints: 1191, heuristicTokens: 306 })
       const requestTexts = requests.flatMap(request => request.messages.flatMap(message =>
         message.content.flatMap(block => block.type === 'text' ? [block.text] : [])))
       expect(requestTexts.some(text => text.includes(definition.content))).toBe(false)

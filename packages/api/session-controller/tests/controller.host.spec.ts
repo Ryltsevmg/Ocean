@@ -28,7 +28,10 @@ describe('SessionController facade', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     await mountAgentLoopTestHarness(ctx)
-    const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
+    const gateway: Partial<TypertGatewayService> = {
+      getPendingRemoteEvents: () => [],
+      onPendingRemoteEventsChanged: () => ({ revision: 0, dispose: () => {} }),
+    }
     ctx.provide('typertGateway', gateway as TypertGatewayService)
     const session = ctx.sessions.create(SessionId('assistant-interleave'), { meta: { cwd: '/workspace' } })
     const partial: Partial<Agent> = { id: session.id, session, status: 'running', ctx }
@@ -66,7 +69,10 @@ describe('SessionController facade', () => {
     onTestFinished(() => ctx.fiber.dispose())
     await mountAgentLoopTestDependencies(ctx)
     await mountAgentLoopTestHarness(ctx)
-    const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: () => [] }
+    const gateway: Partial<TypertGatewayService> = {
+      getPendingRemoteEvents: () => [],
+      onPendingRemoteEventsChanged: () => ({ revision: 0, dispose: () => {} }),
+    }
     ctx.provide('typertGateway', gateway as TypertGatewayService)
     const controller = await createSessionTestController(ctx, defaults)
     const sessionId = SessionId('passive-facade')

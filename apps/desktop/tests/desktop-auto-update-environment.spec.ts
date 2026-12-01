@@ -7,6 +7,7 @@ import {
   resolveDesktopAutoUpdateEnvironment,
   resolveDesktopAutoUpdateTarget,
   resolveDesktopUploadConfig,
+  resolveLinuxUpdateConfig,
 } from '../scripts/desktop-auto-update-environment.mjs'
 
 const RELEASE_ID = '0123456789abcdef0123456789abcdef'
@@ -117,7 +118,10 @@ describe('desktop auto-update environment', () => {
     expect(desktopUpdateMetadataFilename('1.2.3-alpha.4', 'darwin')).toBe('nightly-mac.yml')
     expect(desktopUpdateMetadataFilename('1.2.3-beta.2', 'win32')).toBe('nightly.yml')
     expect(() => desktopUpdateMetadataFilename('not-semver', 'darwin')).toThrow(/invalid Desktop version/u)
-    expect(() => desktopUpdateMetadataFilename('1.2.3', 'linux')).toThrow(/unsupported metadata platform/u)
+    expect(desktopUpdateMetadataFilename('1.2.3', 'linux')).toBe('nightly-linux.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3', 'linux', 'nightly', 'arm64')).toBe('nightly-linux-arm64.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3', 'linux', 'stable')).toBe('stable-linux.yml')
+    expect(() => desktopUpdateMetadataFilename('1.2.3', 'linux', 'nightly', 'ia32' as 'arm64')).toThrow(/Linux architecture/u)
   })
 })
 
@@ -146,4 +150,33 @@ it('requires an Ocean production origin and rejects upstream update infrastructu
   expect(() => resolveDesktopAutoUpdateConfig({ OCEAN_DESKTOP_AUTO_UPDATE_ENV: 'production',
     OCEAN_DOWNLOAD_ORIGIN: 'https://download.deepseek.com' }, 'darwin', 'arm64')).toThrow(/own update origin/u)
   expect(() => desktopWebsiteInstallerUrl('mac-arm64', {})).toThrow(/OCEAN_DOWNLOAD_ORIGIN/u)
+})
+
+
+describe('Linux AppImage update feed', () => {
+  it('uses the GitHub release feed by default and derives per-architecture metadata names', () => {
+    expect(resolveLinuxUpdateConfig({}, 'x64')).toMatchObject({
+      channel: 'nightly', target: 'linux-x64', origin: 'https://github.com',
+      publicUrl: 'https://github.com/Ryltsevmg/Ocean/releases/download/desktop-linux/',
+      keyPrefix: '', binaryKeyPrefix: '',
+    })
+    expect(resolveLinuxUpdateConfig({ OCEAN_DESKTOP_UPDATE_CHANNEL: 'stable' }, 'arm64')).toMatchObject({
+      channel: 'stable', target: 'linux-arm64',
+    })
+    expect(desktopUpdateMetadataFilename('1.2.3', 'linux', 'nightly', 'x64')).toBe('nightly-linux.yml')
+    expect(desktopUpdateMetadataFilename('1.2.3', 'linux', 'nightly', 'arm64')).toBe('nightly-linux-arm64.yml')
+  })
+
+  it('accepts an explicit HTTPS release directory but rejects credentials, query, fragment and HTTP', () => {
+    expect(resolveLinuxUpdateConfig({ OCEAN_DESKTOP_LINUX_UPDATE_URL: 'https://updates.example.com/ocean/linux' }, 'x64').publicUrl)
+      .toBe('https://updates.example.com/ocean/linux/')
+    for (const value of ['http://updates.example.com/linux', 'https://user:secret@updates.example.com/linux',
+      'https://updates.example.com/linux?token=x', 'https://updates.example.com/linux#x', 'https://download.deepseek.com/linux']) {
+      expect(() => resolveLinuxUpdateConfig({ OCEAN_DESKTOP_LINUX_UPDATE_URL: value }, 'x64')).toThrow(/desktop auto-update/u)
+    }
+  })
+
+  it('keeps COS upload configuration unavailable for Linux', () => {
+    expect(() => resolveDesktopUploadConfig({}, 'linux', 'x64')).toThrow(/BUCKET|DOWNLOAD_TEST_ORIGIN|Linux/iu)
+  })
 })

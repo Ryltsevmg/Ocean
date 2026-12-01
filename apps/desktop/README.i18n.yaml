@@ -15,14 +15,14 @@
   en: 5537b5eb2aad2629
   zh: 8edc061bc75a3ce5
 /ocean-desktop/application-overview:
-  en: e434ae4230d24188
-  zh: 7127eb169754510c
+  en: fc41e2b7b5755d64
+  zh: 7f04dfaeed6c0726
 /ocean-desktop/terminal-command:
   en: 641c23d1a5346750
   zh: 6908767567a154b9
 /ocean-desktop/closing-the-window-and-quitting:
-  en: 890ad6bf59b0aa7d
-  zh: 4358a9dfa6cc93eb
+  en: 63835a3806c4dc0e
+  zh: 7c711954a962089e
 /ocean-desktop/key-technical-decisions:
   en: f3f08144f0aea193
   zh: 381c1e498c709bc8
@@ -57,8 +57,8 @@
   en: 57b4ebbe6467d7f0
   zh: fc52ed74732102e6
 /ocean-desktop/updates:
-  en: 4f82509a6b286c6e
-  zh: 414f4986beac553c
+  en: 4cff726771832180
+  zh: 658c5ed954e2164d
 /ocean-desktop/updates/local-desktop-settings:
   en: 984bdd73ce734ebc
   zh: 48e95c1b6786d2fb
@@ -72,17 +72,17 @@
   en: 746a76dc7e5e1888
   zh: aa1d28445afd141c
 /ocean-desktop/known-limitations:
-  en: b85c300e61b05777
-  zh: b80a24b4c205edc8
+  en: 1d9218f437b0995c
+  zh: 036e924d16c44579
 /ocean-desktop/dev-note:
   en: b5f95137422b927a
   zh: 4781e3a7ea037901
 /ocean-desktop/ocean-fork-release-isolation:
-  en: e5eed25f2bd406a7
-  zh: e18d9aa5ef283752
-/ocean-desktop/local-linux-archives:
-  en: 50986f2143363ac6
-  zh: 5355c08d58aa694b
+  en: 37f6c625956ad73a
+  zh: 0174463f5d72f801
+/ocean-desktop/linux-archives-and-release-updates:
+  en: 8ebd4dbfad683d8f
+  zh: d47b098ea77c439d
 /ocean-desktop/workspace-first-startup:
   en: 81be2324a85cb1fe
   zh: 942821bb7e931e4b

@@ -145,6 +145,15 @@ describe('locale apply', () => {
     expect(after.slots.entries(SLOT).some(e => e.component === LanguageRow)).toBe(true)
   })
 
+  it('registers the Korean feedback disclosure', async () => {
+    const b = await bench('ko')
+    onTestFinished(() => b.ctx.fiber.dispose())
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const locale = b.ctx.get('locale') as LocaleRuntime
+    expect(locale.bind('feedback')('dialog.hint'))
+      .toBe('피드백은 세션에 저장됩니다. 설정과 사용하는 서비스에 따라 피드백과 대화 로그가 전송될 수 있습니다.')
+  })
+
   it('projects service snapshots into the row store and routes face writes back', async () => {
     const b = await bench()
     declareItems(b.slots)

@@ -282,9 +282,17 @@ export interface HostConnectionHandle {
   sharesDeviceSession?(first: PeerScope, second: PeerScope): boolean
 
   /**
+   * Read scopes from this exact live device Peer.
+   * @param peer - Transport Peer whose lease grants the scopes.
+   * @returns Its scopes, all scopes for a legacy device, or undefined when its lease is unavailable or invalid.
+   */
+  devicePeerScopes?(peer: PeerScope): readonly DeviceScope[] | undefined
+
+  /**
    * Read the rights of the device behind a live login.
    * @param deviceId - Device the Peer's principal names.
-   * @returns Its scopes, every scope for a device created before scopes, or undefined without a live login.
+   * @returns Its scopes, every scope for a device created before scopes, or undefined during revocation or
+   * rotation or without a live, unexpired transport Peer.
    */
   deviceScopes?(deviceId: string): readonly DeviceScope[] | undefined
 

@@ -5,8 +5,9 @@
  * rows. A pending group keeps showing the items it already had (the reducer
  * retains them across a query refinement) and falls back to two skeleton
  * rows only while it has none; pointer picks route back through
- * the service (combobox pattern — focus never leaves the textarea, so rows
- * are mousedown-handled and the highlight is exposed via
+ * the service (combobox pattern — focus never leaves the textarea: a press
+ * on a row prevents the focus steal and the pick settles on the click, so an
+ * activation with no mouse press settles too; the highlight is exposed via
  * aria-activedescendant on the listbox). A row reads title, then the
  * command-name alias when the title is not the name in another letter case
  * (a localized title), then the description right-aligned. A source publishing crumbs gets a breadcrumb
@@ -113,11 +114,10 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                   className={clsx(css.crumb, crumb.current === true && css.crumbCurrent)}
                   aria-current={crumb.current === true ? 'location' : undefined}
                   disabled={crumb.current === true}
-                  // mousedown, not click: the composer keeps focus, same as a row.
-                  onMouseDown={(ev) => {
-                    ev.preventDefault()
-                    onCrumb(group.source, index)
-                  }}
+                  // mousedown only prevents the focus steal; the crumb routes
+                  // on the click, so an activation with no mouse press settles too.
+                  onMouseDown={(ev) => { ev.preventDefault() }}
+                  onClick={() => { onCrumb(group.source, index) }}
                 >
                   {crumb.label}
                 </button>
@@ -164,13 +164,12 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                         role="option"
                         aria-selected={active}
                         className={clsx(css.item, active && css.active)}
-                        // mousedown, not click: the textarea keeps focus (combobox
-                        // pattern) — preventing default stops the focus steal, and the
-                        // pick runs before any blur-driven teardown.
-                        onMouseDown={(ev) => {
-                          ev.preventDefault()
-                          onPick(group.source, index)
-                        }}
+                        // mousedown only prevents the focus steal (combobox
+                        // pattern: the textarea keeps focus); the pick settles
+                        // on the click, so an activation with no mouse press
+                        // settles too.
+                        onMouseDown={(ev) => { ev.preventDefault() }}
+                        onClick={() => { onPick(group.source, index) }}
                         // mousemove, not mouseenter: real pointer motion moves the
                         // shared highlight; keyboard scrolling rows under a resting
                         // pointer must not steal it back.
@@ -198,10 +197,10 @@ export function MenuView({ menu, headers, onPick, onCrumb, onHover, onDismiss, t
                               role="button"
                               aria-label={t('drill.aria')}
                               className={css.drill}
-                              // mousedown so the composer keeps focus, same as the row;
-                              // stopPropagation keeps the row's settling pick out of it.
-                              onMouseDown={(ev) => {
-                                ev.preventDefault()
+                              // The row's mousedown already keeps the composer
+                              // focused; stopPropagation keeps the row's settling
+                              // pick out of the drill.
+                              onClick={(ev) => {
                                 ev.stopPropagation()
                                 onPick(group.source, index, 'drill')
                               }}

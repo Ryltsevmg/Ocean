@@ -54,22 +54,22 @@ function packageFixture(root: string, directory: string, name: string, additions
   ].join('\n'))
 }
 
-function packGate(root: string, args: string[] = []): Gate {
+function packGate(root: string, args: string[] = [], out = 'packed'): Gate {
   return {
     id: 'release-pack-fixture',
     label: 'release pack fixture',
     displayCommand: 'pnpm exec node release pack fixture',
     command: process.execPath,
-    args: [pnpmEntry, '--dir', root, 'exec', process.execPath, '--import', tsxHook, packScript, '--family', 'vendor', '--out', 'packed', ...args],
+    args: [pnpmEntry, '--dir', root, 'exec', process.execPath, '--import', tsxHook, packScript, '--family', 'vendor', '--out', out, ...args],
     env: { npm_execpath: pnpmEntry, OCEAN_PACK_FIXTURE: root, OCEAN_CLIENT_COMMIT_HASH: commit },
   }
 }
 
-async function runPack(root: string, args: string[] = []) {
+async function runPack(root: string, args: string[] = [], out = 'packed') {
   const controller = new AbortController()
   const timer = setTimeout(() => { controller.abort() }, 90_000)
   try {
-    const result = await runGate(packGate(root, args), controller.signal)
+    const result = await runGate(packGate(root, args, out), controller.signal)
     expect(result.error).toBeUndefined()
     expect(result.aborted).toBe(false)
     expect(result.signalCode).toBeNull()
@@ -304,6 +304,64 @@ describe('release pack CLI', () => {
     expect(result.stderr).toContain('@deepseek-ai/expected produced no tarball')
     expect(existsSync(join(root, 'packed', 'deepseek-ai-renamed-1.2.3.tgz'))).toBe(true)
     expect(existsSync(join(root, 'packed', PUBLISH_ORDER_FILE))).toBe(false)
+  })
+
+  it('replaces a previous staging directory of tarballs and a publish order', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+    write(join(root, 'packed/deepseek-ai-stale-1.2.3.tgz'), 'stale')
+    write(join(root, 'packed', PUBLISH_ORDER_FILE), 'deepseek-ai-stale-1.2.3.tgz\n')
+
+    const result = await runPack(root)
+
+    expect(result.status, result.stderr).toBe(0)
+    expect(readdirSync(join(root, 'packed')).sort()).toEqual(['deepseek-ai-alpha-1.2.3.tgz', PUBLISH_ORDER_FILE].sort())
+    expect(readPublishOrder(join(root, 'packed'))).toEqual(['deepseek-ai-alpha-1.2.3.tgz'])
+  })
+
+  it('refuses a destination holding an entry packing did not produce, before packing anything', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+    write(join(root, 'packed/keep.txt'), 'keep')
+    write(join(root, 'packed', PUBLISH_ORDER_FILE), 'deepseek-ai-stale-1.2.3.tgz\n')
+
+    const result = await runPack(root)
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('holds entries packing did not produce (keep.txt)')
+    expect(readdirSync(join(root, 'packed')).sort()).toEqual([PUBLISH_ORDER_FILE, 'keep.txt'].sort())
+    expect(readFileSync(join(root, 'packed/keep.txt'), 'utf8')).toBe('keep')
+    expect(readFileSync(join(root, 'packed', PUBLISH_ORDER_FILE), 'utf8')).toBe('deepseek-ai-stale-1.2.3.tgz\n')
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
+  })
+
+  it('refuses the working tree itself as the destination', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+
+    const result = await runPack(root, [], '.')
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('holds entries packing did not produce')
+    expect(existsSync(join(root, 'package.json'))).toBe(true)
+    expect(existsSync(join(root, 'vendor/alpha/package.json'))).toBe(true)
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
+  })
+
+  it('refuses a destination that exists as a file', async () => {
+    const root = fixture()
+    packageFixture(root, 'vendor/alpha', '@deepseek-ai/alpha')
+    write(join(root, 'packed'), 'not a directory')
+
+    const result = await runPack(root)
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain('exists and is not a directory')
+    expect(readFileSync(join(root, 'packed'), 'utf8')).toBe('not a directory')
+    const hooks = join(root, 'hooks.log')
+    expect(existsSync(hooks), existsSync(hooks) ? readFileSync(hooks, 'utf8') : '').toBe(false)
   })
 
   it('validates every parallel tarball before recording the publish order', async () => {

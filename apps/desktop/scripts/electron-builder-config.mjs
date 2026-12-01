@@ -66,7 +66,8 @@ export function createElectronBuilderConfig(
   if (skipNotarization && (unsigned || resolvedPlatform !== 'darwin')) throw new Error('Skipping notarization requires a signed macOS build')
   const packagesMacOS = targetPlatform === 'darwin' || (targetPlatform === undefined && hostPlatform === 'darwin')
   const packagesWindows = resolvedPlatform === 'win32'
-  const policy = unsigned ? undefined : resolveDesktopPolicyEnvironment(env)
+  // Linux ordinary updates use electron-updater's AppImage feed; the mandatory-policy API has no Linux identity.
+  const policy = unsigned || resolvedPlatform === 'linux' ? undefined : resolveDesktopPolicyEnvironment(env)
   if (resolvedPlatform === 'win32') installWindowsDirectoryInstaller()
   const macOSSigning = packagesMacOS && !unsigned ? resolveMacOSSigningEnvironment(env) : undefined
   if (packagesMacOS && !unsigned && !skipNotarization) resolveMacOSNotarizationEnvironment(env)
@@ -260,12 +261,17 @@ export function createElectronBuilderConfig(
       },
       target: ['nsis'],
     },
+    appImage: {
+      // A fixed AppImage name keeps the launcher path stable when electron-updater replaces the file in place.
+      artifactName: 'ocean-linux-${arch}.AppImage',
+    },
     linux: {
       executableName: 'ocean',
       icon: fileURLToPath(new URL('../resources/icon.png', import.meta.url)),
       desktop: { entry: { StartupWMClass: 'ocean' } },
       category: 'Development',
-      target: ['tar.gz'],
+      // Local unsigned archives stay portable; a release adds the AppImage that electron-updater replaces in place.
+      target: unsigned ? ['tar.gz'] : ['AppImage', 'tar.gz'],
     },
     nsis: {
       uninstallDisplayName: '${productName}',

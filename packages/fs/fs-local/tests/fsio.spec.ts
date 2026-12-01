@@ -982,6 +982,20 @@ describe('readForEdit + restoreTextFormat', () => {
     expect(restoreTextFormat(edited.content, original)).toBe('one\r\nTWO\r\n')
   })
 
+  it('keeps CRLF when the first line is longer than the detection sample', async () => {
+    const file = join(dir, 'crlf-long-first-line.txt')
+    const firstLine = 'a'.repeat(5000)
+    await writeFile(file, `${firstLine}\r\nsecond\r\nthird\r\n`)
+    const original = await readForEdit(file, file)
+    expect(original.lineEndings).toBe('CRLF')
+    const edited = applyLiteralEdit(original.content, 'second', 'SECOND', false, file)
+    await writeFileAtomic(file, restoreTextFormat(edited.content, original), undefined, undefined)
+    const bytes = await readFile(file)
+    // The untouched first line keeps its bytes and its CRLF; no line ending is mixed.
+    expect(bytes.subarray(0, firstLine.length + 2).equals(Buffer.from(`${firstLine}\r\n`))).toBe(true)
+    expect(bytes.subarray(firstLine.length + 2).toString('utf8')).toBe('SECOND\r\nthird\r\n')
+  })
+
   it('rejects a binary file and invalid UTF-8', async () => {
     await writeFile(join(dir, 'bin'), Buffer.from([0x00, 0x01]))
     await expect(readForEdit(join(dir, 'bin'), join(dir, 'bin'))).rejects.toMatchObject({ code: 'FS_NOT_TEXT' })

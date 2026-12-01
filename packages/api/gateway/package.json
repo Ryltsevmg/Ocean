@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-api-gateway",
   "description": "Typert Remote Host dispatcher and Client API endpoint",
-  "version": "1.1.1",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -69,6 +69,7 @@
   "license": "MIT",
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
+    "@ocean/ocean-brand": "workspace:*",
     "@ocean/ocean-deque": "workspace:*",
     "@ocean/ocean-timeout": "workspace:*",
     "@ocean/ocean-typert-protocol": "workspace:*",
@@ -80,11 +81,11 @@
   },
   "devDependencies": {
     "@ocean/ocean-api-remote-access": "workspace:*",
-    "@ocean/ocean-brand": "workspace:*",
     "@ocean/ocean-cmdline": "workspace:*",
     "@ocean/ocean-client-connection": "workspace:*",
     "@ocean/ocean-host-webserver": "workspace:*",
     "@ocean/ocean-remote-mock": "workspace:*",
+    "@ocean/ocean-session": "workspace:*",
     "@ocean/ocean-typert-registry": "workspace:*",
     "@types/ws": "^8.18.1",
     "@deepseek-ai/cordis": "workspace:~",

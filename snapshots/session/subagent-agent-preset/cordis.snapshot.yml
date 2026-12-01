@@ -85,3 +85,5 @@
     toolName: subagent
     maxDepth: 1
     allowedAgentPresets: [reviewer]
+    presetDiscovery: true
+    presetDiscoveryMaxBytes: 1024

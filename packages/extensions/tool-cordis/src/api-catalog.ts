@@ -759,10 +759,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'Whether the Peers share a live device login.',
       },
       {
+        signature: 'devicePeerScopes?(peer: PeerScope): readonly DeviceScope[] | undefined',
+        description: 'Read scopes from this exact live device Peer.',
+        parameters: [{ name: 'peer', description: 'Transport Peer whose lease grants the scopes.' }],
+        returns: 'Its scopes, all scopes for a legacy device, or undefined when its lease is unavailable or invalid.',
+      },
+      {
         signature: 'deviceScopes?(deviceId: string): readonly DeviceScope[] | undefined',
         description: 'Read the rights of the device behind a live login.',
         parameters: [{ name: 'deviceId', description: 'Device the Peer\'s principal names.' }],
-        returns: 'Its scopes, every scope for a device created before scopes, or undefined without a live login.',
+        returns: 'Its scopes, every scope for a device created before scopes, or undefined during revocation or rotation or without a live, unexpired transport Peer.',
       },
       {
         signature: 'listDevices(): Promise<readonly DeviceMetadata[]>',
@@ -1786,6 +1792,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'pendingInteractions',
+    summary: 'Exposes passive metadata without participating in forwarded interactions.',
+    description: 'Exposes passive metadata without participating in forwarded interactions.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *observe(signal: AbortSignal): AsyncIterable<PendingInteractionFrame>',
+        description: 'Observe pending approval and question identities. Existing entries form a silent baseline. Policy callbacks must read synchronously without mutating access; reentrant access changes can yield stale entries.',
+        parameters: [{ name: 'signal', description: 'Stream cancellation.' }],
+        returns: 'Baseline and subsequent additions/removals visible to this Peer.',
+      },
+    ],
+  },
+  {
     key: 'permissionPresets',
     summary: 'Owns the deployment\'s configured permission presets, the fixed Auto integration hook, and their write path.',
     description: 'Owns the deployment\'s configured permission presets, the fixed Auto integration hook, and their write path. Requires a confining `ctx.shell` executor and `ctx.approval`; unmatched knob values are reported as CUSTOM_PRESET, not an error.',
@@ -2118,10 +2137,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '`allow`; or `deny` with `no-allow` when the principal kind has no policy, the first refusing condition\'s reason on the first resource no binding allows, else `explain()`\'s reason, else `no-allow`; `policy-failed` when `bindings()`, a condition, or `explain()` throws, logged once per policy until the next `invalidate()`. The Gateway throws `remote-access/denied` for a denied call and drops a denied event.',
       },
       {
+        signature: 'decideForPeer(peer: PeerScope, request: Omit<RemoteAccessRequest<Principal>, \'principal\'>): RemoteAccessDecision',
+        description: 'Decide access using the caller identity carried by a live Peer.',
+        parameters: [{ name: 'peer', description: 'The calling Peer.' }, { name: 'request', description: 'Action, resources, and optional validated arguments.' }],
+        returns: 'The decision, or a denial when the Peer is disposed.',
+      },
+      {
         signature: 'allows(resource: RemoteAccessResource): boolean',
         description: 'Filter items inside a Remote method. The invocation is read from the Context that accessed this service, so call it as `this.ctx.remoteAccess.allows(resource)` from the Remote method. Each check reads the policy\'s bindings again, so a long-running stream sees binding changes from the next check on.',
         parameters: [{ name: 'resource', description: 'resource of one result item.' }],
-        returns: 'true for the owner and outside a Remote call; otherwise whether the invocation\'s endpoint action is allowed on `resource` without call arguments, false when the policy is absent or fails.',
+        returns: 'true outside a Remote call or for a live owner Peer; otherwise whether the invocation\'s endpoint action is allowed on `resource` without call arguments, false when the Peer is disposed or the policy is absent or fails.',
       },
       {
         signature: 'snapshotFor(principal: Principal): RemoteAccessBaseline',
@@ -2130,8 +2155,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the owner baseline for the owner; otherwise the principal\'s current grants.',
       },
       {
+        signature: 'snapshotForPeer(peer: PeerScope): RemoteAccessBaseline',
+        description: 'Read the calling Peer\'s access snapshot.',
+        parameters: [{ name: 'peer', description: 'The Peer whose identity and lifetime determine the snapshot.' }],
+        returns: 'An empty non-owner baseline after Peer disposal.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async *follow(signal: AbortSignal): AsyncIterable<RemoteAccessFrame>',
-        description: 'Stream the calling Peer\'s access snapshot: one baseline, then `upsert` and `remove` frames after each `invalidate()` and each policy registration or removal that changes a grant. The owner receives only `{ owner: true }`. The generation ends when `signal` aborts or this service unloads, so a reloaded service starts every reader from a fresh baseline.',
+        description: 'Stream the calling Peer\'s access snapshot: one baseline, then `upsert` and `remove` frames after each `invalidate()` and each policy registration or removal that changes a grant. The owner receives only `{ owner: true }`. The generation ends when `signal` or the calling Peer\'s signal aborts or this service unloads, so a reloaded service starts every reader from a fresh baseline. Sixteen consecutive invalidated snapshot reads fail with `remote-access/snapshot-unstable`; the Client must reload to retry.',
         parameters: [{ name: 'signal', description: 'generation cancellation.' }],
         returns: 'the access frames of one generation.',
       },
@@ -3746,6 +3777,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Inspect unsettled forwarded events without changing their lifetime.',
         parameters: [],
         returns: 'detached event names and Agent identities.',
+      },
+      {
+        signature: 'getPendingInteractions(): readonly PendingInteractionInfo[]',
+        description: 'Read the identities of pending forwarded interactions without payloads.',
+        parameters: [],
+        returns: 'Detached identities and event names of pending forwarded interactions.',
+      },
+      {
+        signature: 'onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }',
+        description: 'Observe one Agent\'s pending inventory in the calling Context\'s lifetime.',
+        parameters: [{ name: 'agentId', description: 'Agent whose inventory is observed.' }, { name: 'listener', description: 'Called after an inventory change.' }],
+        returns: 'Current revision and an idempotent disposer.',
+      },
+      {
+        signature: 'onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }',
+        description: 'Observe all pending inventory changes.',
+        parameters: [{ name: 'listener', description: 'Called after coalesced changes.' }],
+        returns: 'Current revision and an idempotent disposer.',
       },
       {
         signature: 'registerRemoteEvents( source: TypertRemoteEventSource, host: RemoteEventHostInfo, ): () => Promise<void>',
@@ -6543,6 +6592,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
   },
   {
+    name: 'PendingInteractionEntry',
+    declaration: 'export interface PendingInteractionEntry {\n    readonly id: PendingInteractionId;\n    readonly sessionId: SessionId;\n    readonly kind: \'approval\' | \'question\';\n}',
+  },
+  {
+    name: 'PendingInteractionFrame',
+    declaration: 'export type PendingInteractionFrame = {\n    readonly type: \'baseline\';\n    readonly entries: readonly PendingInteractionEntry[];\n} | {\n    readonly type: \'added\';\n    readonly entry: PendingInteractionEntry;\n} | {\n    readonly type: \'removed\';\n    readonly id: PendingInteractionId;\n};',
+  },
+  {
+    name: 'PendingInteractionId',
+    declaration: 'export type PendingInteractionId = Branded<\'pending-interaction-id\'>;',
+  },
+  {
+    name: 'PendingInteractionInfo',
+    declaration: 'export interface PendingInteractionInfo {\n    readonly id: RemoteEventId;\n    readonly sessionId: RemoteEventAgentId;\n    readonly event: string;\n    readonly expiresAt?: number;\n}',
+  },
+  {
     name: 'PendingModule',
     declaration: 'export interface PendingModule {\n    url: string;\n    reason: \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';\n}',
   },
@@ -6928,7 +6993,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RemoteAccessCondition',
-    declaration: 'export type RemoteAccessCondition<K extends RemoteAccessResourceKind> = (request: {\n    readonly action: RemoteAccessAction;\n    readonly resource: RemoteAccessResourceOf<K>;\n    readonly args?: Readonly<Record<string, unknown>>;\n}) => RemoteAccessDecision;',
+    declaration: 'export type RemoteAccessCondition<K extends RemoteAccessResourceKind> = (request: {\n    readonly action: RemoteAccessAction;\n    readonly resource: RemoteAccessResourceOf<K>;\n    readonly args?: Readonly<Record<string, unknown>>;\n}, peer?: PeerScope) => RemoteAccessDecision;',
   },
   {
     name: 'RemoteAccessDecision',
@@ -6948,7 +7013,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RemoteAccessPolicy',
-    declaration: 'export interface RemoteAccessPolicy<P extends Principal> {\n    readonly globalActions?: ReadonlySet<RemoteAccessAction> | PrincipalActions<P>;\n    bindings(principal: P): readonly RemoteAccessBinding[];\n    explain?(request: RemoteAccessRequest<P>): string | undefined;\n}',
+    declaration: 'export interface RemoteAccessPolicy<P extends Principal> {\n    readonly globalActions?: ReadonlySet<RemoteAccessAction> | PrincipalActions<P>;\n    bindings(principal: P, peer?: PeerScope): readonly RemoteAccessBinding[];\n    explain?(request: RemoteAccessRequest<P>, peer?: PeerScope): string | undefined;\n}',
   },
   {
     name: 'RemoteAccessRequest',
@@ -6989,6 +7054,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RemoteEventHostInfo',
     declaration: 'export interface RemoteEventHostInfo {\n    readonly home: string;\n}',
+  },
+  {
+    name: 'RemoteEventId',
+    declaration: 'export type RemoteEventId = Branded<\'RemoteEventId\'>;',
   },
   {
     name: 'RemoteStream',

@@ -143,6 +143,7 @@ describe('the agent-preset roster store', () => {
       { id: 'standard' },
       { id: 'worker', name: 'Super agent worker' },
     ])
+    expect(controller.store.getSnapshot().selectable).toEqual([{ id: 'standard' }])
   })
 
   it('never offers an internal preset for selection', () => {

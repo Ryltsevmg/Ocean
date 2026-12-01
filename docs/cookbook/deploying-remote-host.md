@@ -72,14 +72,19 @@ TimeoutStopSec=60s
 WantedBy=multi-user.target
 ```
 
-For a Linux Docker host, use a local image containing the selected Ocean release and Node runtime. The example runs behind a reverse proxy on the same host. Prepare private state and runtime directories writable by the account running Docker, and grant that account access to any additional mounted workspaces. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/) · [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
+For a Linux Docker host, build the official `ocean serve` image as `ocean:<version>` with [apps/cli/Dockerfile](../../apps/cli/Dockerfile). The required `OCEAN_VERSION` build argument names the published `@ocean/ocean` npm package version to install; nothing in the image comes from the checkout. The build runs `npm install` without credentials, so the registry must serve that package unauthenticated. The public npm registry does not carry `@ocean/ocean` at the time of writing; `NPM_REGISTRY` can then name another registry that serves it: a base URL over `https://` (plain `http://` only for a loopback registry) without credentials, query, or fragment. Build arguments are recorded in the image history, so never pass a secret through `--build-arg`.
+
+The image's entrypoint is `ocean`, so the command passes only `serve` and its flags. The example runs behind a reverse proxy on the same host. Prepare private state and runtime directories writable by the account running Docker, and grant that account access to any additional mounted workspaces. [Docker host networking](https://docs.docker.com/engine/network/drivers/host/) · [Docker bind mounts](https://docs.docker.com/engine/storage/bind-mounts/)
 
 ```sh
+docker build --build-arg OCEAN_VERSION=1.1.3 -t ocean:1.1.3 apps/cli
+# Or from a private registry that serves the package:
+docker build --build-arg OCEAN_VERSION=1.1.3 --build-arg NPM_REGISTRY=https://npm.example.internal -t ocean:1.1.3 apps/cli
 docker run --name ocean --init --network host --stop-timeout 60 \
   --user "$(id -u):$(id -g)" --workdir /state --env OCEAN_HOME=/state \
   --mount type=bind,source=/srv/ocean/state,target=/state \
   --mount type=bind,source=/srv/ocean/run,target=/run/ocean \
-  --entrypoint ocean ocean-local:release \
+  ocean:1.1.3 \
   serve --host 127.0.0.1 --port 8443 --public-url https://ocean.example/ \
   --trusted-host ocean.example --device-admin-socket /run/ocean/admin.sock
 ```

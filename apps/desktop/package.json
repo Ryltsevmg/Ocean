@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-desktop",
   "description": "Electron desktop shell for a bundled ocean runtime and external plugins",
-  "version": "1.1.1",
+  "version": "1.1.4",
   "private": true,
   "license": "MIT",
   "author": {
@@ -49,7 +49,9 @@
     "package:linux:arm64": "tsx scripts/package-target.ts linux-arm64 --unsigned",
     "package:linux:x64": "tsx scripts/package-target.ts linux-x64 --unsigned",
     "package:linux:arm64:dir": "tsx scripts/package-target.ts linux-arm64 --unsigned --dir",
-    "package:linux:x64:dir": "tsx scripts/package-target.ts linux-x64 --unsigned --dir"
+    "package:linux:x64:dir": "tsx scripts/package-target.ts linux-x64 --unsigned --dir",
+    "package:linux:x64:release": "tsx scripts/package-target.ts linux-x64 --release",
+    "package:linux:arm64:release": "tsx scripts/package-target.ts linux-arm64 --release"
   },
   "dependencies": {
     "electron-updater": "^6.8.9",

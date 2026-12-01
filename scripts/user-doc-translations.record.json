@@ -112,32 +112,32 @@
     "translation": "b3612329ef1533f41fc687a8ba07a90a1837bfa70ecdf66d2ec8dbcfc67839c2"
   },
   "docs/user/guide/network-proxy.ru.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "de5db748fe82de949cde8420684c716504ad3b272efdd38084b6fb2b93679327"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "0b79d5d019c3ea809a5508e272972823d9ac88e12dc1ff0b15fc41d8905e44d2"
   },
   "docs/user/guide/network-proxy.ja.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "f23393a4bae8a44ffa57df1ac5f5cb8f7b985687679ba290ee42ffbed83de2ac"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "b92132355357389fe2d8bfeae51db71950047b98cbc437318d8819a17112c38c"
   },
   "docs/user/guide/network-proxy.es.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "6bd9b38c166d1f6ea05ba10345e4d5104d0fbfbced05c60e09d2cf2a01e21bb7"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "76e3b096b564bc593e9f7a086c1107aa99df0d7d0094c7c96fc6ef3160d4325a"
   },
   "docs/user/guide/network-proxy.fr.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "31d251bb9f7d25854b844efdfbd25f5467fe1945623c25da92a6e750f345ba89"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "29891520d62901cad243cf1625a0d3d6e77dd500ce91bce545ff6b5b3ae4d14d"
   },
   "docs/user/guide/network-proxy.de.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "8b77b6013dbe290189db8d51af4b22098a98889f9876e46a1a43dc5b59c0fb63"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "191449efb4fad18ba3c6f86bc02db895183a2f9a33f8146269af268068e12071"
   },
   "docs/user/guide/network-proxy.pt.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "e45bae31c27b5d32784d5aaf149d7ae824c2e3463c489167e9e9db8d1ef06e4a"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "8fbc0cc9d03ff4fe6ce8ea62ccfe38c8f3bcda53550ee99ea238b86d043d37c6"
   },
   "docs/user/guide/network-proxy.ko.md": {
-    "source": "ed404af2dce9a7063045ce18df5039acce8a880fda5e5c44622627db876e6031",
-    "translation": "59d294834372c3c87322de35b985a18b5b7e655e197963b7db4d8a8e3b06040a"
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "d280e668554675cf6b563bf084133e16e9eea4f724ddeecad705b721e4f1c8dd"
   },
   "docs/user/guide/public-deployments.ru.md": {
     "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
@@ -196,32 +196,32 @@
     "translation": "80cd06fc0b8362f5261eca9536023df34800fd22bd466f419da28be2f58c0453"
   },
   "docs/user/guide/python-sdk.ru.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "6db1f47657de173af99f6f195780877da2dc0938f16f5e8947c4e2882984e706"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "524eecdf5751a3d4cbd36bd03ed964973ef34cf311873919acc49eac0ba40061"
   },
   "docs/user/guide/python-sdk.ja.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "977ad14d107856761a7d2d35ec63bdc921d5b00c255353e6169a57e863dac884"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "f501363f75292ac17a5f6e13e56b7dc7c51e55697ea568a8a427b2a9511d8a83"
   },
   "docs/user/guide/python-sdk.es.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "16a4be0bd4ebcd9e6c6376a196643ba3f325586211724ada2f556fda67920c78"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "45b605035fd4569351f59b149b795cec4d618f7373c34c529271eb531f48c766"
   },
   "docs/user/guide/python-sdk.fr.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "5c2f3b495008bf4aa9560a000060a9149892f05781064bccbd6dbaf6a7a095ef"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "c2bf6c69170391f9f1fab275d392d18480fc9e59a9c2ca23af2d8cc65d0e1e86"
   },
   "docs/user/guide/python-sdk.de.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "bb91bd59dbf60f90a634ad7d570f83c94026da8e2976bacb05f3eb06803a00a4"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "7ce30978184ee04240509e96b169c2e70d14048e63e35d3d668cb507e6c457cb"
   },
   "docs/user/guide/python-sdk.pt.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "4dd16051cde748f8c51ddfe535a4ab6eb2c2027eb239e9af25cc2274f931b138"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "6b97f93bfb9c68663188766a988cb1b62aed81b48fdb161f89b5670efcf54320"
   },
   "docs/user/guide/python-sdk.ko.md": {
-    "source": "529111680d9a9d192ea3e18574040b9265ce4bfa7b9253ee53f7b8d34b58dbba",
-    "translation": "0d7e828d8cb6bf3e6062c93f36c03da8a7c497a50ff76a4d94bc81761302a265"
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "544578b9bb51a44bb9f7ded2c5bfac4f606c6a727baf6c677183476379e242f1"
   },
   "docs/user/guide/mcp-memory.ru.md": {
     "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",

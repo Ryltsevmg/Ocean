@@ -13,7 +13,7 @@ import { compareOrRefreshGolden, launchWebScaffold, watchConsole, webSnapshotMod
 import { newEnglishPage } from './support.ts'
 
 const EXPECTED = fileURLToPath(new URL('./expected/plugin-market/', import.meta.url))
-const INDEX = '/v1/current.json'
+const INDEX = '/v2/current.json'
 const EMPTY = 'No plugins have been published.'
 const NAME = 'e2e-published-catalog-bundle'
 const PRIVATE_NAME = 'e2e-private-catalog-bundle'
@@ -45,7 +45,7 @@ async function catalogueFixture() {
   const archivePath = (digest: string) => `/archives/${digest}/plugin.tgz`
   const archiveRequests: string[] = []
   let indexRequests = 0
-  let index: { schemaVersion: 1; plugins: ReturnType<typeof offer>[] } | undefined = { schemaVersion: 1, plugins: [] }
+  let index: { schemaVersion: 2; plugins: ReturnType<typeof offer>[] } | undefined = { schemaVersion: 2, plugins: [] }
   const server = createServer((request, response) => {
     if (request.method === 'GET' && request.url === INDEX) {
       indexRequests++
@@ -112,7 +112,7 @@ async function catalogueFixture() {
   return {
     page, consoleWatch, catalogue, installed, profileDir, bytes, archivePath, sha256, wrongDigest, archiveRequests,
     indexRequests: () => indexRequests,
-    publish(plugins: ReturnType<typeof offer>[]) { index = { schemaVersion: 1, plugins } },
+    publish(plugins: ReturnType<typeof offer>[]) { index = { schemaVersion: 2, plugins } },
     takeOffline() { index = undefined },
     offer,
     openTab: async (name: 'Catalogue' | 'Installed') => panel.getByRole('tab', { name, exact: true }).click(),

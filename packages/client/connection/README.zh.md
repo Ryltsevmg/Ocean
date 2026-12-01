@@ -82,7 +82,7 @@ Host 管理方法从撤销或轮换开始时拒绝受影响设备的答复和新
 
 GET `/connect/bootstrap` 返回已登录设备 Peer 对应的 JSON 注入表，响应不可缓存。打包客户端使用该表初始化自己的应用文档。
 
-设备的权限范围决定其活动登录可调用的 Remote 操作：`sessions:read`、`sessions:write`、`files:read`、`files:write`、`terminal:operate` 和 `settings:manage`，它们到操作的映射见[网关](../../api/gateway/README.zh.md)。`create` 和 `pair` 接受 `scopes`（命令行上可重复使用 `--scope`）；不指定时设备持有全部权限。登录不再有效的设备不报告任何权限，因此即使陈旧的 Peer 比登录存活更久，网关也会拒绝其调用。
+设备的权限范围决定其活动登录可调用的 Remote 操作：`sessions:read`、`sessions:write`、`files:read`、`files:write`、`terminal:operate` 和 `settings:manage`，它们到操作的映射见[网关](../../api/gateway/README.zh.md)。`create` 和 `pair` 接受 `scopes`（命令行上可重复使用 `--scope`）；不指定时设备持有全部权限。撤销或轮换期间，或者没有活动且未过期的传输 Peer 时，权限查询不返回权限。`devicePeerScopes(peer)` 检查准入的具体 Peer，只返回该租约的权限；未知、已过期或正在关闭的 Peer 没有权限。独立的 `deviceScopes(deviceId)` 查询以设备为单位：同一设备的另一个有效登录可以提供其权限。
 
 `DeviceClient.probe(signal)` 通过 `HEAD /connect` 读取 Host 标识，不发送任何凭据，因此调用方可以在首次登录前固定标识或说明某个地址背后是哪台机器。当回复不是兼容的设备端点时报告 `DEVICE_IDENTITY_INVALID`，对拒绝的分类与登录一致。
 

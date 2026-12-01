@@ -158,8 +158,8 @@ describe('plugin catalog dry run', () => {
   it('reads artwork exported as ./icon too, which is how a source package declares it', async () => {
     const test = await fixture()
     const icon = '<svg xmlns="http://www.w3.org/2000/svg"/>'
-    const exported = { ...manifest, exports: { '.': './index.js', './icon': './icon.svg' } }
-    const packedDigest = await test.pack(exported, { [patch]: '[]\n', 'icon.svg': icon })
+    const exported = { ...manifest, exports: { '.': './index.js', './icon': './assets/alpha-brand.svg' } }
+    const packedDigest = await test.pack(exported, { [patch]: '[]\n', 'assets/alpha-brand.svg': icon })
     await test.writeInventory([{ ...approved, sha256: packedDigest }])
     const plugins = (JSON.parse(await generatePluginCatalog(test.inventory)) as {
       plugins: { icon?: string }[]
@@ -184,11 +184,20 @@ describe('plugin catalog dry run', () => {
     const packedDigest = await test.pack(manifest, {
       [patch]: '[]\n',
       'locale/en.json': JSON.stringify({ meta: { detail: 'docs/DETAIL.md' } }),
+      'locale/ru.json': JSON.stringify({ meta: { detail: 'docs/DETAIL.ru.md' } }),
       'docs/DETAIL.md': '![A diagram](preview.svg)\n',
+      'docs/DETAIL.ru.md': 'Текст без английской версии.',
     })
     await test.writeInventory([{ ...approved, sha256: packedDigest }])
     const { plugins } = JSON.parse(await generatePluginCatalog(test.inventory)) as { plugins: object[] }
     expect(plugins[0]).not.toHaveProperty('detail')
+  })
+
+  it('refuses a detail whose rendered text is longer than the Host accepts', async () => {
+    const test = await fixture()
+    const packedDigest = await test.pack(manifest, { [patch]: '[]\n', 'README.md': 'x'.repeat(32 * 1024 + 1) })
+    await test.writeInventory([{ ...approved, sha256: packedDigest }])
+    await expect(generatePluginCatalog(test.inventory)).rejects.toThrow('detail document exceeds 32768 characters')
   })
 
   it('falls back to the README and omits artwork and detail a package does not provide', async () => {

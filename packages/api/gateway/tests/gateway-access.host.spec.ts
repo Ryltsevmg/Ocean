@@ -223,8 +223,8 @@ async function setup(options: { readonly connection?: boolean } = {}): Promise<{
 
 /** Record every request the service decides from now on; the returned function lists their actions and resources in order. */
 function recordDecisions(): () => { readonly action: string; readonly resources: unknown }[] {
-  const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
-  return () => decide.mock.calls.map(([request]) => ({ action: request.action, resources: request.resources }))
+  const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
+  return () => decide.mock.calls.map(([, request]) => ({ action: request.action, resources: request.resources }))
 }
 
 function call(ctx: Context, peer: PeerScope, method: string, args: Record<string, unknown> = {}): Promise<unknown> {
@@ -266,7 +266,7 @@ function registerStrict(ctx: Context, methods: Readonly<Record<string, readonly 
 
 /** Provide a Connection whose live logins hold the given scopes, by device identifier. */
 function holdScopes(ctx: Context, held: Record<string, readonly DeviceScope[]>): void {
-  ctx.provide('connection', { deviceScopes: (deviceId: string) => held[deviceId] } as never)
+  ctx.provide('connection', { devicePeerScopes: (peer: PeerScope) => peer.principal.kind === 'remote-device' ? held[peer.principal.deviceId] : undefined } as never)
 }
 
 const DEVICE = '6ace72c7-0fd3-4337-99af-761f403dceda'
@@ -278,7 +278,9 @@ it('lets each scope allow exactly its own actions and a device hold their union'
   const { ctx } = await setup()
   holdScopes(ctx, { [DEVICE]: ['sessions:read'], other: ['files:read', 'terminal:operate'], none: [] })
   const decide = (deviceId: string, action: RemoteAccessAction) =>
-    ctx.remoteAccess.decide({ principal: deviceOf(deviceId), action, resources: [GLOBAL, shelf('scope')] }).kind
+    ctx.remoteAccess.decideForPeer(peerFor(ctx, deviceOf(deviceId)), { action, resources: [GLOBAL, shelf('scope')] }).kind
+  expect(ctx.remoteAccess.decide({ principal: deviceOf(DEVICE), action: 'session/list', resources: [GLOBAL] }).kind).toBe('deny')
+  expect(ctx.remoteAccess.snapshotFor(deviceOf(DEVICE))).toEqual({ type: 'baseline', owner: false, grants: [] })
   expect(decide(DEVICE, 'session/list')).toBe('allow')
   expect(decide(DEVICE, 'event:api-session/status')).toBe('allow')
   for (const action of ['session/prompt', 'workspaceFiles/read', 'terminal/create', 'settings/update'] as const) {
@@ -288,15 +290,15 @@ it('lets each scope allow exactly its own actions and a device hold their union'
   expect(decide('other', 'terminal/create')).toBe('allow')
   expect(decide('other', 'session/list')).toBe('deny')
   for (const action of ['session/list', 'session/prompt', 'settings/describe'] as const) expect(decide('none', action)).toBe('deny')
-  const snapshot = ctx.remoteAccess.snapshotFor(deviceOf(DEVICE))
+  const snapshot = ctx.remoteAccess.snapshotForPeer(peerFor(ctx, deviceOf(DEVICE)))
   if (snapshot.owner) throw new Error('device should have an explicit access snapshot')
   expect(snapshot.grants.find(row => row.resource.kind === 'global')?.allResources).not.toContain('session/prompt')
-  expect(ctx.remoteAccess.snapshotFor(deviceOf('none'))).toEqual({ type: 'baseline', owner: false, grants: [] })
+  expect(ctx.remoteAccess.snapshotForPeer(peerFor(ctx, deviceOf('none')))).toEqual({ type: 'baseline', owner: false, grants: [] })
 })
 
 it('denies every action once no login of the device is live, and without a Connection', async () => {
   const { ctx } = await setup()
-  const decide = () => ctx.remoteAccess.decide({ principal: deviceOf(DEVICE), action: 'session/list', resources: [GLOBAL] }).kind
+  const decide = () => ctx.remoteAccess.decideForPeer(peerFor(ctx, deviceOf(DEVICE)), { action: 'session/list', resources: [GLOBAL] }).kind
   expect(decide()).toBe('deny')
   const held: Record<string, readonly DeviceScope[]> = {}
   holdScopes(ctx, held)
@@ -320,7 +322,7 @@ it('lists the union of every scope in full and without a repeat', () => {
     'settings/describe', 'settings/update', 'settings/replace', 'settings/mutate', 'event:settings/document-updated',
     'credentials/describe', 'credentials/set', 'credentials/unset', 'event:credentials/reference-updated',
     'llm/listProviders', 'llm/listConfigurableProviders',
-    'userQuestions/attachWait', 'userQuestions/answer',
+    'userQuestions/attachWait', 'userQuestions/answer', 'deviceApproval/list', 'deviceQuestion/list', 'deviceApproval/answer', 'deviceQuestion/answer', 'pendingInteractions/observe',
     'event:api-session/activity', 'event:api-session/added', 'event:api-session/error',
     'event:api-session/removed', 'event:api-session/status',
     'session/fork', 'session/updateQueue', 'workspace/rename', 'workspace/delete', 'workspace/insertBefore',
@@ -337,6 +339,13 @@ it('lists the union of every scope in full and without a repeat', () => {
     'pluginManager/updateBundle', 'pluginManager/removeBundle', 'pluginManager/waitForInstall', 'pluginManager/cancelInstall',
     'event:plugin-manager/changed', 'event:plugin-manager/install-log', 'event:plugin-manager/install-state',
     'event:plugin-manager/update-state',
+    'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
+    'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
+    'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
+    'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
+    'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
+    'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
+    'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
   ].sort())
   expect(actionsOfScopes(['files:write']).has('fileUploads/upload')).toBe(true)
 })
@@ -345,25 +354,26 @@ it('grants device session actions across resources and denies unlisted actions',
   const { ctx } = await setup()
   holdScopes(ctx, { [DEVICE]: DEVICE_SCOPES })
   const principal = deviceOf(DEVICE)
+  const peer = peerFor(ctx, principal)
   const resources = [GLOBAL, shelf('scope')]
-  const snapshot = ctx.remoteAccess.snapshotFor(principal)
+  const snapshot = ctx.remoteAccess.snapshotForPeer(peer)
   if (snapshot.owner) throw new Error('device should have an explicit access snapshot')
   const grant = snapshot.grants.find(row => row.resource.kind === 'global')
   expect(grant?.actions).toContain('workspace/follow')
   expect(grant?.allResources).toContain('session/create')
   expect(grant?.allResources).toContain('session/rename')
-  expect(ctx.remoteAccess.decide({ principal, action: 'session/list', resources })).toEqual({ kind: 'allow' })
+  expect(ctx.remoteAccess.decideForPeer(peer, { action: 'session/list', resources })).toEqual({ kind: 'allow' })
   for (const action of ['settings/describe', 'settings/update', 'settings/replace', 'settings/mutate',
     'event:settings/document-updated', 'credentials/describe', 'credentials/set', 'credentials/unset',
     'event:credentials/reference-updated', 'llm/listProviders', 'llm/listConfigurableProviders',
     'session/attachment', 'workspaceFiles/readBytes', 'workspaceFiles/stat',
     'workspaceFiles/search', 'workspaceFiles/changes'] as const) {
-    expect(ctx.remoteAccess.decide({ principal, action, resources: [GLOBAL] })).toEqual({ kind: 'allow' })
+    expect(ctx.remoteAccess.decideForPeer(peer, { action, resources: [GLOBAL] })).toEqual({ kind: 'allow' })
   }
-  expect(ctx.remoteAccess.decide({ principal, action: 'settings/openSettingsDocument', resources: [GLOBAL] })).toEqual({
+  expect(ctx.remoteAccess.decideForPeer(peer, { action: 'settings/openSettingsDocument', resources: [GLOBAL] })).toEqual({
     kind: 'deny', reason: 'no-allow',
   })
-  expect(ctx.remoteAccess.decide({ principal, action: 'accessFixture/open', resources })).toEqual({
+  expect(ctx.remoteAccess.decideForPeer(peer, { action: 'accessFixture/open', resources })).toEqual({
     kind: 'deny', reason: 'no-allow',
   })
 })
@@ -392,13 +402,24 @@ const MAPPED_ACTIONS: ReadonlyArray<readonly [action: RemoteAccessAction, scope:
   ['pluginManager/cancelInstall', 'settings:manage'],
   ['event:plugin-manager/changed', 'settings:manage'], ['event:plugin-manager/install-log', 'settings:manage'],
   ['event:plugin-manager/install-state', 'settings:manage'], ['event:plugin-manager/update-state', 'settings:manage'],
+  ...([
+    'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
+    'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
+    'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
+  ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:read'] as const),
+  ...([
+    'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
+    'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
+    'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
+    'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
+  ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:write'] as const),
 ]
 
 describe('device scope refusal reason', () => {
   it.each(MAPPED_ACTIONS)('allows %s to a device holding every scope and refuses it with %s to a device lacking that scope', async (action, scope) => {
     const { ctx } = await setup()
     holdScopes(ctx, { [DEVICE]: DEVICE_SCOPES, lacking: DEVICE_SCOPES.filter(held => held !== scope) })
-    const decide = (deviceId: string) => ctx.remoteAccess.decide({ principal: deviceOf(deviceId), action, resources: [GLOBAL] })
+    const decide = (deviceId: string) => ctx.remoteAccess.decideForPeer(peerFor(ctx, deviceOf(deviceId)), { action, resources: [GLOBAL] })
     expect(decide(DEVICE)).toEqual({ kind: 'allow' })
     expect(decide('lacking')).toEqual({ kind: 'deny', reason: `scope:${scope}` })
   })
@@ -422,7 +443,7 @@ describe('device scope refusal reason', () => {
 describe('Gateway access checks', () => {
   it('dispatches the owner without resolving resources or reading the policy', async () => {
     const { ctx, bindings } = await setup()
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     await expect(call(ctx, ownerPeer(ctx), 'open')).resolves.toBe('owner')
     await expect(call(ctx, ownerPeer(ctx), 'read', { request: { shelfId: 7 } })).resolves.toBe('owner')
     expect(decide).not.toHaveBeenCalled()
@@ -468,12 +489,12 @@ describe('Gateway access checks', () => {
   it('hands remoteAccess the endpoint action, the resolved resources, and the call arguments', async () => {
     const { ctx, hold } = await setup()
     hold(GLOBAL, shelf('s1'), shelf('s2'))
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     const guest = peerFor(ctx, GUEST)
     await call(ctx, guest, 'read', { request: { shelfId: 's1' } })
     await call(ctx, guest, 'byAgent', { agentId: 's2' })
     await call(ctx, guest, 'read', { request: {} })
-    expect(decide.mock.calls.map(([request]) => request)).toEqual([
+    expect(decide.mock.calls.map(([peer, request]) => ({ principal: peer.principal, ...request }))).toEqual([
       { principal: GUEST, action: 'accessFixture/read', resources: [shelf('s1')], args: { request: { shelfId: 's1' } } },
       { principal: GUEST, action: 'accessFixture/byAgent', resources: [shelf('s2')], args: { agentId: 's2' } },
       { principal: GUEST, action: 'accessFixture/read', resources: [GLOBAL], args: { request: {} } },
@@ -506,7 +527,7 @@ describe('Gateway access checks', () => {
   it('refuses an empty reader list and a malformed default field with resource-invalid without asking remoteAccess', async () => {
     const { ctx, hold, bindings } = await setup()
     hold(shelf('s1'), shelf('s2'))
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     const guest = peerFor(ctx, GUEST)
     await expect(call(ctx, guest, 'byList', { shelfIds: [] })).rejects.toMatchObject({
       code: 'remote-access/denied', details: { action: 'accessFixture/byList', reason: 'resource-invalid' },
@@ -625,7 +646,7 @@ describe('Gateway access checks on Typert-validated arguments', () => {
       annotate: [titleRequest(create)],
       read: [{ name: 'request', wire: 'request', source: 'json', codec: strictCodec('ShelfRequest', () => z.object({ shelfId: z.string() })) }],
     })
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     const guest = peerFor(ctx, GUEST)
     hold(shelf('s1'))
     await expect(call(ctx, guest, 'annotate', { request: { title: 't', shelfId: 's1' } })).rejects.toMatchObject({
@@ -634,7 +655,7 @@ describe('Gateway access checks on Typert-validated arguments', () => {
     await expect(call(ctx, guest, 'read', { request: { shelfId: 's1', principal: OWNER } })).resolves.toBe('test-guest')
     hold(GLOBAL)
     await expect(call(ctx, guest, 'annotate', { request: { title: 't', shelfId: 's1' } })).resolves.toBe('test-guest')
-    expect(decide.mock.calls.map(([request]) => request)).toEqual([
+    expect(decide.mock.calls.map(([peer, request]) => ({ principal: peer.principal, ...request }))).toEqual([
       { principal: GUEST, action: 'accessFixture/annotate', resources: [GLOBAL], args: { request: { title: 't' } } },
       { principal: GUEST, action: 'accessFixture/read', resources: [shelf('s1')], args: { request: { shelfId: 's1' } } },
       { principal: GUEST, action: 'accessFixture/annotate', resources: [GLOBAL], args: { request: { title: 't' } } },
@@ -690,7 +711,7 @@ describe('Gateway access checks on Typert-validated arguments', () => {
   it('refuses arguments their codec rejects with gateway/input-invalid before the access check', async () => {
     const { ctx, fixture, bindings } = await setup()
     registerStrict(ctx, { annotate: [titleRequest()] })
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     for (const peer of [peerFor(ctx, GUEST), ownerPeer(ctx)]) {
       await expect(call(ctx, peer, 'annotate', { request: { title: 7, shelfId: 's1' } })).rejects.toMatchObject({
         code: 'gateway/input-invalid', details: { endpoint: 'accessFixture/annotate', field: 'request' },
@@ -740,7 +761,7 @@ describe('Gateway access checks for Context methods', () => {
     const { ctx, hold, bindings } = await setup()
     const resolve = registerScope(ctx, 'test-shelf')
     hold(GLOBAL, shelf('s1'))
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     const guest = peerFor(ctx, GUEST)
     for (const scopeId of [7, '']) {
       await expect(call(ctx, guest, 'scoped', { scopeId })).rejects.toMatchObject({
@@ -857,6 +878,74 @@ function eventSource(ctx: Context): (dispatch: TypertRemoteEventDispatch) => voi
 }
 
 describe('Gateway forwarded events for non-owner Peers', () => {
+  it('passes the exact non-device peer to a peer-dependent policy during ordinary calls', async () => {
+    const { ctx, fixture, bindings } = await setup({ connection: true })
+    const allowed = ctx.connection.createPeer({ principal: GUEST })
+    const refused = ctx.connection.createPeer({ principal: GUEST })
+    bindings.mockImplementation((_principal, peer?: PeerScope) => peer === allowed ? [on(GLOBAL)] : [])
+    await expect(call(ctx, allowed, 'open')).resolves.toBe('test-guest')
+    await expect(call(ctx, refused, 'open')).rejects.toMatchObject({ code: 'remote-access/denied' })
+    expect(fixture.principals).toEqual([GUEST])
+  })
+
+  it('filters broadcasts with the exact non-device recipient peer', async () => {
+    const { ctx, bindings } = await setup({ connection: true })
+    const allowed = ctx.connection.createPeer({ principal: GUEST })
+    const refused = ctx.connection.createPeer({ principal: GUEST })
+    bindings.mockImplementation((_principal, peer?: PeerScope) => peer === allowed ? [on(GLOBAL)] : [])
+    const push = eventSource(ctx)
+    const abort = new AbortController()
+    const open = async (peer: PeerScope) => (await ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), peer, abort.signal))[Symbol.asyncIterator]()
+    const a = await open(allowed)
+    const b = await open(refused)
+    try {
+      await a.next(); await b.next()
+      push({ event: 'fixture/notice', args: ['allowed'] })
+      expect(await a.next()).toMatchObject({ value: { type: 'emit', args: ['allowed'] } })
+      bindings.mockImplementation(() => [on(GLOBAL)])
+      push({ event: 'fixture/notice', args: ['second'] })
+      expect(await b.next()).toMatchObject({ value: { type: 'emit', args: ['second'] } })
+    } finally { abort.abort(); await a.return?.(); await b.return?.() }
+  })
+
+  it('does not invoke a Remote method if its device lease changes inside the access decision', async () => {
+    const { ctx, fixture } = await setup({ connection: true })
+    const device = peerFor(ctx, deviceOf(DEVICE))
+    let available = true
+    const scopes = vi.spyOn(ctx.connection, 'devicePeerScopes').mockImplementation(peer =>
+      peer === device && available ? ['sessions:read'] : undefined)
+    const decide = vi.spyOn(ctx.remoteAccess, 'decideForPeer').mockImplementation(() => {
+      available = false
+      return { kind: 'allow' }
+    })
+    try {
+      await expect(call(ctx, device, 'open')).rejects.toMatchObject({ code: 'remote-access/denied' })
+      expect(fixture.principals).toEqual([])
+    } finally { scopes.mockRestore(); decide.mockRestore() }
+  })
+
+  it('rechecks an emitted event against the exact device lease before yielding', async () => {
+    const { ctx } = await setup({ connection: true })
+    const device = peerFor(ctx, deviceOf(DEVICE))
+    let denyNext = false
+    const scopes = vi.spyOn(ctx.connection, 'devicePeerScopes').mockImplementation((peer) => {
+      if (peer !== device) return undefined
+      if (denyNext) { denyNext = false; return undefined }
+      return ['sessions:read']
+    })
+    const push = eventSource(ctx)
+    const abort = new AbortController()
+    const events = (await ctx.typertGateway.wireStream.open('$events', { args: {} }, (async function* () {})(), device, abort.signal))[Symbol.asyncIterator]()
+    try {
+      await events.next()
+      push({ event: 'api-session/status', args: ['queued'] })
+      await vi.waitFor(() => { expect(scopes).toHaveBeenCalled() })
+      denyNext = true
+      push({ event: 'api-session/status', args: ['later'] })
+      expect(await events.next()).toMatchObject({ value: { type: 'emit', args: ['later'] } })
+    } finally { abort.abort(); await events.return?.(); scopes.mockRestore() }
+  })
+
   it('denies event streams and results for passive owner and guest Peers', async () => {
     const { ctx } = await setup({ connection: true })
     const passive = [
@@ -885,7 +974,7 @@ describe('Gateway forwarded events for non-owner Peers', () => {
   it('delivers only allowed broadcasts and no answerable waterfall to a non-owner, and refuses its results', async () => {
     const { ctx, hold } = await setup({ connection: true })
     hold(shelf('s1'))
-    const decide = vi.spyOn(RemoteAccessService.prototype, 'decide')
+    const decide = vi.spyOn(RemoteAccessService.prototype, 'decideForPeer')
     const push = eventSource(ctx)
     const guest = ctx.connection.createPeer({ principal: GUEST })
     const abort = new AbortController()
@@ -923,7 +1012,7 @@ describe('Gateway forwarded events for non-owner Peers', () => {
     await expect(ownerEvents.next()).resolves.toMatchObject({ value: { type: 'emit', event: 'fixture/shelf', args: ['s1'] } })
     // The global notice and the denied shelf never reach the non-owner; the allowed one arrives whole.
     await expect(guestEvents.next()).resolves.toEqual({ done: false, value: { type: 'emit', event: 'fixture/shelf', args: ['s1'] } })
-    expect(decide.mock.calls.map(([request]) => request)).toEqual([
+    expect(decide.mock.calls.map(([peer, request]) => ({ principal: peer.principal, ...request }))).toEqual([
       { principal: GUEST, action: 'event:fixture/notice', resources: [GLOBAL] },
       { principal: GUEST, action: 'event:fixture/shelf', resources: [shelf('s2')] },
       { principal: GUEST, action: 'event:fixture/shelf', resources: [shelf('s1')] },

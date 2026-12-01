@@ -26,6 +26,10 @@ describe('Microsoft Store packaging', () => {
     expect(store.publish).toBeNull()
   })
 
+  it('declares the protocol schemes the packaged application cannot register at runtime', () => {
+    expect(store.protocols).toEqual([{ name: 'Ocean', schemes: ['ocean', 'dsh'] }])
+  })
+
   it.each([
     ['StoreLogo', 50, 50],
     ['Square150x150Logo', 150, 150],

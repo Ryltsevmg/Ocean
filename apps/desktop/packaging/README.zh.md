@@ -18,6 +18,7 @@ description: "在本地或 Actions 中生成 macOS 和 Windows Desktop 安装包
 - [Windows Actions 打包](#windows-actions)
 - [macOS 自托管打包](#macos-actions)
 - [未签名 Windows 测试安装包](#unsigned-windows-test-installer)
+- [Microsoft Store 应用包](#microsoft-store-package)
 - [无发布签名的本地 macOS DMG](#local-macos-dmg-without-release-signing)
 - [macOS 发布签名与诊断](#macos-release-signing)
 - [目录构建与准备](#directory-and-preparation)
@@ -97,7 +98,7 @@ pnpm run package:desktop:mac:x64
 pnpm run package:desktop:win:x64
 ```
 
-macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。本指南覆盖 macOS 和 Windows 安装包及发布流程。本地 Linux 未签名目录／归档构建与原生 Host 运行时见 [Desktop README](../README.zh.md)。
+macOS arm64 命令要求 Apple Silicon。macOS x64 命令可以在 Intel macOS 或带 Rosetta 的 Apple Silicon 上运行。Windows x64 命令要求 Windows x64。本指南覆盖 macOS 和 Windows 安装包及发布流程。Linux 使用本地未签名目录／归档命令，或用 `package:linux:<arch>:release` 构建 AppImage 更新源；原生 Host 运行时见 [Desktop README](../README.zh.md)。[Ocean Linux 发布工作流](../../../.github/workflows/ocean-release-linux.yml) 构建两种架构并可发布更新源版本。
 
 macOS 正式发布和本地未签名 DMG 都通过 [electron-builder 配置](../scripts/electron-builder-config.mjs)中的 `dmg.format: 'ULMO'` 使用 LZMA 压缩。[构建时补丁](../../../patches/app-builder-lib@26.17.0.patch)为固定版本 builder 的校验规则和 TypeScript 声明添加此格式。
 
@@ -162,6 +163,38 @@ pnpm run package:desktop:win:x64:unsigned
 该命令读取 `.env.windows`，要求设置 `OCEAN_DESKTOP_APP_ID` 和[强制更新策略配置](../README.zh.md#mandatory-update-policy)，包括真实的 HTTPS 服务 origin。本机验收和 CI 使用 Node 24；其他工具为根 `packageManager` 固定版本的 pnpm、Git、PowerShell 7（`pwsh`）、tar、Python、Visual C++ Build Tools 和 Windows SDK。Python 不在 `PATH` 中时设置 `PYTHON`。命令将安装包写入 `.desktop-build/targets/win-x64/unsigned-artifacts/`，省略普通自动更新配置，清除签名凭据，且不生成发布完成记录。无需 EV 或上传凭据。签名打包和上传仍遵循正式发布要求。
 
 先运行 `pnpm install --frozen-lockfile`，再运行 `pnpm run package:desktop:win:x64:unsigned --check` 校验配置和工具，最后执行上面的完整命令。打包自行执行完整构建和隔离的运行时 smoke，不调用在线模型。阶段日志保留在 `.desktop-build/packaging-runs/`；仅构建成功不代表安装包验证通过。依赖安装和运行时准备需要访问 npm、GitHub release 资源和 nodejs.org；网络需要时使用现有 registry 和代理配置。缓存与工具位置属于构建机器配置，不在跟踪文件中固定个人路径。
+
+<a id="microsoft-store-package"></a>
+
+## Microsoft Store 应用包
+
+Store 产物是与未签名测试安装包相同的解包应用所构建的未签名 x64 AppX。Microsoft 在接收提交时重新签名该包，因此上传物不携带证书，也不适用单独的签名身份。[Store 打包工作流](../../../.github/workflows/ocean-package-store-windows.yml) 构建并保留该包，但不向 Partner Center 提交。
+
+在 `apps/desktop` 中本地构建：
+
+```sh
+pnpm run package:win:x64:unsigned --dir
+pnpm exec electron-builder --config electron-builder.store.config.mjs --win appx --x64 --prepackaged .desktop-build/targets/win-x64/unsigned-artifacts/win-unpacked --publish never
+```
+
+`node scripts/desktop-store-version.mjs` 打印包版本。第四部分保持为 `0`，因为 Store 将其保留用于自身的排序；预发布版本会被拒绝，每次提交必须提高一个数字部分。包中声明 `ocean` 和 `dsh` 协议，因为打包应用无法在运行时注册协议处理程序；包中不包含 `app-update.yml`，更新由 Store 负责，因此 Desktop 更新器保持停用。
+
+本地安装时，使用使用者与预留发布者标识相同的临时自签名证书对副本签名；签名后的副本是测试产物，绝不能提交。WACK 需要提升权限的 shell，并在该副本上运行：
+
+```pwsh
+$publisher = 'CN=78CF6652-2933-4046-9EE6-A0931E27E1CA'
+$certificate = New-SelfSignedCertificate -Type CodeSigningCert -Subject $publisher -CertStoreLocation Cert:\CurrentUser\My
+$password = ConvertTo-SecureString -String 'local-store-test' -AsPlainText -Force
+Export-PfxCertificate -Cert $certificate -FilePath store-test.pfx -Password $password
+Export-Certificate -Cert $certificate -FilePath store-test.cer
+Import-Certificate -FilePath store-test.cer -CertStoreLocation Cert:\CurrentUser\TrustedPeople
+Copy-Item .desktop-build\store-artifacts\ocean-<version>-store-x64.appx store-test.appx
+signtool sign /fd SHA256 /f store-test.pfx /p local-store-test store-test.appx
+Add-AppxPackage store-test.appx
+appcert.exe test -appxpackagepath store-test.appx -reportoutputpath wack.xml
+```
+
+标识 `RMGSoftware.oceanharness`、发布者 `CN=78CF6652-2933-4046-9EE6-A0931E27E1CA` 和显示名称 `RMG Software` 已在 Partner Center 预留；更改它们的提交会被拒绝。`signtool` 与 `appcert.exe` 来自 Windows SDK。
 
 <a id="local-macos-dmg-without-release-signing"></a>
 

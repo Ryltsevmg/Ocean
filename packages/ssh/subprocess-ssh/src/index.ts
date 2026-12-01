@@ -64,6 +64,9 @@ class RemoteProcess implements SubprocessHandle {
         finalized = final
         collector = new OutputCollector(mode.maxBytes, name, undefined)
         collector.push(bytes)
+        // The helper sealed its collector before a final snapshot; mirror that so a trailing
+        // incomplete UTF-8 sequence decodes instead of waiting for bytes that never arrive.
+        if (final) collector.seal()
         base = snapshot.totalBytes - bytes.length
         total = snapshot.totalBytes
       }

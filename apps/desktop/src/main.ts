@@ -22,6 +22,7 @@ import {
   powerMonitor,
   nativeImage,
   nativeTheme,
+  Notification,
   protocol,
   safeStorage,
   session,
@@ -46,6 +47,9 @@ import { RemoteConnectionStore } from './remote-connection-store.ts'
 import { findPairingArgument } from './remote-pairing.ts'
 import { answeringRoute, probeRoute } from './remote-routes.ts'
 import { currentHost, forwardHostPort, type PortForward } from './remote-port-forward.ts'
+import { openDeviceStreamSocket, RemoteStreamMuxClient } from '@ocean/ocean-api-gateway/device'
+import { createSessionNotifications } from './session-notifications.ts'
+import { startSessionNotificationStream } from './session-notification-stream.ts'
 import { RemoteDesktopHost } from './remote-host.ts'
 import { readDesktopHostPublication, type DesktopHostPublication } from './remote-publication.ts'
 import { resolveDesktopRemoteConfig } from './remote-configuration.ts'
@@ -552,6 +556,8 @@ async function main(): Promise<void> {
     removeView?: () => void
     setVisible?: (visible: boolean) => void
     publication?: DesktopHostPublication
+    notifications?: { stop(): Promise<void> }
+    notificationClosing?: Promise<void>
     bootFailed?: boolean
     dispose(): Promise<void>
   }
@@ -623,6 +629,24 @@ async function main(): Promise<void> {
   const platformView = new DesktopPlatformView(join(app.getAppPath(), 'lib', 'preload-platform-account.cjs'),
     () => locale.id === 'zh-CN' ? 'zh_CN' : 'en_US', process.platform === 'win32' ? 'win32' : 'darwin',
     owner => isMandatory() || updateOverlays.input(owner).blocked)
+  const startNotifications = (mux: RemoteStreamMuxClient): { stop(): Promise<void> } => {
+    const consumer = createSessionNotifications({
+      locale: { get id() { return currentDesktopLocale().id }, get messages() { return currentDesktopLocale().messages } },
+      isFocused: () => BrowserWindow.getFocusedWindow() !== null,
+      focus: () => { focusPrimaryWindow() },
+      clock: { setTimeout, clearTimeout },
+      show: (copy, click, closed) => {
+        if (!Notification.isSupported()) throw new Error('Notifications unavailable')
+        const notification = new Notification(copy)
+        notification.once('click', click)
+        notification.once('close', () => { notification.removeAllListeners(); closed() })
+        notification.once('failed', () => { notification.removeAllListeners(); closed() })
+        try { notification.show() } catch (error) { notification.removeAllListeners(); throw error }
+        return { close: () => { notification.removeAllListeners(); notification.close() } }
+      },
+    })
+    return startSessionNotificationStream({ mux, consumer })
+  }
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
     const host = new DesktopHostProcess(resources.node, resources.ocean, activeProject,
@@ -642,12 +666,14 @@ async function main(): Promise<void> {
       ).catch((error: unknown) => { console.error('desktop browser agent result delivery failed', error) })
       return true
     })
+    let notifications: { stop(): Promise<void> } | undefined
     return {
       start: async () => {
         const ready = await host.start()
         const cookie = await authenticateWebHost(ready.url)
         hostCookie = cookie
         hostUrl = ready.url
+        notifications = startNotifications(new RemoteStreamMuxClient(path => openDeviceStreamSocket(new URL(path, ready.url), cookie)))
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
         if (ready.injections === undefined) throw new Error('Desktop Host did not provide boot injections')
@@ -677,6 +703,7 @@ async function main(): Promise<void> {
       stop: async () => {
         analyticsEnabled = false
         stopAccount?.()
+        try { await notifications?.stop() } catch (_error) { console.warn('desktop: notification stream cleanup failed') }
         try { await host.stop(requireCleanStop) }
         catch (error) {
           if (!requireCleanStop || !(error instanceof DesktopHostUncleanExitError)) throw error
@@ -1868,8 +1895,18 @@ async function main(): Promise<void> {
       const route = await answeringRoute(machine, current, signal)
       if (route === current || isQuitting() || remoteConnections.get(machine.hostId) !== connection) return
       const next = await RemoteDesktopHost.connect(route, machine.token, signal, machine.hostId)
+      if (isQuitting() || remoteConnections.get(machine.hostId) !== connection) {
+        await next.close(AbortSignal.timeout(5_000))
+        return
+      }
       const previous = connection.host
+      await stopRemoteNotifications(connection)
+      if (isQuitting() || remoteConnections.get(machine.hostId) !== connection) {
+        await next.close(AbortSignal.timeout(5_000))
+        return
+      }
       connection.host = next
+      connection.notifications = startNotifications(new RemoteStreamMuxClient(path => next.openSocket(path, openDeviceStreamSocket)))
       // The page dials the previous route until told; a refused sign-in there must not end the connection meanwhile.
       installMuxSignOut(connection)
       connection.contents?.send(DESKTOP_IPC.routeChanged, { streamBaseUrl: next.address })
@@ -1907,8 +1944,22 @@ async function main(): Promise<void> {
     await browserSession.clearStorageData()
   }
 
-  async function disposeRemoteConnection(host: RemoteDesktopHost, browserSession: Session): Promise<void> {
+  function stopRemoteNotifications(connection: RemoteConnection): Promise<void> {
+    if (connection.notificationClosing !== undefined) return connection.notificationClosing
+    const notifications = connection.notifications
+    delete connection.notifications
+    if (notifications === undefined) return Promise.resolve()
+    const closing = notifications.stop().catch((_error: unknown) => { console.warn('desktop: notification stream cleanup failed') })
+      .finally(() => { if (connection.notificationClosing === closing) delete connection.notificationClosing })
+    connection.notificationClosing = closing
+    return closing
+  }
+
+  async function disposeRemoteConnection(connection: RemoteConnection): Promise<void> {
+    const { host, browserSession } = connection
+    const closing = stopRemoteNotifications(connection)
     const results = await Promise.allSettled([
+      closing,
       host.close(AbortSignal.timeout(5_000)),
       releaseRemoteBrowserSession(browserSession),
     ])
@@ -2194,7 +2245,7 @@ async function main(): Promise<void> {
           host,
           browserSession,
           // A route switch replaces the host; disposal closes whichever one is current.
-          dispose: () => disposing ??= disposeRemoteConnection(connection.host, browserSession),
+          dispose: () => disposing ??= disposeRemoteConnection(connection),
         }
         prepared = connection
         next = undefined
@@ -2205,6 +2256,7 @@ async function main(): Promise<void> {
           return remoteFailure('cancelled', messages)
         }
         remoteConnections.set(host.hostId, prepared)
+        prepared.notifications = startNotifications(new RemoteStreamMuxClient(path => host.openSocket(path, openDeviceStreamSocket)))
         selectRemoteConnection(prepared)
         prepared = undefined
       }
