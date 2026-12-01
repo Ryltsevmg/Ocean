@@ -1,0 +1,3 @@
+# The image installs @ocean/ocean from npm; the build context needs only the Dockerfile.
+*
+!Dockerfile

@@ -2,28 +2,29 @@
 import type { ShortcutCommandId } from '@ocean/ocean-client-shortcuts/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@ocean/ocean-client-locale/client'
+import type {} from '@ocean/ocean-client-ui-commands/client'
 import type {} from '@ocean/ocean-client-ui-renderer/client'
 import type {} from '@ocean/ocean-client-ui-session/client'
 import type {} from '@ocean/ocean-client-ui-sidebar-right/client'
 import type {} from '@ocean/ocean-api-workspace-controller/client'
-import { BrowserBody, type BrowserBodyProps } from './view/BrowserBody.tsx'
-import { BrowserTitle } from './view/BrowserTitle.tsx'
+import { BrowserBody, type BrowserBodyProps } from './browser/view/BrowserBody.tsx'
+import { BrowserTitle } from './browser/view/BrowserTitle.tsx'
 import { createBrowserControllers } from './browser/BrowserController.ts'
 import type { BrowserInjected } from './browser/BrowserController.ts'
-import { createIframePage } from './pages.ts'
-import { createElectronPage } from './electron/pages.ts'
+import { createIframePage } from './browser/pages.ts'
+import { createElectronPage } from './browser/electron/pages.ts'
 import type { DesktopBrowserBridge } from '../types.ts'
-import { browserWorkspace } from './electron/workspace.ts'
+import { browserWorkspace } from './browser/electron/workspace.ts'
 import type { BrowserPageFactory } from './browser/BrowserPage.ts'
 import { BROWSER_ID, browserDefinition } from './definition.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { createBrowserStore } from './browser/store.ts'
 
-export type { BrowserBodyProps } from './view/BrowserBody.tsx'
+export type { BrowserBodyProps } from './browser/view/BrowserBody.tsx'
 export type { BrowserControllerState, BrowserInjected, BrowserMountRequest } from './browser/BrowserController.ts'
 export type { BrowserFrame, BrowserFrameState, BrowserLoadError, BrowserSandboxControl } from './browser/BrowserFrame.ts'
 export type { BrowserPage, BrowserPageFactory, BrowserPageOptions } from './browser/BrowserPage.ts'
-export type { BrowserPresentation } from './view/BrowserPresentation.ts'
+export type { BrowserPresentation } from './browser/view/BrowserPresentation.ts'
 export type { BrowserFailure, BrowserHistoryEntry, BrowserNavigationStatus, BrowserTabState } from './browser/BrowserPersistence.ts'
 export type { SidebarBrowserKey } from './locales.ts'
 export type { BrowserState } from './browser/store.ts'
@@ -37,12 +38,34 @@ declare module '@ocean/ocean-client-ui-sidebar-right/client' {
 }
 
 /** Required Browser services. */
-export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs']
+export const inject = ['slots', 'locale', 'sidebarRight', 'sidebarRightTabs', 'commandUi']
 
-/** Register the Browser type, localized guide entry, body, and title. */
+/** Register the Browser type, localized guide entry, body, title, and the forwarded-ports command. */
 export function apply(ctx: Context): void {
   const namespace = 'sidebarBrowser'
   const t = ctx.locale.bind(namespace)
+  // Desktop forwards the Host ports its configuration names to this computer's
+  // loopback; Web and a page that owns its Host publish an empty list.
+  const forwardedPorts = (): readonly number[] =>
+    (globalThis as { __OCEAN_TRANSPORT__?: { forwardedPorts?: readonly number[] } }).__OCEAN_TRANSPORT__?.forwardedPorts ?? []
+  ctx.effect(() => ctx.commandUi.register({
+    name: 'ports',
+    label: () => t('ports.label'),
+    available: () => forwardedPorts().length > 0,
+    ui: {
+      kind: 'popupSelect',
+      searchMode: 'fuzzy-label',
+      searchLabels: () => ({ placeholder: t('ports.heading'), empty: t('ports.empty'), noResults: t('ports.empty') }),
+      options: () => Promise.resolve(forwardedPorts().map(port => ({
+        id: String(port),
+        label: `localhost:${String(port)}`,
+        detail: `http://localhost:${String(port)}`,
+      }))),
+      onSelect: (option, session) => {
+        ctx.sidebarRight.openTabIn(session.sessionId, 'browser', { params: { url: `http://localhost:${option.id}` } })
+      },
+    },
+  }), 'ui-sidebar-browser: forwarded ports command')
   ctx.inject(['shortcuts'], (ctx) => {
     ctx.effect(() => ctx.shortcuts.register({
       id: 'browser.new' as ShortcutCommandId, label: () => t('guide.title'), aliases: ['browser', 'new browser tab'],
@@ -67,8 +90,8 @@ export function apply(ctx: Context): void {
   const store = createBrowserStore()
   const openTabs = ctx.sidebarRight.openTabs
   const carrier = (globalThis as typeof globalThis & {
-    dshDesktop?: { readonly protocolVersion: number; readonly browser?: DesktopBrowserBridge }
-  }).dshDesktop
+    oceanDesktop?: { readonly protocolVersion: number; readonly browser?: DesktopBrowserBridge }
+  }).oceanDesktop
   const desktop = carrier?.protocolVersion === 1 ? carrier.browser : undefined
   ctx.effect(() => ctx.locale.register(namespace, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-browser.copy')
   ctx.effect(() => ctx.sidebarRightTabs.register({ ...browserDefinition(t), keepMounted: desktop !== undefined }), 'ui-sidebar-browser.type')

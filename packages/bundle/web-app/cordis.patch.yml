@@ -1,5 +1,5 @@
-# The dsh-web-app bundle patch: the browser surface over the dsh-base layer.
-# Applied after dsh-base's insert; rows here override base rows by id, with
+# The ocean-web-app bundle patch: the browser surface over the ocean-base layer.
+# Applied after ocean-base's insert; rows here override base rows by id, with
 # the profile's own cordis.patch.yml and any --patch overlays still to come.
 #
 # A patch replaces the targeted row's whole `config`, so each row below
@@ -10,7 +10,40 @@
 # Loader resolves their expressions only after it exists. The web-runtime row
 # validates the advertised public URL; Connection reads invocation authorities
 # directly from `webStartup`.
-# `dsh --profile web --help` provides no `webStartup`, so no server binds.
+# `ocean --profile web --help` provides no `webStartup`, so no server binds.
+
+- id: hmr
+  disabled: !!js "!ctx.get('profileContext') || ['serve', 'remote-device', 'connect'].includes(ctx.get('profileContext').name)"
+
+- id: plugin-manager
+  config:
+    publishedCatalogUrl: https://raw.githubusercontent.com/Ryltsevmg/Ocean/plugin-catalog/v1/current.json
+
+- id: typert-gateway
+  config:
+    approvalTimeoutMs: !!js "ctx.get('profileContext')?.name === 'serve' ? 120000 : 0"
+
+# An interactive surface keeps approvals. Full access lifts the sandbox, but an
+# action that asks before running still asks the person in front of it; the
+# base row pairs Full access with `never`, which suits the automation profiles
+# where nobody can answer. This restates the whole table because a patch
+# replaces the targeted row's config.
+- id: approval
+  config:
+    policy: ask
+
+- id: permission
+  config:
+    presets:
+      read-only:
+        sandbox: read-only
+        approval: ask
+      workspace-write:
+        sandbox: workspace-write
+        approval: ask
+      danger-full-access:
+        sandbox: danger-full-access
+        approval: ask
 
 # ── surface-specific values the base deliberately omits ─────────────────────
 
@@ -31,31 +64,27 @@
 
 # ── web-only host rows, the transport layer, and the browser roster ─────────
 
-# `dsh.client` rows are the browser roster the modules node half scans into
-# window.__DSH_BOOT__; the modules row is simultaneously a host row.
+# `ocean.client` rows are the browser roster the modules node half scans into
+# window.__OCEAN_BOOT__; the modules row is simultaneously a host row.
 - insert:
-    # Bundled account UI; optional capabilities remain disabled by Ocean policy.
-    - id: ocean-codex-subscription
-      name: '@ocean/ocean-codex-subscription'
-
     - id: desktop-product-telemetry
       name: '@ocean/ocean-host-product-telemetry-otel'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL?.trim()"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.OCEAN_PRODUCT_ANALYTICS_OTLP_URL?.trim()"
       config:
         scheduledDelayMillis: 30000
         timeoutMillis: 15000
         exportTimeoutMillis: 20000
         shutdownTimeoutMillis: 2000
         serviceName: ocean-chat-desktop
-        serviceVersion: !!js process.env.DSH_CLIENT_VERSION
-        endpoint: !!js process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL
+        serviceVersion: !!js process.env.OCEAN_CLIENT_VERSION
+        endpoint: !!js process.env.OCEAN_PRODUCT_ANALYTICS_OTLP_URL
 
     - id: product-analytics
       name: '@ocean/ocean-client-product-analytics'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.DSH_PRODUCT_ANALYTICS_OTLP_URL?.trim()"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.OCEAN_PRODUCT_ANALYTICS_OTLP_URL?.trim()"
       config:
         enabled: false
-        appVersion: !!js process.env.DSH_CLIENT_VERSION
+        appVersion: !!js process.env.OCEAN_CLIENT_VERSION
 
     # Host-owned authorization sampled at Agent creation. The Plugins page
     # edits this settings namespace independently of the selected preset.
@@ -69,12 +98,14 @@
 
     # Browser Session export: `/export` command plus the shared download dialog.
     - id: session-log-download
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-session-log-export'
 
     # Session-menu application choices over Host resolution on macOS, Windows,
     # and Linux. An empty catalog hides the action. The Host routes and browser
     # controls also serve the file-tree directory opener.
     - id: open-in-app
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-host-open-in-app'
       config:
         probeTimeoutMs: 10000
@@ -111,6 +142,7 @@
     # matching dual-face directory picker. Mount -native or -browse directly in
     # an overlay to pin the interaction.
     - id: directory-picker
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-host-directory-picker-auto'
 
     # Read-only projection of current Loader entries for trusted client RPCs.
@@ -119,16 +151,30 @@
 
     # Session commands, cold reads, and live control over Typert Remote.
     - id: session-controller
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-api-session-controller'
 
     # One background job's observation record streamed over Typert Remote;
     # the roster rides the session control stream above.
     - id: job-controller
       name: '@ocean/ocean-api-job-controller'
+
+    # The owner-facing device inventory and revocation. Both methods read and
+    # write the Connection device registry, so the row is limited to profiles
+    # that mount Connection; a Host that mounts it without a device registry
+    # answers `devices/unavailable` instead of failing to load.
+    - id: device-controller
+      name: '@ocean/ocean-api-device-controller'
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
     # Workspace file service: bounded read, directory listing, and the
     # agent-write change feed inside the session workspace root.
     - id: terminal-controller
       name: '@ocean/ocean-api-terminal-controller'
+    # One Typert stream is one TCP connection to a port on this Host's loopback,
+    # so a Client reaches a service the Host runs through the Gateway's device
+    # policy rather than a direct socket.
+    - id: port-forward-controller
+      name: '@ocean/ocean-api-port-forward-controller'
     - id: workspace-files
       name: '@ocean/ocean-api-workspace-files'
 
@@ -185,6 +231,7 @@
     # web-runtime row owns; Connection reads trust authorities from webStartup.
     # This row rejects wildcard binds.
     - id: webserver
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-host-webserver'
       inject: [webStartup]
       config:
@@ -196,19 +243,23 @@
         compressionThresholdBytes: 1024
 
     # Web glue owned by this bundle: resolves the built frontend dist (an
-    # assembly fact of dsh-web-app, never user config), mounts the
+    # assembly fact of ocean-web-app, never user config), mounts the
     # frontend-static fallback owner, registers the bash runtime variable,
     # prints the URL line, and opens the canonical URL after the full Loader
     # tree settles and the required-entry audit passes. Invocation-only values
     # come from the webStartup provider; the advertised application URL is
     # this row's `publicUrl`, otherwise the bind-address URL.
     - id: web-runtime
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-web-app'
       inject: [webStartup]
       config:
-        openBrowser: !!js ctx.webStartup.openBrowser
+        openBrowser: !!js "ctx.get('profileContext')?.name !== 'serve' && ctx.webStartup.openBrowser"
+        serverMode: !!js "ctx.get('profileContext')?.name === 'serve'"
         printUrl: true
         publicUrl: !!js ctx.webStartup.publicUrl
+        tailscaleServePort: !!js ctx.webStartup.tailscaleServePort
+        tailscaleCommand: !!js ctx.webStartup.tailscaleCommand
         surfaceContext: true
 
     # Model context for an agent that inspects or extends the harness serving
@@ -217,6 +268,7 @@
     # the sections, and a persona that suppresses optional runtime context
     # also drops the two value lines.
     - id: harness-dev-context
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-harness-dev-context'
 
     # The client-plugin reload chain, always mounted: it is idle until a
@@ -225,10 +277,11 @@
     # client-side package, which a host-side bundle cannot import.
     - id: client-hmr
       name: '@ocean/ocean-client-hmr'
+      disabled: !!js "['serve', 'remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
 
-    # ── browser plugin roster (dsh.client rows; node halves are layer-2 hosts) ──
+    # ── browser plugin roster (ocean.client rows; node halves are layer-2 hosts) ──
 
-    # Dual-face: the node half scans this tree, composes window.__DSH_BOOT__,
+    # Dual-face: the node half scans this tree, composes window.__OCEAN_BOOT__,
     # and serves /plugins/<id>/client.js; the browser half is the module table
     # the shell kernel constructs before cordis exists (adopted as a plugin
     # entry by the kernel, never fetched).
@@ -240,6 +293,7 @@
     # request and upgrade passes the loopback, listener-bind, or trustedHosts
     # policy; an advertised public URL contributes nothing to it.
     - id: connection
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-client-connection'
       inject: [webStartup]
       config:
@@ -247,10 +301,20 @@
         # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
         # The listener's bind IP is accepted separately from this list.
         trustedHosts: !!js ctx.webStartup.trustedHosts
+        deviceAdminSocket: !!js ctx.webStartup.deviceAdminSocket
+        deviceProxyUrl: !!js "ctx.get('profileContext')?.name === 'serve' && ctx.webStartup.publicUrl?.startsWith('https://') ? ctx.webStartup.publicUrl : undefined"
+        allowOwnerLogin: !!js "ctx.get('profileContext')?.name !== 'serve'"
+
+    - id: device-bootstrap
+      disabled: !!js "ctx.get('profileContext')?.name !== 'remote-device'"
+      name: '@ocean/ocean-client-connection'
+      config:
+        deviceBootstrapOnly: true
 
     # Raw Blob and ReadableStream uploads run independently of Connection's
     # RPC and generation service.
     - id: file-upload
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-client-file-upload'
 
     - id: api-remotes
@@ -295,24 +359,24 @@
     - id: office-kit
       name: '@ocean/ocean-office-kit'
       config:
-        outputDirectory: !!js dshHomePath('office-kit', 'outputs')
+        outputDirectory: !!js oceanHomePath('office-kit', 'outputs')
 
     # Every profile uses the packaged Office skills. Desktop supplies their Python
-    # environment through the primary runtime named by DSH_PRIMARY_RUNTIME and
+    # environment through the primary runtime named by OCEAN_PRIMARY_RUNTIME and
     # selects `workspace-dependencies`. A Desktop profile launched without a
     # nonempty value disables workspace-dependencies and, like the other
     # profiles, selects `user` to direct the model to the user's Python.
     - id: workspace-dependencies
       name: '@ocean/ocean-tool-workspace-dependencies'
-      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.DSH_PRIMARY_RUNTIME"
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop' || !process.env.OCEAN_PRIMARY_RUNTIME"
       config:
-        source: !!js process.env.DSH_PRIMARY_RUNTIME
-        root: !!js dshHomePath('dsh-runtimes', 'dsh-primary-runtime')
+        source: !!js process.env.OCEAN_PRIMARY_RUNTIME
+        root: !!js oceanHomePath('ocean-runtimes', 'ocean-primary-runtime')
 
     - id: skill-office
       name: '@ocean/ocean-skill-office'
       config:
-        pythonEnvironment: !!js "ctx.get('profileContext')?.name === 'desktop' && process.env.DSH_PRIMARY_RUNTIME ? 'workspace-dependencies' : 'user'"
+        pythonEnvironment: !!js "ctx.get('profileContext')?.name === 'desktop' && process.env.OCEAN_PRIMARY_RUNTIME ? 'workspace-dependencies' : 'user'"
 
     # The right Sidebar's document tab: bounded file reads with selectable
     # Markdown, code, HTML, PDF, Office, and plain-text renderers.
@@ -344,6 +408,9 @@
     # Without a profile-backed Host it reports itself unavailable.
     - id: ui-plugin-manager
       name: '@ocean/ocean-client-ui-plugin-manager'
+
+    - id: ocean-plugin-market
+      name: '@ocean/ocean-plugin-market'
 
     # Read-only Plugin list tab in the Settings Plugins section; the built-in
     # bundles the sidebar page leaves out are inspected here.
@@ -386,6 +453,7 @@
     # assistant message. Remove this entry to turn the surface off; the tail
     # hole renders empty.
     - id: ui-deliverables
+      disabled: !!js "['remote-device', 'connect'].includes(ctx.get('profileContext')?.name)"
       name: '@ocean/ocean-client-ui-deliverables'
 
     # Records each top-level turn's changed files from git working-tree
@@ -479,6 +547,9 @@
     - id: ui-settings-shell
       name: '@ocean/ocean-client-ui-settings-shell'
 
+    - id: ui-settings-devices
+      name: '@ocean/ocean-client-ui-settings-devices'
+
     - id: ui-settings-agent-loop
       name: '@ocean/ocean-client-ui-settings-agent-loop'
 
@@ -510,7 +581,7 @@
 # the composition.
 
 # `shell-env` STAYS in the host plane: `apps/cli/src/web.ts` injects it to
-# publish `DSH_WEB_URL`/`DSH_WEB_MODE`, and a host row that injects a service is
+# publish `OCEAN_WEB_URL`/`OCEAN_WEB_MODE`, and a host row that injects a service is
 # the criterion for host-plane ownership — injection resolves before any session
 # exists, so there is no agent to key by. Behind a preset realm those variables
 # would never reach the model's shell at all.
@@ -615,9 +686,15 @@
 
 # The preset selection registry. The shipped preset declarations follow as
 # separate patch files under `presets/`, listed after this file in
-# `package.json` `dsh.bundle.patch`.
+# `package.json` `ocean.bundle.patch`.
 - insert:
     - id: agent-preset-registry
       name: '@ocean/ocean-agent-preset-registry'
       config:
         default: standard
+
+# Desktop-only Agent browser tools over the Session-shared Sidebar webview.
+- insert:
+    - id: browser-use-desktop
+      name: '@ocean/ocean-tool-browser-desktop'
+      disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"

@@ -3,7 +3,7 @@
 import { valid } from 'semver'
 
 /** Environment variable that selects the Desktop update deployment. */
-export const DESKTOP_AUTO_UPDATE_ENV = 'DSH_DESKTOP_AUTO_UPDATE_ENV'
+export const DESKTOP_AUTO_UPDATE_ENV = 'OCEAN_DESKTOP_AUTO_UPDATE_ENV'
 
 /**
  * Resolve the channel embedded in the installer; omitted local settings retain nightly.
@@ -11,7 +11,7 @@ export const DESKTOP_AUTO_UPDATE_ENV = 'DSH_DESKTOP_AUTO_UPDATE_ENV'
  * @returns {'nightly' | 'stable'} Validated channel.
  */
 export function resolveDesktopUpdateChannel(env) {
-  const channel = env.DSH_DESKTOP_UPDATE_CHANNEL || 'nightly'
+  const channel = env.OCEAN_DESKTOP_UPDATE_CHANNEL || 'nightly'
   if (channel !== 'nightly' && channel !== 'stable') throw new Error('desktop auto-update: invalid update channel')
   return channel
 }
@@ -35,6 +35,9 @@ const UPDATE_ENVIRONMENTS = {
 
 const UPDATE_TARGETS = new Set(['mac-arm64', 'mac-x64', 'win-x64', 'linux-arm64', 'linux-x64'])
 
+/** Fixed GitHub release feed used by Linux AppImage updates. */
+export const LINUX_UPDATE_URL = 'https://github.com/Ryltsevmg/Ocean/releases/download/desktop-linux/'
+
 /**
  * Name the fixed installer object shared by uploading and cache refresh.
  * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-arm64' | 'linux-x64'} target Supported Desktop target.
@@ -44,13 +47,13 @@ export function desktopLatestInstallerFilename(target) {
   if (!UPDATE_TARGETS.has(target)) throw new Error(`desktop upload: unsupported target ${target}`)
   if (target.startsWith('linux-')) throw new Error('desktop upload: Linux archives are local-only')
   const windows = target === 'win-x64'
-  return `dsh-latest-${windows ? 'windows' : 'macos'}-${target === 'mac-arm64' ? 'arm64' : 'x64'}.${windows ? 'exe' : 'dmg'}`
+  return `ocean-latest-${windows ? 'windows' : 'macos'}-${target === 'mac-arm64' ? 'arm64' : 'x64'}.${windows ? 'exe' : 'dmg'}`
 }
 
 /**
  * Resolve the production website installer URL shared by approval, upload and purge.
  * @param {'mac-arm64' | 'mac-x64' | 'win-x64' | 'linux-arm64' | 'linux-x64'} target Supported Desktop target.
- * @param {NodeJS.ProcessEnv} env Explicit Ocean-Chat release settings.
+ * @param {NodeJS.ProcessEnv} env Explicit Ocean release settings.
  * @returns {string} Fixed production download URL.
  */
 export function desktopWebsiteInstallerUrl(target, env = process.env) {
@@ -105,14 +108,18 @@ export function desktopBuildRecordFilename(target) {
  * @param {'nightly' | 'stable'} channel - Selected channel; omitted means nightly.
  * @returns {string} Channel metadata filename emitted for the target.
  */
-export function desktopUpdateMetadataFilename(version, platform, channel = 'nightly') {
+export function desktopUpdateMetadataFilename(version, platform, channel = 'nightly', arch = 'x64') {
   if (valid(version) === null) {
     throw new Error(`desktop auto-update: invalid Desktop version ${JSON.stringify(version)}`)
   }
-  if (platform !== 'darwin' && platform !== 'win32') {
+  if (platform !== 'darwin' && platform !== 'win32' && platform !== 'linux') {
     throw new Error(`desktop auto-update: unsupported metadata platform ${platform}`)
   }
-  resolveDesktopUpdateChannel({ DSH_DESKTOP_UPDATE_CHANNEL: channel })
+  resolveDesktopUpdateChannel({ OCEAN_DESKTOP_UPDATE_CHANNEL: channel })
+  if (platform === 'linux') {
+    if (arch !== 'x64' && arch !== 'arm64') throw new Error(`desktop auto-update: unsupported Linux architecture ${arch}`)
+    return `${channel}-linux${arch === 'arm64' ? '-arm64' : ''}.yml`
+  }
   return `${channel}${platform === 'darwin' ? '-mac' : ''}.yml`
 }
 
@@ -153,9 +160,38 @@ function httpsOrigin(value, name) {
     throw new Error(`desktop auto-update: ${name} must be an absolute HTTPS origin without a path, credentials, query, or fragment`)
   }
   if (parsed.hostname === 'deepseek.com' || parsed.hostname.endsWith('.deepseek.com')) {
-    throw new Error('desktop auto-update: Ocean-Chat must use its own update origin, not DeepSeek infrastructure')
+    throw new Error('desktop auto-update: Ocean must use its own update origin, not DeepSeek infrastructure')
   }
   return parsed.origin
+}
+
+/** Normalize the Linux release feed URL: HTTPS, no credentials, query, or fragment. */
+function linuxUpdateUrl(value) {
+  let parsed
+  try { parsed = new URL(value) } catch { throw new Error('desktop auto-update: OCEAN_DESKTOP_LINUX_UPDATE_URL must be an absolute HTTPS URL') }
+  if (parsed.protocol !== 'https:' || parsed.username !== '' || parsed.password !== '' || parsed.search !== '' || parsed.hash !== '') {
+    throw new Error('desktop auto-update: OCEAN_DESKTOP_LINUX_UPDATE_URL must be an HTTPS URL without credentials, query, or fragment')
+  }
+  if (parsed.hostname === 'deepseek.com' || parsed.hostname.endsWith('.deepseek.com')) {
+    throw new Error('desktop auto-update: Ocean must use its own update origin, not DeepSeek infrastructure')
+  }
+  parsed.pathname = `${parsed.pathname.replace(/\/+$/u, '')}/`
+  return parsed
+}
+
+/**
+ * Resolve the GitHub release feed for a Linux AppImage update.
+ * The feed URL may carry a path because release assets live below a release directory.
+ * @param {NodeJS.ProcessEnv} env - Packaging environment.
+ * @param {string} arch - Target Node.js architecture.
+ * @returns {{ environment: 'test' | 'production', channel: 'nightly' | 'stable', target: 'linux-arm64' | 'linux-x64', origin: string, publicUrl: string, keyPrefix: string, binaryKeyPrefix: string }} Resolved updater configuration.
+ */
+export function resolveLinuxUpdateConfig(env, arch) {
+  const channel = resolveDesktopUpdateChannel(env)
+  const environment = resolveDesktopAutoUpdateEnvironment(env)
+  const target = resolveDesktopAutoUpdateTarget('linux', arch)
+  const url = linuxUpdateUrl(env.OCEAN_DESKTOP_LINUX_UPDATE_URL?.trim() || LINUX_UPDATE_URL)
+  return { environment, channel, target, origin: url.origin, publicUrl: url.href, keyPrefix: '', binaryKeyPrefix: '' }
 }
 
 /**
@@ -167,7 +203,7 @@ function httpsOrigin(value, name) {
  * @throws {Error} When the test deployment lacks a valid HTTPS origin or a 32-character lowercase hexadecimal release ID.
  */
 export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
-  if (platform === 'linux') throw new Error('desktop auto-update: Linux archives are local-only')
+  if (platform === 'linux') return resolveLinuxUpdateConfig(env, arch)
   const channel = resolveDesktopUpdateChannel(env)
   const environment = resolveDesktopAutoUpdateEnvironment(env)
   const target = resolveDesktopAutoUpdateTarget(platform, arch)
@@ -178,7 +214,7 @@ export function resolveDesktopAutoUpdateConfig(env, platform, arch) {
     if (originEnvName === undefined) throw new Error('desktop auto-update: selected deployment has no origin')
     origin = httpsOrigin(requiredEnvironmentValue(env, originEnvName), originEnvName)
   }
-  let releasePrefix = 'dsh-desk'
+  let releasePrefix = 'ocean-desk'
   if (environment === 'test') {
     const releaseId = requiredEnvironmentValue(env, 'DOWNLOAD_TEST_RELEASE_ID')
     if (!/^[a-f0-9]{32}$/u.test(releaseId)) {

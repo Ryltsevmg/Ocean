@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DeepSeek Hochladen des Sitzungsprotokolls",
-    "description": "Wenn diese Option aktiviert ist, werden Sitzungsprotokolle mit offiziellen Modell-API-Anfragen auf DeepSeek hochgeladen."
+    "description": "Wenn aktiviert, werden Sitzungsprotokolle mit Anfragen des integrierten DeepSeek-API-Adapters an dessen konfigurierte API-Adresse gesendet."
   }
 }

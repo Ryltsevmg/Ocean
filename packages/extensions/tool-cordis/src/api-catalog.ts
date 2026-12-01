@@ -374,10 +374,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'agent', description: 'the live agent whose policy is changing.' }, { name: 'policy', description: 'the new effective policy.' }],
       },
       {
-        signature: 'async request(req: ApprovalRequest): Promise<ApprovalOutcome>',
+        signature: 'async request(req: ApprovalRequest): Promise<ApprovalDecision>',
         description: 'Ask the composed answerers to decide one readonly same-process request. The service borrows the request, agent, session, and live signal directly. The request requires an open turn because the audit pair must be enclosed by the durable log\'s commit/replay boundary; an idle ask rejects before appending anything. The answerer phase always produces an outcome: an aborted signal yields `\'cancelled\'`, a missing or throwing answerer yields `\'unavailable\'` (fail closed), and a rogue non-vocabulary return value is normalized to `\'unavailable\'`. A failure that prevents either audit append from committing still rejects because returning an unlogged decision would violate the pair. Session contains post-commit observer failures, so an authoritative append cannot reject the request or suppress its matching audit event.',
         parameters: [{ name: 'req', description: 'the pending decision (agent, tool identity, reason, signal).' }],
-        returns: 'the closed outcome; `\'allowed-once\'` is the only grant.',
+        returns: 'the closed outcome plus, for `\'rejected\'`, which branch settled it; `\'allowed-once\'` is the only grant.',
         throws: ['when no turn is open or either audit event fails before the session append commit point.'],
       },
       {
@@ -536,14 +536,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'clientModules',
-    summary: 'The web plugin table service: incremental `dsh.client` scan + wire composition + bundle and package-asset route + index injection rows.',
-    description: 'The web plugin table service: incremental `dsh.client` scan + wire composition + bundle and package-asset route + index injection rows. Construction runs the activation scan synchronously — a malformed declaration or missing bundle among the already-loaded entries aggregates into one loud throw (FAILED fiber; the boot activation audit reports it).',
+    summary: 'The web plugin table service: incremental `ocean.client` scan + wire composition + bundle and package-asset route + index injection rows.',
+    description: 'The web plugin table service: incremental `ocean.client` scan + wire composition + bundle and package-asset route + index injection rows. Construction runs the activation scan synchronously — a malformed declaration or missing bundle among the already-loaded entries aggregates into one loud throw (FAILED fiber; the boot activation audit reports it).',
     methods: [
       {
         signature: 'graph(): WebBootGraph',
         description: 'Current composed entry graph (stable object between changes).',
         parameters: [],
-        returns: 'the graph served as `window.__DSH_BOOT__`.',
+        returns: 'the graph served as `window.__OCEAN_BOOT__`.',
       },
       {
         signature: 'clientPath(id: string): string | undefined',
@@ -739,6 +739,50 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Claim a physical socket for an API Peer; browser sockets share their owner Peer.',
         parameters: [{ name: 'request', description: 'authenticated upgrade request headers.' }],
         returns: 'the Peer and idempotent release, or 409 for duplicate API ownership. The carrier releases on socket termination or failed upgrade; release removes API admission synchronously without cancelling independent HTTP calls.',
+      },
+      {
+        signature: 'admitTransport(request: ConnectionTrustRequest & { readonly destroyed: boolean }, socket: boolean): Promise<ConnectionAdmission>',
+        description: 'Authenticate a network request and return an owned transport lease.',
+        parameters: [{ name: 'request', description: 'Incoming HTTP request or upgrade.' }, { name: 'socket', description: 'Whether the request upgrades to a socket.' }],
+        returns: 'A rejection or the Peer and its release callback.',
+      },
+      {
+        signature: 'admitDeviceDocument?(request: Request): Promise<ConnectionAdmission | undefined>',
+        description: 'Admit an index render for a logged-in device where device mode is enabled.',
+        parameters: [{ name: 'request', description: 'Browser document request.' }],
+        returns: 'A render lease or rejection, or undefined for legacy index login.',
+      },
+      {
+        signature: 'sharesDeviceSession?(first: PeerScope, second: PeerScope): boolean',
+        description: 'Check whether a request may answer an event delivered to a device stream.',
+        parameters: [{ name: 'first', description: 'Request Peer.' }, { name: 'second', description: 'Event stream Peer.' }],
+        returns: 'Whether the Peers share a live device login.',
+      },
+      {
+        signature: 'devicePeerScopes?(peer: PeerScope): readonly DeviceScope[] | undefined',
+        description: 'Read scopes from this exact live device Peer.',
+        parameters: [{ name: 'peer', description: 'Transport Peer whose lease grants the scopes.' }],
+        returns: 'Its scopes, all scopes for a legacy device, or undefined when its lease is unavailable or invalid.',
+      },
+      {
+        signature: 'deviceScopes?(deviceId: string): readonly DeviceScope[] | undefined',
+        description: 'Read the rights of the device behind a live login.',
+        parameters: [{ name: 'deviceId', description: 'Device the Peer\'s principal names.' }],
+        returns: 'Its scopes, every scope for a device created before scopes, or undefined during revocation or rotation or without a live, unexpired transport Peer.',
+      },
+      {
+        signature: 'listDevices(): Promise<readonly DeviceMetadata[]>',
+        description: 'Read the durable device inventory for an owner-facing administrative surface.',
+        parameters: [],
+        returns: 'Every device\'s identity, label, revocation state, and stored scopes, without credential material.',
+        throws: ['{Error} when the Host runs without device login.'],
+      },
+      {
+        signature: 'revokeDevice(id: DeviceId): Promise<boolean>',
+        description: 'Revoke one device durably and finish the cleanup of its live transport Peers.',
+        parameters: [{ name: 'id', description: 'Device identifier as `listDevices` reported it.' }],
+        returns: 'Whether the device was found and is now revoked.',
+        throws: ['{Error} when the Host runs without device login, or when the durable write and live cleanup disagree.'],
       },
       {
         signature: 'authorizeIndex(request: ConnectionIndexRequest, response: ConnectionIndexResponse): boolean',
@@ -963,6 +1007,52 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Prepare every currently registered field from one immutable base request. A provider whose preparation throws, or whose value cannot be cloned, is omitted from this request; the first such failure per field is logged. Only cancellation rejects. Field values are cloned and frozen; providers retain no mutable alias to the outgoing request.',
         parameters: [{ name: 'request', description: 'exact serialized request facts before extension fields.' }],
         returns: 'detached fields and their idempotent joint acceptance transaction.',
+      },
+    ],
+  },
+  {
+    key: 'deviceBootstrap',
+    summary: 'Uses the selected credential provider\'s serialization and file-access policy.',
+    description: 'Uses the selected credential provider\'s serialization and file-access policy.',
+    methods: [
+      {
+        signature: 'issue(label: string, scopes?: readonly DeviceScope[]): Promise<{ id: DeviceId; token: string }>',
+        description: 'Create a device in the local credential home without exposing a listener.',
+        parameters: [{ name: 'label', description: 'User-visible name for the device.' }, { name: 'scopes', description: 'Rights the device receives; absent grants every scope.' }],
+        returns: 'The device identifier and its token, shown once after the write commits.',
+      },
+      {
+        signature: 'list(): Promise<DeviceMetadata[]>',
+        description: 'Read local device metadata without credential material.',
+        parameters: [],
+        returns: 'The credential provider\'s current device inventory.',
+      },
+      {
+        signature: 'setPairingPassword(password: string | null): Promise<void>',
+        description: 'Set or clear the pairing password in the local credential home.',
+        parameters: [{ name: 'password', description: 'New pairing password, 8 to 256 characters after trimming; `null` removes it.' }],
+        throws: ['When the password is outside the rule (`DEVICE_PAIRING_PASSWORD_INVALID`), or the provider fails.'],
+      },
+    ],
+  },
+  {
+    key: 'deviceController',
+    summary: 'Host service backing the generated `ctx.remote.devices` namespace.',
+    description: 'Host service backing the generated `ctx.remote.devices` namespace.',
+    methods: [
+      {
+        signature: '@Remote(\'list\') async list(): Promise<readonly DeviceRecord[]>',
+        description: 'List every device the Host\'s registry holds, revoked ones included, so an owner can tell an active device from one that is already out.',
+        parameters: [],
+        returns: 'the inventory in registry order, without credential material.',
+        throws: ['RemoteError `devices/unavailable` when this Host runs without a device registry.'],
+      },
+      {
+        signature: '@Remote(\'revoke\') async revoke(request: DeviceRevokeRequest): Promise<DeviceRevokeValue>',
+        description: 'Revoke one device through the Connection registry, which also closes the device\'s live transports: the next login attempt is refused, and a Peer that is already connected loses its leases. The id is resolved against the registry first so an unknown device reports its own failure instead of reading as an already-revoked one.',
+        parameters: [{ name: 'request', description: 'device to revoke, as `list` reported it.' }],
+        returns: 'the receipt for a device that is now revoked.',
+        throws: ['RemoteError `devices/not-found` for an id the registry does not hold, or `devices/unavailable` when this Host runs without a device registry.'],
       },
     ],
   },
@@ -1702,6 +1792,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'pendingInteractions',
+    summary: 'Exposes passive metadata without participating in forwarded interactions.',
+    description: 'Exposes passive metadata without participating in forwarded interactions.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) async *observe(signal: AbortSignal): AsyncIterable<PendingInteractionFrame>',
+        description: 'Observe pending approval and question identities. Existing entries form a silent baseline. Policy callbacks must read synchronously without mutating access; reentrant access changes can yield stale entries.',
+        parameters: [{ name: 'signal', description: 'Stream cancellation.' }],
+        returns: 'Baseline and subsequent additions/removals visible to this Peer.',
+      },
+    ],
+  },
+  {
     key: 'permissionPresets',
     summary: 'Owns the deployment\'s configured permission presets, the fixed Auto integration hook, and their write path.',
     description: 'Owns the deployment\'s configured permission presets, the fixed Auto integration hook, and their write path. Requires a confining `ctx.shell` executor and `ctx.approval`; unmatched knob values are reported as CUSTOM_PRESET, not an error.',
@@ -1785,7 +1888,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: '@Remote setVersionExemption(packageVersion: string, runtimeVersion: string, enabled: boolean, acceptRisk?: boolean): Promise<ChangeResult>',
         description: 'Grant or revoke one exact plugin/runtime exemption and reevaluate live plugins.',
-        parameters: [{ name: 'packageVersion', description: 'Exact manifest package name followed by @ and its version; never an installation spec or alias.' }, { name: 'runtimeVersion', description: 'Exact current DSH version for grants; revocation may name a previous runtime.' }, { name: 'enabled', description: 'Whether to grant rather than revoke the exemption.' }, { name: 'acceptRisk', description: 'Required true for grants after the user accepts possible crashes and data loss.' }],
+        parameters: [{ name: 'packageVersion', description: 'Exact manifest package name followed by @ and its version; never an installation spec or alias.' }, { name: 'runtimeVersion', description: 'Exact current OCEAN version for grants; revocation may name a previous runtime.' }, { name: 'enabled', description: 'Whether to grant rather than revoke the exemption.' }, { name: 'acceptRisk', description: 'Required true for grants after the user accepts possible crashes and data loss.' }],
         returns: 'Saved and runtime outcomes. Startup-only profiles require restart.',
       },
       {
@@ -1793,6 +1896,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read current plugins, including why a row cannot be changed through the profile patch.',
         parameters: [],
         returns: 'Current runtime entries with persistent patch targets.',
+      },
+      {
+        signature: '@Remote async listPublishedCatalog(): Promise<PublishedCatalog>',
+        description: 'Read the approved public catalog independently of local profile packages.',
+        parameters: [],
+        returns: 'Current offers, or the last complete inventory marked stale after a failed refresh.',
       },
       {
         signature: '@Remote listBundles(): Promise<BundleInfo[]>',
@@ -1814,13 +1923,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote async listVersions(name: string, options?: ListVersionsOptions, signal?: AbortSignal): Promise<PluginVersionList>',
-        description: 'Read the published versions newer than an installed registry package\'s version, from the first registry that answers. Official bundles follow the DSH version and are not listed.',
+        description: 'Read the published versions newer than an installed registry package\'s version, from the first registry that answers. Official bundles follow the OCEAN version and are not listed.',
         parameters: [{ name: 'name', description: 'Installed profile dependency name.' }, { name: 'options', description: 'The registry asked first; absent, the one the package was installed from in this process, else the configured one.' }, { name: 'signal', description: 'Ends the lookups early.' }],
-        returns: 'At most `versionListLimit` newer versions, newest first, with their tags, deprecation, bundle declaration, and DSH compatibility, and the registry that answered; or why no list could be read, with every registry asked.',
+        returns: 'At most `versionListLimit` newer versions, newest first, with their tags, deprecation, bundle declaration, and OCEAN compatibility, and the registry that answered; or why no list could be read, with every registry asked.',
       },
       {
         signature: '@Remote async updateBundle(name: string, version: string, options?: UpdateBundleOptions): Promise<PluginUpdateResult>',
-        description: 'Replace an installed bundle with a newer version. A registry copy updates to `name@version`, checked on the registry first: it must exist, declare a bundle, and accept the running DSH version, or nothing changes. A Git copy updates to the Git spec `options.spec` names, which must pin a full commit of the repository directory the copy came from; with HMR, a network failure or timeout reaching its repository stops the update before anything changes. pnpm reads a Git package only while installing it, so its bundle and compatibility are checked then. Either target installation is undone, profile files and modules included, before its bundle loads unless it installs `name` at `version`. With HMR the installed version is removed, so its plugins stop, and the target is installed with the same selection; when that installation fails or is cancelled, the removed version is installed again: a registry copy from the registry it came from, a Git copy from its saved spec. Without HMR the target is installed over the running version and the result reports the restart.',
+        description: 'Replace an installed bundle with a newer version. A registry copy updates to `name@version`, checked on the registry first: it must exist, declare a bundle, and accept the running OCEAN version, or nothing changes. A Git copy updates to the Git spec `options.spec` names, which must pin a full commit of the repository directory the copy came from; with HMR, a network failure or timeout reaching its repository stops the update before anything changes. pnpm reads a Git package only while installing it, so its bundle and compatibility are checked then. Either target installation is undone, profile files and modules included, before its bundle loads unless it installs `name` at `version`. With HMR the installed version is removed, so its plugins stop, and the target is installed with the same selection; when that installation fails or is cancelled, the removed version is installed again: a registry copy from the registry it came from, a Git copy from its saved spec. Without HMR the target is installed over the running version and the result reports the restart.',
         parameters: [{ name: 'name', description: 'Installed profile dependency name.' }, { name: 'version', description: 'Exact version newer than the installed one.' }, { name: 'options', description: 'The registry asked first, as for `listVersions`; the Git spec of `version`, required for and accepted only by a bundle `listBundles` lists with `update: \'git\'`; and the request id naming the progress and the target installation\'s logs and cancellation.' }],
         returns: 'The versions, the last step that ran with its result, and the reinstallation when one ran.',
       },
@@ -1838,9 +1947,15 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote installBundle(spec: string, options?: InstallBundleOptions): Promise<ChangeResult>',
-        description: 'Install a package using the same pnpm implementation as dsh plugin. GitHub repositories get a connection check bounded by githubConnectionTimeoutMs before pnpm starts; only network failures or timeouts stop installation, and a stop streams the check\'s diagnostic as the installation\'s install-log run under its request id, while pnpm owns authentication and transport fallback. An HTTP(S) Git URL on another host is installed over SSH instead when access probes bounded by gitTransportTimeoutMs find that only SSH can read it. A run that fails, is cancelled, or adds a package without a bundle patch restores `package.json` and `pnpm-lock.yaml` as they were; downloaded files can stay.',
+        description: 'Install a package using the same pnpm implementation as ocean plugin. GitHub repositories get a connection check bounded by githubConnectionTimeoutMs before pnpm starts; only network failures or timeouts stop installation, and a stop streams the check\'s diagnostic as the installation\'s install-log run under its request id, while pnpm owns authentication and transport fallback. An HTTP(S) Git URL on another host is installed over SSH instead when access probes bounded by gitTransportTimeoutMs find that only SSH can read it. A run that fails, is cancelled, or adds a package without a bundle patch restores `package.json` and `pnpm-lock.yaml` as they were; downloaded files can stay.',
         parameters: [{ name: 'spec', description: 'One package spec, including local paths relative to the invocation directory.' }, { name: 'options', description: 'Whether to activate the installed bundle (defaults to true), the request id a cancellation names, the pending build scripts to allow, whether to save an exact dependency, and the registry asked first.' }],
         returns: 'Package-manager diagnostics, the registries asked, and the observed activation outcome.',
+      },
+      {
+        signature: '@Remote installPublishedBundle(target: PublishedPluginTarget, options?: PublishedPluginInstallOptions): Promise<ChangeResult>',
+        description: 'Install and enable an exact approved publication; never pass an unverified archive to the package manager.',
+        parameters: [{ name: 'target', description: 'the name, version and digest last confirmed by the user.' }, { name: 'options', description: 'the installation request id and any explicitly approved pending scripts.' }],
+        returns: 'The ordinary installation result, including a refusal if the offer or verified bytes are unavailable.',
       },
       {
         signature: '@Remote async waitForInstall(requestId: PluginInstallRequestId): Promise<ChangeResult | null>',
@@ -1856,7 +1971,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: '@Remote removeBundle(name: string): Promise<ChangeResult>',
-        description: 'Unload and remove a profile-owned bundle dependency through dsh plugin\'s pnpm path; a selected name no dependency holds is only deselected.',
+        description: 'Unload and remove a profile-owned bundle dependency through ocean plugin\'s pnpm path; a selected name no dependency holds is only deselected.',
         parameters: [{ name: 'name', description: 'Installed dependency or selected bundle name.' }],
         returns: 'Removal diagnostics and the remaining profile state.',
       },
@@ -1873,6 +1988,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [],
         returns: 'the first registry with a successful response, or null when disabled or neither responds successfully; results are cached.',
         throws: ['rejects when the service has been unloaded.'],
+      },
+    ],
+  },
+  {
+    key: 'portForwardController',
+    summary: 'Host service backing the generated `ctx.remote.portForward` namespace.',
+    description: 'Host service backing the generated `ctx.remote.portForward` namespace.',
+    methods: [
+      {
+        signature: '@Remote({ mode: \'stream\' }) open(request: PortForwardRequest, signal: AbortSignal): RemoteStream<PortForwardFrame, PortForwardInput>',
+        description: 'Connect `127.0.0.1:<port>` on this Host and relay bytes both ways. The stream reports `connected`, then every byte the port sends as base64 `data` frames as they arrive, and ends with `end` when the port closes its end or `failed` when the connection is refused or breaks. Client `data` items are written to the socket in order, waiting for the socket to drain before the next item whenever the port reads slowly; a Client `end` item, or the Client ending its uplink, half-closes the socket. Cancelling the stream destroys the socket.',
+        parameters: [{ name: 'request', description: 'loopback port of this Host.' }, { name: 'signal', description: 'carrier cancellation; destroys the socket.' }],
+        returns: 'the downlink frames in wire order.',
+        throws: ['RemoteError `port-forward/invalid-port` for a port outside 1…65535.'],
       },
     ],
   },
@@ -1935,7 +2064,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'readonly telemetryDisabledEnv: string | undefined',
-        description: 'Launch-time DSH_TELEMETRY_DISABLED value; any non-empty value opts out.',
+        description: 'Launch-time OCEAN_TELEMETRY_DISABLED value; any non-empty value opts out.',
         parameters: [],
       },
     ],
@@ -1947,7 +2076,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'abstract readonly language: string',
-        description: 'The source language run expects `program` to be written in, as a lowercase identifier. Informational, not gating — a consumer that generates language-specific presentation (typed SDK stubs, usage instructions) switches on it and fails loud on a language it cannot present. Well-known values: `\'typescript\'` and `\'python\'`, those `dsh-tool-executor-ptc` presents; the TypeScript backend is released, the Python backend is experimental and private (not published).',
+        description: 'The source language run expects `program` to be written in, as a lowercase identifier. Informational, not gating — a consumer that generates language-specific presentation (typed SDK stubs, usage instructions) switches on it and fails loud on a language it cannot present. Well-known values: `\'typescript\'` and `\'python\'`, those `ocean-tool-executor-ptc` presents; the TypeScript backend is released, the Python backend is experimental and private (not published).',
         parameters: [],
       },
       {
@@ -2008,10 +2137,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: '`allow`; or `deny` with `no-allow` when the principal kind has no policy, the first refusing condition\'s reason on the first resource no binding allows, else `explain()`\'s reason, else `no-allow`; `policy-failed` when `bindings()`, a condition, or `explain()` throws, logged once per policy until the next `invalidate()`. The Gateway throws `remote-access/denied` for a denied call and drops a denied event.',
       },
       {
+        signature: 'decideForPeer(peer: PeerScope, request: Omit<RemoteAccessRequest<Principal>, \'principal\'>): RemoteAccessDecision',
+        description: 'Decide access using the caller identity carried by a live Peer.',
+        parameters: [{ name: 'peer', description: 'The calling Peer.' }, { name: 'request', description: 'Action, resources, and optional validated arguments.' }],
+        returns: 'The decision, or a denial when the Peer is disposed.',
+      },
+      {
         signature: 'allows(resource: RemoteAccessResource): boolean',
         description: 'Filter items inside a Remote method. The invocation is read from the Context that accessed this service, so call it as `this.ctx.remoteAccess.allows(resource)` from the Remote method. Each check reads the policy\'s bindings again, so a long-running stream sees binding changes from the next check on.',
         parameters: [{ name: 'resource', description: 'resource of one result item.' }],
-        returns: 'true for the owner and outside a Remote call; otherwise whether the invocation\'s endpoint action is allowed on `resource` without call arguments, false when the policy is absent or fails.',
+        returns: 'true outside a Remote call or for a live owner Peer; otherwise whether the invocation\'s endpoint action is allowed on `resource` without call arguments, false when the Peer is disposed or the policy is absent or fails.',
       },
       {
         signature: 'snapshotFor(principal: Principal): RemoteAccessBaseline',
@@ -2020,8 +2155,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the owner baseline for the owner; otherwise the principal\'s current grants.',
       },
       {
+        signature: 'snapshotForPeer(peer: PeerScope): RemoteAccessBaseline',
+        description: 'Read the calling Peer\'s access snapshot.',
+        parameters: [{ name: 'peer', description: 'The Peer whose identity and lifetime determine the snapshot.' }],
+        returns: 'An empty non-owner baseline after Peer disposal.',
+      },
+      {
         signature: '@Remote({ mode: \'stream\' }) async *follow(signal: AbortSignal): AsyncIterable<RemoteAccessFrame>',
-        description: 'Stream the calling Peer\'s access snapshot: one baseline, then `upsert` and `remove` frames after each `invalidate()` and each policy registration or removal that changes a grant. The owner receives only `{ owner: true }`. The generation ends when `signal` aborts or this service unloads, so a reloaded service starts every reader from a fresh baseline.',
+        description: 'Stream the calling Peer\'s access snapshot: one baseline, then `upsert` and `remove` frames after each `invalidate()` and each policy registration or removal that changes a grant. The owner receives only `{ owner: true }`. The generation ends when `signal` or the calling Peer\'s signal aborts or this service unloads, so a reloaded service starts every reader from a fresh baseline. Sixteen consecutive invalidated snapshot reads fail with `remote-access/snapshot-unstable`; the Client must reload to retry.',
         parameters: [{ name: 'signal', description: 'generation cancellation.' }],
         returns: 'the access frames of one generation.',
       },
@@ -2672,7 +2813,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'create(id?: SessionId, options?: CreateSessionOptions): Session',
-        description: 'Create a session owned by the calling fiber: disposing that fiber stops event notification and removes the session from the store. `options.seed` populates the session with a copy of those events (replay/fork); `options.meta` attaches creation metadata (validated absolute `cwd`, seed and parent lineage, and delegation depth) as the immutable SessionHeader (the store fills `version`/`id`/`createdAt`).\n\nFor an agent whose session must be torn down IN ORDER with its loop (so the loop\'s final events are published before the store attachment ends), do NOT use this — fold the session lifecycle into the agent\'s own effect via prepare + enter + announce (see `dsh-agent-loop`\'s creation transaction).',
+        description: 'Create a session owned by the calling fiber: disposing that fiber stops event notification and removes the session from the store. `options.seed` populates the session with a copy of those events (replay/fork); `options.meta` attaches creation metadata (validated absolute `cwd`, seed and parent lineage, and delegation depth) as the immutable SessionHeader (the store fills `version`/`id`/`createdAt`).\n\nFor an agent whose session must be torn down IN ORDER with its loop (so the loop\'s final events are published before the store attachment ends), do NOT use this — fold the session lifecycle into the agent\'s own effect via prepare + enter + announce (see `ocean-agent-loop`\'s creation transaction).',
         parameters: [{ name: 'id', description: 'the session id; omitted, the store mints `session-<n>`.' }, { name: 'options', description: 'seed events and/or creation metadata for the header.' }],
         returns: 'the live session, already entered and announced.',
         throws: ['if a session with `id` already exists, metadata is not a plain lossless-JSON record with valid scalar fields, or `meta.cwd` is a non-absolute path (storage backends key directories off it).'],
@@ -2903,8 +3044,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'shellEnv',
-    summary: 'Registry (`ctx.shellEnv`) for trusted, per-execution `DSH_*` variables.',
-    description: 'Registry (`ctx.shellEnv`) for trusted, per-execution `DSH_*` variables. The namespace is rebuilt for every model shell call: ambient `DSH_*` values are discarded by the executor, then the registry\'s current snapshot is injected. Built-in shell facts remain owned by the registry itself while plugins can register additional, enumerable facts with effect-scoped disposal.',
+    summary: 'Registry (`ctx.shellEnv`) for trusted, per-execution `OCEAN_*` variables.',
+    description: 'Registry (`ctx.shellEnv`) for trusted, per-execution `OCEAN_*` variables. The namespace is rebuilt for every model shell call: ambient `OCEAN_*` values are discarded by the executor, then the registry\'s current snapshot is injected. Built-in shell facts remain owned by the registry itself while plugins can register additional, enumerable facts with effect-scoped disposal.',
     methods: [
       {
         signature: 'register(contributor: BashEnvContributor): () => void',
@@ -2913,10 +3054,10 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the disposer that unregisters the contribution.',
       },
       {
-        signature: 'collect(execution: ToolExecution): DshEnvironment',
-        description: 'Build the trusted `DSH_*` snapshot for one shell tool execution.',
+        signature: 'collect(execution: ToolExecution): OceanEnvironment',
+        description: 'Build the trusted `OCEAN_*` snapshot for one shell tool execution.',
         parameters: [{ name: 'execution', description: 'the current tool execution.' }],
-        returns: 'an immutable environment overlay containing built-ins and current contributions.',
+        returns: 'an immutable environment overlay containing built-ins, current contributions, and matching `DSH_*` aliases.',
       },
       {
         signature: 'list(): BashEnvVariableInfo[]',
@@ -2994,7 +3135,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async connectStream(endpoint: SshStreamEndpoint, signal?: AbortSignal): Promise<Socket>',
-        description: 'Forward one authenticated stream through an independent SSH channel.',
+        description: 'Forward one authenticated stream through an independent SSH channel. Cancellation before socket creation releases its forwarding reservation.',
         parameters: [{ name: 'endpoint', description: 'private coordinates issued by this connection\'s helper.' }, { name: 'signal', description: 'cancellation of allocation and the resulting socket.' }],
         returns: 'a paused socket; attach a consumer before resuming it.',
       },
@@ -3638,6 +3779,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'detached event names and Agent identities.',
       },
       {
+        signature: 'getPendingInteractions(): readonly PendingInteractionInfo[]',
+        description: 'Read the identities of pending forwarded interactions without payloads.',
+        parameters: [],
+        returns: 'Detached identities and event names of pending forwarded interactions.',
+      },
+      {
+        signature: 'onPendingRemoteEventsChanged(agentId: RemoteEventAgentId, listener: () => void): { readonly revision: number; dispose(): void }',
+        description: 'Observe one Agent\'s pending inventory in the calling Context\'s lifetime.',
+        parameters: [{ name: 'agentId', description: 'Agent whose inventory is observed.' }, { name: 'listener', description: 'Called after an inventory change.' }],
+        returns: 'Current revision and an idempotent disposer.',
+      },
+      {
+        signature: 'onPendingInteractionsChanged(listener: () => void): { readonly revision: number; readonly signal: AbortSignal; dispose(): void }',
+        description: 'Observe all pending inventory changes.',
+        parameters: [{ name: 'listener', description: 'Called after coalesced changes.' }],
+        returns: 'Current revision and an idempotent disposer.',
+      },
+      {
         signature: 'registerRemoteEvents( source: TypertRemoteEventSource, host: RemoteEventHostInfo, ): () => Promise<void>',
         description: 'Register the sole application-selected forwarded-event source.',
         parameters: [{ name: 'source', description: 'stream factory installed by the Remote assembly.' }, { name: 'host', description: 'stable Host facts included in each Client generation\'s opening frame.' }],
@@ -3695,7 +3854,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'web',
     summary: 'The web access service.',
-    description: 'The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).\n\nSelection semantics (resolved at execution time, never order-dependent):\n\n- A configured id that is registered and `available()` → that provider.\n- A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.\n- A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.\n- No id configured, exactly one registered usable provider → that provider.\n- No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.\n- No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.',
+    description: 'The web access service. Registered as `ctx.web` (one instance per context) and exposed to Clients as the `web` Remote namespace (`listProviders`).\n\nSelection semantics (resolved at execution time, never order-dependent):\n\n- A configured id that is registered and `available()` → that provider.\n- A configured id not registered → `WEB_PROVIDER_CONFIGURED_MISSING`.\n- A configured id registered but unavailable → `WEB_PROVIDER_CONFIGURED_UNAVAILABLE`.\n- No search id configured, and the provider assigned to the route of the model request the search serves is usable → that provider: `deepseek-official` (Messages search) on the `deepseek-official` and `deepseek-account` routes, `deepseek-search-api` on every other route and outside a model request.\n- No id configured, exactly one registered usable provider → that provider.\n- No id configured, multiple usable providers → `WEB_PROVIDER_AMBIGUOUS`.\n- No id configured, no usable provider → `WEB_PROVIDER_UNAVAILABLE`.',
     methods: [
       {
         signature: 'registerSearchProvider(provider: WebSearchProvider): () => void',
@@ -3717,8 +3876,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'async search(request: WebSearchRequest, signal?: AbortSignal): Promise<WebSearchResult>',
-        description: 'Run one search through the selected provider. Resolves the provider at call time with the selection rules above; throws WebError when the capability cannot run. The seam enforces `request.maxResults` on the result: if the provider over-returns, `sources[]` is truncated and `truncated` set.',
-        parameters: [{ name: 'request', description: 'the query and optional result limit.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }],
+        description: 'Run one search through the selected provider. Resolves the provider at call time with the selection rules above; throws WebError when the capability cannot run. The seam enforces `request.maxResults` on the result: if the provider over-returns, `sources[]` is truncated and `truncated` set. The initiating Session\'s latest request supplies the route when there is an Agent initiator.',
+        parameters: [{ name: 'request', description: 'the query, optional result limit, and model route to use outside an Agent.' }, { name: 'signal', description: 'optional cancellation signal forwarded to the provider.' }],
         returns: 'the provider\'s results, capped to `request.maxResults`.',
       },
       {
@@ -3748,7 +3907,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'getAdvertisedUrl(): string',
-        description: 'The URL this GUI advertises, also used for `DSH_WEB_URL` and the startup URL line.',
+        description: 'The URL this GUI advertises, also used for `OCEAN_WEB_URL` and the startup URL line.',
         parameters: [],
         returns: 'the configured `publicUrl`, otherwise the listener origin.',
       },
@@ -4914,7 +5073,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AgentPresetRow',
-    declaration: 'export interface AgentPresetRow {\n    readonly id: string;\n    readonly isDefault: boolean;\n    readonly name?: string;\n    readonly description?: string;\n    readonly broken?: string;\n}',
+    declaration: 'export interface AgentPresetRow {\n    readonly id: string;\n    readonly isDefault: boolean;\n    readonly name?: string;\n    readonly description?: string;\n    readonly hidden?: boolean;\n    readonly broken?: string;\n}',
   },
   {
     name: 'AgentResolver',
@@ -5110,7 +5269,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BashEnvContributor',
-    declaration: 'export interface BashEnvContributor {\n    name: string;\n    variables: Readonly<Record<DshEnvironmentKey, BashEnvVariable>>;\n    resolve(execution: ToolExecution): Readonly<Partial<Record<DshEnvironmentKey, string>>>;\n}',
+    declaration: 'export interface BashEnvContributor {\n    name: string;\n    variables: Readonly<Record<OceanEnvironmentKey, BashEnvVariable>>;\n    resolve(execution: ToolExecution): Readonly<Partial<Record<OceanEnvironmentKey, string>>>;\n}',
   },
   {
     name: 'BashEnvVariable',
@@ -5118,7 +5277,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'BashEnvVariableInfo',
-    declaration: 'export interface BashEnvVariableInfo extends BashEnvVariable {\n    contributor: string;\n    key: DshEnvironmentKey;\n}',
+    declaration: 'export interface BashEnvVariableInfo extends BashEnvVariable {\n    contributor: string;\n    key: OceanEnvironmentKey;\n}',
   },
   {
     name: 'Branded',
@@ -5234,7 +5393,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ConnectionAdmission',
-    declaration: 'export type ConnectionAdmission = {\n    readonly peer: PeerScope;\n    readonly release: () => Promise<void>;\n} | {\n    readonly rejection: 401 | 403 | 409;\n};',
+    declaration: 'export type ConnectionAdmission = {\n    readonly peer: PeerScope;\n    readonly release: () => Promise<void>;\n} | {\n    readonly rejection: 401 | 403 | 409 | 503;\n};',
   },
   {
     name: 'ConnectionFetchHandler',
@@ -5246,7 +5405,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ConnectionFetchRoute',
-    declaration: 'export interface ConnectionFetchRoute {\n    readonly path: string;\n    readonly methods: readonly ConnectionFetchMethod[];\n    readonly requestBody: ConnectionRequestBodyMode;\n    readonly fetch: (request: Request) => Promise<Response>;\n}',
+    declaration: 'export interface ConnectionFetchRoute {\n    readonly path: string;\n    readonly methods: readonly ConnectionFetchMethod[];\n    readonly requestBody: ConnectionRequestBodyMode;\n    readonly allowRemoteDevice?: true;\n    readonly fetch: (request: Request) => Promise<Response>;\n}',
   },
   {
     name: 'ConnectionIndexRequest',
@@ -5425,6 +5584,26 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface DeveloperMessage extends MessageBase {\n    readonly role: \'developer\';\n}',
   },
   {
+    name: 'DeviceMetadata',
+    declaration: 'export interface DeviceMetadata {\n    readonly id: DeviceId;\n    readonly label: string;\n    readonly revoked: boolean;\n    readonly scopes?: readonly DeviceScope[];\n}',
+  },
+  {
+    name: 'DeviceRecord',
+    declaration: 'export interface DeviceRecord {\n    readonly id: DeviceId;\n    readonly label: string;\n    readonly revoked: boolean;\n    readonly scopes?: readonly DeviceScope[];\n}',
+  },
+  {
+    name: 'DeviceRevokeRequest',
+    declaration: 'export interface DeviceRevokeRequest {\n    readonly id: DeviceId;\n}',
+  },
+  {
+    name: 'DeviceRevokeValue',
+    declaration: 'export interface DeviceRevokeValue {\n    readonly id: DeviceId;\n    readonly revoked: true;\n}',
+  },
+  {
+    name: 'DeviceScope',
+    declaration: 'export type DeviceScope = typeof DEVICE_SCOPES[number];',
+  },
+  {
     name: 'DiffCallView',
     declaration: 'export interface DiffCallView {\n    card: \'diff\';\n    title: string;\n    diffs: FileDiff[];\n    locations?: FileLocation[];\n}',
   },
@@ -5503,14 +5682,6 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'DomainTableSpec',
     declaration: 'export interface DomainTableSpec<K extends string = string, V = unknown> {\n    readonly valueSchema: ZodType<V>;\n    readonly __key?: K;\n}',
-  },
-  {
-    name: 'DshEnvironment',
-    declaration: 'export type DshEnvironment = Readonly<Record<DshEnvironmentKey, string>>;',
-  },
-  {
-    name: 'DshEnvironmentKey',
-    declaration: 'export type DshEnvironmentKey = `${typeof DSH_ENV_PREFIX}${string}`;',
   },
   {
     name: 'DynamicCordisPackage',
@@ -6098,7 +6269,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ManagementError',
-    declaration: 'export interface ManagementError {\n    code: ReadOnlyReason | \'unknown-plugin\' | \'invalid-spec\' | \'already-installed\' | \'ambiguous-install\' | \'not-bundle\' | \'not-removable\' | \'stop-profile\' | \'bundle-in-use\' | \'stale-approval\' | \'incompatible-version\' | \'unsupported-platform\' | \'unexpected-package\' | \'operation-error\';\n    diagnostic?: string;\n    incompatible?: IncompatiblePlugin[];\n}',
+    declaration: 'export interface ManagementError {\n    code: ReadOnlyReason | \'unknown-plugin\' | \'invalid-spec\' | \'already-installed\' | \'ambiguous-install\' | \'not-bundle\' | \'not-removable\' | \'stop-profile\' | \'bundle-in-use\' | \'stale-approval\' | \'incompatible-version\' | \'unsupported-platform\' | \'unexpected-package\' | \'published-offer-unavailable\' | \'published-archive-mismatch\' | \'operation-error\';\n    diagnostic?: string;\n    incompatible?: IncompatiblePlugin[];\n}',
   },
   {
     name: 'ManualCompactAgentContext',
@@ -6293,6 +6464,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type ObjectJsonSchema = JsonSchemaNode & {\n    type: \'object\';\n};',
   },
   {
+    name: 'OceanEnvironment',
+    declaration: 'export type OceanEnvironment = Readonly<Record<OceanEnvironmentKey, string>>;',
+  },
+  {
+    name: 'OceanEnvironmentKey',
+    declaration: 'export type OceanEnvironmentKey = `${typeof OCEAN_ENV_PREFIX}${string}`;',
+  },
+  {
     name: 'OfficeConversionFormat',
     declaration: 'export type OfficeConversionFormat = \'pdf\' | \'docx\' | \'odt\' | \'txt\' | \'xlsx\' | \'ods\' | \'csv\' | \'pptx\' | \'odp\';',
   },
@@ -6413,6 +6592,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PeerScope {\n    readonly id: PeerId;\n    readonly ctx: Context;\n    readonly principal: Principal;\n    readonly signal: AbortSignal;\n    readonly interactions: \'answer\' | \'none\';\n    dispose(): Promise<void>;\n}',
   },
   {
+    name: 'PendingInteractionEntry',
+    declaration: 'export interface PendingInteractionEntry {\n    readonly id: PendingInteractionId;\n    readonly sessionId: SessionId;\n    readonly kind: \'approval\' | \'question\';\n}',
+  },
+  {
+    name: 'PendingInteractionFrame',
+    declaration: 'export type PendingInteractionFrame = {\n    readonly type: \'baseline\';\n    readonly entries: readonly PendingInteractionEntry[];\n} | {\n    readonly type: \'added\';\n    readonly entry: PendingInteractionEntry;\n} | {\n    readonly type: \'removed\';\n    readonly id: PendingInteractionId;\n};',
+  },
+  {
+    name: 'PendingInteractionId',
+    declaration: 'export type PendingInteractionId = Branded<\'pending-interaction-id\'>;',
+  },
+  {
+    name: 'PendingInteractionInfo',
+    declaration: 'export interface PendingInteractionInfo {\n    readonly id: RemoteEventId;\n    readonly sessionId: RemoteEventAgentId;\n    readonly event: string;\n    readonly expiresAt?: number;\n}',
+  },
+  {
     name: 'PendingModule',
     declaration: 'export interface PendingModule {\n    url: string;\n    reason: \'host-module\' | \'unmanaged-plugin\' | \'module-comparison\';\n}',
   },
@@ -6517,6 +6712,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type PluginVersionList = {\n    readonly status: \'listed\';\n    readonly installed: string;\n    readonly registry: Registry;\n    readonly attempts: readonly RegistryAttempt[];\n    readonly versions: readonly PluginVersion[];\n    readonly omitted: number;\n} | {\n    readonly status: \'refused\';\n    readonly problem: \'not-updatable\' | \'not-found\' | \'network\' | \'unknown\';\n    readonly reason: string;\n    readonly attempts: readonly RegistryAttempt[];\n};',
   },
   {
+    name: 'PortForwardFailureCode',
+    declaration: 'export type PortForwardFailureCode = \'refused\' | \'unreachable\' | \'limit\';',
+  },
+  {
+    name: 'PortForwardFrame',
+    declaration: 'export type PortForwardFrame = {\n    readonly type: \'connected\';\n    readonly port: number;\n} | {\n    readonly type: \'data\';\n    readonly data: string;\n} | {\n    readonly type: \'end\';\n} | {\n    readonly type: \'failed\';\n    readonly code: PortForwardFailureCode;\n    readonly message: string;\n};',
+  },
+  {
+    name: 'PortForwardInput',
+    declaration: 'export type PortForwardInput = {\n    readonly type: \'data\';\n    readonly data: string;\n} | {\n    readonly type: \'end\';\n};',
+  },
+  {
+    name: 'PortForwardRequest',
+    declaration: 'export interface PortForwardRequest {\n    readonly port: number;\n}',
+  },
+  {
     name: 'PostToolDecision',
     declaration: 'export type PostToolDecision = {\n    kind: \'accept\';\n    content?: ContentBlock[];\n    value?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'accept\';\n    value: JsonValue;\n    content?: never;\n    additionalContexts?: UserMessage[];\n} | {\n    kind: \'block\';\n    feedback: ContentBlock[];\n    info?: ToolErrorInfo;\n    additionalContexts?: UserMessage[];\n};',
   },
@@ -6546,7 +6757,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PresetDefinition',
-    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
+    declaration: 'export interface PresetDefinition {\n    readonly id: string;\n    readonly name?: string;\n    readonly description?: string;\n    readonly order?: number;\n    readonly hidden?: boolean;\n    readonly plugins: readonly (Omit<EntryOptions, \'id\' | \'disabled\'> & {\n        id?: string;\n        disabled?: EntryOptions[\'disabled\'] | JsExpr;\n    })[];\n}',
   },
   {
     name: 'PresetOption',
@@ -6709,6 +6920,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PtcRunSpec extends PtcRunRequest {\n    cwd: string;\n    timeoutMs: number | null;\n}',
   },
   {
+    name: 'PublishedCatalog',
+    declaration: 'export interface PublishedCatalog {\n    readonly status: \'ready\' | \'stale\' | \'unavailable\';\n    readonly plugins: readonly PublishedPluginOffer[];\n}',
+  },
+  {
+    name: 'PublishedPluginInstallOptions',
+    declaration: 'export interface PublishedPluginInstallOptions {\n    readonly requestId?: PluginInstallRequestId;\n    readonly approvedBuilds?: string[];\n}',
+  },
+  {
+    name: 'PublishedPluginOffer',
+    declaration: 'export interface PublishedPluginOffer extends PublishedPluginTarget {\n    readonly title: LocalizedText;\n    readonly description: LocalizedText;\n    readonly compatible: boolean;\n}',
+  },
+  {
+    name: 'PublishedPluginTarget',
+    declaration: 'export interface PublishedPluginTarget {\n    readonly name: string;\n    readonly version: string;\n    readonly sha256: string;\n}',
+  },
+  {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n};',
   },
@@ -6766,7 +6993,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RemoteAccessCondition',
-    declaration: 'export type RemoteAccessCondition<K extends RemoteAccessResourceKind> = (request: {\n    readonly action: RemoteAccessAction;\n    readonly resource: RemoteAccessResourceOf<K>;\n    readonly args?: Readonly<Record<string, unknown>>;\n}) => RemoteAccessDecision;',
+    declaration: 'export type RemoteAccessCondition<K extends RemoteAccessResourceKind> = (request: {\n    readonly action: RemoteAccessAction;\n    readonly resource: RemoteAccessResourceOf<K>;\n    readonly args?: Readonly<Record<string, unknown>>;\n}, peer?: PeerScope) => RemoteAccessDecision;',
   },
   {
     name: 'RemoteAccessDecision',
@@ -6782,11 +7009,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RemoteAccessGrant',
-    declaration: 'export interface RemoteAccessGrant {\n    readonly resource: RemoteAccessResource;\n    readonly actions: readonly string[];\n}',
+    declaration: 'export interface RemoteAccessGrant {\n    readonly resource: RemoteAccessResource;\n    readonly actions: readonly string[];\n    readonly allResources?: readonly string[];\n}',
   },
   {
     name: 'RemoteAccessPolicy',
-    declaration: 'export interface RemoteAccessPolicy<P extends Principal> {\n    bindings(principal: P): readonly RemoteAccessBinding[];\n    explain?(request: RemoteAccessRequest<P>): string | undefined;\n}',
+    declaration: 'export interface RemoteAccessPolicy<P extends Principal> {\n    readonly globalActions?: ReadonlySet<RemoteAccessAction> | PrincipalActions<P>;\n    bindings(principal: P, peer?: PeerScope): readonly RemoteAccessBinding[];\n    explain?(request: RemoteAccessRequest<P>, peer?: PeerScope): string | undefined;\n}',
   },
   {
     name: 'RemoteAccessRequest',
@@ -6810,7 +7037,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'RemoteError',
-    declaration: 'export class RemoteError<Code extends RemoteErrorCode = RemoteErrorCode> extends Error {\n    readonly isDSHRemoteError: true;\n    constructor(readonly code: Code, message: string, readonly details: RemoteErrorDetailsMap[Code], options?: ErrorOptions);\n}',
+    declaration: 'export class RemoteError<Code extends RemoteErrorCode = RemoteErrorCode> extends Error {\n    readonly isOCEANRemoteError: true;\n    constructor(readonly code: Code, message: string, readonly details: RemoteErrorDetailsMap[Code], options?: ErrorOptions);\n}',
   },
   {
     name: 'RemoteErrorCode',
@@ -6827,6 +7054,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'RemoteEventHostInfo',
     declaration: 'export interface RemoteEventHostInfo {\n    readonly home: string;\n}',
+  },
+  {
+    name: 'RemoteEventId',
+    declaration: 'export type RemoteEventId = Branded<\'RemoteEventId\'>;',
   },
   {
     name: 'RemoteStream',
@@ -7758,11 +7989,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ShellExecRequest',
-    declaration: 'export interface ShellExecRequest {\n    command: string;\n    workdir?: string | undefined;\n    timeoutMs?: number | undefined;\n    onExpiry?: ShellExpiryPolicy | undefined;\n    stdoutMaxBytes?: number | undefined;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy?: SandboxExecutionPolicy | undefined;\n}',
+    declaration: 'export interface ShellExecRequest {\n    command: string;\n    workdir?: string | undefined;\n    timeoutMs?: number | undefined;\n    onExpiry?: ShellExpiryPolicy | undefined;\n    stdoutMaxBytes?: number | undefined;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    oceanEnv?: OceanEnvironment | undefined;\n    sandboxPolicy?: SandboxExecutionPolicy | undefined;\n}',
   },
   {
     name: 'ShellExecSpec',
-    declaration: 'export interface ShellExecSpec {\n    command: string;\n    workdir: string;\n    timeoutMs: number;\n    onExpiry: ShellExpiryPolicy;\n    stdoutMaxBytes: number;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    dshEnv?: DshEnvironment | undefined;\n    sandboxPolicy: SandboxExecutionPolicy | undefined;\n}',
+    declaration: 'export interface ShellExecSpec {\n    command: string;\n    workdir: string;\n    timeoutMs: number;\n    onExpiry: ShellExpiryPolicy;\n    stdoutMaxBytes: number;\n    signal?: AbortSignal | undefined;\n    stdin?: string | undefined;\n    env?: Record<string, string> | undefined;\n    oceanEnv?: OceanEnvironment | undefined;\n    sandboxPolicy: SandboxExecutionPolicy | undefined;\n}',
   },
   {
     name: 'ShellExecution',
@@ -7862,7 +8093,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SkillSource',
-    declaration: 'export type SkillSource = \'project-dsh\' | \'project-agents\' | \'runtime\' | \'user-dsh\' | \'user-agents\' | \'custom\' | \'bundled\' | (string & {});',
+    declaration: 'export type SkillSource = \'project-ocean\' | \'project-agents\' | \'runtime\' | \'user-ocean\' | \'user-agents\' | \'custom\' | \'bundled\' | (string & {});',
   },
   {
     name: 'SkillSummary',
@@ -8374,7 +8605,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolOutputDefinition',
-    declaration: 'export interface ToolOutputDefinition {\n    readonly schema: JsonSchemaNode;\n    render(args: unknown, value: JsonValue): ContentBlock[];\n    presentationMeta?(args: unknown, value: JsonValue): JsonValue;\n}',
+    declaration: 'export interface ToolOutputDefinition {\n    readonly schema: JsonSchemaNode;\n    render(args: unknown, value: JsonValue): ContentBlock[];\n    presentationMeta?(args: unknown, value: JsonValue): JsonValue;\n    readonly programImage?: true;\n}',
   },
   {
     name: 'ToolPromptSection',
@@ -8414,7 +8645,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolSchema',
-    declaration: 'export interface ToolSchema {\n    deferLoading?: true;\n    name: string;\n    description: string;\n    parameters: Record<string, unknown>;\n}',
+    declaration: 'export interface ToolSchema {\n    deferLoading?: true;\n    name: string;\n    description: string;\n    parameters: Record<string, unknown>;\n    programImage?: true;\n}',
   },
   {
     name: 'ToolsService',
@@ -8654,7 +8885,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'WebSearchRequest',
-    declaration: 'export interface WebSearchRequest {\n    readonly query: string;\n    readonly maxResults?: number;\n}',
+    declaration: 'export interface WebSearchRequest {\n    readonly query: string;\n    readonly maxResults?: number;\n    readonly llmProvider?: string;\n}',
   },
   {
     name: 'WebSearchResult',

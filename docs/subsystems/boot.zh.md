@@ -14,6 +14,8 @@
 
 `InstallBundleOptions.saveExact` 向共享包安装器传入 `--save-exact`。`InstallBundleOptions.enabled` 默认为 true，false 表示安装但不选择组合包层。`approvedBuilds` 在安装前向指定的待审批包名授予持久脚本权限。`registry` 指定首先询问的注册表；缺省为配置的那个。`expected` 指定该 spec 必须安装的包与清单版本；安装了其他任何内容的运行会连同其 profile 文件与模块一起被撤销，并以 `unexpected-package` 失败，所安装的包未声明组合包的运行以 `not-bundle` 失败，组合包 patch 无法加载的运行则以操作错误失败。
 
+`PublishedCatalog` 返回当前公开条目，或者仅供展示的过期副本。`PublishedPluginTarget` 按软件包名称、版本和已验证的 SHA-256 标识一个条目，调用方不提供归档 URL。`PublishedPluginInstallOptions` 仅携带请求 ID 和对待审批构建脚本的显式许可。安装行为见[插件管理器](../../packages/boot/plugin-manager/README.zh.md)。
+
 `BundleDetail` 是 profile 中组合包的详细介绍：`{ status: 'found' }` 携带其 `origin`（`locale` 或 `readme`）、在包内的 `path` 和 `markdown`；否则为 `{ status: 'none' }`。[`readBundleDetail`](../../packages/boot/plugin-manager/README.zh.md#bundle-detail-documents) 说明读取顺序和图片路由。`NpmFileSource` 指定一个公共 npm 文件 CDN：`jsdelivr`、`unpkg` 或 `npmmirror`；一次读取的 `npmFileSources` 列出先请求的 CDN。
 
 `PluginRegistries` 携带配置的第一个注册表（`null` 即 pnpm 自身配置指定的那个）、随后依次询问的备选注册表，以及 `resolved`——pnpm 自身配置指向的 URL，未读到时为 `null`。`InspectOptions.registry` 指定一次查询首先询问的注册表。
@@ -167,7 +169,7 @@ Manage profile files and apply their declared reload lifecycle.
 
 /** Grant or revoke one exact plugin/runtime exemption and reevaluate live plugins.
  * @param packageVersion Exact manifest package name followed by @ and its version; never an installation spec or alias.
- * @param runtimeVersion Exact current DSH version for grants; revocation may name a previous runtime.
+ * @param runtimeVersion Exact current OCEAN version for grants; revocation may name a previous runtime.
  * @param enabled Whether to grant rather than revoke the exemption.
  * @param acceptRisk Required true for grants after the user accepts possible crashes and data loss.
  * @returns Saved and runtime outcomes. Startup-only profiles require restart.
@@ -178,6 +180,12 @@ Manage profile files and apply their declared reload lifecycle.
  * @returns Current runtime entries with persistent patch targets.
  */
 @Remote async listPlugins(): Promise<PluginInfo[]>
+
+/**
+ * Read the approved public catalog independently of local profile packages.
+ * @returns Current offers, or the last complete inventory marked stale after a failed refresh.
+ */
+@Remote async listPublishedCatalog(): Promise<PublishedCatalog>
 
 /** Read installed, installation-provided, and offline Official catalog bundles, plus selected non-bundle names.
  * A dependency without a bundle patch is listed, as a `not-bundle` problem, only while it is selected.
@@ -200,18 +208,18 @@ Manage profile files and apply their declared reload lifecycle.
 @Remote async inspect(spec: string, options?: InspectOptions, signal?: AbortSignal): Promise<PluginSpecInspection>
 
 /** Read the published versions newer than an installed registry package's version, from the first registry that answers.
- * Official bundles follow the DSH version and are not listed.
+ * Official bundles follow the OCEAN version and are not listed.
  * @param name Installed profile dependency name.
  * @param options The registry asked first; absent, the one the package was installed from in this process, else the configured one.
  * @param signal Ends the lookups early.
  * @returns At most `versionListLimit` newer versions, newest first, with their tags, deprecation, bundle declaration,
- * and DSH compatibility, and the registry that answered; or why no list could be read, with every registry asked.
+ * and OCEAN compatibility, and the registry that answered; or why no list could be read, with every registry asked.
  */
 @Remote async listVersions(name: string, options?: ListVersionsOptions, signal?: AbortSignal): Promise<PluginVersionList>
 
 /**
  * Replace an installed bundle with a newer version. A registry copy updates to `name@version`, checked on the registry
- * first: it must exist, declare a bundle, and accept the running DSH version, or nothing changes. A Git copy updates
+ * first: it must exist, declare a bundle, and accept the running OCEAN version, or nothing changes. A Git copy updates
  * to the Git spec `options.spec` names, which must pin a full commit of the repository directory the copy came from;
  * with HMR, a network failure or timeout reaching its repository stops the update before anything changes. pnpm reads
  * a Git package only while installing it, so its bundle and compatibility are checked then. Either target
@@ -244,7 +252,7 @@ Manage profile files and apply their declared reload lifecycle.
 @Remote setBundleEnabled(name: string, enabled: boolean): Promise<ChangeResult>
 
 /**
- * Install a package using the same pnpm implementation as dsh plugin. GitHub
+ * Install a package using the same pnpm implementation as ocean plugin. GitHub
  * repositories get a connection check bounded by githubConnectionTimeoutMs before pnpm starts;
  * only network failures or timeouts stop installation, and a stop streams the check's diagnostic
  * as the installation's install-log run under its request id, while pnpm owns authentication and transport fallback. An
@@ -258,6 +266,14 @@ Manage profile files and apply their declared reload lifecycle.
  * @returns Package-manager diagnostics, the registries asked, and the observed activation outcome.
  */
 @Remote installBundle(spec: string, options?: InstallBundleOptions): Promise<ChangeResult>
+
+/**
+ * Install and enable an exact approved publication; never pass an unverified archive to the package manager.
+ * @param target - the name, version and digest last confirmed by the user.
+ * @param options - the installation request id and any explicitly approved pending scripts.
+ * @returns The ordinary installation result, including a refusal if the offer or verified bytes are unavailable.
+ */
+@Remote installPublishedBundle(target: PublishedPluginTarget, options?: PublishedPluginInstallOptions): Promise<ChangeResult>
 
 /** Recover the result of an active installation without cancelling it.
  * @param requestId The id supplied when installation started.
@@ -273,7 +289,7 @@ Manage profile files and apply their declared reload lifecycle.
  */
 @Remote async cancelInstall(requestId: PluginInstallRequestId): Promise<PluginInstallCancellation>
 
-/** Unload and remove a profile-owned bundle dependency through dsh plugin's pnpm path; a selected name no
+/** Unload and remove a profile-owned bundle dependency through ocean plugin's pnpm path; a selected name no
  * dependency holds is only deselected.
  * @param name Installed dependency or selected bundle name.
  * @returns Removal diagnostics and the remaining profile state.

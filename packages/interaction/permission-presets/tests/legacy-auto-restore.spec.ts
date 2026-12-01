@@ -1,7 +1,7 @@
 /**
  * Persisted legacy Auto sessions, written by releases that shipped the retired auto-review integration, restore
  * confined to the read-only sandbox with approvals required and retain their history; the confinement append is
- * idempotent across restarts. Seeded Auto history without the integration stays rejected (covered beside).
+ * idempotent across restarts. Seeded Auto history follows the same policy.
  * @module
  */
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -33,7 +33,10 @@ async function boot(root: string): Promise<Context> {
 }
 
 describe('legacy Auto session recovery', () => {
-  it('confines a persisted Auto session across provider restarts and retains its history', async () => {
+  it.each([
+    { name: 'legacy Auto history', alreadyRequiresApproval: false },
+    { name: 'an interrupted recovery after approval is recorded', alreadyRequiresApproval: true },
+  ])('confines $name across provider restarts and retains history', async ({ alreadyRequiresApproval }) => {
     const root = await mkdtemp(join(tmpdir(), 'dsh-legacy-auto-'))
     onTestFinished(() => rm(root, { recursive: true, force: true }))
     const id = SessionId('legacy-auto-disk')
@@ -53,6 +56,9 @@ describe('legacy Auto session recovery', () => {
       { type: 'turn/start', seq: SessionSeq(3), time: 4, data: { turn: 1 } },
       { type: 'turn/end', seq: SessionSeq(4), time: 5, data: { turn: 1, reason: { kind: 'completed' } } },
     ]
+    if (alreadyRequiresApproval) {
+      legacy.push({ type: 'approval/policy', seq: SessionSeq(5), time: 6, data: { policy: 'ask' } })
+    }
     await handle.append(legacy)
     await handle.flush()
     await handle.close()
@@ -62,9 +68,10 @@ describe('legacy Auto session recovery', () => {
     const restored = (await reader.agents.resume({ resumeSessionId: id })).agent.session
     const events = restored.snapshotEvents()
     expect(events.slice(0, legacy.length).map(event => [event.type, event.data])).toEqual(legacy.map(event => [event.type, event.data]))
-    expect(events.slice(-2).map(event => [event.type, event.data])).toEqual([
+    expect(events.slice(legacy.length).filter(event => event.type !== 'session/end-seed')
+      .map(event => [event.type, event.data])).toEqual([
+      ...alreadyRequiresApproval ? [] : [['approval/policy', { policy: 'ask' }]],
       ['sandbox/mode', { mode: 'read-only' }],
-      ['approval/policy', { policy: 'ask' }],
     ])
     expect(reader.sessionProjections.checkpoint(restored).permissions?.val).toMatchObject({
       sandbox: 'read-only',

@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-deliverables",
   "description": "Changed-files card with per-file comparison tabs, delivery cards, and clickable final-response file references for Web",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -26,7 +26,7 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-remotes",

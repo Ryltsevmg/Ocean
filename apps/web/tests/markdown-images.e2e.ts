@@ -249,7 +249,7 @@ describe('web e2e: Markdown image rendering', () => {
         referrerPolicy: element.getAttribute('referrerpolicy'),
       }
     })).toEqual({
-      borderRadius: '12px',
+      borderRadius: '8px',
       decoding: 'async',
       loading: 'lazy',
       maxWidth: 'min(100%, 640px)',
@@ -293,7 +293,7 @@ describe('web e2e: Markdown image rendering', () => {
     for (const windows of [true, false]) {
       await page.evaluate((value) => {
         document.documentElement.toggleAttribute('data-windows-titlebar', value)
-        document.documentElement.style.setProperty('--dsh-windows-titlebar-height', value ? '40px' : '')
+        document.documentElement.style.setProperty('--ocean-windows-titlebar-height', value ? '40px' : '')
       }, windows)
       // The Windows caption stays unpainted and the close control sits below it.
       expect((await lightboxMask.boundingBox())?.y).toBe(windows ? 40 : 0)

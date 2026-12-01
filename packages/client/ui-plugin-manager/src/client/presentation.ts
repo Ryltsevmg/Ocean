@@ -60,6 +60,8 @@ const CODE_KEYS = {
   'incompatible-version': 'reasonIncompatibleVersionUnnamed',
   'unsupported-platform': 'reasonUnsupportedPlatform',
   'unexpected-package': 'reasonUnexpectedPackage',
+  'published-offer-unavailable': 'reasonPublishedOfferUnavailable',
+  'published-archive-mismatch': 'reasonPublishedArchiveMismatch',
   'operation-error': 'reasonOperationError',
 } satisfies Record<ManagementError['code'], PluginManagerLocaleKey>
 
@@ -107,7 +109,7 @@ export function managementText(error: {
  */
 export function shortName(name: string): string {
   const unscoped = name.startsWith('@') ? name.slice(name.indexOf('/') + 1) : name
-  return unscoped.replace(/^dsh-(?:host-|client-)?/, '')
+  return unscoped.replace(/^ocean-(?:host-|client-)?/, '')
 }
 
 /**

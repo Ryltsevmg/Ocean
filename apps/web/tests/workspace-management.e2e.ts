@@ -226,18 +226,18 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
         slotConsoleErrors.push(message.text())
       }
     })
-    await page.exposeFunction('recordDshSlotError', (key: string) => {
+    await page.exposeFunction('recordOceanSlotError', (key: string) => {
       if (!transientSlotErrors.includes(key)) transientSlotErrors.push(key)
     })
     await page.evaluate(() => {
-      const target = window as unknown as { recordDshSlotError(key: string): Promise<void> }
+      const target = window as unknown as { recordOceanSlotError(key: string): Promise<void> }
       const seen = new Set<string>()
       const collect = (): void => {
         for (const node of document.querySelectorAll<HTMLElement>('[data-slot-error]')) {
           const key = node.dataset.slotError ?? ''
           if (!seen.has(key)) {
             seen.add(key)
-            void target.recordDshSlotError(key)
+            void target.recordOceanSlotError(key)
           }
         }
       }
@@ -367,17 +367,17 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     page.on('console', (message) => {
       if (message.type() === 'error') consoleErrors.push(message.text())
     })
-    await page.exposeFunction('recordDshTransientWorkspaceError', (message: string) => {
+    await page.exposeFunction('recordOceanTransientWorkspaceError', (message: string) => {
       if (!transientErrors.includes(message)) transientErrors.push(message)
     })
     await page.evaluate(() => {
       const target = window as unknown as {
-        recordDshTransientWorkspaceError(message: string): Promise<void>
+        recordOceanTransientWorkspaceError(message: string): Promise<void>
       }
       const collect = (): void => {
         for (const node of document.querySelectorAll<HTMLElement>('[data-slot-error], [role="alert"]')) {
           const message = node.dataset.slotError ?? node.textContent?.trim() ?? ''
-          if (message !== '') void target.recordDshTransientWorkspaceError(message)
+          if (message !== '') void target.recordOceanTransientWorkspaceError(message)
         }
       }
       new MutationObserver(collect).observe(document.documentElement, { childList: true, subtree: true })
@@ -556,7 +556,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     expect(await copied.isVisible()).toBe(true)
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(rowTitle)
     // Leaving anchor and card together closes it after the grace.
-    await page.getByRole('button', { name: 'Account menu', exact: true }).hover()
+    await page.getByRole('button', { name: 'Settings', exact: true }).hover()
     await expect.poll(() => card.count(), { timeout: 5_000 }).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
   }, 60_000)
@@ -578,7 +578,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
         observations.push({ stage, details: await card.count() > 0, tooltips: await tooltip.allTextContents() })
       }
       const clockStart = Date.now()
-      await hoverPage.getByRole('button', { name: 'Account menu', exact: true }).hover()
+      await hoverPage.getByRole('button', { name: 'Settings', exact: true }).hover()
       await hoverPage.clock.install({ time: clockStart })
       await hoverPage.clock.pauseAt(clockStart + 1000)
       await title.hover()
@@ -628,7 +628,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
       expect(await card.count()).toBe(0)
       await observe('menu-closed')
 
-      await hoverPage.getByRole('button', { name: 'Account menu', exact: true }).hover()
+      await hoverPage.getByRole('button', { name: 'Settings', exact: true }).hover()
       await title.hover()
       await hoverPage.clock.runFor(799)
       expect(await card.count()).toBe(0)
@@ -672,7 +672,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
       const clockStart = Date.now()
       await hoverPage.clock.install({ time: clockStart })
       await hoverPage.clock.pauseAt(clockStart + 1000)
-      await hoverPage.getByRole('button', { name: 'Account menu', exact: true }).hover()
+      await hoverPage.getByRole('button', { name: 'Settings', exact: true }).hover()
       await hoverPage.clock.runFor(300)
       await first.hover()
       await hoverPage.clock.runFor(799)
@@ -692,7 +692,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
       await record('workspace-to-session-immediate', sessionTitle)
       await first.hover()
       await record('session-to-workspace-immediate', 'gamma-ws')
-      await hoverPage.getByRole('button', { name: 'Account menu', exact: true }).hover()
+      await hoverPage.getByRole('button', { name: 'Settings', exact: true }).hover()
       await hoverPage.clock.runFor(300)
       expect(await card.count()).toBe(0)
       await second.hover()
@@ -778,7 +778,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
           await observe('portal-return-instant')
 
           await secondCard.hover()
-          await ui.getByRole('button', { name: 'Account menu', exact: true }).hover()
+          await ui.getByRole('button', { name: 'Settings', exact: true }).hover()
           await ui.clock.runFor(300)
           await secondCard.waitFor({ state: 'detached' })
           expect(await firstCard.count()).toBe(0)
@@ -829,7 +829,7 @@ describe('web e2e: workspace management (create / rename / grouping / hover affo
     await page.waitForTimeout(POINTER_HOLD_MS)
     expect(await page.getByRole('menuitem', { name: 'Rename' }).count()).toBe(1)
     // Context menus stay open across pointer departure and dismiss on an outside press.
-    await page.getByRole('button', { name: 'Account menu', exact: true }).hover()
+    await page.getByRole('button', { name: 'Settings', exact: true }).hover()
     expect(await item.isVisible()).toBe(true)
     await page.locator('[data-row-key]').first().click()
     await expect.poll(() => page.getByRole('menuitem', { name: 'Rename' }).count(), { timeout: 5_000 }).toBe(0)

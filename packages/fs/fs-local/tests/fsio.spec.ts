@@ -2,7 +2,7 @@
  * Cordis-free tests for the raw local-filesystem I/O: path resolution, probe,
  * whole-file/streamed text reads, binary/UTF-8 rejection, atomic-write temp
  * safety, literal edit matching, and line-ending handling. Line WINDOWING is
- * policy and lives in `dsh-fs-observation-policy`, so it is not tested here.
+ * policy and lives in `ocean-fs-observation-policy`, so it is not tested here.
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -21,7 +21,7 @@ import {
   readWholeBytes,
   readWholeText,
   resolveLocalTarget,
-  restoreLineEndings,
+  restoreTextFormat,
   streamWholeText,
   writeFileAtomic,
 } from '../src/fsio.ts'
@@ -31,7 +31,7 @@ import { FsError, FsTargetKey } from '@ocean/ocean-fs'
 
 let dir: string
 beforeEach(async () => {
-  dir = await mkdtemp(join(tmpdir(), 'dsh-fsio-'))
+  dir = await mkdtemp(join(tmpdir(), 'ocean-fsio-'))
 })
 afterEach(async () => {
   await rm(dir, { recursive: true, force: true })
@@ -964,14 +964,36 @@ describe('applyLiteralEdit', () => {
   })
 })
 
-describe('readForEdit + restoreLineEndings', () => {
+describe('readForEdit + restoreTextFormat', () => {
+  it.each(['', '\uFEFF'])('preserves BOM %j separately from editable text', async (prefix) => {
+    const file = join(dir, 'bom.txt')
+    await writeFile(file, `${prefix}first\nsecond\n`)
+    const original = await readForEdit(file, file)
+    expect(original).toEqual({ content: 'first\nsecond\n', lineEndings: 'LF', bom: prefix.length > 0 })
+    expect(restoreTextFormat('FIRST\nsecond\n', original)).toBe(`${prefix}FIRST\nsecond\n`)
+  })
+
   it('round-trips CRLF: matches on LF, writes back CRLF', async () => {
     const file = join(dir, 'crlf.txt')
     await writeFile(file, 'one\r\ntwo\r\n')
     const original = await readForEdit(file, file)
     expect(original.lineEndings).toBe('CRLF')
     const edited = applyLiteralEdit(original.content, 'two', 'TWO', false, file)
-    expect(restoreLineEndings(edited.content, original.lineEndings)).toBe('one\r\nTWO\r\n')
+    expect(restoreTextFormat(edited.content, original)).toBe('one\r\nTWO\r\n')
+  })
+
+  it('keeps CRLF when the first line is longer than the detection sample', async () => {
+    const file = join(dir, 'crlf-long-first-line.txt')
+    const firstLine = 'a'.repeat(5000)
+    await writeFile(file, `${firstLine}\r\nsecond\r\nthird\r\n`)
+    const original = await readForEdit(file, file)
+    expect(original.lineEndings).toBe('CRLF')
+    const edited = applyLiteralEdit(original.content, 'second', 'SECOND', false, file)
+    await writeFileAtomic(file, restoreTextFormat(edited.content, original), undefined, undefined)
+    const bytes = await readFile(file)
+    // The untouched first line keeps its bytes and its CRLF; no line ending is mixed.
+    expect(bytes.subarray(0, firstLine.length + 2).equals(Buffer.from(`${firstLine}\r\n`))).toBe(true)
+    expect(bytes.subarray(firstLine.length + 2).toString('utf8')).toBe('SECOND\r\nthird\r\n')
   })
 
   it('rejects a binary file and invalid UTF-8', async () => {

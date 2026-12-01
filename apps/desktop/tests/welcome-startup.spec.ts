@@ -1,7 +1,7 @@
 vi.mock('../src/web-document.ts', () => ({
   authenticateWebHost: async () => 'test-cookie', serveWebDocument: vi.fn(), forwardWebRequest: vi.fn(), removeLegacyHostCookies: async () => {},
 }))
-/** Ocean-Chat opens the workspace without a provider-account onboarding gate. */
+/** Ocean opens the workspace without a provider-account onboarding gate. */
 
 import { afterEach, expect, it, vi } from 'vitest'
 import type { BrowserWindowConstructorOptions } from 'electron'
@@ -51,6 +51,7 @@ vi.mock('../src/crash-report.ts', async importOriginal => ({
 }))
 vi.mock('electron', () => ({
   clipboard: { writeText: state.copy },
+  safeStorage: { isEncryptionAvailable: () => false },
   app: {
     isPackaged: false,
     name: 'Harness',
@@ -108,7 +109,7 @@ vi.mock('electron', () => ({
 vi.mock('../src/tray.ts', () => ({ DesktopTray: class { relabel() {} dispose() {} } }))
 
 vi.mock('../src/paths.ts', () => ({ resolveDesktopPaths: () => ({ profile: '/profile' }) }))
-vi.mock('../src/settings.ts', () => ({ readDesktopSettings: () => ({ updates: { allowTestAuthPopupWindow: false } }) }))
+vi.mock('../src/settings.ts', () => ({ readDesktopSettings: () => ({ updates: { allowTestAuthPopupWindow: false }, localHost: { startAtLaunch: true } }) }))
 vi.mock('../src/login-shell-environment.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/login-shell-environment.ts')>(),
   readDesktopLoginShellEnvironment: async (base: NodeJS.ProcessEnv) => ({ environment: base, failures: [] }),
@@ -121,6 +122,12 @@ vi.mock('../src/host-process.ts', () => ({
   DesktopHostProcess: class {
     start = state.startHost
     stop = state.stopHost
+    onMessage() {
+      return () => {}
+    }
+    send() {
+      return Promise.resolve()
+    }
     fetch() {
       return Promise.resolve(Response.json({
         loggedIn: false, hasApiKey: state.hasApiKey, writable: true, localePreference: state.preference,
@@ -190,16 +197,16 @@ it.each([false, true])('opens the workspace without credentials or onboarding (W
   state.accountState.mockResolvedValue({ status: 'signed-out', attempt: null, links: { usageUrl: '', topUpUrl: '' } })
   if (updated) vi.stubGlobal('process', { ...process, platform: 'win32', argv: ['desktop', '--updated'] })
   vi.useFakeTimers()
-  vi.stubEnv('DSH_CLIENT_VERSION', '1.2.3')
-  vi.stubEnv('DSH_DESKTOP_DEV_PROJECT_DIR', '/development-profile')
-  vi.stubEnv('DSH_DESKTOP_NODE_BINARY', '/runtime/node')
-  vi.stubEnv('DSH_DESKTOP_PNPM_ENTRY', '/runtime/pnpm')
-  vi.stubEnv('DSH_DESKTOP_DSH_DIR', '/runtime/dsh')
-  vi.stubEnv('DSH_DESKTOP_PRIMARY_RUNTIME_DIR', '/runtime/primary-runtime')
-  vi.stubEnv('DSH_DESKTOP_HOST_INSPECT_PORT', undefined)
-  vi.stubEnv('DSH_DESKTOP_OPEN_DEVTOOLS', '0')
-  vi.stubEnv('DSH_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
-  vi.stubEnv('DSH_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
+  vi.stubEnv('OCEAN_CLIENT_VERSION', '1.2.3')
+  vi.stubEnv('OCEAN_DESKTOP_DEV_PROJECT_DIR', '/development-profile')
+  vi.stubEnv('OCEAN_DESKTOP_NODE_BINARY', '/runtime/node')
+  vi.stubEnv('OCEAN_DESKTOP_PNPM_ENTRY', '/runtime/pnpm')
+  vi.stubEnv('OCEAN_DESKTOP_OCEAN_DIR', '/runtime/ocean')
+  vi.stubEnv('OCEAN_DESKTOP_PRIMARY_RUNTIME_DIR', '/runtime/primary-runtime')
+  vi.stubEnv('OCEAN_DESKTOP_HOST_INSPECT_PORT', undefined)
+  vi.stubEnv('OCEAN_DESKTOP_OPEN_DEVTOOLS', '0')
+  vi.stubEnv('OCEAN_DESKTOP_MANDATORY_UPDATE_CONFIG', undefined)
+  vi.stubEnv('OCEAN_DESKTOP_UPDATE_JOURNAL_DIR', undefined)
   const reading = Promise.withResolvers<undefined>()
   state.beforeRead.mockReturnValueOnce(reading.promise)
   await import('../src/main.ts')

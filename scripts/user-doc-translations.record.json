@@ -1,0 +1,282 @@
+{
+  "README.ru.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "c8c7c2df97a5cf6ec12c10409616f10cca54814df3681a4b0fbcf0f0f323f70d"
+  },
+  "README.ja.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "f4ae3a1e10fa9a7fbc60809a5fea2b99b89261581b831ef914305059bd8da854"
+  },
+  "README.es.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "bdfd04ddfcc19a7c44c8839f1937eef24809214900309c7e31dce85a129ce92a"
+  },
+  "README.fr.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "239201ea8b4fcee0f3e1eac210ef75fec6d6eb9eeedb4352cbc3272dc05d0ec2"
+  },
+  "README.de.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "9021262437e9ccc94780230ceb2f69b39a56f2dda569580fef1f7acb9fbf8ba2"
+  },
+  "README.pt.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "1d65981cbdea6dac31b2d1830e689a048c24b16db640caadee1a3470bb65b72a"
+  },
+  "README.ko.md": {
+    "source": "71c23dc28fb5eed7c4ffc8e16b0536eed75e6070da7803c4dd25976526dbee51",
+    "translation": "745076a1be5a72c441edef89974a0450aaf119b855615efe2e7ac51446fcbccb"
+  },
+  "docs/user/index.ru.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "bbc5b3aacbd30e1b97d64c7f6c0a2ef3b0d6fb6ece480a9aab3f7271181330ed"
+  },
+  "docs/user/index.ja.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "8746c280f39a997735f34e1ae008a783b6b1d084b671c0c9b88d66c645597125"
+  },
+  "docs/user/index.es.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "1f934d328d041d7a4a0f8be2e3445adfd84b7e8202a29d70c5b4a02401f36b9d"
+  },
+  "docs/user/index.fr.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "bbaecbf3cb6f7d845b6918693183dfb57e34b9e24b20f3159c7b9e81f36fa8b9"
+  },
+  "docs/user/index.de.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "3f7b43d106da14752d0d80d6a51832a490b10e2d33f9b032f40cba6daef0d68a"
+  },
+  "docs/user/index.pt.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "667ccd4e39c6d9efbc7bf8a582e9fd2f5efa9bf75336c9655ea40ed16fdf9bfa"
+  },
+  "docs/user/index.ko.md": {
+    "source": "9ffebf3ff78aaf1240eecded06d60160596b9ff2fb0ba0ab8c7550b5e419fced",
+    "translation": "a8c6ea791ca7f6a945be10b85df36d1727fc96bac771a27db613512f4a3f70a4"
+  },
+  "docs/user/guide/index.ru.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "3c3d6d139b9317d2063a38a998b2b534298b0bb360e5ee387e6118e9c7556c88"
+  },
+  "docs/user/guide/index.ja.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "5ed97e39d019e9c7c5e9ab446359f273bcdc92d086f1056d09a5d4f71bd00aa6"
+  },
+  "docs/user/guide/index.es.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "27fee98ffbf43743afe80ef28bf14ffc2356623d9c8ec3005a8e187318335481"
+  },
+  "docs/user/guide/index.fr.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "6ef6115e8070e862dfb3d608ab4fbb418ebcfb8bcb3a8e3526ba2d81b7a48ea6"
+  },
+  "docs/user/guide/index.de.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "17b897f4ef39738c590d399f15fd58a7796589a3313a53300f6e58c7512baaa0"
+  },
+  "docs/user/guide/index.pt.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "7510fc9e2ee79b04513854fc7d8d5358ecdb14c85d8c30b6c8858d6b7f56b095"
+  },
+  "docs/user/guide/index.ko.md": {
+    "source": "c8d58f603af8bb669af9b3bd3926419ba07caf3f52c4cc2ebfc72bf68fc3dff0",
+    "translation": "b9f0437223a303b66a69ef2e796a414681b6ac00077b376c77400ffa338f8052"
+  },
+  "docs/user/guide/providers.ru.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "2155bc6e868ee0573659f73b638d8615f9b2c3e07f3c10f6eee5d51feac54761"
+  },
+  "docs/user/guide/providers.ja.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "70fcec160a260c2a5a15d14952d90606e12fdfaf7482d8466afd89961410d6fa"
+  },
+  "docs/user/guide/providers.es.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "1368efd1a7440f911b6400470387716cdcc267b7b0a3e1e4e4b863e07e2088f6"
+  },
+  "docs/user/guide/providers.fr.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "ecff888632ce2002378bf9fdf0c4ed537f1c808f3259e64c5092cd350e748885"
+  },
+  "docs/user/guide/providers.de.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "5ff00b70a286cea216ef1e2f6c528e974802bdcb7c2420b6c2e1d127e24106bb"
+  },
+  "docs/user/guide/providers.pt.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "0e973c61a96f356fc558fd1a8a77b49c66a64c0644383cacf437fc309bba47d6"
+  },
+  "docs/user/guide/providers.ko.md": {
+    "source": "3c45c6fa337e06a4b47842a897cb30bffc68f5c27d8bac5833a76f7a858caaf7",
+    "translation": "b3612329ef1533f41fc687a8ba07a90a1837bfa70ecdf66d2ec8dbcfc67839c2"
+  },
+  "docs/user/guide/network-proxy.ru.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "0b79d5d019c3ea809a5508e272972823d9ac88e12dc1ff0b15fc41d8905e44d2"
+  },
+  "docs/user/guide/network-proxy.ja.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "b92132355357389fe2d8bfeae51db71950047b98cbc437318d8819a17112c38c"
+  },
+  "docs/user/guide/network-proxy.es.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "76e3b096b564bc593e9f7a086c1107aa99df0d7d0094c7c96fc6ef3160d4325a"
+  },
+  "docs/user/guide/network-proxy.fr.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "29891520d62901cad243cf1625a0d3d6e77dd500ce91bce545ff6b5b3ae4d14d"
+  },
+  "docs/user/guide/network-proxy.de.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "191449efb4fad18ba3c6f86bc02db895183a2f9a33f8146269af268068e12071"
+  },
+  "docs/user/guide/network-proxy.pt.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "8fbc0cc9d03ff4fe6ce8ea62ccfe38c8f3bcda53550ee99ea238b86d043d37c6"
+  },
+  "docs/user/guide/network-proxy.ko.md": {
+    "source": "5456add87ecc1814f578c5891ebf52328afad1f55ecbec5201ea017a26284570",
+    "translation": "d280e668554675cf6b563bf084133e16e9eea4f724ddeecad705b721e4f1c8dd"
+  },
+  "docs/user/guide/public-deployments.ru.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "e7c81f0547c44716b2c2a5f072e71964de7178e668308feb7ee8b9a967b5103c"
+  },
+  "docs/user/guide/public-deployments.ja.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "2ce1fbff7ea2d4a69b7bdf94fcb5e8097e990a772d6a103c9ff4a2961ca663ec"
+  },
+  "docs/user/guide/public-deployments.es.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "f15cd4b85ef180ba4ecc46e1dde892b8ad90dfdb57750de6fcfed7c7f2df6a5b"
+  },
+  "docs/user/guide/public-deployments.fr.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "9609bd142cd192c2cfb9bb8495f48feb444f65ce040ed6dcb197a41446e3a15f"
+  },
+  "docs/user/guide/public-deployments.de.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "14890a1f570b20258b8ca9eb004b17bf3add01b9f5323420df7ff1eeed49217f"
+  },
+  "docs/user/guide/public-deployments.pt.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "7ef39edd45686fae3bd91ba62e3ca9ea6700b9dfb232b6bc0787ff210b451f7a"
+  },
+  "docs/user/guide/public-deployments.ko.md": {
+    "source": "d62ce939ba6c5b6d876d1a2e0492abbbd0fc2909cd50d609ee99d6f778c3f4ea",
+    "translation": "db1a9f52a938cc0093a78aa24eb32b1fa6e082a7c0da1ef9210180c39bc3d66a"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.ru.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "aedc6710246a6bf6b406056a299d7208b3b89a14b7e67eb5c5dbb26a1d0daf2d"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.ja.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "b6b5d67d009564d464b6fcf9576a1c21f3a91e918c3f03610c5615f33e92d80d"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.es.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "3a43ba1df84eec5755361bbffcec781fba530b85de8baa125ec655e6f7755d66"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.fr.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "4004d6216b237e9b69a1a6f63c03579d1d6828c0e34b8d4b52c64d645f36eaf7"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.de.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "b9aacb6953704d8173cf84190b086a2fc147e7755f3473eb567272158a7e82e4"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.pt.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "ab40edbe6c4b816f5fa9ebdb289982a24a1fae4c0e240f00f10bee343dee3c75"
+  },
+  "docs/user/guide/desktop-uninstall-cleanup.ko.md": {
+    "source": "e6bff994d73ae22b9e4f3f0763e706212ba52d6ca961d4d7a28f5f7c403ea4c5",
+    "translation": "80cd06fc0b8362f5261eca9536023df34800fd22bd466f419da28be2f58c0453"
+  },
+  "docs/user/guide/python-sdk.ru.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "524eecdf5751a3d4cbd36bd03ed964973ef34cf311873919acc49eac0ba40061"
+  },
+  "docs/user/guide/python-sdk.ja.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "f501363f75292ac17a5f6e13e56b7dc7c51e55697ea568a8a427b2a9511d8a83"
+  },
+  "docs/user/guide/python-sdk.es.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "45b605035fd4569351f59b149b795cec4d618f7373c34c529271eb531f48c766"
+  },
+  "docs/user/guide/python-sdk.fr.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "c2bf6c69170391f9f1fab275d392d18480fc9e59a9c2ca23af2d8cc65d0e1e86"
+  },
+  "docs/user/guide/python-sdk.de.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "7ce30978184ee04240509e96b169c2e70d14048e63e35d3d668cb507e6c457cb"
+  },
+  "docs/user/guide/python-sdk.pt.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "6b97f93bfb9c68663188766a988cb1b62aed81b48fdb161f89b5670efcf54320"
+  },
+  "docs/user/guide/python-sdk.ko.md": {
+    "source": "8602a414a6f4f67f5c20afb0b124d6990d412026a18fbd5a1342ca143f14ef57",
+    "translation": "544578b9bb51a44bb9f7ded2c5bfac4f606c6a727baf6c677183476379e242f1"
+  },
+  "docs/user/guide/mcp-memory.ru.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "37fd77d6d798eb723af67917575f7e49b397327bb85eb2469700d0d572f5d669"
+  },
+  "docs/user/guide/mcp-memory.ja.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "9ed3b93cb73d8e873f768705c88bdf6a1acf87e4707dbc9c1a5513f4dca104ed"
+  },
+  "docs/user/guide/mcp-memory.es.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "70e7a2f5d347239ea2d39a42fc15b98b18daebaaf29cd8ed7407f90561726c14"
+  },
+  "docs/user/guide/mcp-memory.fr.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "fcd5fa20b267da224346b7e8a9f7fb990642821d62c834bb9e75af8ece81ab71"
+  },
+  "docs/user/guide/mcp-memory.de.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "c77e55b50043061f3fb206a55b3c1db48a2b6ec8d65f7be1e436cecd16abb8c7"
+  },
+  "docs/user/guide/mcp-memory.pt.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "d153982997f0f99fa5b9960e3615736e7d8dceba2cf808403e53742116ecd030"
+  },
+  "docs/user/guide/mcp-memory.ko.md": {
+    "source": "faa17bb8119d6b9ca0421576fd34908bd9c830e19121db463ddd202ca109dbad",
+    "translation": "8dae4930c768d4ebc24478866ca18c6d0d93847550b74d206ca63c695bd99257"
+  },
+  "docs/user/guide/schedule.ru.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "ba5b2b4e76839384a6bc26e89f965ff2ec2ecc9491319e8749df7c180bbb3e56"
+  },
+  "docs/user/guide/schedule.ja.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "638dd33c0efdd1ea7c6c1ee0a37a1d2b443af7125c0e8d120199d3f3b657d47c"
+  },
+  "docs/user/guide/schedule.es.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "7904997d73e797a7dfa9a203fc5cbc0d66b1238dbc5d597b78a46e65a1dd5f2b"
+  },
+  "docs/user/guide/schedule.fr.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "51b52cff2069b8cc705222dfa81fbfe1c921e88dc4d3876f8fc132fa1907a3fc"
+  },
+  "docs/user/guide/schedule.de.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "97f4c0376abfc32d1cb87768784bc0de044d92ba2a0e3c3fbc43c094fb33dd86"
+  },
+  "docs/user/guide/schedule.pt.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "56171ed6acffbf249d497d577b942ff1ca7eb6d0a7bc1bc2bff5f64d21c98d94"
+  },
+  "docs/user/guide/schedule.ko.md": {
+    "source": "00b02eafa2a1dd9977e03ad9f2bb6f4b4400f048217d6bd8e0d766a149735b50",
+    "translation": "59f5015d4d396015ae8b2357a9483b2c24c129ccea9d1d12a30ba211afe1b0f8"
+  }
+}

@@ -313,6 +313,19 @@ describe('new-session default', () => {
     expect(source.snapshotEvents().at(-1)).toMatchObject({ type: 'approval/policy' })
   })
 
+  it('does not rewrite an Auto history with user-changed permission knobs', async () => {
+    const ctx = await mounted()
+    const source = freshSession('auto-customized-source')
+    source.append('permission/preset', { preset: AUTO_PRESET })
+    source.append('sandbox/mode', { mode: 'workspace-write' })
+    source.append('approval/policy', { policy: 'never' })
+    const events = source.snapshotEvents()
+
+    await expect(ctx.agents.create({ sessionId: SessionId('auto-customized'), seed: events }))
+      .rejects.toThrow('cannot restore preset "auto" without its active integration')
+    expect(source.snapshotEvents()).toEqual(events)
+  })
+
   it('admits persisted Auto through the live integration without rewriting it', async () => {
     const ctx = await mounted()
     let admissions = 0

@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "DeepSeek Importation du journal de session",
-    "description": "Lorsqu'ils sont activés, les journaux de session sont téléchargés sur DeepSeek avec les requêtes officielles du modèle API."
+    "description": "Lorsque cette option est activée, les journaux de session sont envoyés avec les requêtes de l’adaptateur API DeepSeek intégré à son adresse API configurée."
   }
 }

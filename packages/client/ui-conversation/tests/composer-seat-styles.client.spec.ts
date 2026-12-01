@@ -7,8 +7,8 @@ function readStyles(path: string): string {
 }
 
 const conversationCss = readStyles('../src/client/skeleton/ConversationRoot.module.css')
-const inputBarCss = readStyles('../src/client/skeleton/InputBar.module.css')
-const contextMeterCss = readStyles('../src/client/skeleton/ContextMeter.module.css')
+const inputBarCss = readStyles('../src/client/input/view/InputBar.module.css')
+const contextMeterCss = readStyles('../src/client/input/view/ContextMeter.module.css')
 
 /** Return the body of the rule whose selector list starts with `selector`. */
 function rule(css: string, selector: string): string {
@@ -46,13 +46,13 @@ describe('docked composer seat styles', () => {
 describe('composer statistics row styles', () => {
   it('reserves one reading row in the docked composer only', () => {
     expect(rule(inputBarCss, '.root:not(.hero) > .dock'))
-      .toContain('min-height: calc(22px + var(--dsh-content-font-delta-secondary, 0px))')
+      .toContain('min-height: calc(22px + var(--ocean-content-font-delta-secondary, 0px))')
     expect(rule(inputBarCss, '.hero .dock:empty')).toMatch(/display:\s*none;/)
   })
 
   it('sizes the reservation to one reading: a 20px secondary line plus 1px block padding', () => {
     const trigger = rule(contextMeterCss, '.trigger')
-    expect(trigger).toContain('line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px))')
+    expect(trigger).toContain('line-height: calc(20px + var(--ocean-content-font-delta-secondary, 0px))')
     expect(trigger).toMatch(/padding:\s*1px 8px;/)
   })
 })

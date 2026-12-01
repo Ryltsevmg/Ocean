@@ -3,7 +3,9 @@ import type { Agent } from '@ocean/ocean-agent'
 import { createInboxStub } from '@ocean/ocean-agent-loop-testkit'
 import { brandString } from '@ocean/ocean-brand'
 import type AgentRegistry from '@ocean/ocean-agent'
-import type TypertGatewayService from '@ocean/ocean-api-gateway'
+import TypertGatewayService from '@ocean/ocean-api-gateway'
+import TypertRegistry from '@ocean/ocean-typert-registry'
+import RemoteAccessService from '@ocean/ocean-api-remote-access'
 import type { PendingRemoteEventInfo } from '@ocean/ocean-api-gateway'
 import { createUserMessage } from '@ocean/ocean-llm'
 import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@ocean/ocean-session'
@@ -55,7 +57,15 @@ async function fixture() {
   ctx.provide('agents', agents as AgentRegistry)
   const pending: PendingRemoteEventInfo[] = []
   const pendingRead = vi.fn(() => pending)
-  const gateway: Partial<TypertGatewayService> = { getPendingRemoteEvents: pendingRead }
+  const listeners = new Set<{ id: string; listener: () => void; revision: number }>()
+  const gateway: Partial<TypertGatewayService> = {
+    getPendingRemoteEvents: pendingRead,
+    onPendingRemoteEventsChanged: (id, listener) => {
+      const observer = { id, listener, revision: 0 }
+      listeners.add(observer)
+      return { get revision() { return observer.revision }, dispose: () => { listeners.delete(observer) } }
+    },
+  }
   ctx.provide('typertGateway', gateway as TypertGatewayService)
   const history = new HistoryController(ctx)
   const output = vi.spyOn(history, 'assistantOutput').mockResolvedValue({ records: [], truncated: false })
@@ -76,7 +86,10 @@ async function fixture() {
     pending.push({ event, agentId: brandString<PendingRemoteEventInfo['agentId']>(id) })
   }
   return {
-    ctx, session, controller, history, output, abort, request, live, get, pending, pendingRead, addPending,
+    ctx, session, controller, history, output, abort, request, live, get, pending, pendingRead, addPending, listeners,
+    invalidate: (id = session.id) => {
+      for (const observer of listeners) if (observer.id === id) { observer.revision++; observer.listener() }
+    },
     setAgent: (value: Agent | undefined) => { agent = value },
   }
 }
@@ -176,6 +189,101 @@ describe('StateController', () => {
     f.abort.abort()
     expect(await end).toEqual({ done: true, value: undefined })
     await states.return?.()
+  })
+
+  it('observes pending additions and removals without unrelated Session reads', async () => {
+    const f = await fixture()
+    const states = f.controller.observeState(f.request, f.abort.signal)[Symbol.asyncIterator]()
+    expect(await states.next()).toMatchObject({ value: emptyState })
+    const next = tracked(states.next())
+    f.invalidate(SessionId('other'))
+    expect(f.pendingRead).toHaveBeenCalledTimes(1)
+    f.addPending('approval/request')
+    f.invalidate()
+    expect(await next).toMatchObject({ value: { pendingInput: ['approval'] } })
+    const removed = tracked(states.next())
+    f.pending.length = 0
+    f.invalidate()
+    expect(await removed).toMatchObject({ value: { pendingInput: [] } })
+    await states.return?.()
+    expect(f.listeners.size).toBe(0)
+  })
+
+  it('wakes a wait for pending input before the periodic refresh', async () => {
+    const f = await fixture()
+    vi.useFakeTimers()
+    f.live()
+    const result = tracked(f.controller.wait(f.request, f.abort.signal))
+    await vi.advanceTimersByTimeAsync(0)
+    f.addPending('user-questions/request')
+    f.invalidate()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(await result).toMatchObject({ reason: 'input-required', state: { pendingInput: ['question'] } })
+    expect(f.listeners.size).toBe(0)
+  })
+
+  it('does not return stale pending input when the real Gateway settles before wait accepts it', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(TypertRegistry)
+    await ctx.plugin(RemoteAccessService)
+    await ctx.plugin(TypertGatewayService)
+    installSessionReadTestServices(ctx)
+    const session = ctx.sessions.create(SessionId('wait-race'), { meta: { cwd: '/state-test' } })
+    const agents: Partial<AgentRegistry> = { get: () => undefined }
+    ctx.provide('agents', agents as AgentRegistry)
+    const history = new HistoryController(ctx)
+    vi.spyOn(history, 'assistantOutput').mockResolvedValue({ records: [], truncated: false })
+    const controller = new StateController(ctx, history)
+    const abort = cancellation()
+    const sourceAbort = new AbortController()
+    const settled = deferred<undefined>()
+    const subject = { ctx }
+    const unregister = ctx.typertGateway.registerRemoteEvents(async function* (signal) {
+      yield {
+        event: 'user-questions/request', request: { agent: subject, signal: sourceAbort.signal },
+        context: { value: ctx, subject, agentId: session.id },
+        resolve: () => { settled.resolve(undefined) }, reject: () => { settled.resolve(undefined) },
+      }
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) resolve()
+        else signal.addEventListener('abort', () => { resolve() }, { once: true })
+      })
+    }, { home: '/fixture' })
+    const queued: VoidFunction[] = []
+    let restoreMicrotask = (): void => {}
+    try {
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      const microtask = vi.spyOn(globalThis, 'queueMicrotask').mockImplementation((callback) => { queued.push(callback) })
+      restoreMicrotask = () => { microtask.mockRestore() }
+      // Capture the prototype implementation before the spy replaces it; the mock body re-binds it to each listener.
+      const observeStates = Reflect.get(StateListener.prototype, 'observeStates')
+      let removed = false
+      vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(function (this: StateListener, refreshMs) {
+        const iterator = observeStates.call(this, refreshMs)
+        let calls = 0
+        return {
+          [Symbol.asyncIterator]() { return this },
+          next(...args) {
+            if (++calls === 2) { sourceAbort.abort(); removed = true }
+            return iterator.next(...args)
+          },
+          return: value => iterator.return(value),
+          throw: error => iterator.throw(error),
+        }
+      })
+      const result = tracked(controller.wait({ sessionId: session.id }, abort.signal))
+      await expect(result).resolves.toMatchObject({ reason: 'idle', state: { pendingInput: [] } })
+      expect(removed).toBe(true)
+      expect(queued).toHaveLength(1)
+      await settled.promise
+    } finally {
+      restoreMicrotask()
+      sourceAbort.abort()
+      for (const callback of queued.splice(0)) callback()
+      await unregister()
+    }
   })
 
   it('returns inactive idle state and delegates the exact output window with caller signal', async () => {
@@ -317,7 +425,7 @@ describe('StateController', () => {
   it('settles an already-armed failed read when the preceding observation stops the wait', async () => {
     const f = await fixture()
     vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(async function* () {
-      yield { state: emptyState, revision: 0 }
+      yield { state: emptyState, revision: { local: 0, pending: 0 } }
       throw new Error('next read failed')
     })
     expect(await f.controller.wait(f.request, f.abort.signal)).toMatchObject({ reason: 'idle' })
@@ -326,8 +434,8 @@ describe('StateController', () => {
   it('ignores a yielded state invalidated before wait accepts it', async () => {
     const f = await fixture()
     vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(async function* () {
-      yield { state: { ...emptyState, running: true }, revision: 0 }
-      yield { state: emptyState, revision: 1 }
+      yield { state: { ...emptyState, running: true }, revision: { local: 0, pending: 0 } }
+      yield { state: emptyState, revision: { local: 1, pending: 0 } }
     })
     vi.spyOn(StateListener.prototype, 'isCurrent').mockReturnValueOnce(false).mockReturnValue(true)
     expect(await f.controller.wait(f.request, f.abort.signal)).toMatchObject({ reason: 'idle', state: emptyState })
@@ -340,8 +448,8 @@ describe('StateController', () => {
     const stale = { ...emptyState, running: true, cursor: 7 }
     const never = deferred<undefined>()
     vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(async function* () {
-      yield { state: accepted, revision: 0 }
-      yield { state: stale, revision: 0 }
+      yield { state: accepted, revision: { local: 0, pending: 0 } }
+      yield { state: stale, revision: { local: 0, pending: 0 } }
       await never.promise
       yield* []
     })
@@ -358,8 +466,8 @@ describe('StateController', () => {
     if (condition === 'missing-agent') f.setAgent(undefined)
     else Object.assign(agent, { session: f.ctx.sessions.create(SessionId('replacement')) })
     vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(async function* () {
-      yield { state: { ...emptyState, active: true, queue: [] }, revision: 0 }
-      yield { state: emptyState, revision: 0 }
+      yield { state: { ...emptyState, active: true, queue: [] }, revision: { local: 0, pending: 0 } }
+      yield { state: emptyState, revision: { local: 0, pending: 0 } }
     })
     expect(await f.controller.wait(f.request, f.abort.signal)).toMatchObject({ reason: 'idle', state: emptyState })
     expect(agent.whenIdle).not.toHaveBeenCalled()
@@ -373,9 +481,9 @@ describe('StateController', () => {
     const agent = f.live('idle', idle.promise)
     agent.whenIdle.mockImplementation(() => { entered.resolve(undefined); return idle.promise })
     vi.spyOn(StateListener.prototype, 'observeStates').mockImplementation(async function* () {
-      yield { state: { ...emptyState, active: true, queue: [] }, revision: 0 }
+      yield { state: { ...emptyState, active: true, queue: [] }, revision: { local: 0, pending: 0 } }
       await next.promise
-      yield { state: emptyState, revision: 0 }
+      yield { state: emptyState, revision: { local: 0, pending: 0 } }
     })
     const rechecked = deferred<undefined>()
     let checks = 0
@@ -412,6 +520,38 @@ describe('StateController', () => {
 })
 
 describe('StateListener', () => {
+  it('rejects a stale state synchronously when the real Gateway removes a pending event', async () => {
+    const ctx = new Context()
+    roots.push(ctx)
+    await ctx.plugin(TypertRegistry)
+    await ctx.plugin(RemoteAccessService)
+    await ctx.plugin(TypertGatewayService)
+    const abort = cancellation()
+    const sourceAbort = new AbortController()
+    const settled = deferred<undefined>()
+    const request = { ctx }
+    const unregister = ctx.typertGateway.registerRemoteEvents(async function* (signal) {
+      yield {
+        event: 'fixture/request', request: { agent: request, signal: sourceAbort.signal },
+        context: { value: ctx, subject: request, agentId: 'state-target' },
+        resolve: () => { settled.resolve(undefined) }, reject: () => { settled.resolve(undefined) },
+      }
+      await new Promise<void>((resolve) => { signal.addEventListener('abort', () => { resolve() }, { once: true }) })
+    }, { home: '/fixture' })
+    try {
+      await vi.waitFor(() => { expect(ctx.typertGateway.getPendingRemoteEvents()).toHaveLength(1) })
+      using listener = new StateListener(ctx, SessionId('state-target'), abort.signal, async () => emptyState)
+      const states = listener.observeStates()
+      const first = await states.next()
+      expect(first.done).toBe(false)
+      if (first.done) throw new Error('expected state')
+      sourceAbort.abort()
+      expect(listener.isCurrent(first.value.revision)).toBe(false)
+      await settled.promise
+      await states.return(undefined)
+    } finally { await unregister() }
+  })
+
   it('discards an async stale read and coalesces repeated invalidations', async () => {
     const f = await fixture()
     const first = deferred<SessionState>()
@@ -426,12 +566,29 @@ describe('StateListener', () => {
     f.session.append('turn/start', { turn: 1 })
     f.session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
     first.resolve(emptyState)
-    expect(await pending).toEqual({ done: false, value: { state: { ...emptyState, cursor: 1 }, revision: 2 } })
+    expect(await pending).toEqual({ done: false, value: { state: { ...emptyState, cursor: 1 }, revision: { local: 2, pending: 0 } } })
     expect(read).toHaveBeenCalledTimes(2)
-    expect(listener.isCurrent(0)).toBe(false)
-    expect(listener.isCurrent(2)).toBe(true)
+    expect(listener.isCurrent({ local: 0, pending: 0 })).toBe(false)
+    expect(listener.isCurrent({ local: 2, pending: 0 })).toBe(true)
     await states.return(undefined)
-    expect(listener.isCurrent(2)).toBe(false)
+    expect(listener.isCurrent({ local: 2, pending: 0 })).toBe(false)
+  })
+
+  it('retries a read invalidated by pending changes before it completes', async () => {
+    const f = await fixture()
+    const first = deferred<SessionState>()
+    const reading = deferred<undefined>()
+    const read = vi.fn().mockImplementationOnce(() => { reading.resolve(undefined); return first.promise })
+      .mockResolvedValue({ ...emptyState, pendingInput: ['question'] })
+    using listener = new StateListener(f.ctx, f.session.id, f.abort.signal, read)
+    const states = listener.observeStates()
+    const next = tracked(states.next())
+    await reading.promise
+    f.invalidate()
+    first.resolve(emptyState)
+    expect(await next).toMatchObject({ value: { state: { pendingInput: ['question'] }, revision: { local: 1, pending: 1 } } })
+    expect(read).toHaveBeenCalledTimes(2)
+    await states.return(undefined)
   })
 
   it('ignores other Sessions and ends when its Context is disposed', async () => {

@@ -15,6 +15,7 @@ import {
 import TypertRegistry from '@ocean/ocean-typert-registry'
 import RemoteAccessService, {
   REMOTE_ACCESS_SNAPSHOT_KEY,
+  type RemoteAccessAction,
   type RemoteAccessBinding,
   type RemoteAccessCondition,
   type RemoteAccessFrame,
@@ -170,6 +171,172 @@ function abortListenerCalls(spy: SpiedListenerMethod): number {
   return spy.mock.calls.filter((args, index) => args[0] === 'abort' && spy.mock.contexts[index] instanceof AbortSignal).length
 }
 
+describe('peer-aware Remote access', () => {
+  it('filters an item using the invocation Peer instead of another Peer with the same principal', async () => {
+    const { ctx, access } = await setup()
+    const first = new Peer(ctx, { principal: GUEST })
+    const second = new Peer(ctx, { principal: GUEST })
+    const bindings = (_principal: Guest, peer?: PeerScope): readonly RemoteAccessBinding[] =>
+      peer === second ? [{ role: SHELF_READER, resource: ROOM }] : []
+    access.registerPolicy('test-guest', { bindings })
+    const invocation = (peer: PeerScope): RemoteInvocation => ({ ...invocationOf(ctx, GUEST, 'rooms', 'notes'), peer })
+    expect(ctx.extend({ invocation: invocation(first) }).remoteAccess.allows(ROOM)).toBe(false)
+    expect(ctx.extend({ invocation: invocation(second) }).remoteAccess.allows(ROOM)).toBe(true)
+  })
+
+  it('uses one Peer for policy decisions, snapshots, index, and follow', async () => {
+    const { ctx, access } = await setup()
+    const first = new Peer(ctx, { principal: GUEST })
+    const second = new Peer(ctx, { principal: GUEST })
+    const condition = vi.fn<RemoteAccessCondition<'test-shelf'>>((_request, peer) =>
+      peer === second ? { kind: 'allow' } : { kind: 'deny', reason: 'no-allow' })
+    const globalActions = vi.fn((_principal: Guest, peer?: PeerScope): ReadonlySet<RemoteAccessAction> =>
+      peer === second ? new Set(['notes/read']) : new Set())
+    const bindings = vi.fn((_principal: Guest, _peer?: PeerScope): readonly RemoteAccessBinding[] =>
+      [{ role: SHELF_READER, resource: ROOM, condition }])
+    access.registerPolicy('test-guest', { globalActions, bindings })
+    const request = { action: 'notes/rooms', resources: [ROOM] } as const
+    expect(access.decideForPeer(first, request)).toEqual({ kind: 'deny', reason: 'no-allow' })
+    expect(access.decideForPeer(second, request)).toEqual({ kind: 'allow' })
+    expect(condition.mock.calls.at(-1)?.[1]).toBe(second)
+    const firstSnapshot = access.snapshotForPeer(first)
+    const secondSnapshot = access.snapshotForPeer(second)
+    expect(firstSnapshot).toEqual({ type: 'baseline', owner: false, grants: [] })
+    expect(secondSnapshot).toEqual({ type: 'baseline', owner: false, grants: [
+      { resource: ROOM, actions: ['notes/read', 'notes/rooms'] },
+      { resource: GLOBAL, actions: ['notes/read'], allResources: ['notes/read'] },
+    ] })
+    ctx.provide('webServer', {} as Context['webServer'])
+    const table: IndexInjection[] = []
+    await vi.waitFor(() => {
+      table.length = 0
+      ctx.emit('webserver/index-inject', table, second)
+      expect(table).toHaveLength(1)
+    })
+    expect(table[0]).toEqual({ kind: 'global', name: REMOTE_ACCESS_SNAPSHOT_KEY, value: secondSnapshot })
+    const abort = new AbortController()
+    const invocation: RemoteInvocation = { ...invocationOf(ctx, GUEST), peer: second }
+    const iterator = ctx.extend({ invocation }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    expect(await iterator.next()).toEqual({ done: false, value: secondSnapshot })
+    await second.dispose()
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
+    expect(access.snapshotForPeer(second)).toEqual({ type: 'baseline', owner: false, grants: [] })
+    abort.abort()
+    await iterator.return?.()
+  })
+
+  it('refuses a Peer disposed reentrantly by a policy callback', async () => {
+    const { ctx, access } = await setup()
+    const source = new Peer(ctx, { principal: GUEST })
+    const controller = new AbortController()
+    const peer: PeerScope = { id: source.id, ctx: source.ctx, principal: source.principal,
+      signal: controller.signal, interactions: source.interactions, dispose: () => source.dispose() }
+    access.registerPolicy('test-guest', {
+      globalActions: () => { controller.abort(); return new Set(['notes/read']) }, bindings: () => [],
+    })
+    expect(access.decideForPeer(peer, { action: 'notes/read', resources: [ROOM] }))
+      .toEqual({ kind: 'deny', reason: 'peer-disposed' })
+    expect(access.snapshotForPeer(peer)).toEqual({ type: 'baseline', owner: false, grants: [] })
+    const owner = new Peer(ctx, { principal: OWNER })
+    await owner.dispose()
+    expect(access.decideForPeer(owner, { action: 'notes/read', resources: [ROOM] }))
+      .toEqual({ kind: 'deny', reason: 'peer-disposed' })
+    expect(access.snapshotForPeer(owner)).toEqual({ type: 'baseline', owner: false, grants: [] })
+    expect(access.snapshotFor(OWNER)).toEqual({ type: 'baseline', owner: true })
+  })
+
+  it('keeps index and follow snapshots distinct for Peers sharing a principal after invalidation', async () => {
+    const { ctx, access } = await setup()
+    const first = new Peer(ctx, { principal: GUEST })
+    const second = new Peer(ctx, { principal: GUEST })
+    let changed = false
+    access.registerPolicy('test-guest', { bindings: (_principal, peer) =>
+      peer === first || changed ? [{ role: SHELF_READER, resource: peer === first ? ROOM : ROOM2 }] : [] })
+    ctx.provide('webServer', {} as Context['webServer'])
+    const table = (peer: PeerScope): IndexInjection[] => {
+      const rows: IndexInjection[] = []
+      ctx.emit('webserver/index-inject', rows, peer)
+      return rows
+    }
+    await vi.waitFor(() => { expect(table(first)).toHaveLength(1) })
+    expect(table(first)[0]).toMatchObject({ value: { grants: [{ resource: ROOM }] } })
+    expect(table(second)[0]).toMatchObject({ value: { grants: [] } })
+    const stream = (peer: PeerScope) => ctx.extend({ invocation: { ...invocationOf(ctx, GUEST), peer } })
+      .remoteAccess.follow(NEVER)[Symbol.asyncIterator]()
+    const a = stream(first)
+    const b = stream(second)
+    expect((await a.next()).value).toMatchObject({ grants: [{ resource: ROOM }] })
+    expect((await b.next()).value).toMatchObject({ grants: [] })
+    changed = true
+    access.invalidate(GUEST)
+    expect((await b.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM2 } })
+    expect(table(first)[0]).toMatchObject({ value: { grants: [{ resource: ROOM }] } })
+    expect(table(second)[0]).toMatchObject({ value: { grants: [{ resource: ROOM2 }] } })
+    await first.dispose()
+    await second.dispose()
+    await Promise.all([a.return?.(), b.return?.()])
+  })
+
+  it('omits a snapshot if its Peer aborts during policy evaluation', async () => {
+    const { ctx, access } = await setup()
+    const original = new Peer(ctx, { principal: GUEST })
+    const controller = new AbortController()
+    const peer: PeerScope = { id: original.id, ctx: original.ctx, principal: original.principal,
+      signal: controller.signal, interactions: original.interactions, dispose: () => original.dispose() }
+    access.registerPolicy('test-guest', {
+      bindings: () => { controller.abort(); return [{ role: READER, resource: GLOBAL }] },
+    })
+    expect(access.snapshotForPeer(peer)).toEqual({ type: 'baseline', owner: false, grants: [] })
+  })
+
+  it('ends initial follow when its Peer aborts during grant evaluation', async () => {
+    const { ctx, access } = await setup()
+    const original = new Peer(ctx, { principal: GUEST })
+    const controller = new AbortController()
+    const peer: PeerScope = { id: original.id, ctx: original.ctx, principal: original.principal,
+      signal: controller.signal, interactions: original.interactions, dispose: () => original.dispose() }
+    access.registerPolicy('test-guest', {
+      bindings: () => { controller.abort(); return [{ role: READER, resource: GLOBAL }] },
+    })
+    const invocation: RemoteInvocation = { ...invocationOf(ctx, GUEST), peer }
+    const iterator = ctx.extend({ invocation }).remoteAccess.follow(NEVER)[Symbol.asyncIterator]()
+    expect(await iterator.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('passes the exact Peer to policy explanations', async () => {
+    const { ctx, access } = await setup()
+    const peer = new Peer(ctx, { principal: GUEST })
+    const explain = vi.fn((_request: RemoteAccessRequest<Guest>, candidate?: PeerScope) =>
+      candidate === peer ? 'peer-restricted' : undefined)
+    access.registerPolicy('test-guest', { bindings: () => [], explain })
+    expect(access.decideForPeer(peer, { action: 'notes/read', resources: [ROOM] }))
+      .toEqual({ kind: 'deny', reason: 'peer-restricted' })
+    expect(explain.mock.calls[0]?.[1]).toBe(peer)
+    expect(access.decide(ask(GUEST, 'notes/read', ROOM))).toEqual({ kind: 'deny', reason: 'no-allow' })
+  })
+
+  it('does not apply the follow admission exception to item filtering', async () => {
+    const { ctx, access } = await setup()
+    access.registerPolicy('test-guest', { bindings: () => [] })
+    const invocation = invocationOf(ctx, GUEST)
+    expect(ctx.extend({ invocation }).remoteAccess.allows(ROOM)).toBe(false)
+    expect(access.decideForPeer(invocation.peer, { action: 'remoteAccess/follow', resources: [ROOM] })).toEqual({ kind: 'allow' })
+  })
+
+  it('decides access for the exact Peer and refuses disposed Peers', async () => {
+    const { ctx, access } = await setup()
+    const first = new Peer(ctx, { principal: GUEST })
+    const second = new Peer(ctx, { principal: GUEST })
+    access.registerPolicy('test-guest', { bindings: (_principal: Guest, peer?: PeerScope) =>
+      peer === second ? [{ role: SHELF_READER, resource: ROOM }] : [] })
+    const decide = (peer: PeerScope) => access.decideForPeer(peer, { action: 'notes/read', resources: [ROOM] })
+    expect(decide(first)).toEqual({ kind: 'deny', reason: 'no-allow' })
+    expect(decide(second)).toEqual({ kind: 'allow' })
+    await second.dispose()
+    expect(decide(second)).toEqual({ kind: 'deny', reason: 'peer-disposed' })
+  })
+})
+
 describe('RemoteAccessService registrations', () => {
   it('removes a policy with its disposer and with the plugin fiber that registered it', async () => {
     const { ctx, access } = await setup()
@@ -256,10 +423,13 @@ describe('RemoteAccessService.decide', () => {
       { role: SHELF_WRITER, resource: ROOM2, condition: unrelated },
       { role: SHELF_WRITER, resource: ROOM, condition: paused },
       { role: SHELF_WRITER, resource: ROOM, condition: locked })
-    await expect(call(ctx, GUEST, 'write', { request: { shelfId: 'r1', text: 'x' } })).rejects.toMatchObject({
+    const peer = new Peer(ctx, { principal: GUEST })
+    await expect(ctx.typertGateway.invoke({ peer, namespace: 'notes', method: 'write',
+      args: { request: { shelfId: 'r1', text: 'x' } } })).rejects.toMatchObject({
       code: 'remote-access/denied', details: { action: 'notes/write', reason: 'shelf-paused' },
     })
-    expect(paused).toHaveBeenCalledWith({ action: 'notes/write', resource: ROOM, args: { request: { shelfId: 'r1', text: 'x' } } })
+    expect(paused.mock.calls[0]?.[0]).toEqual({ action: 'notes/write', resource: ROOM, args: { request: { shelfId: 'r1', text: 'x' } } })
+    expect(paused.mock.calls[0]?.[1]).toBe(peer)
     expect(locked).toHaveBeenCalledOnce()
     // A condition runs only for a binding whose resource matches and whose role lists the action.
     expect(unrelated).not.toHaveBeenCalled()
@@ -341,6 +511,94 @@ describe('RemoteAccessService.decide', () => {
   })
 })
 
+describe('RemoteAccessService global actions', () => {
+  it('allows a global action on any resource without a binding and grants it on the global resource', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_WRITER, resource: ROOM })
+    access.registerPolicy('test-guest', {
+      bindings: policy.bindings,
+      globalActions: new Set<RemoteAccessAction>(['notes/rooms', 'event:notes/changed']),
+    })
+    // A global action needs no binding on the touched resource.
+    expect(access.decide(ask(GUEST, 'notes/rooms', ROOM2))).toEqual({ kind: 'allow' })
+    expect(access.decide(ask(GUEST, 'event:notes/changed', DESK))).toEqual({ kind: 'allow' })
+    // Other actions still require a binding that allows them.
+    expect(access.decide(ask(GUEST, 'notes/write', ROOM))).toEqual({ kind: 'allow' })
+    expect(access.decide(ask(GUEST, 'notes/write', ROOM2))).toEqual({ kind: 'deny', reason: 'no-allow' })
+    expect(policy.bindings).toHaveBeenCalledTimes(2)
+
+    const guestCall = ctx.extend({ invocation: invocationOf(ctx, GUEST, 'rooms', 'notes') })
+    expect(guestCall.remoteAccess.allows(ROOM2)).toBe(true)
+    const writeCall = ctx.extend({ invocation: invocationOf(ctx, GUEST, 'write', 'notes') })
+    expect(writeCall.remoteAccess.allows(ROOM)).toBe(true)
+    expect(writeCall.remoteAccess.allows(ROOM2)).toBe(false)
+
+    // The snapshot lists the global actions once, on the global resource, without event actions.
+    expect(access.snapshotFor(GUEST)).toEqual({
+      type: 'baseline',
+      owner: false,
+      grants: [
+        { resource: ROOM, actions: ['notes/write'] },
+        { resource: GLOBAL, actions: ['notes/rooms'], allResources: ['notes/rooms'] },
+      ],
+    })
+    const guest = await follow(ctx, GUEST)
+    await expect(guest.next()).resolves.toEqual({
+      type: 'baseline',
+      owner: false,
+      grants: [
+        { resource: ROOM, actions: ['notes/write'] },
+        { resource: GLOBAL, actions: ['notes/rooms'], allResources: ['notes/rooms'] },
+      ],
+    })
+    await guest.stop()
+  })
+})
+
+describe('RemoteAccessService global actions per principal', () => {
+  const OTHER_GUEST: Principal = { kind: 'test-guest', guest: 'b' }
+
+  it('answers global actions for each principal, in decisions, item checks, and snapshots', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    const held = new Map<string, ReadonlySet<RemoteAccessAction>>([
+      [JSON.stringify(GUEST), new Set<RemoteAccessAction>(['notes/rooms'])],
+    ])
+    const globalActions = vi.fn((principal: Principal) => held.get(JSON.stringify(principal)) ?? new Set<RemoteAccessAction>())
+    access.registerPolicy('test-guest', { bindings: policy.bindings, globalActions })
+    expect(access.decide(ask(GUEST, 'notes/rooms', ROOM2))).toEqual({ kind: 'allow' })
+    expect(access.decide(ask(OTHER_GUEST, 'notes/rooms', ROOM2))).toEqual({ kind: 'deny', reason: 'no-allow' })
+    expect(access.decide(ask(GUEST, 'notes/write', ROOM))).toEqual({ kind: 'deny', reason: 'no-allow' })
+    expect(ctx.extend({ invocation: invocationOf(ctx, GUEST, 'rooms', 'notes') }).remoteAccess.allows(ROOM2)).toBe(true)
+    expect(ctx.extend({ invocation: invocationOf(ctx, OTHER_GUEST, 'rooms', 'notes') }).remoteAccess.allows(ROOM2)).toBe(false)
+    expect(access.snapshotFor(GUEST)).toEqual({
+      type: 'baseline', owner: false,
+      grants: [{ resource: GLOBAL, actions: ['notes/rooms'], allResources: ['notes/rooms'] }],
+    })
+    // A principal whose function answers nothing holds no grant.
+    expect(access.snapshotFor(OTHER_GUEST)).toEqual({ type: 'baseline', owner: false, grants: [] })
+    // A later change is read on the next question without re-registering the policy.
+    held.set(JSON.stringify(GUEST), new Set<RemoteAccessAction>())
+    expect(access.decide(ask(GUEST, 'notes/rooms', ROOM2))).toEqual({ kind: 'deny', reason: 'no-allow' })
+    expect(globalActions).toHaveBeenCalled()
+  })
+
+  it('refuses with policy-failed when the global actions function throws, and logs once', async () => {
+    const { ctx, access } = await setup()
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
+    access.registerPolicy('test-guest', {
+      bindings: () => [],
+      globalActions: () => { throw new Error('scope store unavailable') },
+    })
+    expect(access.decide(ask(GUEST, 'notes/rooms', ROOM))).toEqual({ kind: 'deny', reason: 'policy-failed' })
+    expect(access.decide(ask(GUEST, 'notes/rooms', ROOM))).toEqual({ kind: 'deny', reason: 'policy-failed' })
+    expect(ctx.extend({ invocation: invocationOf(ctx, GUEST, 'rooms', 'notes') }).remoteAccess.allows(ROOM)).toBe(false)
+    expect(access.snapshotFor(GUEST)).toEqual({ type: 'baseline', owner: false, grants: [] })
+    expect(warn).toHaveBeenCalledTimes(2)
+  })
+})
+
 describe('RemoteAccessService.allows', () => {
   it('filters list items for non-owners on one resource without arguments', async () => {
     const { ctx, access } = await setup()
@@ -349,7 +607,8 @@ describe('RemoteAccessService.allows', () => {
     const reader = vi.fn<RemoteAccessCondition<'test-shelf'>>(() => ({ kind: 'allow' }))
     policy.hold(GUEST, { role: READER, resource: GLOBAL }, { role: SHELF_READER, resource: ROOM, condition: reader })
     await expect(call(ctx, GUEST, 'rooms')).resolves.toEqual(['r1'])
-    expect(reader).toHaveBeenCalledWith({ action: 'notes/rooms', resource: ROOM })
+    expect(reader.mock.calls[0]?.[0]).toEqual({ action: 'notes/rooms', resource: ROOM })
+    expect(reader.mock.calls[0]?.[1]?.principal).toEqual(GUEST)
     // One call for the Gateway's decision and one per item check.
     expect(policy.bindings).toHaveBeenCalledTimes(3)
     policy.bindings.mockClear()
@@ -397,7 +656,7 @@ describe('first snapshots', () => {
       type: 'baseline', owner: false, grants: [{ resource: GLOBAL, actions: ['notes/read', 'notes/rooms', 'notes/write'] }],
     })
     expect(access.snapshotFor(CREW)).toEqual({ type: 'baseline', owner: false, grants: [] })
-    expect(REMOTE_ACCESS_SNAPSHOT_KEY).toBe('__DSH_REMOTE_ACCESS__')
+    expect(REMOTE_ACCESS_SNAPSHOT_KEY).toBe('__OCEAN_REMOTE_ACCESS__')
   })
 
   it('injects the access snapshot of the Peer each index speaks for', async () => {
@@ -413,14 +672,14 @@ describe('first snapshots', () => {
     expect(render(OWNER)).toEqual([])
     ctx.provide('webServer', {} as Context['webServer'])
     await vi.waitFor(() => {
-      expect(render(OWNER)).toEqual([{ kind: 'global', name: '__DSH_REMOTE_ACCESS__', value: { type: 'baseline', owner: true } }])
+      expect(render(OWNER)).toEqual([{ kind: 'global', name: '__OCEAN_REMOTE_ACCESS__', value: { type: 'baseline', owner: true } }])
     })
-    expect(render(GUEST)).toEqual([{ kind: 'global', name: '__DSH_REMOTE_ACCESS__', value: {
+    expect(render(GUEST)).toEqual([{ kind: 'global', name: '__OCEAN_REMOTE_ACCESS__', value: {
       type: 'baseline', owner: false, grants: [{ resource: GLOBAL, actions: ['notes/read', 'notes/rooms', 'notes/write'] }],
     } }])
     // A grant change reaches the next render.
     policy.hold(GUEST)
-    expect(render(GUEST)).toEqual([{ kind: 'global', name: '__DSH_REMOTE_ACCESS__', value: { type: 'baseline', owner: false, grants: [] } }])
+    expect(render(GUEST)).toEqual([{ kind: 'global', name: '__OCEAN_REMOTE_ACCESS__', value: { type: 'baseline', owner: false, grants: [] } }])
   })
 
   it('lists per bound resource the endpoint actions decide() allows there without arguments, and no grant where none is allowed', async () => {
@@ -465,6 +724,187 @@ describe('first snapshots', () => {
 })
 
 describe('remoteAccess/follow', () => {
+  it('does not publish a baseline invalidated reentrantly while reading grants', async () => {
+    const { ctx, access } = await setup()
+    let stale = true
+    access.registerPolicy('test-guest', { bindings: () => {
+      if (!stale) return []
+      stale = false
+      access.invalidate(GUEST)
+      return [{ role: SHELF_READER, resource: ROOM }]
+    } })
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      expect(await stream.next()).toEqual({ done: false, value: { type: 'baseline', owner: false, grants: [] } })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it('recomputes a partially emitted diff against frames actually sent', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await stream.next()
+      policy.hold(GUEST, { role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 })
+      access.invalidate(GUEST)
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM } })
+      policy.hold(GUEST, { role: SHELF_READER, resource: ROOM })
+      access.invalidate(GUEST)
+      const pending = stream.next()
+      policy.hold(GUEST)
+      access.invalidate(GUEST)
+      expect((await pending).value).toEqual({ type: 'remove', resource: ROOM })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it('preserves upsert and subsequent removal order across a multi-item diff', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 })
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await stream.next()
+      policy.hold(GUEST, { role: SHELF_WRITER, resource: ROOM2 }, { role: SHELF_WRITER, resource: ROOM })
+      access.invalidate(GUEST)
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM2 } })
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM } })
+      policy.hold(GUEST)
+      access.invalidate(GUEST)
+      expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM2 })
+      expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it('uses the complete target order after a stable diff with unchanged grants', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 },
+      { role: DESK_WRITER, resource: DESK })
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await stream.next()
+      policy.hold(GUEST, { role: SHELF_READER, resource: ROOM2 }, { role: SHELF_WRITER, resource: ROOM },
+        { role: DESK_WRITER, resource: DESK })
+      access.invalidate(GUEST)
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM } })
+      const recheckEntered = Promise.withResolvers<undefined>()
+      policy.bindings.mockImplementation((guest) => {
+        recheckEntered.resolve(undefined)
+        return policy.held.get(guest.guest) ?? []
+      })
+      const next = stream.next()
+      access.invalidate(GUEST)
+      await recheckEntered.promise
+      policy.hold(GUEST)
+      access.invalidate(GUEST)
+      expect((await next).value).toEqual({ type: 'remove', resource: ROOM2 })
+      expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+      expect((await stream.next()).value).toEqual({ type: 'remove', resource: DESK })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it('does not emit a stale removal after an invalidation between frames', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 })
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      await stream.next()
+      policy.hold(GUEST)
+      access.invalidate(GUEST)
+      expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+      policy.hold(GUEST, { role: SHELF_READER, resource: ROOM2 })
+      access.invalidate(GUEST)
+      const pending = stream.next()
+      policy.hold(GUEST)
+      access.invalidate(GUEST)
+      expect((await pending).value).toEqual({ type: 'remove', resource: ROOM2 })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it.each(['globalActions', 'condition'] as const)('rechecks a baseline invalidated from %s', async (source) => {
+    const { ctx, access } = await setup()
+    let stale = true
+    const invalidate = (): void => { if (stale) { stale = false; access.invalidate(GUEST) } }
+    const condition: RemoteAccessCondition<'test-shelf'> = () => {
+      const allowed = stale
+      if (source === 'condition') invalidate()
+      return allowed ? { kind: 'allow' } : { kind: 'deny', reason: 'no-allow' }
+    }
+    access.registerPolicy('test-guest', {
+      globalActions: () => { if (source === 'globalActions') invalidate(); return new Set() },
+      bindings: () => [{ role: SHELF_READER, resource: ROOM, condition }],
+    })
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      expect((await stream.next()).value).toEqual({ type: 'baseline', owner: false, grants: [] })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it('keeps previously sent resource identities when a policy mutates its own binding', async () => {
+    const { ctx, access } = await setup()
+    const resource = { kind: 'test-shelf' as const, id: 'r1' }
+    access.registerPolicy('test-guest', { bindings: () => [{ role: SHELF_READER, resource }] })
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      const baseline = await stream.next()
+      resource.id = 'r2'
+      expect(baseline.value).toMatchObject({ grants: [{ resource: ROOM }] })
+      access.invalidate(GUEST)
+      expect((await stream.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM2 } })
+      expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+      expect(baseline.value).toMatchObject({ grants: [{ resource: ROOM }] })
+    } finally { abort.abort(); await stream.return?.() }
+  })
+
+  it('delivers the unstable snapshot failure through the in-process Gateway stream', async () => {
+    const { ctx, access } = await setup()
+    let reads = 0
+    access.registerPolicy('test-guest', { bindings: () => {
+      reads++
+      access.invalidate(GUEST)
+      return [{ role: SHELF_READER, resource: ROOM }]
+    } })
+    const peer = new Peer(ctx, { principal: GUEST })
+    const abort = new AbortController()
+    const stream = await ctx.typertGateway.stream({ peer, namespace: 'remoteAccess', method: 'follow', args: {}, signal: abort.signal })
+    const iterator = stream[Symbol.asyncIterator]()
+    try {
+      await expect(iterator.next()).rejects.toMatchObject({ code: 'remote-access/snapshot-unstable',
+        message: 'Remote access snapshot could not stabilize; reload to retry.', details: {} })
+      expect(reads).toBe(16)
+      expect(await iterator.next()).toEqual({ done: true, value: undefined })
+    } finally { abort.abort(); await iterator.return?.(); await peer.dispose() }
+  })
+
+  it('terminates after sixteen reentrant unstable reads without publishing grants', async () => {
+    const { ctx, access } = await setup()
+    let reads = 0
+    access.registerPolicy('test-guest', { bindings: () => {
+      reads++
+      access.invalidate(GUEST)
+      return [{ role: SHELF_READER, resource: ROOM }]
+    } })
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(stream.next()).rejects.toMatchObject({ code: 'remote-access/snapshot-unstable',
+      message: 'Remote access snapshot could not stabilize; reload to retry.', details: {} })
+    expect(reads).toBe(16)
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+    abort.abort()
+  })
+
   it('sends the owner one owner baseline and nothing else', async () => {
     const { ctx } = await setup()
     const owner = await follow(ctx, OWNER)

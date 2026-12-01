@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-subagent-codex",
   "description": "One-shot Codex subagent provider over the official app-server protocol",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -34,7 +34,7 @@
     "src"
   ],
   "license": "MIT",
-  "dsh": {
+  "ocean": {
     "bundle": {
       "patch": "./cordis.patch.yml"
     }

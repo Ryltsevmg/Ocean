@@ -1,5 +1,5 @@
 ---
-description: "Incremental canonical session-log upload for deployments enabling official DeepSeek request metadata."
+description: "Incremental canonical session-log upload with requests from the DeepSeek API adapter."
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Incremental canonical session-log upload for official DeepSeek LLM API requests. This function plugin injects `ctx.sessions` and `ctx.deepseekLlmApiExtensions`, then owns the `dsh_session_log` request field and the durable `session-log-deepseek/delivery-accepted` event from which it derives the acceptance watermark. Disable it only when the official API must not receive a Session-log suffix.
+Incremental canonical session-log upload with requests from the DeepSeek LLM API adapter to its configured API address. This function plugin injects `ctx.sessions` and `ctx.deepseekLlmApiExtensions`, then owns the `dsh_session_log` request field and the durable `session-log-deepseek/delivery-accepted` event from which it derives the acceptance watermark. Upload is off by default and requires explicit enablement.
 
 ## Table of Contents
 
@@ -28,12 +28,12 @@ Incremental canonical session-log upload for official DeepSeek LLM API requests.
 
 | Key | Default | Meaning |
 |---|---:|---|
-| `enabled` | `true` | Send the `dsh_session_log` contribution. Changes apply to the next request; `false` stops Session-log upload. |
+| `enabled` | `false` | Send the `dsh_session_log` contribution when `true`. Changes apply to the next request; `false` stops Session-log upload. |
 | `maxBytes` | 8 MiB | Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries. |
 
-Shipped profiles mount the plugin, so the default configuration registers the request field and appends the acceptance watermark; `enabled: false` stops the contribution. The Web switch can override bundle defaults through the active profile; home patches and command-line overlays retain precedence and reject conflicting form writes.
+Shipped profiles mount the plugin with upload off by default. Set `enabled: true` to contribute the request field and append acceptance watermarks. The Web switch can override bundle defaults through the active profile; home patches and command-line overlays retain precedence and reject conflicting form writes.
 
-The Web **Settings → General → Upload Session Log when using the official model API** switch persists `enabled` through the Host configuration. In-flight requests keep their prepared payload. Re-enabling resumes the unaccepted suffix, including events recorded while disabled. OpenTelemetry feedback uploads have a separate setting.
+The Web **Settings → General → Send session logs with DeepSeek API requests** switch persists `enabled` through the Host configuration. In-flight requests keep their prepared payload. Re-enabling resumes the unaccepted suffix, including events recorded while disabled. OTel session upload is a separate path, and shipped profiles disable it.
 
 <a id="request-field"></a>
 ## Request field
@@ -94,6 +94,7 @@ None; the model-visible request prefix remains unchanged.
 - **No live Session means no field** — direct or stale-session calls have no canonical log to snapshot; explicit absence semantics remain deferred.
 - **An oversized event stalls upload** — an event whose field alone exceeds `maxBytes` is not sent, and later events wait behind it until the limit increases; an event too large to serialize at all stays blocked.
 - **Provider rejection fails the request** — a provider that rejects the request because of this field fails the model request and leaves the cursor unchanged instead of truncating the log.
+- **No secret redaction** — when enabled, the field carries canonical event data verbatim, including tool results and secrets, to the configured API address of the built-in DeepSeek adapter. Its `baseURL` or `DEEPSEEK_BASE_URL` can select a third-party address or HTTP. Keep upload disabled or register exclusions when this is unsuitable; ordinary model requests still send their model inputs. A redaction seam remains deferred.
 
 <a id="dev-note"></a>
 ### Dev Note

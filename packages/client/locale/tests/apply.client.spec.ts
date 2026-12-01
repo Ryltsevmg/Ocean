@@ -71,7 +71,7 @@ describe('locale apply', () => {
     const ready = Promise.withResolvers<unknown>()
     const read = vi.fn(() => ready.promise)
     const onChange = vi.fn()
-    vi.stubGlobal('__DSH_LOCALE__', { read, onChange })
+    vi.stubGlobal('__OCEAN_LOCALE__', { read, onChange })
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     try {
       await vi.waitFor(() => { expect(read).toHaveBeenCalledOnce() })
@@ -91,7 +91,7 @@ describe('locale apply', () => {
     const b = await bench('zh')
     const ready = Promise.withResolvers<unknown>()
     const onChange = vi.fn()
-    vi.stubGlobal('__DSH_LOCALE__', { read: () => ready.promise, onChange })
+    vi.stubGlobal('__OCEAN_LOCALE__', { read: () => ready.promise, onChange })
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
     try {
       expect(b.ctx.get('locale')).toBeUndefined()
@@ -143,6 +143,15 @@ describe('locale apply', () => {
     declareItems(after.slots)
     await Promise.resolve()
     expect(after.slots.entries(SLOT).some(e => e.component === LanguageRow)).toBe(true)
+  })
+
+  it('registers the Korean feedback disclosure', async () => {
+    const b = await bench('ko')
+    onTestFinished(() => b.ctx.fiber.dispose())
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const locale = b.ctx.get('locale') as LocaleRuntime
+    expect(locale.bind('feedback')('dialog.hint'))
+      .toBe('피드백은 세션에 저장됩니다. 설정과 사용하는 서비스에 따라 피드백과 대화 로그가 전송될 수 있습니다.')
   })
 
   it('projects service snapshots into the row store and routes face writes back', async () => {

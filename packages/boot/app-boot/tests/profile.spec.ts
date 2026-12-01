@@ -1,5 +1,5 @@
 /**
- * Profile machinery of `dsh-app-boot`: directory resolution and init,
+ * Profile machinery of `ocean-app-boot`: directory resolution and init,
  * manifest round-trips, two-anchor bundle resolution, patch-layer loading,
  * empty-root composition, and runtime package resolution.
  */
@@ -15,7 +15,7 @@ import { afterAll, describe, expect, it, onTestFinished, vi } from 'vitest'
 import {
   composeEntries,
   createRuntimeResolution,
-  getDshRuntimeVersion,
+  getOceanRuntimeVersion,
   initProfile,
   loadProfile,
   loadProfileDirectory,
@@ -31,7 +31,7 @@ import {
   type Profile,
   type RuntimeResolution,
 } from '../src/index.ts'
-import { PROFILE_TEMPLATES } from '@ocean/ocean-official-bundles'
+import { PROFILE_TEMPLATES, REUSED_BUNDLE_VERSIONS } from '@ocean/ocean-official-bundles'
 import { installRuntimeInterception } from '../src/profile-resolution/resolver.ts'
 
 const tempRoots: string[] = []
@@ -40,7 +40,7 @@ afterAll(() => {
 })
 
 const tmp = (): string => {
-  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'dsh-profile-')))
+  const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'ocean-profile-')))
   tempRoots.push(dir)
   return dir
 }
@@ -48,7 +48,7 @@ const tmp = (): string => {
 /** Stage a fake installed app: package.json with deps and a node_modules holding bundles. */
 function stageInstallation(
   bundles: Record<string, { patch?: string; deps?: Record<string, string>; platforms?: string[] }>,
-  appName = 'dsh-app',
+  appName = 'ocean-app',
 ): string {
   const root = tmp()
   const appDir = join(root, 'app')
@@ -64,7 +64,7 @@ function stageInstallation(
       type: 'module',
       main: './index.js',
       dependencies: spec.deps ?? {},
-      ...spec.patch === undefined ? {} : { dsh: { bundle: { patch: './cordis.patch.yml', ...spec.platforms === undefined ? {} : { platforms: spec.platforms } } } },
+      ...spec.patch === undefined ? {} : { ocean: { bundle: { patch: './cordis.patch.yml', ...spec.platforms === undefined ? {} : { platforms: spec.platforms } } } },
     }))
     writeFileSync(join(dir, 'index.js'), `export const packageName = ${JSON.stringify(name)}\n`)
     if (spec.patch !== undefined) writeFileSync(join(dir, 'cordis.patch.yml'), spec.patch)
@@ -231,22 +231,33 @@ describe('initProfile', () => {
     const dir = resolveProfileDir('tui', home)
     initProfile(dir, ['@ocean/ocean-base'])
     const manifest = readProfileManifest('t', dir)
-    expect(manifest.dsh?.profile?.bundles).toEqual(['@ocean/ocean-base'])
+    expect(manifest.ocean?.profile?.bundles).toEqual(['@ocean/ocean-base'])
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toContain('[]')
     expect(readFileSync(join(dir, 'pnpm-workspace.yaml'), 'utf8')).toContain('nodeLinker: hoisted')
     // Re-init keeps user edits.
     writeFileSync(join(dir, PROFILE_PATCH_FILENAME), '- id: x\n  config: {}\n')
     initProfile(dir, ['other'])
-    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(['@ocean/ocean-base'])
+    expect(readProfileManifest('t', dir).ocean?.profile?.bundles).toEqual(['@ocean/ocean-base'])
     expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toContain('- id: x')
   })
 })
 
 describe('manifest round-trip', () => {
+  it('reads legacy profile metadata without rewriting it and prefers explicit Ocean metadata', () => {
+    const dir = tmp()
+    writeProfileManifest(dir, { dsh: { profile: { bundles: ['legacy-bundle'] } } })
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    expect(readProfileManifest('t', dir).ocean?.profile?.bundles).toEqual(['legacy-bundle'])
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+    writeProfileManifest(dir, {
+      dsh: { profile: { bundles: ['legacy-bundle'] } }, ocean: { profile: { bundles: ['current-bundle'] } },
+    })
+    expect(readProfileManifest('t', dir).ocean?.profile?.bundles).toEqual(['current-bundle'])
+  })
   it('writes and reads back, and fails loud on a broken manifest', () => {
     const dir = tmp()
-    writeProfileManifest(dir, { name: 'p', dsh: { profile: { bundles: ['a'] } } })
-    expect(readProfileManifest('t', dir).dsh?.profile?.bundles).toEqual(['a'])
+    writeProfileManifest(dir, { name: 'p', ocean: { profile: { bundles: ['a'] } } })
+    expect(readProfileManifest('t', dir).ocean?.profile?.bundles).toEqual(['a'])
     writeFileSync(join(dir, 'package.json'), '[]')
     expect(() => readProfileManifest('t', dir)).toThrow('must hold a JSON object')
     expect(() => readProfileManifest('t', join(dir, 'nope'))).toThrow('failed to read profile manifest')
@@ -279,7 +290,7 @@ describe('resolveBundleDir', () => {
       name: 'sealed-bundle',
       version: '0.0.0',
       exports: { '.': './index.js' },
-      dsh: { bundle: { patch: './cordis.patch.yml' } },
+      ocean: { bundle: { patch: './cordis.patch.yml' } },
     }))
     writeFileSync(join(dir, 'index.js'), '')
     writeFileSync(join(dir, 'cordis.patch.yml'), '[]\n')
@@ -298,7 +309,7 @@ describe('loadProfile', () => {
     expect(profile.layers.map(layer => layer.packageName)).toEqual(['bundle-a'])
   })
 
-  it('resolves each dsh.profile.bundles entry to its patch layer in order, plus the user layer', () => {
+  it('resolves each ocean.profile.bundles entry to its patch layer in order, plus the user layer', () => {
     const anchor = stageInstallation({
       'bundle-a': { patch: '- insert:\n    - id: a\n      name: pkg-a\n' },
       'bundle-b': { patch: '- id: a\n  config:\n    v: 2\n' },
@@ -315,7 +326,7 @@ describe('loadProfile', () => {
       profile.patches,
     ])
     expect(entries).toEqual([{ id: 'a', name: 'pkg-a', config: { v: 3 } }])
-    // A hand-made profile without the user layer file or dsh section: empty layers, no throw.
+    // A hand-made profile without the user layer file or ocean section: empty layers, no throw.
     rmSync(join(dir, PROFILE_PATCH_FILENAME))
     expect(loadProfile('t', 'demo', anchor, home).patches).toEqual([])
     writeProfileManifest(dir, { name: 'bare' })
@@ -323,18 +334,18 @@ describe('loadProfile', () => {
     expect(bare.layers).toEqual([])
   })
 
-  it('applies a dsh.bundle.patch list in order, anchoring inserted paths beside each file', () => {
+  it('applies an ocean.bundle.patch list in order, anchoring inserted paths beside each file', () => {
     const anchor = stageInstallation({ 'multi': { patch: '[]\n' }, 'broken': { patch: '[]\n' } })
     const bundleDir = join(anchor, '..', 'node_modules', 'multi')
     mkdirSync(join(bundleDir, 'layers'), { recursive: true })
     writeFileSync(join(bundleDir, 'package.json'), JSON.stringify({
       name: 'multi', version: '0.0.0', type: 'module', main: './index.js',
-      dsh: { bundle: { patch: ['./first.patch.yml', './layers/second.patch.yml'] } },
+      ocean: { bundle: { patch: ['./first.patch.yml', './layers/second.patch.yml'] } },
     }))
     writeFileSync(join(bundleDir, 'first.patch.yml'), '- insert:\n    - id: a\n      name: ./local.js\n      config: { v: 1 }\n')
     writeFileSync(join(bundleDir, 'layers', 'second.patch.yml'), '- id: a\n  config: { v: 2 }\n- insert:\n    - id: b\n      name: ./local.js\n')
     const brokenManifest = join(anchor, '..', 'node_modules', 'broken', 'package.json')
-    writeFileSync(brokenManifest, JSON.stringify({ name: 'broken', version: '0.0.0', dsh: { bundle: { patch: [1] } } }))
+    writeFileSync(brokenManifest, JSON.stringify({ name: 'broken', version: '0.0.0', ocean: { bundle: { patch: [1] } } }))
     const home = tmp()
     const dir = resolveProfileDir('demo', home)
     initProfile(dir, ['multi', 'broken'])
@@ -350,7 +361,7 @@ describe('loadProfile', () => {
       { id: 'b', name: pathToFileURL(join(bundleDir, 'layers', 'local.js')).href },
     ])
     expect(profile.skippedBundles).toEqual([
-      { packageName: 'broken', reason: 'Error: dsh.bundle.patch must be a file path or a list of file paths' },
+      { packageName: 'broken', reason: 'Error: ocean.bundle.patch must be a file path or a list of file paths' },
     ])
   })
 
@@ -360,7 +371,7 @@ describe('loadProfile', () => {
     expect(() => loadProfile('t', 'custom', anchor, home))
       .toThrow('profile "custom" does not exist')
     loadProfile('t', 'web', anchor, home)
-    expect(readProfileManifest('t', resolveProfileDir('web', home)).dsh?.profile?.bundles)
+    expect(readProfileManifest('t', resolveProfileDir('web', home)).ocean?.profile?.bundles)
       .toEqual([...PROFILE_TEMPLATES.web?.bundles ?? []])
   })
 
@@ -379,7 +390,7 @@ describe('loadProfile', () => {
     const retiredManifest = readProfileManifest('t', stock)
     writeProfileManifest(stock, retiredManifest)
     loadProfile('t', 'headless', anchor, home)
-    expect(readProfileManifest('t', stock).dsh?.profile).toEqual({
+    expect(readProfileManifest('t', stock).ocean?.profile).toEqual({
       bundles: ['@ocean/ocean-base', '@ocean/ocean-headless'],
     })
 
@@ -389,7 +400,7 @@ describe('loadProfile', () => {
       '@ocean/ocean-base', '@ocean/ocean-web-app', '@ocean/ocean-headless', 'custom-bundle',
     ])
     loadProfile('t', 'headless', anchor, customHome)
-    expect(readProfileManifest('t', custom).dsh?.profile?.bundles).toEqual([
+    expect(readProfileManifest('t', custom).ocean?.profile?.bundles).toEqual([
       '@ocean/ocean-base', '@ocean/ocean-web-app', '@ocean/ocean-headless', 'custom-bundle',
     ])
   })
@@ -407,8 +418,128 @@ describe('loadProfile', () => {
     expect(profile.layers.map(layer => layer.packageName)).toEqual(['@ocean/ocean-base', 'custom-bundle'])
     expect(readProfileManifest('t', dir)).toMatchObject({
       dependencies: { 'custom-bundle': '^1.0.0' },
-      dsh: { profile: { bundles: ['@ocean/ocean-base', 'custom-bundle'] } },
+      ocean: { profile: { bundles: ['@ocean/ocean-base', 'custom-bundle'] } },
     })
+  })
+
+  const reusedBundleNames = [
+    '@ocean/ocean-cua-bundle',
+    '@ocean/ocean-experimental-auto-review',
+    '@ocean/ocean-experimental-forge-bundle',
+    '@ocean/ocean-experimental-inspector-profile',
+    '@ocean/ocean-experimental-session-titles-bundle',
+    '@ocean/ocean-experimental-voice-input-bundle',
+  ]
+  const reusedVersion = (name: string): string => REUSED_BUNDLE_VERSIONS.get(name) ?? '1.0.0'
+
+  function stageProfileBundle(dir: string, name: string, manifest: object, patch = '[]\n'): string {
+    const bundleDir = join(dir, 'node_modules', name)
+    mkdirSync(bundleDir, { recursive: true })
+    writeFileSync(join(bundleDir, 'package.json'), JSON.stringify(manifest))
+    writeFileSync(join(bundleDir, 'cordis.patch.yml'), patch)
+    return bundleDir
+  }
+
+  it('keeps directly installed current bundles that reuse retired names at startup and on recomposition', () => {
+    const anchor = stageInstallation({ base: { patch: '[]\n' } })
+    const home = tmp()
+    const dir = join(home, 'profile')
+    const names = ['base', ...reusedBundleNames]
+    initProfile(dir, names)
+    const linkedBundle = reusedBundleNames[0]!
+    for (const [index, name] of reusedBundleNames.entries()) {
+      const linked = name === linkedBundle
+      const installed = stageProfileBundle(linked ? tmp() : dir, name,
+        { name, version: reusedVersion(name), ocean: { bundle: { patch: './cordis.patch.yml' } } },
+        `- insert: [{ id: restored-${index}, name: ${JSON.stringify(name)} }]\n`)
+      if (linked) {
+        const link = join(dir, 'node_modules', name)
+        mkdirSync(dirname(link), { recursive: true })
+        symlinkSync(installed, link, 'junction')
+      }
+    }
+    const dependencies = Object.fromEntries(reusedBundleNames.map(name => [name, name === linkedBundle ? 'link:../local-bundle' : reusedVersion(name)]))
+    writeProfileManifest(dir, { ...readProfileManifest('test', dir), dependencies })
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    const profile = loadProfileDirectory('test', dir, anchor)
+    expect(profile.skippedBundles).toEqual([])
+    expect(profile.layers.map(layer => layer.packageName)).toEqual(names)
+    const patches = readProfilePatches('test', {
+      name: 'profile', dir, patchPath: profile.patchPath, installAnchor: anchor, home, cwd: home,
+      startedBundles: names, overlays: [], telemetryDisabledEnv: undefined,
+    })
+    expect(composeEntries([patches]).map(row => row.name)).toEqual(reusedBundleNames)
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+  })
+
+  it.each([
+    { label: 'legacy dsh declaration', fields: { ocean: undefined, dsh: { bundle: { patch: './cordis.patch.yml' } } } },
+    { label: 'old version with a modern declaration', fields: { version: '0.2.2-rc.2' } },
+    { label: 'different manifest name', fields: { name: '@ocean/ocean-lookalike' } },
+    { label: 'missing patch declaration', fields: { ocean: { bundle: {} } } },
+    { label: 'null bundle declaration', fields: { ocean: { bundle: null } } },
+    { label: 'no direct profile dependency', direct: false },
+    { label: 'no profile copy', placement: 'missing' },
+    { label: 'malformed manifest', placement: 'malformed' },
+    { label: 'only ancestor copy', placement: 'ancestor' },
+    { label: 'installation copy takes precedence', placement: 'shadowed' },
+    { label: 'non-reused retired name', name: '@ocean/ocean-experimental-tool-worktree' },
+  ])('drops a retired selection with $label without loading or removing the package', ({ fields, direct, placement, name = reusedBundleNames[0]! }) => {
+    const anchor = stageInstallation({
+      base: { patch: '[]\n' },
+      ...placement !== 'shadowed' ? {} : { [name]: { patch: '[]\n' } },
+    })
+    const home = tmp()
+    const dir = join(home, 'profile')
+    initProfile(dir, ['base', name])
+    const installed = placement === 'missing' ? undefined : stageProfileBundle(placement === 'ancestor' ? home : dir, name, {
+      name, version: reusedVersion(name), ocean: { bundle: { patch: './cordis.patch.yml' } }, ...fields,
+    })
+    if (placement === 'malformed' && installed !== undefined) writeFileSync(join(installed, 'package.json'), '{')
+    const dependencies = direct === false ? {} : { [name]: reusedVersion(name) }
+    writeProfileManifest(dir, { ...readProfileManifest('test', dir), dependencies })
+    const profile = loadProfileDirectory('test', dir, anchor)
+    expect(profile.layers.map(layer => layer.packageName)).toEqual(['base'])
+    expect(profile.skippedBundles).toEqual([])
+    expect(readProfileManifest('test', dir)).toMatchObject({ dependencies, ocean: { profile: { bundles: ['base'] } } })
+    if (installed !== undefined) expect(existsSync(join(installed, 'package.json'))).toBe(true)
+  })
+
+  it('drops a reused retired selection whose profile manifest declares no dependencies field', () => {
+    const anchor = stageInstallation({ base: { patch: '[]\n' } })
+    const dir = join(tmp(), 'profile')
+    const name = reusedBundleNames[0]!
+    initProfile(dir, ['base', name])
+    const installed = stageProfileBundle(dir, name, { name, version: '1.0.0', ocean: { bundle: { patch: './cordis.patch.yml' } } })
+    // A manifest predating the dependencies field carries no direct-installation proof, so the reused name stays retired.
+    const { dependencies: _declared, ...withoutDependencies } = readProfileManifest('test', dir)
+    writeProfileManifest(dir, withoutDependencies)
+    const profile = loadProfileDirectory('test', dir, anchor)
+    expect(profile.layers.map(layer => layer.packageName)).toEqual(['base'])
+    expect(profile.skippedBundles).toEqual([])
+    const written = readProfileManifest('test', dir)
+    expect(written.dependencies).toBeUndefined()
+    expect(written.ocean?.profile?.bundles).toEqual(['base'])
+    expect(existsSync(join(installed, 'package.json'))).toBe(true)
+  })
+
+  it.each([
+    { label: 'unsupported platform', declaration: { platforms: [process.platform === 'darwin' ? 'win32' : 'darwin'] }, reason: 'Host is running' },
+    { label: 'incompatible runtime', engines: { ocean: '0.2.2-rc.2' }, reason: 'is incompatible with ocean' },
+    { label: 'invalid patch', patch: '[invalid', reason: 'cordis.patch.yml' },
+  ])('keeps a current selection but skips its layer on $label', ({ declaration, engines, patch, reason }) => {
+    const anchor = stageInstallation({ base: { patch: '[]\n' } })
+    const dir = join(tmp(), 'profile')
+    const name = reusedBundleNames[0]!
+    initProfile(dir, ['base', name])
+    stageProfileBundle(dir, name, { name, version: '1.0.0', engines, ocean: { bundle: { patch: './cordis.patch.yml', ...declaration } } }, patch)
+    writeProfileManifest(dir, { ...readProfileManifest('test', dir), dependencies: { [name]: '1.0.0' } })
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    const profile = loadProfileDirectory('test', dir, anchor)
+    expect(profile.layers.map(layer => layer.packageName)).toEqual(['base'])
+    expect(profile.skippedBundles.map(bundle => bundle.packageName)).toEqual([name])
+    expect(profile.skippedBundles[0]?.reason).toContain(reason)
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
   })
 
   it.each(['missing package', 'invalid manifest', 'not a bundle', 'missing patch', 'invalid patch'])(
@@ -447,7 +578,7 @@ describe('loadProfile', () => {
       const resolution = await createRuntimeResolution({ installAnchor: anchor, profile, home })
       const unavailable = failure === 'missing package' || failure === 'invalid manifest'
       expect(resolution.entries.map(entry => entry.name))
-        .toEqual(['dsh-app', 'before', ...unavailable ? [] : ['broken'], 'after'])
+        .toEqual(['ocean-app', 'before', ...unavailable ? [] : ['broken'], 'after'])
       mkdirSync(bundleDir, { recursive: true })
       writeFileSync(manifestPath, original)
       writeFileSync(patchPath, '[]\n')
@@ -456,7 +587,7 @@ describe('loadProfile', () => {
     },
   )
 
-  it('skips a bundle whose own dsh peers are incompatible until the profile exempts that exact pair', () => {
+  it('skips a bundle whose own ocean peers are incompatible until the profile exempts that exact pair', () => {
     const anchor = stageInstallation({
       guarded: { patch: '- insert: [{ id: a, name: pkg-a }]\n' },
       kept: { patch: '- insert: [{ id: b, name: pkg-b }]\n' },
@@ -467,13 +598,13 @@ describe('loadProfile', () => {
     }))
     const dir = resolveProfileDir('demo', tmp())
     initProfile(dir, ['guarded', 'kept'])
-    const denied = loadProfileDirectory('dsh', dir, anchor)
+    const denied = loadProfileDirectory('ocean', dir, anchor)
     expect(denied.layers.map(layer => layer.packageName)).toEqual(['kept'])
     expect(denied.skippedBundles).toEqual([{ packageName: 'guarded', reason: expect.stringContaining(
-      `Error: Plugin guarded@0.0.0 is incompatible with dsh ${getDshRuntimeVersion()}`,
+      `Error: Plugin guarded@0.0.0 is incompatible with ocean ${getOceanRuntimeVersion()}`,
     ) as string }])
-    writeFileSync(join(dir, PROFILE_COMPATIBILITY_FILENAME), JSON.stringify({ 'guarded@0.0.0': [getDshRuntimeVersion()] }))
-    expect(loadProfileDirectory('dsh', dir, anchor).layers.map(layer => layer.packageName)).toEqual(['guarded', 'kept'])
+    writeFileSync(join(dir, PROFILE_COMPATIBILITY_FILENAME), JSON.stringify({ 'guarded@0.0.0': [getOceanRuntimeVersion()] }))
+    expect(loadProfileDirectory('ocean', dir, anchor).layers.map(layer => layer.packageName)).toEqual(['guarded', 'kept'])
   })
 
   it('still rejects invalid profile manifests and user patches', () => {
@@ -518,11 +649,34 @@ describe('createRuntimeResolution', () => {
     writeFileSync(join(modules, 'dep-of-a', 'package.json'), JSON.stringify({ name: 'dep-of-a', version: '0.0.0' }))
     const home = tmp()
     const resolution = await createRuntimeResolution({ installAnchor: anchor, home })
-    expect(resolution.entries.map(entry => entry.name)).toEqual(['dsh-app', 'bundle-a', 'plain-lib', 'dep-of-a'])
+    expect(resolution.entries.map(entry => entry.name)).toEqual(['ocean-app', 'bundle-a', 'plain-lib', 'dep-of-a'])
     expect(resolution.entries.find(entry => entry.name === 'dep-of-a')?.packageDir).toBe(join(modules, 'dep-of-a'))
     expect(existsSync(join(home, 'profiles', 'node_modules'))).toBe(false)
     await expect(createRuntimeResolution({ installAnchor: anchor, home })).resolves.toEqual(resolution)
     await expect(resolution.computeLatestResolution()).resolves.toEqual(resolution)
+  })
+
+  it('collects packages whose manifests carry legacy dsh metadata without an ocean key', async () => {
+    const anchor = stageInstallation({ 'legacy-bundle': { deps: { 'legacy-dep': '0.0.0' } } })
+    const modules = join(anchor, '..', 'node_modules')
+    mkdirSync(join(modules, 'legacy-dep'), { recursive: true })
+    writeFileSync(join(modules, 'legacy-dep', 'package.json'), JSON.stringify({
+      name: 'legacy-dep', version: '1.2.3', dsh: { bundle: {} },
+    }))
+    const appManifest = JSON.parse(readFileSync(anchor, 'utf8')) as Record<string, unknown>
+    appManifest.dsh = { profile: { bundles: ['legacy-bundle'] } }
+    writeFileSync(anchor, JSON.stringify(appManifest))
+    const bundleManifestPath = join(modules, 'legacy-bundle', 'package.json')
+    const bundleManifest = JSON.parse(readFileSync(bundleManifestPath, 'utf8')) as Record<string, unknown>
+    bundleManifest.dsh = { bundle: { patch: './cordis.patch.yml' } }
+    writeFileSync(bundleManifestPath, JSON.stringify(bundleManifest))
+    const before = readFileSync(bundleManifestPath, 'utf8')
+
+    const resolution = await createRuntimeResolution({ installAnchor: anchor, home: tmp() })
+
+    expect(resolution.entries.map(entry => entry.name)).toEqual(['ocean-app', 'legacy-bundle', 'legacy-dep'])
+    expect(resolution.entries.find(entry => entry.name === 'legacy-dep')?.version).toBe('1.2.3')
+    expect(readFileSync(bundleManifestPath, 'utf8')).toBe(before)
   })
 
   it('keeps selected bundle closures profile-local without overriding installation packages', async () => {

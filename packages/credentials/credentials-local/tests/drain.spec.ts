@@ -10,25 +10,21 @@ import { LocalCredentialProvider } from '../src/index.ts'
 // write; gating it makes the dispose-versus-queued-write race fully
 // deterministic. The lock helper passes through so the gated operation still
 // runs inside its real acquire/release cycle.
+const writeGate = vi.hoisted(() => ({ current: Promise.resolve() }))
 vi.mock('@ocean/ocean-atomic-write', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@ocean/ocean-atomic-write')>()
-  let gate: Promise<void> = Promise.resolve()
   return {
     ...actual,
-    writeFileAtomic: vi.fn(() => gate),
-    __setGate: (next: Promise<void>) => {
-      gate = next
-    },
+    writeFileAtomic: vi.fn(() => writeGate.current),
   }
 })
 
 async function setGate(next: Promise<void>): Promise<void> {
-  const mocked = await import('@ocean/ocean-atomic-write') as unknown as { __setGate: (next: Promise<void>) => void }
-  mocked.__setGate(next)
+  writeGate.current = next
 }
 
-const KEY = credentialRef('DSH_CRED_DRAIN_A')
-const OTHER = credentialRef('DSH_CRED_DRAIN_B')
+const KEY = credentialRef('OCEAN_CRED_DRAIN_A')
+const OTHER = credentialRef('OCEAN_CRED_DRAIN_B')
 const RECORD = credentialKey('llm-drain', 'alpha')
 const OTHER_RECORD = credentialKey('llm-drain', 'beta')
 
@@ -41,7 +37,7 @@ afterEach(async () => {
 
 describe('write-drain teardown', () => {
   it('lets the in-flight write land and fails the queued one after disposal', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-credentials-drain-'))
+    const dir = await mkdtemp(join(tmpdir(), 'ocean-credentials-drain-'))
     cleanups.push(() => rm(dir, { recursive: true, force: true }))
     const ctx = new Context()
     const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
@@ -72,7 +68,7 @@ describe('write-drain teardown', () => {
   })
 
   it('fails a queued record write after disposal on the same terms', async () => {
-    const dir = await mkdtemp(join(tmpdir(), 'dsh-credentials-drain-record-'))
+    const dir = await mkdtemp(join(tmpdir(), 'ocean-credentials-drain-record-'))
     cleanups.push(() => rm(dir, { recursive: true, force: true }))
     const ctx = new Context()
     const fiber = ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })

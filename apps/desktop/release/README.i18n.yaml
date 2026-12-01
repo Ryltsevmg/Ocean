@@ -3,11 +3,11 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write apps/desktop/release/README.md
 /ocean-linux-release-preparation:
-  en: 45fc5f877bfb5e6d
-  zh: 99070a220b54e90d
+  en: ce0111f49cbcf6ef
+  zh: 839b83bd61a7a2b0
 /ocean-linux-release-preparation/current-implementation:
-  en: 7483380c9f8aae18
-  zh: 9a11850287962719
+  en: 2fa75aaec075c8b6
+  zh: 034eaabd774d18ef
 /ocean-linux-release-preparation/offline-operator-signing:
   en: 815e2f87f200bb19
   zh: 6afc4011783f0603
@@ -17,9 +17,9 @@
 /ocean-linux-release-preparation/archive-layout-policy:
   en: 98ff102f54e4ab21
   zh: b671bcb6a223a2df
-/ocean-linux-release-preparation/installation-requirements-not-implemented-here:
-  en: c4c72afd44b14301
-  zh: 7b50b570b4258492
+/ocean-linux-release-preparation/appimage-update-path-and-future-installer:
+  en: aca89dd364c937ea
+  zh: 78a8184bc513b0f1
 /ocean-linux-release-preparation/release-checklist:
-  en: bde69fd28a806f70
-  zh: 40619e8b9737f94b
+  en: 94317652aaf7db8d
+  zh: fa8c53e35237924c

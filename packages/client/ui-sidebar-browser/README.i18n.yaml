@@ -6,8 +6,8 @@
   en: aceaa4f1e64f54b1
   zh: 0f43a543e01f0778
 /ocean-ocean-client-ui-sidebar-browser:
-  en: b1043bd3f1656d38
-  zh: bd368ac1d39bbe57
+  en: ae953e31ad3e5971
+  zh: 07d830917a00b8df
 /ocean-ocean-client-ui-sidebar-browser/summary:
   en: 6da22559ff372e95
   zh: 8ad8f2b4ed655878
@@ -15,38 +15,41 @@
   en: d152484eb41ac6b4
   zh: de4a2a92773d135e
 /ocean-ocean-client-ui-sidebar-browser/use-this-package:
-  en: 8cf8739a3e4c3504
-  zh: a893ba17036fd8f7
+  en: 12f2640a306079f3
+  zh: 7696d43489cd30a9
 /ocean-ocean-client-ui-sidebar-browser/use-this-package/when-to-choose-it:
-  en: fb79cb7d59bc01af
-  zh: 5f6202d8b0b62d7d
+  en: 12472b3e2908c776
+  zh: 182c80bf8707fe73
 /ocean-ocean-client-ui-sidebar-browser/use-this-package/minimal-configuration:
-  en: abf28ea63777e2a8
-  zh: 1b68bdf5729de71e
+  en: 12c8bd7f07065eea
+  zh: eb6c5df2bcc939a6
+/ocean-ocean-client-ui-sidebar-browser/use-this-package/desktop-agent-sharing:
+  en: 4adff01c0a75353a
+  zh: e8095485350d3101
 /ocean-ocean-client-ui-sidebar-browser/understand-the-implementation:
   en: 42b15ac6321706aa
   zh: e15901d8462ec7c7
 /ocean-ocean-client-ui-sidebar-browser/understand-the-implementation/protocol-policy:
-  en: dfcf047442eaa96e
-  zh: a1fc57195f4c2425
+  en: 363b9ef98567b97a
+  zh: a6629aea5539258d
 /ocean-ocean-client-ui-sidebar-browser/understand-the-implementation/iframe-carrier:
-  en: e535f7330bb62a79
-  zh: 485932298fdabaa3
+  en: 720df4b48c504afd
+  zh: 2997024a3bc1cbbf
 /ocean-ocean-client-ui-sidebar-browser/understand-the-implementation/controller:
-  en: 6ddc24ffe34846cd
-  zh: aa81157d18f850cd
+  en: 94db690d83c9cbb0
+  zh: f310255da5f8738d
 /ocean-ocean-client-ui-sidebar-browser/further-exploration:
-  en: 7ab295783e980e24
-  zh: 4441d07c33296d6b
+  en: de2090538ce6a721
+  zh: 5d48e74fb2ed1acf
 /ocean-ocean-client-ui-sidebar-browser/model-experience:
-  en: 69e711858e7d9ebc
-  zh: d84610491e69a35b
+  en: 59ff50ca4b7112a7
+  zh: 80cc3d61d093eca7
 /ocean-ocean-client-ui-sidebar-browser/model-experience/kv-cache-effect:
-  en: e17a5fd3d5405745
-  zh: db957a16dddce770
+  en: 43f9c6eda073dd07
+  zh: 9fe71e9fdcbf50f9
 /ocean-ocean-client-ui-sidebar-browser/known-limitations-and-deferred-work:
-  en: 307604babbe74f38
-  zh: 7d7a5aa4b99964d0
+  en: 885a7b265b0378f4
+  zh: 58a1f7f7d7b24683
 /ocean-ocean-client-ui-sidebar-browser/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

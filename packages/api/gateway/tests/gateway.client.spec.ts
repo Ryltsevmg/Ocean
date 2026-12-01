@@ -32,7 +32,7 @@ import {
   ClientUplinkQueue,
   RemoteStreamCarrierError,
   RemoteStreamMuxClient,
-} from '../src/client/stream-client.ts'
+} from '../src/stream-client.ts'
 import { parseRemoteStreamClientMessage } from '../src/stream-protocol.ts'
 
 type FixtureApprovalOutcome = 'allowed' | 'unavailable'
@@ -655,7 +655,7 @@ describe('Client Remote transport readiness', () => {
   it.each([false, true])('replaces a stalled carrier and restores events (socket opened: %s)', async (autoOpen) => {
     await withFakeWebSocket('https://harness.example', async () => {
       vi.useFakeTimers()
-      vi.stubGlobal('__DSH_CONNECTION_RECOVERY__', {
+      vi.stubGlobal('__OCEAN_CONNECTION_RECOVERY__', {
         backoffBaseMs: 10, backoffMaxMs: 10, generationReadyTimeoutMs: 100,
       })
       Object.assign(globalThis.location, { hostname: 'harness.example', search: '' })
@@ -1965,6 +1965,33 @@ describe('Client Typert API', () => {
     expect(call).not.toHaveBeenCalled()
   })
 
+  it('aborts cooperative listener work when the Host resets event access', async () => {
+    const { ctx, client, carrier, run, call } = await eventBench()
+    const target = ctx.extend()
+    ctx.typert.contexts.registerClient('agent', {
+      identity: candidate => candidate === target ? agentId('agent-reset') : undefined,
+      resolve: id => id === 'agent-reset' ? target : undefined,
+    })
+    const entered = Promise.withResolvers<AbortSignal>()
+    target.remote.$on('fixture/approval', async (request) => {
+      const signal = request.signal as AbortSignal
+      entered.resolve(signal)
+      await new Promise<void>((resolve) => {
+        if (signal.aborted) resolve()
+        else signal.addEventListener('abort', () => { resolve() }, { once: true })
+      })
+      return 'allowed'
+    })
+    try {
+      carrier.emit(approvalFrame('event-reset', 'agent-reset', 'wait'))
+      const signal = await entered.promise
+      carrier.fail(new RemoteError('gateway/cancelled', 'Remote event access changed', {}))
+      await expect(run.done).rejects.toMatchObject({ code: 'gateway/cancelled', message: 'Remote event access changed', details: {} })
+      expect(signal.aborted).toBe(true)
+      expect(call).not.toHaveBeenCalled()
+    } finally { await client.dispose() }
+  })
+
   it('cancels pending listener work when the generation ends', async () => {
     const { ctx, client, carrier, run, call } = await eventBench()
     const target = ctx.extend()
@@ -2103,13 +2130,13 @@ describe('Client Typert API', () => {
 
   it('publishes injected Host facts after Remote events report ready', async () => {
     const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'location')
-    const transportDescriptor = Object.getOwnPropertyDescriptor(globalThis, '__DSH_TRANSPORT__')
+    const transportDescriptor = Object.getOwnPropertyDescriptor(globalThis, '__OCEAN_TRANSPORT__')
     const mock = RemoteMock.create({ host: { home: '/home/mock' } })
     Object.defineProperty(globalThis, 'location', {
       configurable: true,
       value: { hostname: '127.0.0.1', search: '' },
     })
-    Object.defineProperty(globalThis, '__DSH_TRANSPORT__', {
+    Object.defineProperty(globalThis, '__OCEAN_TRANSPORT__', {
       configurable: true,
       value: { rpc: mock.rpc } satisfies ClientTransportHooks,
     })
@@ -2128,8 +2155,8 @@ describe('Client Typert API', () => {
       await ctx.fiber.dispose()
       if (locationDescriptor === undefined) Reflect.deleteProperty(globalThis, 'location')
       else Object.defineProperty(globalThis, 'location', locationDescriptor)
-      if (transportDescriptor === undefined) Reflect.deleteProperty(globalThis, '__DSH_TRANSPORT__')
-      else Object.defineProperty(globalThis, '__DSH_TRANSPORT__', transportDescriptor)
+      if (transportDescriptor === undefined) Reflect.deleteProperty(globalThis, '__OCEAN_TRANSPORT__')
+      else Object.defineProperty(globalThis, '__OCEAN_TRANSPORT__', transportDescriptor)
     }
   })
 
@@ -2335,7 +2362,7 @@ describe('Client Typert API', () => {
   it('normalizes worker-local structural stream failures without sharing class identity', async () => {
     const cases = [{
       failure: Object.assign(new Error('fixture Host rejected the stream'), {
-        dshRemoteStreamFailure: {
+        oceanRemoteStreamFailure: {
           kind: 'remote' as const,
           code: 'fixture/rejected',
           details: { retry: false },
@@ -2351,7 +2378,7 @@ describe('Client Typert API', () => {
       },
     }, {
       failure: Object.assign(new Error('worker carrier stopped'), {
-        dshRemoteStreamFailure: { kind: 'carrier' as const },
+        oceanRemoteStreamFailure: { kind: 'carrier' as const },
       }),
       assert: (error: unknown) => {
         expect(error).toBeInstanceOf(RemoteStreamCarrierError)
@@ -2985,7 +3012,7 @@ describe('Remote stream client carrier lifecycle', () => {
 
   it('connects to the shell-owned Host while the document uses a local asset origin', async () => {
     await withFakeWebSocket('dsh-app://app', async () => {
-      vi.stubGlobal('__DSH_TRANSPORT__', { streamBaseUrl: 'http://127.0.0.1:43210' })
+      vi.stubGlobal('__OCEAN_TRANSPORT__', { streamBaseUrl: 'http://127.0.0.1:43210' })
       const client = new RemoteStreamMuxClient()
       try {
         client.start()
@@ -3357,7 +3384,7 @@ async function withFakeWebSocket(
   const documentDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'document')
   const locationDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'location')
   ;(globalThis as WebSocketGlobal).WebSocket = FakeWebSocket as unknown as typeof WebSocket
-  Object.defineProperty(globalThis, 'document', { configurable: true, value: { baseURI } })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: { baseURI, querySelector: () => null } })
   Object.defineProperty(globalThis, 'location', {
     configurable: true,
     value: { origin: new URL(baseURI).origin },

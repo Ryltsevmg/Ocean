@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-sidebar-terminal",
   "description": "Interactive shell tabs for the right Sidebar",
-  "version": "1.0.0",
+  "version": "1.1.4",
   "publishConfig": {
     "access": "public"
   },
@@ -26,7 +26,7 @@
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
-  "dsh": {
+  "ocean": {
     "client": {
       "inject": [
         "@ocean/ocean-api-terminal-controller",
@@ -49,6 +49,7 @@
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@ocean/ocean-api-remotes": "workspace:*",
+    "@ocean/ocean-api-remote-access": "workspace:*",
     "@ocean/ocean-client-locale": "workspace:*",
     "@ocean/ocean-client-store": "workspace:*",
     "@ocean/ocean-client-test-runtime": "workspace:*",
@@ -59,6 +60,7 @@
     "@ocean/ocean-client-ui-sidebar-right": "workspace:*",
     "@ocean/ocean-client-ui-slots": "workspace:*",
     "@ocean/ocean-session": "workspace:*",
+    "@ocean/ocean-typert-protocol": "workspace:*",
     "@testing-library/react": "^16.3.3",
     "react": "^18.2.0",
     "clsx": "^2.0.0",

@@ -7,6 +7,12 @@ export interface PresetDefinition {
   readonly name?: string
   readonly description?: string
   readonly order?: number
+  /**
+   * Internal preset that stays declared but is omitted from the new-session picker and the Settings roster.
+   * A session, a preset reference, or an allowlisted delegation tool that names it can still select it.
+   * Omission keeps a preset selectable everywhere.
+   */
+  readonly hidden?: boolean
   readonly plugins: readonly (Omit<EntryOptions, 'id' | 'disabled'> & { id?: string; disabled?: EntryOptions['disabled'] | JsExpr })[]
 }
 

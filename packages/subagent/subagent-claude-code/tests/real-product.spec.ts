@@ -95,8 +95,8 @@ const claudeBin = join(
   platformRoot,
   process.platform === 'win32' ? 'claude.exe' : 'claude',
 )
-const settingsModel = 'dsh-settings-inheritance-marker'
-const fakeKey = 'dsh-fake-anthropic-key'
+const settingsModel = 'ocean-settings-inheritance-marker'
+const fakeKey = 'ocean-fake-anthropic-key'
 
 const roots: string[] = []
 const fixtures: MessagesFixture[] = []
@@ -147,7 +147,7 @@ async function realInstanceFixture(
   behavior: MessagesBehavior,
   nativeAllow: readonly string[] = [],
 ): Promise<RealInstanceFixture> {
-  const root = mkdtempSync(join(tmpdir(), 'dsh-claude-code-real-'))
+  const root = mkdtempSync(join(tmpdir(), 'ocean-claude-code-real-'))
   roots.push(root)
   const workspace = join(root, 'workspace')
   const claudeConfig = join(root, 'claude-config')
@@ -289,7 +289,7 @@ function startRequest(
   })
 }
 
-describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 fixture', {
+describe('real Claude Agent SDK 0.3.300 and its distributed Claude Code 2.1.300 fixture', {
   timeout: 60_000,
 }, () => {
   it('inherits host settings and sends the exact task and fake key to local Messages', async () => {
@@ -299,13 +299,13 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       kind: 'complete',
       text: sentinel,
     })
-    expect(sdkPackage.version).toBe('0.3.263')
-    expect(sdkPackage.claudeCodeVersion).toBe('2.1.263')
-    expect(sdkPackage.optionalDependencies[platformPackage]).toBe('0.3.263')
+    expect(sdkPackage.version).toBe('0.3.300')
+    expect(sdkPackage.claudeCodeVersion).toBe('2.1.300')
+    expect(sdkPackage.optionalDependencies[platformPackage]).toBe('0.3.300')
     const version = await execFileAsync(claudeBin, ['--version'], {
       env: { ...process.env, ...harness.env },
     })
-    expect(version.stdout.trim()).toBe('2.1.263 (Claude Code)')
+    expect(version.stdout.trim()).toBe('2.1.300 (Claude Code)')
 
     const run = await startRequest(harness, task)
     await expect(run.result).resolves.toEqual({
@@ -318,7 +318,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
       (message): message is SDKSystemMessage =>
         message.type === 'system' && message.subtype === 'init',
     )
-    expect(initMessage?.claude_code_version).toBe('2.1.263')
+    expect(initMessage?.claude_code_version).toBe('2.1.300')
     const spawnedExecutable = harness.spawnSpecs[0]?.argv[0]
     expect(spawnedExecutable).toBeDefined()
     expect(process.platform === 'win32'
@@ -351,7 +351,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
   })
 
   it('maps a real SDK max-turns result to safe query-run facts', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-claude-code-max-turns-'))
+    const root = mkdtempSync(join(tmpdir(), 'ocean-claude-code-max-turns-'))
     roots.push(root)
     const target = join(root, 'max-turns.txt')
     sdkTestOverrides.maxTurns = 1
@@ -479,7 +479,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
   })
 
   it('overrides interactive settings, denies a write, and returns a safe diagnostic', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-claude-code-denied-target-'))
+    const root = mkdtempSync(join(tmpdir(), 'ocean-claude-code-denied-target-'))
     roots.push(root)
     const target = join(root, 'denied.txt')
     const { harness } = await realHarness({
@@ -514,7 +514,7 @@ describe('real Claude Agent SDK 0.3.263 and its distributed Claude Code 2.1.263 
   })
 
   it('runs an explicitly selected bypass write in the isolated workspace', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'dsh-claude-code-bypass-target-'))
+    const root = mkdtempSync(join(tmpdir(), 'ocean-claude-code-bypass-target-'))
     roots.push(root)
     const target = join(root, 'bypass.txt')
     const { harness } = await realHarness({

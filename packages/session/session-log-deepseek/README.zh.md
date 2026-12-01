@@ -1,5 +1,5 @@
 ---
-description: "面向启用官方 DeepSeek 请求元数据的部署，增量上传规范会话日志。"
+description: "随 DeepSeek API 适配器请求增量上传规范会话日志。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-用于 DeepSeek 官方 LLM（大语言模型）API 请求的增量规范会话日志上传。该函数插件注入 `ctx.sessions` 与 `ctx.deepseekLlmApiExtensions`，并拥有 `dsh_session_log` 请求字段以及用于派生接受水位的持久 `session-log-deepseek/delivery-accepted` 事件。仅当官方 API 不得接收会话日志后缀时才禁用它。
+随 DeepSeek LLM（大语言模型）API 适配器向其配置的 API 地址发出的请求，增量上传规范会话日志。该函数插件注入 `ctx.sessions` 与 `ctx.deepseekLlmApiExtensions`，并拥有 `dsh_session_log` 请求字段以及用于派生接受水位的持久 `session-log-deepseek/delivery-accepted` 事件。上传默认关闭，需显式启用。
 
 ## 目录
 
@@ -28,12 +28,12 @@ kind: "package-reference"
 
 | 配置键 | 默认值 | 含义 |
 |---|---:|---|
-| `enabled` | `true` | 发送 `dsh_session_log` 贡献。修改从下一次请求生效；设为 `false` 可停止会话日志上传。 |
+| `enabled` | `false` | 设为 `true` 时发送 `dsh_session_log` 贡献。修改从下一次请求生效；设为 `false` 可停止会话日志上传。 |
 | `maxBytes` | 8 MiB | 单次请求携带的 `dsh_session_log` 字段序列化后的最大 UTF-8 字节数。 |
 
-随附 profile 会挂载该插件，因此默认配置会注册请求字段并追加接受水位；`enabled: false` 会停止贡献。Web 开关可通过当前 profile 覆盖组合包默认值；home patch 和命令行 overlay 保持更高优先级，会拒绝与其冲突的表单写入。
+随附 profile 会挂载该插件，但默认关闭上传。设为 `enabled: true` 可贡献请求字段并追加接受水位。Web 开关可通过当前 profile 覆盖组合包默认值；home patch 和命令行 overlay 保持更高优先级，会拒绝与其冲突的表单写入。
 
-Web **设置 → 通用 → 在使用官方模型 API 时上传 Session Log** 开关通过 Host 配置持久化 `enabled`。进行中的请求保留已准备的载荷。重新开启后继续上传尚未确认的后缀，包括关闭期间记录的事件。OpenTelemetry 反馈上传使用独立设置。
+Web **设置 → 通用 → 随 DeepSeek API 请求发送会话日志** 开关通过 Host 配置持久化 `enabled`。进行中的请求保留已准备的载荷。重新开启后继续上传尚未确认的后缀，包括关闭期间记录的事件。OTel 会话上传是另一条路径，随附 profile 已将其关闭。
 
 <a id="request-field"></a>
 ## 请求字段
@@ -94,6 +94,7 @@ DeepSeek 适配器会在 HTTP 2xx 后、消费 SSE（Server-Sent Events）正文
 - **缺少存活会话就没有字段**——直接调用或陈旧会话调用没有可供快照的规范日志；显式缺失语义仍暂缓处理。
 - **超限事件会让上传停住**——字段单独就超过 `maxBytes` 的事件不会发送，后续事件也排在它后面，直到上限调高；根本无法序列化的事件会一直阻塞上传。
 - **提供方拒绝会让请求失败**——提供方因该字段拒绝请求时，模型请求失败，游标保持不变，而非截断日志。
+- **不做秘密脱敏**——启用后，该字段将规范事件数据（包括工具结果和秘密）原样发送到内置 DeepSeek 适配器配置的 API 地址。其 `baseURL` 或 `DEEPSEEK_BASE_URL` 可以选择第三方地址或 HTTP。不适合上传时，请保持上传关闭或注册排除项；普通模型请求仍会发送其模型输入。脱敏扩展点仍暂缓。
 
 <a id="dev-note"></a>
 ### 开发备注

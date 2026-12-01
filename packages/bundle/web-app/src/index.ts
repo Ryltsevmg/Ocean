@@ -1,6 +1,6 @@
 /**
  * @ocean/ocean-web-app — the browser-surface bundle's runtime glue plugin
- * plus the bundle patch (`cordis.patch.yml`, declared by the `dsh.bundle.patch`
+ * plus the bundle patch (`cordis.patch.yml`, declared by the `ocean.bundle.patch`
  * manifest field). The plugin owns the browser-surface glue: it resolves
  * the built frontend dist (workspace knowledge of this bundle, never user
  * config), mounts the `frontend-static` fallback owner over it, registers the
@@ -26,11 +26,12 @@ import { scrubbedParentEnv } from '@ocean/ocean-subprocess'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 import type {} from '@ocean/ocean-shell-env'
 import { parsePublicUrl } from './public-url.ts'
+import { startTailscaleServe } from './tailscale.ts'
 
 /** The Web GUI this process serves, provided by the `web-runtime` row. */
 export interface WebApp {
   /**
-   * The URL this GUI advertises, also used for `DSH_WEB_URL` and the startup URL line.
+   * The URL this GUI advertises, also used for `OCEAN_WEB_URL` and the startup URL line.
    * @returns the configured `publicUrl`, otherwise the listener origin.
    */
   getAdvertisedUrl(): string
@@ -55,32 +56,44 @@ export const inject = ['webServer']
 export interface Config {
   /** Permit default-browser handoff after the Loader tree settles; an SSH launch suppresses it. */
   openBrowser: boolean
+  /** Announce the server profile and require TLS on non-loopback listeners. */
+  serverMode?: boolean
   /** Print the URL line on activation; a non-interactive layer can turn it off. */
   printUrl: boolean
   /**
-   * Register the `DSH_WEB_URL` bash variable naming this GUI. A one-shot
+   * Register the `OCEAN_WEB_URL` bash variable naming this GUI. A one-shot
    * non-interactive layer can turn it off when its user is not in the GUI.
    */
   surfaceContext: boolean
   /**
    * Canonical HTTP(S) root to advertise in the printed and opened URL,
-   * `DSH_WEB_URL`, and `webApp.getAdvertisedUrl()`, which supplies the Web GUI
+   * `OCEAN_WEB_URL`, and `webApp.getAdvertisedUrl()`, which supplies the Web GUI
    * URL in agent runtime context, e.g. `https://app.example/ui/`, normalized to end in `/`. Configures no routing
    * or authentication; see [public deployments](../README.md#public-deployments).
    * Absent or YAML `null` advertises the bind-address URL.
    */
   publicUrl?: string
+  /**
+   * Tailscale HTTPS port that forwards to this loopback listener through `tailscale serve`.
+   * The mapping is created on activation and removed on disposal. Requires a loopback bind.
+   */
+  tailscaleServePort?: number
+  /** Tailscale executable that creates and removes that mapping; `tailscale` when absent. */
+  tailscaleCommand?: string
 }
 
 export const Config: z<Config> = z.object({
   openBrowser: z.boolean().default(true),
+  serverMode: z.boolean().default(false),
   printUrl: z.boolean().default(true),
   surfaceContext: z.boolean().default(true),
   publicUrl: z.transform(z.string(), value => parsePublicUrl(value).href),
+  tailscaleServePort: z.natural().min(1).max(65_535),
+  tailscaleCommand: z.string(),
 })
 
 /** Environment variable naming the advertised URL of this Web GUI. */
-const DSH_WEB_URL = 'DSH_WEB_URL' as const
+const OCEAN_WEB_URL = 'OCEAN_WEB_URL' as const
 
 const BROWSER_OPENER_MODULE = import.meta.resolve('open')
 
@@ -195,23 +208,39 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
   if (ctx.webServer.protocol === 'http:' && !isLoopbackHost(boundHost)) {
-    console.warn(`dsh web: listening on ${boundHost} over plain HTTP; restrict this port to a trusted proxy or network`)
+    if (config.serverMode) throw new Error('ocean serve: use TLS for a non-loopback listener or bind to loopback behind an HTTPS proxy')
+    console.warn(`ocean web: listening on ${boundHost} over plain HTTP; restrict this port to a trusted proxy or network`)
   }
   // The bind URL belongs to this host. Under SSH, the operator reaches it
   // through a local forwarding address that this process cannot derive.
-  const handoffBrowser = config.openBrowser && !launchedThroughSsh(launchEnvironmentOf(ctx))
+  const handoffBrowser = !config.serverMode && config.openBrowser && !launchedThroughSsh(launchEnvironmentOf(ctx))
   /** The advertised root: the canonical `publicUrl`, or the listener's own origin. */
   const appRootUrl = (): string => publicUrl ?? ctx.webServer.getOrigin()
   ctx.provide('webApp', { getAdvertisedUrl: appRootUrl } satisfies WebApp)
+  const tailscalePort = config.tailscaleServePort ?? undefined
+  if (tailscalePort !== undefined) {
+    const localPort = ctx.webServer.port
+    if (ctx.webServer.protocol !== 'http:' || !isLoopbackHost(boundHost) || localPort === undefined) {
+      throw new Error('web-app: tailscaleServePort needs a plain HTTP listener on loopback')
+    }
+    const command = config.tailscaleCommand ?? 'tailscale'
+    ctx.effect(() => {
+      const remove = startTailscaleServe(command, tailscalePort, localPort)
+      return () => {
+        const failure = remove()
+        if (failure !== undefined) console.error(`ocean serve: ${failure}`)
+      }
+    }, 'web-app: Tailscale serve mapping')
+  }
   ctx.plugin(FrontendStatic, { distIndex: internals.resolveDistIndex() })
   if (config.surfaceContext) {
     ctx.inject(['shellEnv'], (runtimeCtx) => {
       runtimeCtx.shellEnv.register({
         name: 'web-runtime',
         variables: {
-          [DSH_WEB_URL]: { description: 'Advertised URL of the Ocean Web GUI serving this session.' },
+          [OCEAN_WEB_URL]: { description: 'Advertised URL of the Ocean Web GUI serving this session.' },
         },
-        resolve: () => ({ [DSH_WEB_URL]: appRootUrl() }),
+        resolve: () => ({ [OCEAN_WEB_URL]: appRootUrl() }),
       })
     })
   }
@@ -225,16 +254,16 @@ export function apply(ctx: Context, config: Config): void {
       const announceReady = (): void => {
         if (ANNOUNCED_ROOTS.has(connectionCtx.root)) return
         const webUrl = appRootUrl()
-        const authenticatedUrl = connectionCtx.connection.authenticatedUrl(webUrl)
+        const authenticatedUrl = config.serverMode ? webUrl : connectionCtx.connection.authenticatedUrl(webUrl)
         ANNOUNCED_ROOTS.add(connectionCtx.root)
         if (config.printUrl) {
-          console.log(`dsh web: ${authenticatedUrl}`)
+          console.log(`ocean ${config.serverMode ? 'serve' : 'web'}: ${authenticatedUrl}`)
         }
         if (handoffBrowser) {
-          console.log('dsh web: opening the default browser; pass --no-open to disable')
+          console.log('ocean web: opening the default browser; pass --no-open to disable')
           void internals.openBrowser(authenticatedUrl).catch((error: unknown) => {
             const reason = error instanceof Error ? error.message : String(error)
-            console.error(`web-app: could not open the default browser because ${reason}; use the dsh web URL printed at startup`)
+            console.error(`web-app: could not open the default browser because ${reason}; use the ocean web URL printed at startup`)
           })
         }
       }
@@ -245,7 +274,7 @@ export function apply(ctx: Context, config: Config): void {
       if (settled === undefined) announceReady()
       else {
         void settled.then(async () => {
-          await auditStartupEntries(connectionCtx.root, 'dsh web', () => {})
+          await auditStartupEntries(connectionCtx.root, 'ocean web', () => {})
           // The tree can be disposed while the boot was in flight (early
           // SIGTERM); a URL line or browser tab for a dead server would only
           // mislead, and reading torn-down services would turn a clean shutdown

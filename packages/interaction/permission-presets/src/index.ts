@@ -9,7 +9,7 @@
  * side exposes a process catalog plus the current-value-only `permissions`
  * Session projection; the write side ships as the `/permission` command.
  *
- * @module dsh-permission-presets
+ * @module ocean-permission-presets
  */
 import type {} from '@ocean/ocean-settings'
 import type {} from '@ocean/ocean-agent'
@@ -448,15 +448,12 @@ export class PermissionPresetService extends TypertRemoteService {
         // the retained preset event still names Auto, nothing left to append.
       } else if (sandbox === AUTO_PRESET_SPEC.sandbox
         && (approval === AUTO_PRESET_SPEC.approval || approval === 'never')) {
-        // Auto identity from a release that shipped the retired auto-review
-        // integration, persisted or replayed: while its knobs still carry the
-        // legacy privilege bundle, confine it and record the transition;
-        // retained events stay untouched, and an already confined or
-        // user-changed session restores without further appends. Confinement
-        // strictly narrows privileges, so seeded history gains nothing from
-        // claiming the retired identity.
+        // Record approval first. If only that append persists, the remaining
+        // full-access + ask pair is still a legacy bundle we can safely confine.
+        if (approval !== LEGACY_AUTO_CONFINED_SPEC.approval) {
+          setApprovalPolicy(session, LEGACY_AUTO_CONFINED_SPEC.approval)
+        }
         setSandboxMode(session, LEGACY_AUTO_CONFINED_SPEC.sandbox)
-        setApprovalPolicy(session, LEGACY_AUTO_CONFINED_SPEC.approval)
       } else {
         throw new Error('permission: cannot restore preset "auto" without its active integration')
       }
