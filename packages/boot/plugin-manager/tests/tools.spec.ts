@@ -176,21 +176,72 @@ it.each(['rejected', 'cancelled', 'unavailable'] as const)('does not mutate the 
     .map(event => event.data.outcome)).toEqual([outcome])
 })
 
-it('rejects never policy without prompting and keeps full-access calls prompt-free', async () => {
+it('denies profile writes with approval disabled in both confined and full access sessions', async () => {
   const { ctx, call, manager } = await fixture('workspace-write', 'never')
   const prompted = vi.fn(async () => 'allowed-once' as const)
   ctx.on('approval/request', prompted, { prepend: true })
   const agent = activeAgent()
   expect((await call({ action: 'set_plugin', target: 'include:demo', enabled: true }, agent)).isError).toBe(true)
-  expect(manager.setPluginEnabled).not.toHaveBeenCalled()
   setSandboxMode(agent.session, 'danger-full-access')
-  expect((await call({ action: 'set_plugin', target: 'include:demo', enabled: true }, agent)).isError).toBe(false)
-  expect(manager.setPluginEnabled).toHaveBeenCalledTimes(1)
+  expect((await call({ action: 'set_plugin', target: 'include:demo', enabled: true }, agent)).isError).toBe(true)
+  expect(manager.setPluginEnabled).not.toHaveBeenCalled()
+  expect((await call({ action: 'list_plugins' }, agent)).isError).toBe(false)
   expect(prompted).not.toHaveBeenCalled()
 })
 
-it('cancels an approval wait before any manager operation', async () => {
-  const { ctx, call, manager } = await fixture('workspace-write', 'ask')
+it('asks for each exact mutation in full access, independent of inventory reads', async () => {
+  const { ctx, call, manager } = await fixture('danger-full-access', 'ask')
+  const agent = activeAgent()
+  const answers = vi.fn(async () => 'allowed-once' as const)
+  ctx.on('approval/request', answers)
+  const actions = [
+    { action: 'set_plugin', target: 'include:demo', enabled: true },
+    { action: 'set_bundle', target: 'example', enabled: true },
+    { action: 'install_bundle', target: 'example@1.2.3', approvedBuilds: ['native'] },
+    { action: 'remove_bundle', target: 'example' },
+    { action: 'set_version_exemption', target: 'example@1.2.3', runtimeVersion: '1.1.4', enabled: true, acceptRisk: true },
+  ]
+  expect((await call({ action: 'list_plugins' }, agent)).isError).toBe(false)
+  expect(answers).not.toHaveBeenCalled()
+  for (const action of actions) {
+    expect((await call(action, agent)).isError).toBe(false)
+  }
+  expect(answers).toHaveBeenCalledTimes(actions.length)
+  expect(manager.installBundle).toHaveBeenCalledOnce()
+  expect(manager.setVersionExemption).toHaveBeenCalledOnce()
+  const asks = agent.session.snapshotEvents().filter(event => event.type === 'approval/asked')
+  expect(asks).toHaveLength(actions.length)
+  for (const [i, action] of actions.entries()) {
+    expect(asks[i]?.data.reason).toContain(JSON.stringify(action))
+  }
+  expect(asks[4]?.data.reason).toContain('crashes and data loss')
+  expect(ctx.sandboxPolicy.resolve({ session: agent.session }).mode).toBe('danger-full-access')
+})
+
+it.each(['rejected', 'cancelled', 'unavailable'] as const)('leaves a full-access profile unchanged when the decision is %s', async (outcome) => {
+  const { ctx, call, manager } = await fixture('danger-full-access', 'ask')
+  ctx.on('approval/request', async () => outcome)
+  const result = await call({ action: 'set_version_exemption', target: 'example@1.2.3',
+    runtimeVersion: '1.1.4', enabled: true, acceptRisk: true }, activeAgent())
+  expect(result.isError).toBe(true)
+  expect(manager.setVersionExemption).not.toHaveBeenCalled()
+})
+
+it('requires a usable approval service and an agent for full-access profile writes', async () => {
+  const { call, manager } = await fixture()
+  expect((await call({ action: 'remove_bundle', target: 'example' }, activeAgent())).isError).toBe(true)
+  expect(manager.removeBundle).not.toHaveBeenCalled()
+
+  const composed = await fixture('danger-full-access', 'ask')
+  const prompted = vi.fn(async () => 'allowed-once' as const)
+  composed.ctx.on('approval/request', prompted)
+  expect((await composed.call({ action: 'remove_bundle', target: 'example' })).isError).toBe(true)
+  expect(composed.manager.removeBundle).not.toHaveBeenCalled()
+  expect(prompted).not.toHaveBeenCalled()
+})
+
+it.each(['workspace-write', 'danger-full-access'] as const)('cancels an approval wait before dispatch in %s', async (mode) => {
+  const { ctx, call, manager } = await fixture(mode, 'ask')
   const asked = Promise.withResolvers<undefined>()
   const answer = Promise.withResolvers<ApprovalOutcome>()
   ctx.on('approval/request', () => { asked.resolve(undefined); return answer.promise })
@@ -204,8 +255,8 @@ it('cancels an approval wait before any manager operation', async () => {
   expect(manager.installBundle).not.toHaveBeenCalled()
 })
 
-it('does not apply a grant when the call was cancelled before dispatch', async () => {
-  const { ctx, call, manager } = await fixture('workspace-write', 'ask')
+it.each(['workspace-write', 'danger-full-access'] as const)('does not apply a grant cancelled before dispatch in %s', async (mode) => {
+  const { ctx, call, manager } = await fixture(mode, 'ask')
   const controller = new AbortController()
   vi.spyOn(ctx.approval, 'request').mockImplementation(async () => {
     controller.abort()
@@ -242,7 +293,10 @@ it('keeps UI translation and listing metadata out of model-facing plugin and bun
 })
 
 it('forwards all mutation actions and renders the returned outcome', async () => {
-  const { call, manager } = await fixture()
+  const { ctx, call: rawCall, manager } = await fixture('danger-full-access', 'ask')
+  ctx.on('approval/request', async () => 'allowed-once' as const)
+  const agent = activeAgent()
+  const call = (args: unknown) => rawCall(args, agent)
   await call({ action: 'set_plugin', target: 'include:1', enabled: false })
   expect(manager.setPluginEnabled).toHaveBeenCalledWith('include:1', false)
   await call({ action: 'set_bundle', target: 'bundle', enabled: true })
@@ -273,8 +327,9 @@ it.each([
   { action: 'set_version_exemption', target: 'plugin@1.0.0', enabled: true },
   { action: 'set_version_exemption', target: 'plugin@1.0.0', runtimeVersion: '1.0.0' },
 ])('rejects incomplete or unbounded tool inputs: %j', async (args) => {
-  const { call } = await fixture()
-  expect((await call(args)).isError).toBe(true)
+  const { ctx, call } = await fixture('danger-full-access', 'ask')
+  ctx.on('approval/request', async () => 'allowed-once' as const)
+  expect((await call(args, activeAgent())).isError).toBe(true)
 })
 
 it('presents reads and changes distinctly and disposes its registration', async () => {
@@ -287,10 +342,12 @@ it('presents reads and changes distinctly and disposes its registration', async 
 })
 
 it('tells the agent the next step for each change outcome it can act on', async () => {
-  const { manager, call } = await fixture()
+  const { ctx, manager, call } = await fixture('danger-full-access', 'ask')
+  ctx.on('approval/request', async () => 'allowed-once' as const)
+  const agent = activeAgent()
   const outcome = async (result: object): Promise<unknown> => {
     manager.setBundleEnabled.mockResolvedValueOnce(result as never)
-    return (JSON.parse(resultText(await call({ action: 'set_bundle', target: 'bundle', enabled: true }))) as { nextStep?: string }).nextStep
+    return (JSON.parse(resultText(await call({ action: 'set_bundle', target: 'bundle', enabled: true }, agent))) as { nextStep?: string }).nextStep
   }
   expect(await outcome({ changed: true, application: 'applied' })).toBeUndefined()
   expect(await outcome({ changed: false, application: 'cancelled' })).toContain('nothing changed')
