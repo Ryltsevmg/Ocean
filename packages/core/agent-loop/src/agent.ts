@@ -450,7 +450,7 @@ export class ReactLoopAgent implements Agent {
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
-        ...assembleContextFor(this, signal), modelSelection: decision.selection,
+        ...assembleContextFor(this, signal), modelSelection: decision.selection, toolSet: decision.toolSet,
       })
       const sections = renderContextSections(currentContext)
       const context = this.runtimeContext.project(sections)

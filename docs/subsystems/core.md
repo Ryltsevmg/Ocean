@@ -598,6 +598,12 @@ async register(definition: PresetDefinition): Promise<() => Promise<void>>
  */
 inspectCompositions(ctx?: Context): AgentPresetInspection[]
 
+/** Read the active module declarations of the preset retained by one Agent.
+ * @param ctx - Agent context bound to a preset revision.
+ * @returns detached active modules, or an empty list for an unbound context.
+ */
+activeModules(ctx: Context): AgentPresetInspection['modules']
+
 /** Read every declared preset, including activation failures.
  * @returns Display metadata and loading diagnostics.
  */

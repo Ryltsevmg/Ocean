@@ -94,6 +94,7 @@ export class DesktopBrowserGuests {
   private readonly partitions = new Set<string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
   private readonly agentSessions = new Map<string, DesktopBrowserLeaseId[]>()
+  private readonly sharingObservers = new Set<(sessions: readonly string[]) => void>()
   private readonly guestLeases = new Map<number, GuestLease>()
 
   /** @param hostUrl - current authenticated OCEAN Host, which guests cannot request.
@@ -180,6 +181,21 @@ export class DesktopBrowserGuests {
     }
   }
 
+  /** Publish which Sessions have a shared tab, including the current selection on subscription.
+   * @param listener - receives a snapshot when a Session gains its first or loses its last shared tab.
+   * @returns disposer for the observer.
+   */
+  observeSharing(listener: (sessions: readonly string[]) => void): () => void {
+    this.sharingObservers.add(listener)
+    listener([...this.agentSessions.keys()])
+    return () => { this.sharingObservers.delete(listener) }
+  }
+
+  private publishSharing(): void {
+    const sessions = [...this.agentSessions.keys()]
+    for (const listener of this.sharingObservers) listener(sessions)
+  }
+
   /**
    * Let one Session's Agent read and act on a mounted guest.
    * @param owner - authenticated IPC sender.
@@ -204,6 +220,7 @@ export class DesktopBrowserGuests {
     lease.agentBinding = { sessionId }
     // The newest shared tab becomes active; browser_tab_select switches.
     this.agentSessions.set(sessionId, [key, ...shared])
+    if (shared.length === 0) this.publishSharing()
   }
 
   /**
@@ -382,8 +399,10 @@ export class DesktopBrowserGuests {
     const shared = this.agentSessions.get(sessionId)
     if (shared === undefined) return
     const rest = shared.filter(key => key !== id)
-    if (rest.length === 0) this.agentSessions.delete(sessionId)
-    else this.agentSessions.set(sessionId, rest)
+    if (rest.length === 0) {
+      this.agentSessions.delete(sessionId)
+      this.publishSharing()
+    } else this.agentSessions.set(sessionId, rest)
   }
 
   /**

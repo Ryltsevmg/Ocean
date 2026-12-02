@@ -31,6 +31,7 @@
   ],
   "license": "MIT",
   "peerDependencies": {
+    "@ocean/ocean-commands": "workspace:*",
     "@ocean/ocean-llm": "workspace:*",
     "@ocean/ocean-session": "workspace:*",
     "@ocean/ocean-session-title": "workspace:*",
@@ -42,6 +43,7 @@
     "@deepseek-ai/schemastery": "workspace:~"
   },
   "devDependencies": {
+    "@ocean/ocean-commands": "workspace:*",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@ocean/ocean-llm": "workspace:*",

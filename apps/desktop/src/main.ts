@@ -660,7 +660,24 @@ async function main(): Promise<void> {
         })
         operationJournal.enqueue(JSON.stringify(record))
       })
+    let sharing: { watcher: string; stop: () => void } | undefined
     host.onMessage((message) => {
+      if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'browser-agent-watch-sharing'
+        && 'watcher' in message && typeof message.watcher === 'string' && 'enabled' in message && typeof message.enabled === 'boolean') {
+        if (message.enabled) {
+          sharing?.stop()
+          const stop = browserGuests.observeSharing((sessions) => {
+            void host.send({ type: 'browser-agent-sharing', sessions }).catch((error: unknown) => {
+              console.error('desktop browser sharing update failed', error)
+            })
+          })
+          sharing = { watcher: message.watcher, stop }
+        } else if (sharing?.watcher === message.watcher) {
+          sharing.stop()
+          sharing = undefined
+        }
+        return true
+      }
       if (!isBrowserAgentCommand(message)) return false
       void browserGuests.executeAgent(message.sessionId, message.method, message.args).then(
         result => host.send({ ...result, requestId: message.requestId }),
@@ -703,6 +720,7 @@ async function main(): Promise<void> {
         }, (enabled) => { analyticsEnabled = enabled })
       },
       stop: async () => {
+        sharing?.stop()
         analyticsEnabled = false
         stopAccount?.()
         try { await notifications?.stop() } catch (_error) { console.warn('desktop: notification stream cleanup failed') }

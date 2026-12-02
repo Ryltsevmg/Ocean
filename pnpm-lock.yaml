@@ -2193,6 +2193,9 @@ importers:
       '@ocean/ocean-agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@ocean/ocean-agent-preset-registry':
+        specifier: workspace:*
+        version: link:../../preset/agent-preset-registry
       '@ocean/ocean-browser-use':
         specifier: workspace:*
         version: link:../browser-use
@@ -11727,6 +11730,9 @@ importers:
       '@ocean/ocean-agent-loop':
         specifier: workspace:*
         version: link:../../core/agent-loop
+      '@ocean/ocean-commands':
+        specifier: workspace:*
+        version: link:../../interaction/commands
       '@ocean/ocean-llm':
         specifier: workspace:*
         version: link:../../llm/llm

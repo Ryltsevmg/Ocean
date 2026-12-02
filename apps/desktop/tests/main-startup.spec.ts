@@ -583,6 +583,28 @@ describe('desktop main startup', () => {
     })
   })
 
+  it('replaces a browser-sharing watcher on reload and ignores its late unsubscribe', async () => {
+    await readyForUpdate()
+    const { DesktopBrowserGuests } = await import('../src/browser-guests.ts')
+    const stopFirst = vi.fn()
+    const stopSecond = vi.fn()
+    const observe = vi.spyOn(DesktopBrowserGuests.prototype, 'observeSharing')
+      .mockImplementationOnce((listener) => { listener(['session']); return stopFirst })
+      .mockReturnValueOnce(stopSecond)
+    try {
+      const host = harness.hosts[0]!
+      const watch = (watcher: string, enabled: boolean) => host.emit({ type: 'browser-agent-watch-sharing', watcher, enabled })
+      expect(watch('one', true)).toBe(true)
+      expect(host.send).toHaveBeenCalledWith({ type: 'browser-agent-sharing', sessions: ['session'] })
+      watch('two', true)
+      expect(stopFirst).toHaveBeenCalledOnce()
+      watch('one', false)
+      expect(stopSecond).not.toHaveBeenCalled()
+      watch('two', false)
+      expect(stopSecond).toHaveBeenCalledOnce()
+    } finally { observe.mockRestore() }
+  })
+
   it('answers Agent browser commands over the private Host channel', async () => {
     await readyForUpdate()
     const host = harness.hosts[0]!

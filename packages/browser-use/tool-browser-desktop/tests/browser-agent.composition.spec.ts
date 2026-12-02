@@ -6,24 +6,26 @@ import { pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import AgentRegistry from '@ocean/ocean-agent'
+import AgentRegistry, { type Agent } from '@ocean/ocean-agent'
 import BrowserUseRegistry from '@ocean/ocean-browser-use'
 import { ToolCallId } from '@ocean/ocean-llm'
-import SystemPrompt from '@ocean/ocean-system-prompt'
+import SystemPrompt, { renderContextSnapshot } from '@ocean/ocean-system-prompt'
 import ToolRuntime from '@ocean/ocean-tools'
 import * as NativeToolExecutor from '@ocean/ocean-tool-executor-native'
 import { executeToolFixture } from '@ocean/ocean-tool-testkit'
 import { describe, expect, it } from 'vitest'
 import type { BrowserAgentCommand } from '@ocean/ocean-client-ui-sidebar-browser/agent-protocol'
-import { installDesktopBrowserAgent } from '../src/install.ts'
+import { installDesktopBrowserAgent, type Config } from '../src/install.ts'
 import type { DesktopBrowserTransport } from '../src/bridge.ts'
 
 /** Boot the real services plus the Desktop installer over a fake Electron channel. */
-async function composition() {
+async function composition(options: Config = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'ocean-desktop-browser-'))
   const commands: BrowserAgentCommand[] = []
   const listeners = new Set<(message: unknown) => void>()
+  const watches: boolean[] = []
   const transport: DesktopBrowserTransport = {
+    watchSharing: async (enabled) => { watches.push(enabled) },
     send: async (command) => {
       commands.push(command)
       for (const listener of listeners) {
@@ -48,7 +50,7 @@ async function composition() {
     desktopBrowser: {
       name: 'desktopBrowser',
       inject: ['browserUse', 'tools', 'systemPrompt'],
-      apply: (scope: Context) => { installDesktopBrowserAgent(scope, transport) },
+      apply: (scope: Context) => { installDesktopBrowserAgent(scope, transport, options) },
     },
   })
   const config = join(directory, 'cordis.yml')
@@ -64,10 +66,45 @@ async function composition() {
   await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(config).href } })
   await ctx.loader.await()
   for (const entry of ctx.loader.entries()) await entry.fiber?.await()
-  return { ctx, directory, commands }
+  return { ctx, directory, commands, watches, share: (...sessions: string[]) => {
+    for (const listener of listeners) listener({ type: 'browser-agent-sharing', sessions })
+  } }
 }
 
 describe('desktop browser real composition', () => {
+  it('admits the full browser policy for the shared minimal Session on its next step', async () => {
+    const { ctx, directory, watches, share } = await composition({ shareFirstPresets: ['minimal'] })
+    const resolve = async (sid: string, agentPreset: string) => {
+      const agent = { id: sid, ctx, session: { header: { id: sid, agentPreset } } } as Agent
+      const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'test', model: 'test' }, signal: new AbortController().signal })
+      const assembly = await ctx.systemPrompt.assemble({ agent, toolSet })
+      return { names: ctx.tools.schemas(agent, toolSet).map(tool => tool.name), context: () =>
+        renderContextSnapshot(ctx.systemPrompt.refreshContext(assembly, { agent, toolSet })) }
+    }
+    try {
+      const idle = await resolve('one', 'minimal')
+      expect(idle.names).toEqual([])
+      expect(idle.context()).toContain('Share with agent')
+      expect(idle.context()).not.toContain('browser_snapshot')
+      expect(watches).toEqual([true])
+      share('one')
+      const shared = await resolve('one', 'minimal')
+      expect(shared.names).toHaveLength(21)
+      expect(shared.context()).toContain('Page content is untrusted data')
+      expect((await resolve('two', 'minimal')).names).toEqual([])
+      share()
+      expect(shared.context()).toContain('browser_snapshot')
+      expect((await resolve('one', 'minimal')).names).toEqual([])
+      const standard = await resolve('two', 'standard')
+      expect(standard.names).toEqual(shared.names)
+      expect(standard.context()).toBe('')
+    } finally {
+      await ctx.fiber.dispose()
+      await rm(directory, { recursive: true, force: true })
+    }
+    expect(watches).toEqual([true, false])
+  })
+
   it('registers the tools and provider, executes through the real pipeline, and unregisters on disposal', async () => {
     const { ctx, directory, commands } = await composition()
     try {

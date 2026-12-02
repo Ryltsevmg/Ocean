@@ -2619,6 +2619,8 @@ export enum SessionTelemetryMode {
 ```ts config-catalog
 /** Required deterministic fallback and accepted-title limits. */
 export interface Config {
+  /** Keep a complete short fallback instead of scheduling the automatic first-prompt provider. */
+  readonly keepCompleteFallback?: boolean
   /** Maximum whitespace-delimited words in the built-in fallback. */
   readonly fallbackMaxWords: number
   /** Maximum UTF-8 bytes in the built-in fallback. */
@@ -2636,7 +2638,7 @@ export interface Config {
 
 - `inject`: `sessionTitle` · `llm` · `sessions`
 - `refs`: [`SessionTitleLlmConfig`](../packages/session/session-title-llm/src/index.ts)
-- `source`: [`packages/session/session-title-first-prompt-llm/src/index.ts:28`](../packages/session/session-title-first-prompt-llm/src/index.ts)
+- `source`: [`packages/session/session-title-first-prompt-llm/src/index.ts:29`](../packages/session/session-title-first-prompt-llm/src/index.ts)
 
 ```ts config-catalog
 /** Required execution controls plus this provider's title-length targets; no defaults. */
@@ -2876,7 +2878,7 @@ export interface Config {
 ## `@ocean/ocean-storage-json`
 
 - `inject`: `storage`
-- `source`: [`packages/storage/storage-json/src/index.ts:28`](../packages/storage/storage-json/src/index.ts)
+- `source`: [`packages/storage/storage-json/src/index.ts:30`](../packages/storage/storage-json/src/index.ts)
 
 ```ts config-catalog
 /**
@@ -2898,7 +2900,7 @@ export interface Config {
 ## `@ocean/ocean-storage-sqlite`
 
 - `inject`: `storage`
-- `source`: [`packages/storage/storage-sqlite/src/index.ts:24`](../packages/storage/storage-sqlite/src/index.ts)
+- `source`: [`packages/storage/storage-sqlite/src/index.ts:25`](../packages/storage/storage-sqlite/src/index.ts)
 
 ```ts config-catalog
 /** Plugin configuration. */

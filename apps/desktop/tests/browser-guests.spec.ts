@@ -62,6 +62,22 @@ describe('DesktopBrowserGuests multi-tab sharing', () => {
     guests.bind({ webContents: ownerWebContents } as never, () => () => {})
   })
 
+  it('publishes first grants and last revocations to current Host observers', async () => {
+    const updates: (readonly string[])[] = []
+    const first = attach(guests, ownerWebContents, 1)
+    const second = attach(guests, ownerWebContents, 2)
+    const other = attach(guests, ownerWebContents, 3)
+    guests.bindAgent(ownerWebContents as never, first, 'one')
+    const stop = guests.observeSharing((sessions) => { updates.push(sessions) })
+    guests.bindAgent(ownerWebContents as never, second, 'one')
+    guests.bindAgent(ownerWebContents as never, other, 'two')
+    await guests.unbindAgent(ownerWebContents as never, first)
+    await guests.unbindAgent(ownerWebContents as never, second)
+    stop()
+    await guests.unbindAgent(ownerWebContents as never, other)
+    expect(updates).toEqual([['one'], ['one', 'two'], ['two']])
+  })
+
   it('binds several tabs, keeps the newest active, and rotates on tab_select', async () => {
     const first = attach(guests, ownerWebContents, 1)
     const second = attach(guests, ownerWebContents, 2)

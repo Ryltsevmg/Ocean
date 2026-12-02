@@ -154,6 +154,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'detached module references and isolation diagnostics; no match returns an empty list.',
       },
       {
+        signature: 'activeModules(ctx: Context): AgentPresetInspection[\'modules\']',
+        description: 'Read the active module declarations of the preset retained by one Agent.',
+        parameters: [{ name: 'ctx', description: 'Agent context bound to a preset revision.' }],
+        returns: 'detached active modules, or an empty list for an unbound context.',
+      },
+      {
         signature: 'async list(): Promise<AgentPreset[]>',
         description: 'Read every declared preset, including activation failures.',
         parameters: [],
