@@ -105,21 +105,20 @@ export class SqliteStorageBackend implements StorageBackend {
 
   private async materializeUnit(descriptor: KvUnitDescriptor, exclusive: boolean): Promise<SqliteKvUnit> {
     const db = await this.ready
-    const release = this.config.path !== ':memory:'
-      ? await acquireUnitLock(`${await realpath(this.config.path)}.${descriptor.name}.lock`, exclusive ? 'exclusive' : 'shared')
-      : undefined
+    const lockPath = this.config.path !== ':memory:' ? `${await realpath(this.config.path)}.${descriptor.name}` : undefined
+    const release = lockPath === undefined ? undefined : await acquireUnitLock(`${lockPath}.lock`, exclusive ? 'exclusive' : 'shared')
     try {
       return this.createUnit(db, descriptor, () => {
         release?.()
         this.units.delete(descriptor.name)
-      })
+      }, exclusive || lockPath === undefined ? undefined : `${lockPath}.writer.lock`)
     } catch (error) {
       release?.()
       throw error
     }
   }
 
-  private createUnit(db: DatabaseSync, descriptor: KvUnitDescriptor, onClose: () => void): SqliteKvUnit {
+  private createUnit(db: DatabaseSync, descriptor: KvUnitDescriptor, onClose: () => void, writerPath?: string): SqliteKvUnit {
     this.ensureUsable()
     this.rejectCollidingTables(db, descriptor)
     const row = db.prepare('SELECT version FROM units WHERE name = ?').get(descriptor.name) as
@@ -149,6 +148,7 @@ export class SqliteStorageBackend implements StorageBackend {
       onClose,
       () => { this.ensureUsable() },
       (error) => { this.failure = error },
+      writerPath,
     )
   }
 

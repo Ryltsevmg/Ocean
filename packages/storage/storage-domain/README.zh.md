@@ -77,6 +77,8 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 -----
 
 <a id="understand-the-implementation"></a>
+服务通过 `domain.withWriterLock` 在回调执行前取得刷新并校验后的快照。现有表句柄会更新为新内容。
+
 ## 理解实现
 
 <details>

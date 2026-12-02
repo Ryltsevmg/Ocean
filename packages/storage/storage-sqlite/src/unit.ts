@@ -9,7 +9,7 @@
  */
 
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { StorageError } from '@ocean/ocean-storage'
+import { StorageError, waitForUnitLock } from '@ocean/ocean-storage'
 import type { KvUnit, KvUnitDescriptor } from '@ocean/ocean-storage'
 import { recordTableName } from './schema.ts'
 
@@ -39,6 +39,7 @@ export class SqliteKvUnit implements KvUnit {
    * @param onClose - Backend callback releasing this unit's open-name slot.
    * @param ensureBackendUsable - Rejects use of a connection whose rollback failed.
    * @param onRollbackFailure - Retains the failure on the backend before this call rejects.
+   * @param writerPath - Operation reservation for file-backed handles shared by processes.
    */
   constructor(
     private readonly db: DatabaseSync,
@@ -47,6 +48,7 @@ export class SqliteKvUnit implements KvUnit {
     private readonly onClose: () => void,
     private readonly ensureBackendUsable: () => void,
     private readonly onRollbackFailure: (error: StorageError) => void,
+    private readonly writerPath: string | undefined,
   ) {
     this.needsVersionStamp = storedVersion !== descriptor.version
     for (const table of descriptor.tables) {
@@ -69,6 +71,19 @@ export class SqliteKvUnit implements KvUnit {
     this.globalSelect = descriptor.hasGlobal
       ? db.prepare('SELECT value FROM unit_globals WHERE unit = ?')
       : undefined
+  }
+
+  /** @inheritdoc */
+  async withWriterLock<T>(operation: () => Promise<T>): Promise<T> {
+    this.ensureOpen()
+    if (this.writerPath === undefined) return operation()
+    const release = await waitForUnitLock(this.writerPath)
+    try {
+      this.ensureOpen()
+      return await operation()
+    } finally {
+      release()
+    }
   }
 
   loadAll(): Promise<{ tables: Record<string, Record<string, unknown>>; global: unknown }> {

@@ -120,7 +120,7 @@ Current writers store explicit target, status, involvement, and history, omit to
 
 #### Timing record fields
 
-Every v2 `record` contains the five common fields below, plus exactly the fields selected by `kind`. The decoder rejects missing or extra fields. Stored field names use camelCase; management inputs such as `after_seconds`, `every_seconds`, and `time_zone` are not stored under those names.
+Every current `record` contains the five common fields below, plus exactly the fields selected by `kind`. The decoder rejects missing or extra fields. Stored field names use camelCase; management inputs such as `after_seconds`, `every_seconds`, and `time_zone` are not stored under those names.
 
 | Common field | Stored value |
 |---|---|
@@ -153,12 +153,12 @@ For example, the Cron record in the envelope above can instead be an RRULE recor
 
 #### When stored tasks upgrade
 
-`compatibleVersions: [1]` admits v1 alongside v2, then the current task decoder validates and normalizes each row in memory. No separate migration command is needed. Unknown versions reject before tasks activate; invalid input does not change the saved bytes.
+`compatibleVersions: [1, 2]` admits both earlier versions alongside v3, then the current task decoder validates and normalizes each row in memory. No separate migration command is needed. Unknown versions reject before tasks activate; invalid input does not change the saved bytes.
 
 | Operation | Persistent effect |
 |---|---|
 | Open, catalog, or view | Decode once at Host open; later reads use normalized memory. No file write or Session activation. |
-| Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v2. Unchanged rows keep their saved fields. |
+| Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v3. Unchanged rows keep their saved fields. |
 | Fire or run now | Normal delivery commits write current task state, including destination reservations and receipts. No additional migration pass. |
 | Delete | Remove the row through the same durable API; a successful write uses the current unit version. |
 
@@ -166,15 +166,15 @@ Normalization walks the task and retained receipts; it neither enumerates missed
 
 #### Future versions
 
-A compatible v3 uses `version: 3, compatibleVersions: [1, 2]`, extends this decoder/defaults, and writes current rows on edits or deliveries. Keep one task type and management API. No startup script or v1→v2→v3 conversion chain is required. A current unit stamp can contain untouched older rows, so retain their decoding until all affected rows are rewritten and validated. If the same saved fields acquire a different meaning, use an explicit discriminator or a recoverable complete upgrade. The storage domain has no incompatible-value migration runner today; Session-log migrations and SQLite physical-layout versions have separate owners. See the shared [domain version policy](../../../docs/subsystems/storage.md#domain-versioning).
+Version 3 keeps the task decoder and stores outstanding deliveries in the same unit’s `admissions` table. Keep one task type and management API. No startup script or v1→v2→v3 conversion chain is required. A current unit stamp can contain untouched older rows, so retain their decoding until all affected rows are rewritten and validated. If the same saved fields acquire a different meaning, use an explicit discriminator or a recoverable complete upgrade. The storage domain has no incompatible-value migration runner today; Session-log migrations and SQLite physical-layout versions have separate owners. See the shared [domain version policy](../../../docs/subsystems/storage.md#domain-versioning).
 
-A v1 binary rejects a store after a v2 write. Invalid or ambiguous receipts reject rather than inventing their historical destination.
+A v1 or v2 binary refuses a store after its first v3 write. See the [upgrade guide](../../../docs/upgrade-guide/v1.1.4/schedule-admission-journal/guide.md). Invalid or ambiguous receipts reject rather than inventing their historical destination.
 
 ### Dispatch and lifecycle
 
 All seven kinds use the normal evaluator. Shared [`Cron` and `RRule`](../../util/time/README.md) own pure parsing and bounded recurrence arithmetic; Schedule maps refusal reasons to its input errors and owns task policy, targets, and delivery floors. Existing Cron expression and zone stay authoritative. Reads and metadata edits preserve committed UTC occurrences and stored zone aliases.
 
-Management and delivery writes share one Host FIFO. Mutations recheck cancellation and revisions before persistence; arming rechecks Session-target availability inside that queue. Commits emit `schedule/changed`, recompute the timer, and queue notices separately. Delivery stores a `new` target reservation before creation, enqueues a `schedule` message, awaits Session flush, then saves the receipt, prompt snapshot, and next occurrence or ended status. These separate commits can duplicate delivery after a crash. Reused targets hold an execution slot until the Agent is idle; per-delivery targets can run concurrently. Run-now uses the same admission without moving the next occurrence.
+File-backed Hosts acquire the Schedule writer lock and reload committed tasks and admissions before reading, editing, or dispatching. The lock covers the occurrence reservation, inbox checkpoint, and receipt. A reserved Session joins its Workspace outside the lock, then Schedule rechecks the task before enqueue. Each Host recomputes its timer on startup and when an operation observes peer changes. An idle peer receives no cross-process change notification. Mutations recheck cancellation and revisions before persistence; arming rechecks Session-target availability inside that queue. Commits emit `schedule/changed`, recompute the timer, and queue notices separately. Delivery stores a `new` target reservation before creation, reserves the message ID, destination and task occurrences in the `admissions` table, enqueues the reminder, waits for Session flush, then saves the receipts. Recovery checks the original Session insertion even after consumption and finishes missing receipts of a partially saved batch. A pending reminder with no durable insertion can be sent with its reserved ID while the tasks remain unchanged. See [ADR-0003](../../../docs/adr/0003-schedule-admission-journal.md). Reused targets hold an execution slot until the Agent is idle; per-delivery targets can run concurrently. Run-now uses the same admission without moving the next occurrence.
 
 History stays with the task and is pruned only on append. Missing old history keeps the latest receipt and marks earlier records unavailable. Historical Session-log `schedule/change` events retain their frozen types as recorded data; Schedule does not interpret them, warn about them, or import them into the Host store.
 
@@ -277,7 +277,7 @@ Notices append at the next step boundary and preserve the existing request prefi
 <a id="known-limitations-and-deferred-work"></a>
 
 - The Host must be running. Failed restore, creation, enqueue, or writes retain the task and warn; there is no retry loop. A later management change, wake, or restart can retry it.
-- Session flush and task acknowledgment are separate commits, so delivery is at least once. Graceful Agent disposal can discard queued input after a receipt was saved; receipts establish inbox persistence, not execution.
+- Entries admitted before the v3 journal existed retain their historical delivery semantics. Graceful Agent disposal can discard queued input after a receipt was saved; receipts establish inbox persistence, not execution.
 - Deletion removes saved task history and stops future delivery, retaining Sessions and messages. Session-log reminders require explicit recreation; missing historical prompts and timestamps cannot be recovered.
 - Management is Host-wide, without task-level authorization. The model tool layer refuses delegated callers; Schedule refuses delegated Session targets. Reads and deletion remain available for unavailable targets.
 - Cron uses five-field Vixie syntax; RRULE has a bounded RFC 5545 profile. Both use current IANA data. Restart preserves committed occurrences; exhaustion ends a task after its final delivery.

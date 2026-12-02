@@ -5,6 +5,7 @@
 
 import { mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
+import { setTimeout as delay } from 'node:timers/promises'
 import { StorageError } from './error.ts'
 
 /**
@@ -29,4 +30,21 @@ export async function acquireUnitLock(path: string, mode: 'shared' | 'exclusive'
     throw error
   }
   return () => { db.close() }
+}
+
+/**
+ * Wait up to ten seconds for exclusive ownership of an operation on a shared unit.
+ * @param path - Permanent private directory shared by all participants.
+ * @returns A disposer for the reservation.
+ */
+export async function waitForUnitLock(path: string): Promise<() => void> {
+  const deadline = performance.now() + 10_000
+  for (;;) {
+    try {
+      return await acquireUnitLock(path)
+    } catch (error) {
+      if (!(error instanceof StorageError) || error.code !== 'unit-owned' || performance.now() >= deadline) throw error
+      await delay(20)
+    }
+  }
 }

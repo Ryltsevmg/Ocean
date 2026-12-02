@@ -12,7 +12,7 @@
 
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { acquireUnitLock, StorageError } from '@ocean/ocean-storage'
+import { acquireUnitLock, StorageError, waitForUnitLock } from '@ocean/ocean-storage'
 import type { KvUnit, KvUnitDescriptor } from '@ocean/ocean-storage'
 import { readUnitFile } from './unit-file.ts'
 import { writeAtomic } from './atomic.ts'
@@ -35,6 +35,11 @@ export async function openSingleUnit(
   owned = false,
 ): Promise<KvUnit> {
   const path = join(root, `${descriptor.name}.json`)
+  const { state, revision } = await readState(descriptor, root)
+  return new SingleJsonUnit(descriptor, path, state, revision, owned, onClose)
+}
+
+async function readState(descriptor: KvUnitDescriptor, root: string): Promise<{ state: UnitState; revision: string | undefined }> {
   const text = await readUnitFile(descriptor, root)
   const state: UnitState =
     text === undefined
@@ -46,7 +51,7 @@ export async function openSingleUnit(
       : parse(text, descriptor)
   // Opening leaves the file untouched; the next atomic publish uses the current stamp.
   state.version = descriptor.version
-  return new SingleJsonUnit(descriptor, path, state, digest(text), owned, onClose)
+  return { state, revision: digest(text) }
 }
 
 function digest(text: string | undefined): string | undefined {
@@ -56,17 +61,35 @@ function digest(text: string | undefined): string | undefined {
 class SingleJsonUnit implements KvUnit {
   private closed = false
   private failure?: StorageError
+  private guarded = false
   /** In-flight publishes; close() drains them before releasing the unit. */
   private readonly inFlight = new Set<Promise<void>>()
 
   constructor(
     private readonly descriptor: KvUnitDescriptor,
     private readonly path: string,
-    private readonly state: UnitState,
+    private state: UnitState,
     private revision: string | undefined,
     private readonly owned: boolean,
     private readonly onClose: () => void,
   ) {}
+
+  async withWriterLock<T>(operation: () => Promise<T>): Promise<T> {
+    this.assertOpen()
+    if (this.owned) return operation()
+    const release = await waitForUnitLock(`${this.path}.lock`)
+    try {
+      this.assertOpen()
+      const { state, revision } = await readState(this.descriptor, dirname(this.path))
+      this.state = state
+      this.revision = revision
+      this.guarded = true
+      return await operation()
+    } finally {
+      this.guarded = false
+      release()
+    }
+  }
 
   // oxlint-disable-next-line typescript/require-await -- async keeps the closed guard a rejection, not a synchronous throw
   async loadAll(): Promise<{ tables: Record<string, Record<string, unknown>>; global: unknown }> {
@@ -165,7 +188,7 @@ class SingleJsonUnit implements KvUnit {
   }
 
   private async commit(next: string): Promise<void> {
-    const release = this.owned ? undefined : await acquireUnitLock(`${this.path}.lock`)
+    const release = this.owned || this.guarded ? undefined : await acquireUnitLock(`${this.path}.lock`)
     try {
       if (digest(await readUnitFile(this.descriptor, dirname(this.path))) !== this.revision) {
         this.failure = new StorageError('write-conflict', `unit '${this.descriptor.name}' changed on disk; reopen before writing`)

@@ -86,6 +86,7 @@
     "@ocean/ocean-storage": "workspace:*",
     "@ocean/ocean-storage-domain": "workspace:*",
     "@ocean/ocean-storage-json": "workspace:*",
+    "@ocean/ocean-storage-sqlite": "workspace:*",
     "@ocean/ocean-subagent": "workspace:*",
     "@ocean/ocean-system-prompt": "workspace:*",
     "@ocean/ocean-tool-executor-native": "workspace:*",

@@ -10882,6 +10882,9 @@ importers:
       '@ocean/ocean-storage-json':
         specifier: workspace:*
         version: link:../../storage/storage-json
+      '@ocean/ocean-storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
       '@ocean/ocean-subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent

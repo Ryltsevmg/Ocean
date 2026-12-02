@@ -53,7 +53,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#oceanocean
 
 ### Observable behavior
 
-A whole-unit commit reserves `<unit>.json.lock/`, compares the on-disk JSON to the version read by that handle, and atomically replaces the file. `write-conflict` means a peer committed first. Close and reopen the domain before inspecting the new state or submitting a fresh change. A contending reservation returns `unit-owned`. Ordinary per-record cache handles hold a shared reservation and reject an owned generation. Keep lock directories in place while any Host is running.
+A whole-unit commit reserves `<unit>.json.lock/`, compares the on-disk JSON to the version read by that handle, and atomically replaces the file. `write-conflict` means a peer committed first. Close and reopen the domain before inspecting the new state or submitting a fresh change. A contending reservation returns `unit-owned`. Ordinary per-record cache handles hold a shared reservation and reject an owned generation. Keep lock directories in place while any Host is running. A guarded whole-unit operation waits for this same reservation and reloads the committed document before the callback.
 
 With `openExclusive` and `layout: 'per-record'`, the unit file identifies an owned generation. Its first mutation stages the original JSON as an immutable base and publishes the generation only after the mutation is durable. Later writes replace one hashed record or the global document. On open, a pending delete finishes before records are returned. Corrupt records reject the open. Back up the unit file and its entire referenced directory together with the Host stopped. Unreferenced generations may remain after interrupted migration.
 

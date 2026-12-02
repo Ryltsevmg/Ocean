@@ -77,6 +77,8 @@ Every write resolves only after the backend acknowledges durability, and each em
 -----
 
 <a id="understand-the-implementation"></a>
+A service using `domain.withWriterLock` receives the refreshed and validated snapshot before the callback. Keep table handles, which adopt the new contents in place.
+
 ## Understand the implementation
 
 <details>

@@ -9,7 +9,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { storageBackendServiceKey } from '@ocean/ocean-storage'
+import { storageBackendServiceKey, type KvUnit } from '@ocean/ocean-storage'
 import { DomainError } from './error.ts'
 import { descriptorOf } from './spec.ts'
 import type { DomainSpec } from './spec.ts'
@@ -144,44 +144,13 @@ export class DomainFacility {
       }
       const unit = await opening
       try {
-        const snapshot = await unit.loadAll()
-        const tables = new Map<string, Map<string, unknown>>()
-        for (const [table, tableSpec] of Object.entries(spec.tables)) {
-          const records = new Map<string, unknown>()
-          for (const [key, raw] of Object.entries(snapshot.tables[table] ?? {})) {
-            let parsed: unknown
-            try {
-              parsed = parseRecord(spec.name, table, key, () => tableSpec.valueSchema.parse(raw))
-            } catch (error) {
-              // Backup-and-skip policy (disposable derived data): move the record's
-              // document aside, log the concrete failure, and open without the
-              // record. Backends that cannot move a document keep the loud path.
-              if (spec.invalidRecords !== 'backup-and-skip' || unit.backupRecord === undefined) throw error
-              const moved = await unit.backupRecord(table, key)
-              // parseRecord always wraps the zod failure as the cause.
-              this.ctx.logger.error(
-                `domain '${spec.name}': stored record '${key}' in table '${table}' failed schema validation; `
-                + `moved to '${moved}' and treated as absent. Cause: ${String((error as DomainError).cause)}`,
-              )
-              continue
-            }
-            records.set(key, parsed)
-          }
-          tables.set(table, records)
-        }
-        // A null stored global means "never written": serve `initial` without
-        // materializing it — the first `set` writes.
-        const globalSpec = spec.global
-        const globalValue = globalSpec === undefined
-          ? undefined
-          : snapshot.global === null
-            ? globalSpec.initial
-            : parseRecord(spec.name, '', '', () => globalSpec.schema.parse(snapshot.global))
+        const load = (backupInvalid = false) => loadSnapshot(this.ctx, spec, unit, backupInvalid)
+        const { tables, globalValue } = await load(true)
         // The onClosed hook runs strictly after teardown completes: writes
         // landing during the drain still emit domain/changed, and the name
         // frees up for reopening only once the domain is fully closed.
         if (this.draining) throw new DomainError('closed', `domain '${spec.name}' closed during open`)
-        const domain: DomainImpl = new DomainImpl(this.ctx, spec, unit, tables, globalValue, () => {
+        const domain: DomainImpl = new DomainImpl(this.ctx, spec, unit, tables, globalValue, load, () => {
           this.domains.delete(spec.name)
           this.reserved.delete(spec.name)
         })
@@ -230,6 +199,43 @@ export class DomainFacility {
 }
 
 /** Run one zod parse, translating failure to `invalid-record` with its location. */
+async function loadSnapshot(ctx: Context, spec: DomainSpec, unit: KvUnit, backupInvalid: boolean) {
+  const snapshot = await unit.loadAll()
+  const tables = new Map<string, Map<string, unknown>>()
+  for (const [table, tableSpec] of Object.entries(spec.tables)) {
+    const records = new Map<string, unknown>()
+    for (const [key, raw] of Object.entries(snapshot.tables[table] ?? {})) {
+      let parsed: unknown
+      try {
+        parsed = parseRecord(spec.name, table, key, () => tableSpec.valueSchema.parse(raw))
+      } catch (error) {
+        // Backup-and-skip policy (disposable derived data): move the record's
+        // document aside, log the concrete failure, and open without the
+        // record. Backends that cannot move a document keep the loud path.
+        if (!backupInvalid || spec.invalidRecords !== 'backup-and-skip' || unit.backupRecord === undefined) throw error
+        const moved = await unit.backupRecord(table, key)
+        // parseRecord always wraps the zod failure as the cause.
+        ctx.logger.error(
+          `domain '${spec.name}': stored record '${key}' in table '${table}' failed schema validation; `
+          + `moved to '${moved}' and treated as absent. Cause: ${String((error as DomainError).cause)}`,
+        )
+        continue
+      }
+      records.set(key, parsed)
+    }
+    tables.set(table, records)
+  }
+  // A null stored global means "never written": serve `initial` without
+  // materializing it — the first `set` writes.
+  const globalSpec = spec.global
+  const globalValue = globalSpec === undefined
+    ? undefined
+    : snapshot.global === null
+      ? globalSpec.initial
+      : parseRecord(spec.name, '', '', () => globalSpec.schema.parse(snapshot.global))
+  return { tables, globalValue }
+}
+
 function parseRecord<T>(domain: string, table: string, key: string, parse: () => T): T {
   try {
     return parse()

@@ -97,6 +97,14 @@ export interface KvUnitDescriptor {
  */
 export interface KvUnit {
   /**
+   * Serialize an operation with cooperating writers and refresh its unit before the callback.
+   * The caller orders this callback with all other use of the handle.
+   * @param operation - Callback that may read and write through this unit.
+   * @returns The callback result after releasing the reservation.
+   */
+  withWriterLock?<T>(operation: () => Promise<T>): Promise<T>
+
+  /**
    * Read the full current snapshot.
    * @returns every table's records keyed by table name, plus the global
    * singleton (`null` when never written or not declared).

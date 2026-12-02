@@ -10,6 +10,7 @@
  * @module @ocean/ocean-storage-domain/src/domain
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { StorageError, type KvUnit } from '@ocean/ocean-storage'
 import { DomainError } from './error.ts'
@@ -126,6 +127,15 @@ export interface Domain<S extends DomainSpec> {
   table<N extends keyof S['tables'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>
 
   /**
+   * Reload committed state under the backend writer reservation. Schedule this call
+   * alongside other domain operations and wait for it before closing the domain.
+   * An unsupported backend retains process-local ordering and the current snapshot.
+   * @param operation - Operation told whether the committed snapshot changed.
+   * @returns The result after the writer reservation is released.
+   */
+  withWriterLock<T>(operation: (changed: boolean) => Promise<T>): Promise<T>
+
+  /**
    * Close this domain: reject new writes immediately, drain already-queued
    * writes (their events still emit), release the backend unit, then free
    * the domain name for a later open. Idempotent — repeated calls share one
@@ -182,6 +192,7 @@ export class DomainImpl {
    * the spec, so the entry set IS the table set.
    * @param globalValue - Validated stored global, or the spec's `initial`
    * when the medium held none; `undefined` when the spec declares no global.
+   * @param loadSnapshot - Read and validate the current unit without rewriting it.
    * @param onClosed - Facility hook run once after teardown completes; frees
    * the domain name for a later open.
    */
@@ -191,6 +202,7 @@ export class DomainImpl {
     private readonly unit: KvUnit,
     records: Map<string, Map<string, unknown>>,
     globalValue: unknown,
+    private readonly loadSnapshot: () => Promise<{ tables: Map<string, Map<string, unknown>>; globalValue: unknown }>,
     private readonly onClosed: () => void,
   ) {
     this.name = spec.name
@@ -240,6 +252,26 @@ export class DomainImpl {
       throw new Error(`domain '${this.name}' declares no table '${name}'`)
     }
     return table
+  }
+
+  /**
+   * Reload committed state under the backend writer reservation.
+   * @param operation - Operation told whether committed state changed since the previous read.
+   * @returns The result after the writer reservation is released.
+   */
+  async withWriterLock<T>(operation: (changed: boolean) => Promise<T>): Promise<T> {
+    await this.chain
+    this.assertReadable()
+    if (this.unit.withWriterLock === undefined) return operation(false)
+    return this.unit.withWriterLock(async () => {
+      const { tables, globalValue } = await this.loadSnapshot()
+      let changed = !isDeepStrictEqual(this.globalValue, globalValue)
+      this.globalValue = globalValue
+      for (const [name, records] of tables) {
+        if (this.tables.get(name)?.replaceSnapshot(records) === true) changed = true
+      }
+      return operation(changed)
+    })
   }
 
   /**
@@ -314,8 +346,14 @@ class KvTableImpl<K extends string, V> implements KvTable<K, V> {
   constructor(
     private readonly host: TableHost,
     private readonly tableName: string,
-    private readonly records: Map<string, unknown>,
+    private records: Map<string, unknown>,
   ) {}
+
+  replaceSnapshot(records: Map<string, unknown>): boolean {
+    if (isDeepStrictEqual(this.records, records)) return false
+    this.records = records
+    return true
+  }
 
   get(key: K): V | undefined {
     this.host.assertReadable()
