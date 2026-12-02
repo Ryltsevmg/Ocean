@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore, { SessionId } from '@ocean/ocean-session'
-import Storage from '@ocean/ocean-storage'
+import Storage, { StorageError } from '@ocean/ocean-storage'
 import { DomainFacility } from '@ocean/ocean-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@ocean/ocean-typert-protocol'
 import WorkspaceRegistry from '@ocean/ocean-workspace'
@@ -154,6 +154,17 @@ describe('WorkspaceController commands', () => {
       .rejects.toMatchObject({ code: 'workspace/name-conflict' })
     await expect(controller.delete({ workspaceId: 'missing' as WorkspaceId }))
       .rejects.toMatchObject({ code: 'workspace/not-found' })
+  })
+
+  it.each([
+    ['write-conflict', /Restart this Host/], ['unit-owned', /Wait for it to finish/],
+  ] as const)('reports %s on Workspace creation with a recovery action and the original cause', async (code, action) => {
+    const { controller, ctx, root } = await harness()
+    const failure = new StorageError(code, 'private storage path')
+    vi.spyOn(ctx.workspaceRegistry, 'create').mockRejectedValueOnce(failure)
+    await expect(controller.create({ path: stageDir(root, 'valid') })).rejects.toMatchObject({
+      code: 'gateway/internal', details: {}, message: expect.stringMatching(action) as string, cause: failure,
+    })
   })
 
   it('preserves Remote failures and propagates unexpected registry failures', async () => {

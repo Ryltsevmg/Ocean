@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import Storage, { StorageError, storageBackendServiceKey } from '@ocean/ocean-storage'
 import type { KvUnit, StorageBackend } from '@ocean/ocean-storage'
-import { apply, defineDomain, descriptorOf, DomainFacility, domainTable } from '../src/index.ts'
+import { apply, defineDomain, descriptorOf, DomainFacility, domainTable, storageContentionRecovery } from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 import type { DomainChanged } from '../src/events.ts'
 import { MemoryMediaPool, MemoryStorageBackend } from './helpers/memory-backend.ts'
@@ -38,6 +38,17 @@ async function harness(options?: { pool?: MemoryMediaPool; config?: Partial<Conf
   ctx.on('domain/changed', (change) => { changes.push(change) })
   return { ctx, backend, facility, changes }
 }
+
+it('offers recovery only for known storage contention, including a failed Workspace rollback', () => {
+  const stale = new StorageError('write-conflict', 'private path')
+  const locked = new StorageError('unit-owned', 'private path')
+  const damaged = new StorageError('unknown-state', 'private path')
+  expect(storageContentionRecovery(new AggregateError([stale, locked]))).toEqual(storageContentionRecovery(stale))
+  expect(storageContentionRecovery(new AggregateError([locked, locked]))).toMatchObject({ code: 'unit-owned', message: expect.stringMatching(/Wait for it to finish/) as string })
+  for (const failure of [damaged, {}, new AggregateError([]), new AggregateError([stale, damaged])]) {
+    expect(storageContentionRecovery(failure)).toBeUndefined()
+  }
+})
 
 describe('defineDomain', () => {
   it('rejects invalid names and versions loudly', () => {
@@ -411,7 +422,7 @@ describe('durability failure', () => {
     expect(table.get('c')).toEqual({ label: 'z', count: 3 })
   })
 
-  it('quarantines the domain after a batch reports unknown-state', async () => {
+  it.each(['unknown-state', 'write-conflict'] as const)('quarantines the domain after a batch reports %s', async (code) => {
     const inner = new MemoryStorageBackend()
     const poisoned: StorageBackend = {
       close: () => inner.close(),
@@ -424,7 +435,7 @@ describe('durability failure', () => {
             loadAll: () => unit.loadAll(),
             putRecord: (table, key, value) => unit.putRecord(table, key, value),
             deleteRecord: (table, key) => unit.deleteRecord(table, key),
-            deleteRecords: () => Promise.reject(new StorageError('unknown-state', 'unknown-state injected by the test')),
+            deleteRecords: () => Promise.reject(new StorageError(code, code)),
             setGlobal: value => unit.setGlobal(value),
             close: () => unit.close(),
           }
@@ -439,16 +450,16 @@ describe('durability failure', () => {
     // A later job queued before the failure surfaces is rejected too.
     const failing = table.deleteMany(['a'])
     const queued = table.put('b', { label: 'y', count: 2 })
-    await expect(failing).rejects.toMatchObject({ code: 'unknown-state' })
-    await expect(queued).rejects.toMatchObject({ code: 'unknown-state' })
+    await expect(failing).rejects.toMatchObject({ code })
+    await expect(queued).rejects.toMatchObject({ code })
     // Synchronous reads and later chain jobs see the quarantined domain.
-    expect(() => table.get('a')).toThrow(/unknown-state/)
-    expect(() => [...table.keys()]).toThrow(/unknown-state/)
-    expect(() => table.size).toThrow(/unknown-state/)
-    await expect(table.deleteMany(['missing'])).rejects.toMatchObject({ code: 'unknown-state' })
-    await expect(table.put('c', { label: 'z', count: 3 })).rejects.toMatchObject({ code: 'unknown-state' })
-    await expect(domain.global.set({ theme: 'dark' })).rejects.toMatchObject({ code: 'unknown-state' })
-    expect(() => domain.global.get()).toThrow(/unknown-state/)
+    expect(() => table.get('a')).toThrow(code)
+    expect(() => [...table.keys()]).toThrow(code)
+    expect(() => table.size).toThrow(code)
+    await expect(table.deleteMany(['missing'])).rejects.toMatchObject({ code })
+    await expect(table.put('c', { label: 'z', count: 3 })).rejects.toMatchObject({ code })
+    await expect(domain.global.set({ theme: 'dark' })).rejects.toMatchObject({ code })
+    expect(() => domain.global.get()).toThrow(code)
     // Releasing the domain stays possible.
     await expect(domain.close()).resolves.toBeUndefined()
   })

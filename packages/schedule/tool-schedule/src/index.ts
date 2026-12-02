@@ -13,6 +13,7 @@ import type { Agent } from '@ocean/ocean-agent'
 // composed. A rosterless deployment records no preset for a created Session.
 import type {} from '@ocean/ocean-agent-preset-registry'
 import type { ContentBlock } from '@ocean/ocean-llm'
+import { storageContentionRecovery } from '@ocean/ocean-storage-domain'
 import { delegationDepthOf } from '@ocean/ocean-subagent'
 import type {} from '@ocean/ocean-system-prompt'
 import { defineTool } from '@ocean/ocean-tools'
@@ -282,8 +283,8 @@ function present(title: string, kind: 'read' | 'other', rawInput?: unknown): Gen
 }
 
 /** Stable error for failures not safe to expose. */
-function internalError(): InternalScheduleError {
-  return { code: 'internal_error', message: 'The schedule operation failed.' }
+function internalError(message = 'The schedule operation failed.'): InternalScheduleError {
+  return { code: 'internal_error', message }
 }
 
 /**
@@ -313,7 +314,7 @@ async function runForCaller<T, const C extends ScheduleToolError['code']>(
       const code = codes.find(code => code === error.code)
       if (code !== undefined) return { code, message: error.message }
     }
-    return internalError()
+    return internalError(storageContentionRecovery(error)?.message)
   }
 }
 

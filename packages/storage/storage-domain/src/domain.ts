@@ -167,7 +167,7 @@ export class DomainImpl {
   private chain: Promise<void> = Promise.resolve()
   /** Set when close begins: new writes reject while already-queued writes drain. */
   private disposing = false
-  /** Set when the unit reports `unknown-state`: reads and writes reject with it. */
+  /** A stale or uncertain unit rejects reads and writes until reopened. */
   private failure?: StorageError
   /** Set when close finishes (chain drained, unit closed): reads reject from here on. */
   private closed = false
@@ -291,7 +291,7 @@ export class DomainImpl {
       try {
         return await job()
       } catch (error: unknown) {
-        if (error instanceof StorageError && error.code === 'unknown-state') this.failure = error
+        if (error instanceof StorageError && (error.code === 'unknown-state' || error.code === 'write-conflict')) this.failure = error
         throw error
       }
     }

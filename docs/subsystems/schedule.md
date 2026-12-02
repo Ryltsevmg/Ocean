@@ -99,7 +99,7 @@ All callers use the same `ScheduleCreateRequest`, `ScheduleCatalogEntry`, `Sched
 | `run({ id }, signal?)` | Deliver now through normal admission without changing the scheduled occurrence or lifecycle. |
 | `deliveryLimits()` | Read the configured minimum spacing for `new` targets. |
 
-Remote routes expose `create`, `list`, `catalog`, `view`, `history`, `edit`, `deleteInactive`, `run`, and `deliveryLimits`; the transport wrappers delegate to the same management methods. Remote validation failures use `schedule/input-invalid` with the Schedule input code. Native callers receive `ScheduleInputError`.
+Remote routes expose `create`, `list`, `catalog`, `view`, `history`, `edit`, `deleteInactive`, `run`, and `deliveryLimits`; the transport wrappers delegate to the same management methods. Remote validation failures use `schedule/input-invalid` with the Schedule input code. Native callers receive `ScheduleInputError`. A conflicting Remote create or edit returns `schedule/storage-contention`. Its `details.code` is `unit-owned` while another writer owns the unit, or `write-conflict` when the domain has detected a newer revision.
 
 A successful nonempty `deleteInactive` batch emits `schedule/changed` for readers to refresh; it queues no Agent notices. A rejected batch also emits that event so readers discard stale state. A normal failure preserves all rows; an `unknown-state` failure can have removed rows and quarantines the domain until reopening. The failed call rejects instead of reporting a deletion count.
 

@@ -35,6 +35,7 @@
     "@deepseek-ai/cordis": "workspace:~",
     "@ocean/ocean-llm": "workspace:*",
     "@ocean/ocean-schedule": "workspace:*",
+    "@ocean/ocean-storage-domain": "workspace:*",
     "@ocean/ocean-subagent": "workspace:*",
     "@ocean/ocean-system-prompt": "workspace:*",
     "@ocean/ocean-tools": "workspace:*"
@@ -47,6 +48,8 @@
     "@ocean/ocean-schedule": "workspace:*",
     "@ocean/ocean-scope": "workspace:*",
     "@ocean/ocean-session": "workspace:*",
+    "@ocean/ocean-storage": "workspace:*",
+    "@ocean/ocean-storage-domain": "workspace:*",
     "@ocean/ocean-subagent": "workspace:*",
     "@ocean/ocean-system-prompt": "workspace:*",
     "@ocean/ocean-tool-executor-ptc": "workspace:*",
