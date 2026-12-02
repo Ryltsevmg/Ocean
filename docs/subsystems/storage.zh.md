@@ -129,6 +129,15 @@ interface Domain<S extends DomainSpec> {
   table<N extends keyof S['tables'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>
 
   /**
+   * Reload committed state under the backend writer reservation. Schedule this call
+   * alongside other domain operations and wait for it before closing the domain.
+   * An unsupported backend retains process-local ordering and the current snapshot.
+   * @param operation - Operation told whether the committed snapshot changed.
+   * @returns The result after the writer reservation is released.
+   */
+  withWriterLock<T>(operation: (changed: boolean) => Promise<T>): Promise<T>
+
+  /**
    * Close this domain: reject new writes immediately, drain already-queued
    * writes (their events still emit), release the backend unit, then free
    * the domain name for a later open. Idempotent — repeated calls share one

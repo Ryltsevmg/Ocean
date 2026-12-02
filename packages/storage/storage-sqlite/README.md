@@ -62,9 +62,9 @@ Every nonempty batch delete uses one transaction, including its version update w
 
 -----
 
-<a id="understand-the-implementation"></a>
 Guarded operations hold a separate `<database>.<unit>.writer.lock/` reservation across the read and subsequent writes. A memory-backed or exclusively owned unit needs no second reservation.
 
+<a id="understand-the-implementation"></a>
 ## Understand the implementation
 
 <details>

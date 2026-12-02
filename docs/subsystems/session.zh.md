@@ -45,7 +45,7 @@ interface SessionEventMap {
   'step/start': {
     turn: number
     step: number
-    /** Original human input IDs retained by pre-step admission. Empty means it retained none. Absent means no human claim or an older writer. */
+    /** Human input IDs retained before this step. Empty if none. Absent for older writers or steps without a human claim. */
     inputMessageIds?: readonly MessageId[]
   }
   /** Closes step `step` of turn `turn`. */

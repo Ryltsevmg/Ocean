@@ -62,9 +62,9 @@ kind: "package-reference"
 
 -----
 
-<a id="understand-the-implementation"></a>
 受保护的操作在读取和后续写入期间持有单独的 `<database>.<unit>.writer.lock/` 保留锁。内存型或已独占的单元无需第二道锁。
 
+<a id="understand-the-implementation"></a>
 ## 理解实现
 
 <details>
