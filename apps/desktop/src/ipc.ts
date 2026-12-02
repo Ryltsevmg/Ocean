@@ -42,6 +42,7 @@ export const DESKTOP_IPC = {
   connectionLost: 'ocean-desktop:connection-lost',
   routeChanged: 'ocean-desktop:route-changed',
   forwardedPorts: 'ocean-desktop:forwarded-ports',
+  browserProfile: 'ocean-desktop:browser-profile',
   browserAcquire: 'ocean-desktop:browser-acquire',
   browserRelease: 'ocean-desktop:browser-release',
   browserAgentBind: 'ocean-desktop:browser-agent-bind',
@@ -116,7 +117,8 @@ export interface DesktopUpdatePresentation {
 export interface OceanDesktopProductApi {
   readonly fileActions: DesktopFileActions
   readonly protocolVersion: 1
-  readonly browser: DesktopBrowserBridge
+  /** Available in the local application window, which supports native browser guests. */
+  readonly browser?: DesktopBrowserBridge
   readonly fileDrag: DesktopFileDrag
   readonly keyboard: DesktopKeyboardApi
   readonly shortcuts: DesktopShortcutsApi

@@ -19,6 +19,7 @@ export function electronFixture(initial?: BrowserTabState, sessionId?: string) {
       opens.add(listener)
       return () => { opens.delete(listener) }
     }),
+    runProfile: vi.fn<DesktopBrowserBridge['runProfile']>(),
     bindAgent: vi.fn(async (_lease: DesktopBrowserLeaseId, _sessionId: string) => {}),
     unbindAgent: vi.fn(async (_lease: DesktopBrowserLeaseId) => {}),
     onHandoff: vi.fn((_listener: (lease: string, message: string) => void) => () => {}),
@@ -27,7 +28,8 @@ export function electronFixture(initial?: BrowserTabState, sessionId?: string) {
   const workspace = vi.fn(async (_signal: AbortSignal) => 'cwd:/workspace')
   const persist = vi.fn<BrowserPageOptions['persist']>()
   const openRequested = vi.fn<BrowserPageOptions['openRequested']>()
-  const page = createElectronPage({ initial, sessionId, persist, openRequested }, bridge, workspace)
+  const visited = vi.fn<BrowserPageOptions['visited']>()
+  const page = createElectronPage({ initial, sessionId, persist, visited, openRequested }, bridge, workspace)
   const presentation = page.presentation
   if (!(presentation instanceof ElectronWebviewPresentation)) throw new Error('expected the Electron presentation')
   const create = presentation.createElement.bind(presentation)
@@ -53,7 +55,7 @@ export function electronFixture(initial?: BrowserTabState, sessionId?: string) {
   host.id = `electron-fixture-${sequence}`
   document.body.append(host)
   return {
-    ...page, presentation, bridge, workspace, persist, openRequested, opens, guests, host, reservation,
+    ...page, presentation, bridge, workspace, persist, visited, openRequested, opens, guests, host, reservation,
     mount: () => presentation.mount(host.id),
     async guest() {
       await vi.waitFor(() => { expectGuest() })

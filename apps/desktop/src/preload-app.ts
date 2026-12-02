@@ -21,7 +21,7 @@ function createProductApi(): OceanDesktopProductApi {
       readClipboardImage: url => ipcRenderer.invoke(DESKTOP_IPC.clipboardImageRead, url) as
         Promise<{ bytes: Uint8Array; mediaType: string }>,
     },
-    browser: createDesktopBrowserBridge(),
+    ...(remoteHost ? {} : { browser: createDesktopBrowserBridge() }),
     fileDrag: {
       prepare: (source, requestId) => ipcRenderer.invoke(DESKTOP_IPC.fileDragPrepare, source, requestId) as
         Promise<FileDragHandle | undefined>,

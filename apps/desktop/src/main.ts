@@ -1,5 +1,6 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
+import { BrowserPasswordStore } from './browser-password-store.ts'
 import { installFileActions } from './file-actions.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@ocean/ocean-client-ui-settings-general/types'
@@ -576,6 +577,7 @@ async function main(): Promise<void> {
   let pendingPairing: PairingLink | undefined
   let queuedPairing: PairingLink | undefined
   const remoteDialogUrl = `${SCHEME}://shell/remote-connection.html`
+  const browserPasswords = new BrowserPasswordStore(app.getPath('userData'), safeStorage)
   const remoteStore = new RemoteConnectionStore(app.getPath('userData'), safeStorage)
   const remoteConfig = resolveDesktopRemoteConfig(process.env)
   const activeHostAddress = (): string | undefined => remoteConnection?.host.address ?? hostUrl
@@ -964,9 +966,15 @@ async function main(): Promise<void> {
     reportFatal(new Error(message), 'web-boot')
   })
 
+  ipcMain.handle(DESKTOP_IPC.browserProfile, (event, lease: unknown, request: unknown) => {
+    assertProductSender(event)
+    return browserGuests.runProfile(event.sender, lease, request, browserPasswords)
+  })
   ipcMain.handle(DESKTOP_IPC.browserAcquire, (event, workspace: unknown) => {
     assertProductSender(event)
-    return browserGuests.acquire(event.sender, workspace)
+    const remote = remoteByContents.get(event.sender)
+    const host = remote === undefined ? `local:${paths.profile}` : `remote:${remote.host.hostId}`
+    return browserGuests.acquire(event.sender, host, workspace)
   })
   ipcMain.handle(DESKTOP_IPC.browserRelease, (event, lease: unknown) => {
     assertProductSender(event)
@@ -978,7 +986,7 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.browserAgentUnbind, (event, lease: unknown) => {
     assertProductSender(event)
-    browserGuests.unbindAgent(event.sender, lease)
+    return browserGuests.unbindAgent(event.sender, lease)
   })
   ipcMain.handle(DESKTOP_IPC.browserAgentResume, (event, lease: unknown) => {
     assertProductSender(event)

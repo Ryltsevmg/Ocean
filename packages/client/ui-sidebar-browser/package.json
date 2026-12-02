@@ -66,6 +66,8 @@
     "@ocean/ocean-client-ui-sidebar-right": "workspace:*",
     "@ocean/ocean-client-ui-slots": "workspace:*",
     "@testing-library/react": "^16.3.3",
+    "fake-indexeddb": "^6.2.8",
+    "idb-keyval": "^6.3.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0"
   },

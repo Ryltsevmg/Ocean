@@ -26,7 +26,7 @@ function harness() {
   const id = `browser-controller-test-${String(++sequence)}`
   const store = createBrowserStore().create(id)
   let open = true
-  const face = createBrowserControllers(store.actions, createIframePage, () => open)
+  const face = createBrowserControllers(id, store.actions, createIframePage, () => open)
   disposables.push(face)
   const host = document.createElement('div')
   host.id = id
@@ -116,10 +116,13 @@ describe('BrowserController', () => {
     }
     const store = createBrowserStore().create('provider-callbacks')
     const openTab = vi.fn()
+    const recordVisit = vi.fn()
     const controller = new BrowserController({ tabId: TAB, signal: lifetime().signal, applicationOrigin: APP,
-      actions: store.actions, initial: saved, createPage: pageFactory, openTab })
+      actions: store.actions, initial: saved, createPage: pageFactory, openTab, recordVisit })
     disposables.push(controller)
     const provider = callbacks[0]!
+    provider.visited(APP)
+    expect(recordVisit).not.toHaveBeenCalled()
     provider.openRequested('file:/secret')
     expect(controller.getSnapshot().addressFailure).toBe('protocol')
     provider.openRequested('https://new.example/path')
@@ -132,6 +135,8 @@ describe('BrowserController', () => {
     await controller.dispose()
     controller.start('https://ignored.example/')
     provider.persist(saved)
+    provider.visited('https://late.example/')
+    expect(recordVisit).not.toHaveBeenCalled()
     provider.openRequested('https://ignored.example/')
     for (const notify of pendingNotifications) notify()
     expect(controller.getSnapshot()).toBe(before)
@@ -139,20 +144,23 @@ describe('BrowserController', () => {
     expect(openTab).toHaveBeenCalledOnce()
   })
 
-  it('ignores Agent sharing on a carrier without the control', () => {
+  it('ignores Agent sharing and reports unavailable profile commands on an iframe tab', async () => {
     const h = harness()
     const tabLifetime = lifetime()
     h.mount(tabLifetime.signal)
     expect(() => { h.face.setAgentEnabled(TAB, true) }).not.toThrow()
     expect(() => { h.face.resumeAgent(TAB) }).not.toThrow()
     expect(h.face.keyedHooks.browserState(TAB)!.getSnapshot().frame.agentEnabled).toBeUndefined()
+    expect(await h.face.runProfile(TAB, { action: 'clear-site-data' })).toEqual({ status: 'unavailable' })
+    tabLifetime.abort()
+    expect(await h.face.runProfile(TAB, { action: 'clear-site-data' })).toEqual({ status: 'changed' })
   })
   it('ignores navigation commands after its tab occurrence ends', async () => {
     const store = createBrowserStore().create('browser-controller-ended-test')
     const tabLifetime = lifetime()
     const controller = new BrowserController({
       tabId: TAB, signal: tabLifetime.signal, applicationOrigin: APP, actions: store.actions,
-      initial: undefined, createPage: createIframePage, openTab: vi.fn(),
+      initial: undefined, recordVisit: vi.fn(), createPage: createIframePage, openTab: vi.fn(),
     })
     disposables.push(controller)
     tabLifetime.abort()

@@ -5,6 +5,7 @@ import { writeFileAtomic } from '@ocean/ocean-atomic-write'
 import { DeviceClient } from '@ocean/ocean-client-connection/device'
 import { z } from 'zod'
 import { HarnessError } from '@ocean/ocean-error'
+import { hasProtectedStorage, type DesktopSecretStorage } from './secret-storage.ts'
 
 const addressSchema = z.url().refine((value) => {
   const url = URL.parse(value)
@@ -47,12 +48,7 @@ export interface SavedRemoteRoute {
 }
 
 /** Electron safeStorage operations used by the remote connection store. */
-export interface RemoteSecretStorage {
-  isEncryptionAvailable(): boolean
-  getSelectedStorageBackend(): string
-  encryptString(plaintext: string): Buffer
-  decryptString(ciphertext: Buffer): string
-}
+export type RemoteSecretStorage = DesktopSecretStorage
 
 /** Storage failures surfaced without including the credential or decrypted record. */
 export class RemoteConnectionStoreError extends HarnessError {
@@ -85,8 +81,7 @@ export class RemoteConnectionStore {
 
   /** Whether protected saving is available for this process. */
   get canSave(): boolean {
-    return this.secrets.isEncryptionAvailable()
-      && (this.platform !== 'linux' || ['gnome_libsecret', 'kwallet', 'kwallet5', 'kwallet6'].includes(this.secrets.getSelectedStorageBackend()))
+    return hasProtectedStorage(this.secrets, this.platform)
   }
 
   /** @returns Saved machines in save order, each with normalized routes and no credentials beyond the token. */
