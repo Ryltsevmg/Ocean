@@ -560,6 +560,28 @@ describe('WorkspaceController follow', () => {
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
   })
 
+  it('replaces the whole projection for every follower when the Workspace registry reloads', async () => {
+    const { controller, ctx, root } = await harness()
+    const first = await controller.create({ path: stageDir(root, 'before-reload') })
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    await nextFrame(iterator)
+    ctx.emit('workspace/reloaded')
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'replace',
+      value: {
+        items: [expect.objectContaining({ workspaceId: first.workspace.workspaceId })],
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+      },
+    })
+    // The follower keeps consuming committed increments after the replacement.
+    const created = await controller.create({ path: stageDir(root, 'after-reload') })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'upsert', workspace: { workspaceId: created.workspace.workspaceId } })
+    abort.abort()
+    await iterator.return?.()
+  })
+
   it('ignores unrelated domain writes and closes active followers on disposal', async () => {
     const { controller, ctx, root } = await harness()
     const abort = new AbortController()

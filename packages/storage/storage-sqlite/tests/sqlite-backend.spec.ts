@@ -79,6 +79,17 @@ describe('sqlite backend specifics', () => {
     await backend.close()
   })
 
+  it('runs a writer operation on an exclusively owned unit without a shared writer reservation', async () => {
+    const backend = backendAt(await freshDbPath())
+    const owner = await backend.kv.openExclusive!(DESCRIPTOR)
+    if (owner.withWriterLock === undefined) throw new Error('Expected a writer reservation seam')
+    await expect(owner.withWriterLock(async () => {
+      await owner.putRecord('records', 'k', { n: 1 })
+      return 'done'
+    })).resolves.toBe('done')
+    expect((await owner.loadAll()).tables['records']).toEqual({ k: { n: 1 } })
+  })
+
   it.each(['ABORT', 'ROLLBACK'])('restores a batch delete after SQLite %s', async (action) => {
     const path = await freshDbPath()
     const backend = backendAt(path)

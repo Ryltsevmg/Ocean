@@ -254,6 +254,20 @@ describe('json backend specifics', () => {
     await expect(opening.then(u => u.putRecord('t', 'x', {}))).rejects.toMatchObject({ code: 'closed' })
     await closing
   })
+
+  it('runs a writer operation on an exclusively owned unit without waiting for the shared reservation', async () => {
+    const root = await freshRoot()
+    const backend = new JsonStorageBackend(root)
+    onTestFinished(() => backend.close())
+    const owned = await backend.kv.openExclusive!(descriptor)
+    if (owned.withWriterLock === undefined) throw new Error('Expected a writer reservation seam')
+    // The owner already holds the sidecar a shared writer would wait for.
+    await expect(owned.withWriterLock(async () => {
+      await owned.putRecord('t', 'k', 1)
+      return 'done'
+    })).resolves.toBe('done')
+    expect((await owned.loadAll()).tables['t']).toEqual({ k: 1 })
+  })
 })
 
 describe('per-record layout', () => {
@@ -485,6 +499,19 @@ describe('per-record layout', () => {
 
     await expect(unit.loadAll()).rejects.toBe(defect)
     expect(await readFile(join(root, 'recs.json'), 'utf8')).toBe(legacy)
+    expect((await readdir(root)).sort()).toEqual(['recs.json', 'recs.json.lock'])
+  })
+
+  it('propagates a legacy read failure that appears after open instead of reading the unit as empty', async () => {
+    const root = await freshRoot()
+    await writeFile(join(root, 'recs.json'), JSON.stringify({ unit: { name: 'recs', version: 2 }, tables: { t: { safe: 1 } } }))
+    const backend = new JsonStorageBackend(root)
+    onTestFinished(() => backend.close())
+    const unit = await backend.kv.open(descriptor)
+    // The bootstrap runs on the first read; the legacy file became unreadable in between.
+    await rm(join(root, 'recs.json'))
+    await mkdir(join(root, 'recs.json'))
+    await expect(unit.loadAll()).rejects.toMatchObject({ code: 'EISDIR' })
     expect((await readdir(root)).sort()).toEqual(['recs.json', 'recs.json.lock'])
   })
 

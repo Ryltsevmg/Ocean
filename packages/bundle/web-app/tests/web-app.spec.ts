@@ -149,6 +149,28 @@ describe('web-app runtime glue', () => {
       expect(calls).toHaveLength(4)
     })
 
+    it('publishes under the node\'s own tailnet name when no publicUrl is set', async () => {
+      stageDist()
+      const mapping = { stdout: JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: {
+        'localhost.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4567' } } },
+      } }) }
+      const calls = scriptTailscale([
+        { stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'localhost.ts.net.' }, CertDomains: ['localhost.ts.net'] }) },
+        { stdout: '{}' }, {}, mapping,
+      ])
+      const ctx = new Context()
+      ctx.provide('webServer', fakeHttpServer().server)
+      provideConnection(ctx)
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const fiber = ctx.plugin({ apply }, {
+        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443,
+      })
+      await fiber.await()
+      expect(calls).toEqual([['status', '--json'], ['serve', 'status', '--json'], ['serve', '--bg', '--https=443', 'http://127.0.0.1:4567']])
+      await fiber.dispose()
+      expect(calls.at(-1)).toEqual(['serve', '--https=443', 'off'])
+    })
+
     it('reports a mapping it cannot remove without failing shutdown', async () => {
       stageDist()
       const mapping = { stdout: JSON.stringify({ TCP: { 8443: { HTTPS: true } }, Web: {

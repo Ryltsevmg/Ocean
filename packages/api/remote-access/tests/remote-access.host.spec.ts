@@ -643,6 +643,19 @@ describe('RemoteAccessService.allows', () => {
     expect(guestCall.remoteAccess.allows(ROOM2)).toBe(false)
     expect(bindings).toHaveBeenCalledTimes(2)
   })
+
+  it('allows nothing once the calling Peer is disposed, without reading the policy', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM })
+    access.registerPolicy('test-guest', policy)
+    const peer = new Peer(ctx, { principal: GUEST })
+    const call = ctx.extend({ invocation: { ...invocationOf(ctx, GUEST, 'rooms', 'notes'), peer } }).remoteAccess
+    expect(call.allows(ROOM)).toBe(true)
+    await peer.dispose()
+    expect(call.allows(ROOM)).toBe(false)
+    expect(policy.bindings).toHaveBeenCalledTimes(1)
+  })
 })
 
 describe('first snapshots', () => {
@@ -1055,5 +1068,99 @@ describe('remoteAccess/follow', () => {
     await expect(pending).resolves.toEqual({ done: true, value: undefined })
     // A cancelled generation no longer receives invalidations.
     access.invalidate()
+  })
+
+  it.each([['a non-owner', GUEST], ['the owner', OWNER]] as const)('ends a follow opened for %s Peer that was already disposed', async (_role, principal) => {
+    const { ctx, access } = await setup()
+    access.registerPolicy('test-guest', new GuestPolicy())
+    const peer = new Peer(ctx, { principal })
+    await peer.dispose()
+    const stream = ctx.extend({ invocation: { ...invocationOf(ctx, principal), peer } }).remoteAccess.follow(NEVER)[Symbol.asyncIterator]()
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('ends between upsert frames once its generation is cancelled', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(stream.next()).resolves.toMatchObject({ value: { type: 'baseline', grants: [] } })
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 })
+    access.invalidate(GUEST)
+    expect((await stream.next()).value).toMatchObject({ type: 'upsert', grant: { resource: ROOM } })
+    abort.abort()
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('ends between removal frames once its generation is cancelled', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 })
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(stream.next()).resolves.toMatchObject({ value: { type: 'baseline', grants: [{ resource: ROOM }, { resource: ROOM2 }] } })
+    policy.hold(GUEST)
+    access.invalidate(GUEST)
+    expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+    abort.abort()
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('ends when a change and the cancellation both land while the last removal is in flight', async () => {
+    const { ctx, access } = await setup()
+    const policy = new GuestPolicy()
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM })
+    access.registerPolicy('test-guest', policy)
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(stream.next()).resolves.toMatchObject({ value: { type: 'baseline', grants: [{ resource: ROOM }] } })
+    policy.hold(GUEST)
+    access.invalidate(GUEST)
+    expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+    policy.hold(GUEST, { role: SHELF_READER, resource: ROOM })
+    access.invalidate(GUEST)
+    abort.abort()
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('ends the recomputed diff when the generation is cancelled while its grants are reread', async () => {
+    const { ctx, access } = await setup()
+    let held: readonly RemoteAccessBinding[] = [{ role: SHELF_READER, resource: ROOM }, { role: SHELF_READER, resource: ROOM2 }]
+    let armed = false
+    access.registerPolicy('test-guest', { bindings: () => { if (armed) abort.abort(); return held } })
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(stream.next()).resolves.toMatchObject({ value: { type: 'baseline', grants: [{ resource: ROOM }, { resource: ROOM2 }] } })
+    held = []
+    access.invalidate(GUEST)
+    expect((await stream.next()).value).toEqual({ type: 'remove', resource: ROOM })
+    held = [{ role: SHELF_READER, resource: ROOM2 }]
+    access.invalidate(GUEST)
+    armed = true
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('ends the changed generation when the policy cancels it while the changed grants are read', async () => {
+    const { ctx, access } = await setup()
+    const abort = new AbortController()
+    let armed = false
+    access.registerPolicy('test-guest', { bindings: () => { if (armed) abort.abort(); return [{ role: SHELF_READER, resource: ROOM }] } })
+    const stream = ctx.extend({ invocation: invocationOf(ctx, GUEST) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    await expect(stream.next()).resolves.toMatchObject({ value: { type: 'baseline', grants: [{ resource: ROOM }] } })
+    armed = true
+    access.invalidate(GUEST)
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
+  })
+
+  it('answers the owner calling through a Remote invocation with its own Peer snapshot', async () => {
+    const { ctx } = await setup()
+    const abort = new AbortController()
+    const stream = ctx.extend({ invocation: invocationOf(ctx, OWNER) }).remoteAccess.follow(abort.signal)[Symbol.asyncIterator]()
+    try {
+      expect(await stream.next()).toEqual({ done: false, value: { type: 'baseline', owner: true } })
+    } finally { abort.abort() }
+    expect(await stream.next()).toEqual({ done: true, value: undefined })
   })
 })

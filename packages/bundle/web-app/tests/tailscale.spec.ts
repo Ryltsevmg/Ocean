@@ -176,6 +176,13 @@ it('leaves an already removed mapping alone', () => {
   expect(calls.at(-1)).toEqual(['serve', 'status', '--json'])
 })
 
+it('propagates a status failure that is not a Tailscale routing problem', () => {
+  script(FREE, {}, {})
+  const remove = startTailscaleServe('tailscale', 443, 3080, DNS)
+  tailscale.run = () => { throw new Error('status command crashed') }
+  expect(() => remove()).toThrow('status command crashed')
+})
+
 it('reports a missing binary from the real command', () => {
   const result = original('/nonexistent/tailscale', ['status', '--json'])
   expect(result.error).toBeInstanceOf(Error)

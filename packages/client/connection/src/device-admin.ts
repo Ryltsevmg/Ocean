@@ -26,8 +26,11 @@ type DeviceAdminCommand = z.infer<typeof command>
 /** A refused connection leaves an inode after its owning process dies. */
 async function removeDeadSocket(path: string, uid: number): Promise<void> {
   const identity = () => lstat(path, { bigint: true }).catch((error: unknown) => {
+    /* v8 ignore start -- the lock on the longer sibling path opens first, so an unreadable directory
+     * or over-long name already failed; only an I/O fault remains. */
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
     throw error
+    /* v8 ignore stop */
   })
   const socket = await identity()
   if (!socket?.isSocket() || socket.uid !== BigInt(uid)) return

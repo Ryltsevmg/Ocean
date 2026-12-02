@@ -6,7 +6,9 @@ afterEach(() => {
   vi.resetModules()
 })
 
-describe.skipIf(process.platform !== 'linux')('Linux libc execve binding', () => {
+// The libc binding is injected above, so its decision logic runs on every POSIX host;
+// only the real koffi cases below need Linux.
+describe.skipIf(process.platform === 'win32')('Linux libc execve binding', () => {
   it.each([undefined, 'pipe'] as const)('preserves inherited stdio with control %s and reports execve errno', async (control) => {
     const nativeExecve = vi.fn(() => -1)
     const nativeFcntl = vi.fn((fd: number, command: number) => {

@@ -78,8 +78,10 @@ export async function assertCacheLayout(descriptor: KvUnitDescriptor, root: stri
   try {
     doc = JSON.parse(text)
   } catch (error) {
+    /* v8 ignore start -- JSON.parse of the string read above throws only SyntaxError, so the rethrow is unreachable. */
     if (error instanceof SyntaxError) return // Discardable cache readers ignore malformed legacy documents.
     throw error
+    /* v8 ignore stop */
   }
   if (object(doc) && doc.layout === layout) throw malformed(`'${descriptor.name}' requires the owned record reader`)
 }

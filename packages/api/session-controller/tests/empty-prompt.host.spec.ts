@@ -274,3 +274,78 @@ it.each(['reject', 'cancel'] as const)('keeps an explicit %s final for repeated 
   expect(ctx.sessionProjections.snapshot(agent.session, ['failedPromptClaims']).values.failedPromptClaims).toEqual([])
   expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/start')).toHaveLength(1)
 })
+
+it('requeues a failed steering claim into the next step', async () => {
+  const { remote, agent, adapter, request } = await setup(true)
+  const input = request('steer-claim')
+  const message = createUserMessage({ content: [{ type: 'text', text: 'steer' }], source: { kind: 'user', rpcId: input.requestId } })
+  agent.session.append('agent/inbox/spliced', { target: 'next-step', inserted: [message], start: 0 })
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('agent/inbox/spliced', { target: 'next-step', inserted: [], start: 0, removedCount: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  expect(adapter.requests.at(-1)?.messages.filter(m => m.role === 'user').map(m => m.content)).toEqual([message.content])
+  expect(agent.session.snapshotEvents().flatMap(event => event.type === 'user/message' ? [event.data.id] : [])).toEqual([message.id])
+})
+
+it('reports a Session disposed while its failed claim was recovered', async () => {
+  const { ctx, remote, agent, request } = await setup()
+  const input = { ...request('disposed'), content: [{ type: 'text' as const, text: 'original' }] }
+  const stop = ctx.on('agent/request', async () => { throw new Error('could not prepare request') })
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  stop()
+  const read = ctx.sessionQuery.readEvent.bind(ctx.sessionQuery)
+  vi.spyOn(ctx.sessionQuery, 'readEvent').mockImplementationOnce(async (address) => {
+    vi.spyOn(ctx.agents, 'get').mockReturnValueOnce(undefined)
+    return read(address)
+  })
+  expect(await remote.prompt({ ...input, content: [] }))
+    .toMatchObject({ ok: false, error: { code: 'session/not-found', details: { sessionId: agent.id } } })
+})
+
+it('refuses to resume a queued input that no Remote prompt submitted', async () => {
+  const { remote, agent } = await setup(true)
+  const pending = createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } })
+  agent.inbox.append('next-turn', pending)
+  expect(await remote.updateQueue({ sessionId: agent.id, itemId: pending.id, action: { kind: 'resume' } }))
+    .toMatchObject({ ok: false, error: { code: 'session/queue-resume-unavailable', details: { itemId: pending.id } } })
+})
+
+it('refuses to resume a queued input while its Agent runs maintenance', async () => {
+  const { remote, agent, request } = await setup(true)
+  const row = createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user', rpcId: request('maintenance').requestId } })
+  agent.send(row, 'next-turn', false)
+  await agent.runMaintenance(async () => {
+    expect(await remote.updateQueue({ sessionId: agent.id, itemId: row.id, action: { kind: 'resume' } }))
+      .toMatchObject({ ok: false, error: { code: 'session/queue-resume-unavailable', details: { itemId: row.id } } })
+  })
+  expect(agent.inbox.nextTurn.map(item => item.id)).toEqual([row.id])
+})
+
+it('refuses to resume a queued input consumed while its checkpoint was flushed', async () => {
+  const { ctx, remote, agent, request } = await setup(true)
+  const row = createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user', rpcId: request('flushed').requestId } })
+  agent.send(row, 'next-turn', false)
+  const flush = ctx.sessions.flush.bind(ctx.sessions)
+  vi.spyOn(ctx.sessions, 'flush').mockImplementationOnce(async (session) => { agent.inbox.clear(); return flush(session) })
+  expect(await remote.updateQueue({ sessionId: agent.id, itemId: row.id, action: { kind: 'resume' } }))
+    .toMatchObject({ ok: false, error: { code: 'session/queue-resume-unavailable', details: { itemId: row.id } } })
+})
+
+it('reports a failed claim whose insertion no longer targets its queue', async () => {
+  const { ctx, remote, agent, request } = await setup()
+  const input = { ...request('retargeted'), content: [{ type: 'text' as const, text: 'original' }] }
+  const stop = ctx.on('agent/request', async () => { throw new Error('could not prepare request') })
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  stop()
+  const read = ctx.sessionQuery.readEvent.bind(ctx.sessionQuery)
+  vi.spyOn(ctx.sessionQuery, 'readEvent').mockImplementationOnce(async (address) => {
+    const window = await read(address)
+    if (window.target.type !== 'agent/inbox/spliced') throw new Error('Expected the original insertion')
+    return { ...window, target: { ...window.target, data: { ...window.target.data, target: 'next-step' } } }
+  })
+  expect(await remote.prompt({ ...input, content: [] })).toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
+})
