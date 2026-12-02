@@ -6,7 +6,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@ocean/ocean-agent'
 import { createUserMessage } from '@ocean/ocean-llm'
 import { RemoteError, TypertRemoteService, Remote } from '@ocean/ocean-typert-protocol'
-import type { Domain } from '@ocean/ocean-storage-domain'
+import { storageContentionRecovery, type Domain } from '@ocean/ocean-storage-domain'
 import { delegationDepthOf } from '@ocean/ocean-subagent'
 import { SessionId as toSessionId, type SessionId } from '@ocean/ocean-session'
 import type { SessionActivity } from '@ocean/ocean-workspace'
@@ -143,11 +143,13 @@ function resolveListPage(request: ScheduleListRequest): { readonly limit: number
   return { limit, offset }
 }
 
-/** Preserve stable Schedule validation codes across the Remote transport. */
-function throwRemoteScheduleInput(error: unknown): never {
+/** Preserve Schedule validation codes and report storage recovery instructions to Remote callers. */
+function throwRemoteScheduleError(error: unknown): never {
   if (error instanceof ScheduleInputError) {
     throw new RemoteError('schedule/input-invalid', error.message, { code: error.code })
   }
+  const recovery = storageContentionRecovery(error)
+  if (recovery) throw new RemoteError('schedule/storage-contention', recovery.message, { code: recovery.code }, { cause: error })
   throw error
 }
 
@@ -364,7 +366,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.create(request, undefined, signal)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -429,7 +431,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.list(request)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -479,7 +481,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.history(request)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -538,7 +540,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.edit(request, undefined, signal)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 

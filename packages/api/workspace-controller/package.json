@@ -100,6 +100,7 @@
     "@ocean/ocean-host-directory-picker": "workspace:*",
     "@ocean/ocean-remote-mock": "workspace:*",
     "@ocean/ocean-session": "workspace:*",
+    "@ocean/ocean-storage": "workspace:*",
     "@ocean/ocean-storage-domain": "workspace:*",
     "@ocean/ocean-typert-protocol": "workspace:*",
     "@ocean/ocean-workspace": "workspace:*"

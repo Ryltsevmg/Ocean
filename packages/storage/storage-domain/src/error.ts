@@ -3,6 +3,26 @@
  * @module @ocean/ocean-storage-domain/src/error
  */
 
+import { StorageError } from '@ocean/ocean-storage'
+
+/**
+ * Describe how to recover from a conflicting write without exposing a storage path.
+ * A rollback may report both the original write and its failed compensation.
+ * @param error - Failure from a domain operation.
+ * @returns The storage code and recovery advice when every failure is storage contention.
+ */
+export function storageContentionRecovery(error: unknown): {
+  readonly code: 'unit-owned' | 'write-conflict'
+  readonly message: string
+} | undefined {
+  const causes: readonly unknown[] = error instanceof AggregateError ? error.errors : [error]
+  if (!causes.length || !causes.every((cause): cause is StorageError =>
+    cause instanceof StorageError && (cause.code === 'unit-owned' || cause.code === 'write-conflict'))) return
+  return causes.some(cause => cause.code === 'write-conflict')
+    ? { code: 'write-conflict', message: 'Another Host changed the stored data. Restart this Host and review the saved changes before retrying.' }
+    : { code: 'unit-owned', message: 'Another Host is writing this data. Wait for it to finish or close the Host that owns the data, then retry.' }
+}
+
 /** Discriminant codes carried by every {@link DomainError}. */
 export type DomainErrorCode =
   | 'already-open'

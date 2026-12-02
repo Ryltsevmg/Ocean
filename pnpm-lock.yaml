@@ -1794,6 +1794,9 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
       '@ocean/ocean-storage-domain':
         specifier: workspace:*
         version: link:../../storage/storage-domain
@@ -10921,6 +10924,12 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@ocean/ocean-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
       '@ocean/ocean-subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent

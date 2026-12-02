@@ -650,20 +650,23 @@ describe('Host task editor on the existing manager', () => {
     expect(within(modal).getByRole('button', { name: new RegExp('^' + en['host.target'] + ' ') }).textContent).toContain(en['host.targetNewOnce'])
   })
 
-  it('retains a rejected manual draft and creates no conversation or sent instruction', async () => {
-    const h = mount([], { onCreateTask: vi.fn<TaskManagerPageProps['onCreateTask']>(async () => ({ failed: 'host.notFuture' })) })
-    const modal = openManual()
-    fireEvent.change(within(modal).getByRole('textbox', { name: en['detail.name'] }), { target: { value: 'Morning news' } })
-    fireEvent.change(within(modal).getByRole('textbox', { name: en['detail.instruction'] }), { target: { value: 'Find the latest news' } })
-    fireEvent.click(within(modal).getByRole('button', { name: en['host.create'] }))
-    await screen.findByText(en['host.notFuture'])
-    expect(within(modal).getByRole<HTMLInputElement>('textbox', { name: en['detail.name'] }).value).toBe('Morning news')
-    const request = vi.mocked(h.props.onCreateTask).mock.calls[0]![0]
-    expect(request).toMatchObject({ title: 'Morning news', prompt: 'Find the latest news', target: { kind: 'new_once', create: {} } })
-    expect(rruleOf(request.timing)).toContain('RRULE:FREQ=DAILY;COUNT=1')
-    expect(h.props.onNewTask).not.toHaveBeenCalled()
-    expect(h.props.onOpenSession).not.toHaveBeenCalled()
-  })
+  it.each(['host.notFuture', 'host.storageOwned', 'host.storageConflict'] as const)(
+    'shows %s and keeps the entered title and instruction after a rejected creation', async (failure) => {
+      const h = mount([], { onCreateTask: vi.fn<TaskManagerPageProps['onCreateTask']>(async () => ({ failed: failure })) })
+      const modal = openManual()
+      fireEvent.change(within(modal).getByRole('textbox', { name: en['detail.name'] }), { target: { value: 'Morning news' } })
+      fireEvent.change(within(modal).getByRole('textbox', { name: en['detail.instruction'] }), { target: { value: 'Find the latest news' } })
+      fireEvent.click(within(modal).getByRole('button', { name: en['host.create'] }))
+      await screen.findByText(en[failure])
+      expect(within(modal).getByRole<HTMLInputElement>('textbox', { name: en['detail.name'] }).value).toBe('Morning news')
+      expect(within(modal).getByRole<HTMLTextAreaElement>('textbox', { name: en['detail.instruction'] }).value).toBe('Find the latest news')
+      const request = vi.mocked(h.props.onCreateTask).mock.calls[0]![0]
+      expect(request).toMatchObject({ title: 'Morning news', prompt: 'Find the latest news', target: { kind: 'new_once', create: {} } })
+      expect(rruleOf(request.timing)).toContain('RRULE:FREQ=DAILY;COUNT=1')
+      expect(h.props.onNewTask).not.toHaveBeenCalled()
+      expect(h.props.onOpenSession).not.toHaveBeenCalled()
+    },
+  )
 
   it('consumes picker Escape without discarding the manual form', () => {
     mount([])

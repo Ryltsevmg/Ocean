@@ -1,20 +1,15 @@
 /**
- * One opened JSON unit in `single` layout: the whole unit is one document at
- * `<root>/<name>.json`. The in-memory state is authoritative; every write
- * primitive mutates it and republishes the whole file atomically, including a
- * batch delete, which changes several records but publishes once. Writes are
- * NOT queued here — per the backend contract, write ordering belongs to the
- * caller (the domain layer's write chain); this unit only guarantees that
- * each single call publishes a complete, durable file. The `per-record`
- * layout is a separate unit class in `per-record-unit.ts`.
+ * Whole-document JSON storage. A write compares the last observed file revision
+ * under a process lock and acknowledges after the replacement is durable.
  * @module @ocean/ocean-storage-json/src/single-unit
  */
 
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { mkdir, readFile } from 'node:fs/promises'
+import { dirname, join } from 'node:path'
 import { StorageError } from '@ocean/ocean-storage'
 import type { KvUnit, KvUnitDescriptor } from '@ocean/ocean-storage'
-import { writeAtomic } from './atomic.ts'
+import { fsyncDirectory, replaceFile } from './atomic.ts'
 import { parse, serialize } from './format.ts'
 import type { UnitState } from './format.ts'
 
@@ -32,13 +27,7 @@ export async function openSingleUnit(
   onClose: () => void,
 ): Promise<KvUnit> {
   const path = join(root, `${descriptor.name}.json`)
-  let text: string | undefined
-  try {
-    text = await readFile(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    // Missing file = empty unit; materialization defers to the first write.
-  }
+  const text = await readDocument(path)
   const state: UnitState =
     text === undefined
       ? {
@@ -49,23 +38,54 @@ export async function openSingleUnit(
       : parse(text, descriptor)
   // Opening leaves the file untouched; the next atomic publish uses the current stamp.
   state.version = descriptor.version
-  return new SingleJsonUnit(descriptor, path, state, onClose)
+  return new SingleJsonUnit(descriptor, path, state, revision(text), onClose)
+}
+
+async function readDocument(path: string): Promise<string | undefined> {
+  try {
+    return await readFile(path, 'utf8')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
+    return undefined
+  }
+}
+
+function revision(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : createHash('sha256').update(text).digest('hex')
+}
+
+async function reserveWriter(path: string): Promise<() => void> {
+  const { DatabaseSync } = await import('node:sqlite')
+  const dir = `${path}.lock`
+  await mkdir(dir, { recursive: true, mode: 0o700 })
+  const db = new DatabaseSync(join(dir, 'owner'))
+  try {
+    db.exec('BEGIN EXCLUSIVE')
+  } catch (error) {
+    db.close()
+    const code = (error as { errcode?: number }).errcode
+    if (code === 5 || code === 6) throw new StorageError('unit-owned', 'another process is writing this JSON unit', { cause: error })
+    throw error
+  }
+  return () => { db.close() }
 }
 
 class SingleJsonUnit implements KvUnit {
   private closed = false
-  /** In-flight publishes; close() drains them before releasing the unit. */
-  private readonly inFlight = new Set<Promise<void>>()
+  private writes = Promise.resolve()
+  private failure?: StorageError
 
   constructor(
     private readonly descriptor: KvUnitDescriptor,
     private readonly path: string,
     private readonly state: UnitState,
+    private knownRevision: string | undefined,
     private readonly onClose: () => void,
   ) {}
 
-  // oxlint-disable-next-line typescript/require-await -- async keeps the closed guard a rejection, not a synchronous throw
   async loadAll(): Promise<{ tables: Record<string, Record<string, unknown>>; global: unknown }> {
+    this.assertOpen()
+    await this.writes
     this.assertOpen()
     const tables: Record<string, Record<string, unknown>> = {}
     for (const [table, records] of this.state.tables) {
@@ -74,18 +94,19 @@ class SingleJsonUnit implements KvUnit {
     return { tables, global: this.state.global }
   }
 
-  async putRecord(table: string, key: string, value: unknown): Promise<void> {
-    this.assertOpen()
-    const records = this.records(table)
-    const hadKey = records.has(key)
-    const previous = records.get(key)
-    records.set(key, value)
-    // Roll back on a failed publish: memory is authoritative, so a rejected
-    // write must not survive in memory (or ride along with the next publish).
-    await this.publish().catch((error: unknown) => {
-      if (hadKey) records.set(key, previous)
-      else records.delete(key)
-      throw error
+  putRecord(table: string, key: string, value: unknown): Promise<void> {
+    return this.enqueue(async () => {
+      const records = this.records(table)
+      const hadKey = records.has(key)
+      const previous = records.get(key)
+      records.set(key, value)
+      // Roll back on a failed publish: memory is authoritative, so a rejected
+      // write must not survive in memory (or ride along with the next publish).
+      await this.publish().catch((error: unknown) => {
+        if (hadKey) records.set(key, previous)
+        else records.delete(key)
+        throw error
+      })
     })
   }
 
@@ -93,45 +114,43 @@ class SingleJsonUnit implements KvUnit {
     return this.deleteRecords(table, [key])
   }
 
-  async deleteRecords(table: string, keys: readonly string[]): Promise<void> {
-    this.assertOpen()
-    const records = this.records(table)
-    const removed = new Map<string, unknown>()
-    for (const key of new Set(keys)) {
-      if (!records.has(key)) continue
-      removed.set(key, records.get(key))
-      records.delete(key)
-    }
-    if (removed.size === 0) return
-    // One atomic publish applies the whole batch; a failed publish restores
-    // every removed entry so memory and the medium stay together.
-    await this.publish().catch((error: unknown) => {
-      for (const [key, value] of removed) records.set(key, value)
-      throw error
+  deleteRecords(table: string, keys: readonly string[]): Promise<void> {
+    return this.enqueue(async () => {
+      const records = this.records(table)
+      const removed = new Map<string, unknown>()
+      for (const key of new Set(keys)) {
+        if (!records.has(key)) continue
+        removed.set(key, records.get(key))
+        records.delete(key)
+      }
+      if (removed.size === 0) return
+      // One atomic publish applies the whole batch; a failed publish restores
+      // every removed entry so memory and the medium stay together.
+      await this.publish().catch((error: unknown) => {
+        for (const [key, value] of removed) records.set(key, value)
+        throw error
+      })
     })
   }
 
-  async setGlobal(value: unknown): Promise<void> {
-    this.assertOpen()
-    if (!this.descriptor.hasGlobal) {
-      throw new Error(`unit '${this.descriptor.name}' does not declare a global slot`)
-    }
-    const previous = this.state.global
-    this.state.global = value
-    await this.publish().catch((error: unknown) => {
-      this.state.global = previous
-      throw error
+  setGlobal(value: unknown): Promise<void> {
+    return this.enqueue(async () => {
+      if (!this.descriptor.hasGlobal) {
+        throw new Error(`unit '${this.descriptor.name}' does not declare a global slot`)
+      }
+      const previous = this.state.global
+      this.state.global = value
+      await this.publish().catch((error: unknown) => {
+        this.state.global = previous
+        throw error
+      })
     })
   }
 
-  /* jscpd:ignore-start -- the two unit classes are standalone; the drain/guard lifecycle mirrors the shared KvUnit contract */
   async close(): Promise<void> {
-    if (this.closed) {
-      await Promise.allSettled(this.inFlight)
-      return
-    }
+    if (this.closed) return this.writes
     this.closed = true
-    await Promise.allSettled(this.inFlight)
+    await this.writes
     this.onClose()
   }
 
@@ -139,8 +158,8 @@ class SingleJsonUnit implements KvUnit {
     if (this.closed) {
       throw new StorageError('closed', `unit '${this.descriptor.name}' is closed`)
     }
+    if (this.failure) throw this.failure
   }
-  /* jscpd:ignore-end */
 
   private records(table: string): Map<string, unknown> {
     const records = this.state.tables.get(table)
@@ -150,12 +169,34 @@ class SingleJsonUnit implements KvUnit {
     return records
   }
 
+  private async enqueue(write: () => Promise<void>): Promise<void> {
+    this.assertOpen()
+    const operation = this.writes.then(() => {
+      if (this.failure) throw this.failure
+      return write()
+    })
+    this.writes = operation.catch((_error: unknown) => { /* The caller receives this write's rejection. */ })
+    await operation
+  }
+
   private async publish(): Promise<void> {
-    const write = writeAtomic(this.path, serialize(this.descriptor.name, this.state))
-    this.inFlight.add(write)
-    // Swallow only on the tracking branch: the caller still awaits `write`
-    // itself, so rejections stay observed exactly once.
-    write.catch(() => {}).finally(() => this.inFlight.delete(write))
-    return write
+    const release = await reserveWriter(this.path)
+    try {
+      if (revision(await readDocument(this.path)) !== this.knownRevision) {
+        this.failure = new StorageError('write-conflict', `unit '${this.descriptor.name}' changed on disk; reopen before writing`)
+        throw this.failure
+      }
+      const next = serialize(this.descriptor.name, this.state)
+      await replaceFile(this.path, next)
+      try {
+        await fsyncDirectory(dirname(this.path))
+      } catch (cause) {
+        this.failure = new StorageError('unknown-state', `could not confirm durability for unit '${this.descriptor.name}'; reopen before writing`, { cause })
+        throw this.failure
+      }
+      this.knownRevision = revision(next)
+    } finally {
+      release()
+    }
   }
 }

@@ -1,0 +1,5 @@
+- insert:
+    - id: competing-schedule-owner
+      name: './owner.mjs'
+      config:
+        root: !!js oceanHomePath('storages')
