@@ -15,7 +15,7 @@ import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, parseSeedFixture, realizeSeedFixture, renderSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { openSettings, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
+import { openSettings, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME, writeComposerDraft } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/message-actions', import.meta.url))
 // Borrowed read-only: this scenario needs any settled user+assistant pair, not
@@ -345,7 +345,8 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     await composer.fill('Draft in progress')
     await edit.click()
     expect(await composer.textContent()).toBe('Draft in progress')
-    await composer.fill('')
+    // A batched `fill('')` can land on the editor's previous caret and keep the draft.
+    await writeComposerDraft(page, composer, '')
     await edit.click()
     await expect.poll(() => composer.textContent()).toBe(NEXT_PROMPT)
     expect(await composer.evaluate(element => element === document.activeElement)).toBe(true)

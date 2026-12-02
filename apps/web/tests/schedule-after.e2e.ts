@@ -15,7 +15,7 @@ import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
 import { bundlePatchPaths, composeEntries, loadOverlayPatches } from '@ocean/ocean-app-boot'
 import { MessageId, ToolCallId, createUserMessage, LlmAdapter } from '@ocean/ocean-llm'
 import { appendDelivery } from '../../../packages/schedule/schedule/src/delivery-history.ts'
-import type { ScheduleTask } from '@ocean/ocean-schedule'
+import type { ScheduleCatalogEntry, ScheduleTask } from '@ocean/ocean-schedule'
 import type { ContextFormed, GenerateOptions, StreamChunk } from '@ocean/ocean-llm'
 import { SessionId, type SessionEvent } from '@ocean/ocean-session'
 import {
@@ -199,6 +199,16 @@ function hostTask(record: ScheduleRecord, sessionId: SessionId): ScheduleTask {
     createdAt: instant, updatedAt: instant,
     deliveryHistory: { records: [], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
   }
+}
+
+/** Extract the stored rule from a catalog entry; task metadata is not part of the durable record. */
+function recordOf(entry: ScheduleCatalogEntry): ScheduleRecord {
+  const {
+    target: _target, involvedSessionIds: _involved, status: _status, createdAt: _createdAt, updatedAt: _updatedAt,
+    lastDelivery: _lastDelivery, executionActive: _execution, deliveryFloorEndsAt: _floor,
+    ...record
+  } = entry
+  return record
 }
 
 /** Dynamic model seam proving request-local browser context becomes an explicit At selector. */
@@ -651,9 +661,11 @@ describe.skipIf(MODE === 'record')('web e2e: conversational reminders', () => {
     // Make the next occurrence due through the fixture's existing stored-time input.
     const stored = hostTask(original, everyHandle.agent.id)
     const dueAt = new Date(Date.now() - 1_000).toISOString()
+    // History records carry the sent prompt; the `lastDelivery` receipt does not.
+    const { prompt: _prompt, ...latestReceipt } = latest
     await domain.table('tasks').put(original.id, {
       ...stored, record: { ...stored.record, scheduledAt: dueAt },
-      lastDelivery: { ...latest, targetSessionId: everyHandle.agent.id },
+      lastDelivery: { ...latestReceipt, targetSessionId: everyHandle.agent.id },
       deliveryHistory: { records: [...first.records].reverse().map(receipt => ({ ...receipt, targetSessionId: everyHandle.agent.id })),
         earlierRecordsUnavailable: first.earlierRecordsUnavailable },
     })
@@ -1165,6 +1177,8 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
   it('shows the pruning footer only for confirmed cleanup after the final saved page', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-schedule-retention'))
     const record = await scaffold.ctx.schedule.create({ prompt: 'Review retained records', title: 'History retention review', timing: { kind: 'at', at: '2099-09-01T12:00:00.000Z' }, target: { kind: 'session', sessionId: CATALOG_SESSION_ID } }, CATALOG_SESSION_ID)
+    // `create` answers with a catalog entry; only its rule is the durable task record.
+    const rule = recordOf(record)
     try {
       await page.getByRole('button', { name: 'Automation tasks', exact: true }).click()
       const manager = page.getByTestId('task-manager-page')
@@ -1184,7 +1198,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       const receipt = { scheduledAt: instant, deliveredAt: instant, messageId: MessageId('retention-legacy'), targetSessionId: CATALOG_SESSION_ID }
       await rulesTab.click()
       await domain.table('tasks').put(record.id, {
-        ...hostTask(record, CATALOG_SESSION_ID), status: 'ended', lastDelivery: receipt,
+        ...hostTask(rule, CATALOG_SESSION_ID), status: 'ended', lastDelivery: receipt,
         deliveryHistory: { records: [receipt], earlierRecordsUnavailable: true },
       })
       await recordsTab.click()
@@ -1193,7 +1207,7 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
       expect(await notice.count()).toBe(0)
       await rulesTab.click()
       let task: ScheduleTask = {
-        record,
+        record: rule,
         target: { kind: 'session', sessionId: CATALOG_SESSION_ID },
         involvedSessionIds: [CATALOG_SESSION_ID], status: 'ended',
         createdAt: instant, updatedAt: instant,
@@ -1374,21 +1388,26 @@ describe.skipIf(MODE === 'record')('web e2e: active Schedule catalog', () => {
     // An earlier scenario may leave an ended row behind; the confirmation states
     // the whole ended set, so the lane starts from an empty one.
     await scaffold.ctx.schedule.deleteInactive()
-    for (const [index, id] of endedIds.entries()) {
-      const title = endedTitles[index]!
-      const record = createAfterScheduleRecord(id, title, 60, Date.now(), title)
-      const receipt = {
-        scheduledAt: record.scheduledAt,
-        deliveredAt: new Date(Date.parse(record.scheduledAt) + 1_000).toISOString(),
-        messageId: MessageId(`${id}-delivery`),
-        targetSessionId: endedSession,
+    // The service serializes its reads and writes under the domain's writer
+    // reservation; the seeded rows take the same reservation so a drive that the
+    // deletion requested cannot hold it when these rows commit.
+    await domain.withWriterLock(async () => {
+      for (const [index, id] of endedIds.entries()) {
+        const title = endedTitles[index]!
+        const record = createAfterScheduleRecord(id, title, 60, Date.now(), title)
+        const receipt = {
+          scheduledAt: record.scheduledAt,
+          deliveredAt: new Date(Date.parse(record.scheduledAt) + 1_000).toISOString(),
+          messageId: MessageId(`${id}-delivery`),
+          targetSessionId: endedSession,
+        }
+        await domain.table('tasks').put(record.id, {
+          target: { kind: 'session', sessionId: endedSession }, involvedSessionIds: [endedSession],
+          record, status: 'ended', lastDelivery: receipt,
+          deliveryHistory: { records: [receipt], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
+        })
       }
-      await domain.table('tasks').put(record.id, {
-        target: { kind: 'session', sessionId: endedSession }, involvedSessionIds: [endedSession],
-        record, status: 'ended', lastDelivery: receipt,
-        deliveryHistory: { records: [receipt], earlierRecordsUnavailable: false, earlierRecordsPruned: false },
-      })
-    }
+    })
     // The running task is what the cleanup must leave alone. Creating it also
     // announces a committed Host change, so the open page reads the rows seeded
     // above without waiting for its own first catalog read.
