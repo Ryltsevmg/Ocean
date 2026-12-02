@@ -82,7 +82,8 @@ interface TrackedJob {
   outputLimitBytes: number | undefined
   /** Exact lifecycle owner; session-id authorization is derived from it. */
   owner: Agent | undefined
-  cancel: (reason?: string) => void
+  /** Producer's cancellation hook, released at settlement. */
+  cancel: ((reason?: string) => void) | undefined
   status: JobStatus
   ring: OutputRing
   /** The model's consuming cursor; {@link JobRegistry.readAt} never moves it. */
@@ -493,9 +494,10 @@ export class LocalJobRegistry extends JobRegistry {
   }
 
   private killJob(job: TrackedJob, reason?: string): 'requested' | 'already-finished' {
-    if (isTerminal(job.status)) return 'already-finished'
+    const cancel = job.cancel
+    if (cancel === undefined) return 'already-finished'
     // Cancel first so a throw leaves lifecycle state unchanged.
-    job.cancel(reason)
+    cancel(reason)
     job.status = 'stopping'
     // Last writer wins on purpose: the detail reports the latest kill intent.
     if (reason !== undefined) job.killReason = reason
@@ -614,6 +616,7 @@ export class LocalJobRegistry extends JobRegistry {
   private settle(job: TrackedJob, outcome: JobOutcome, cause: JobSettleCause, producerReported: boolean): void {
     if (isTerminal(job.status)) return
     job.status = outcome.status
+    job.cancel = undefined
     // A killed settlement carries the recorded kill reason in its detail:
     // producer facts first (`signal: SIGTERM; cancelled by the user`). A job
     // that outran its kill request (settled `completed`/`failed`) keeps the
@@ -704,13 +707,14 @@ export class LocalJobRegistry extends JobRegistry {
    */
   private cancelForTeardown(jobs: TrackedJob[], reason: string): void {
     for (const job of jobs) {
-      if (isTerminal(job.status)) continue
+      const cancel = job.cancel
+      if (cancel === undefined) continue
       // Whatever settles this job from here on, its owner or the service is
       // being destroyed: the settlement announces `teardown` so a completion
       // reporter does not address a reader that no longer exists.
       job.settleCause = 'teardown'
       try {
-        job.cancel(reason)
+        cancel(reason)
         job.status = 'stopping'
         // Teardown reaches settlement only after the producer releases, which a
         // slow stop can defer; announcing the transition here is what keeps an
