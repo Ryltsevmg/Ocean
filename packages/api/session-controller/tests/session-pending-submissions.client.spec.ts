@@ -122,7 +122,7 @@ describe('beginSubmission', () => {
     { mode: 'queue', running: true, target: 'next-turn', placement: 'queued' },
   ] as const) {
     for (const path of ['projection', 'durable event'] as const) {
-      it(`accepts a ${placement} prompt once the Inbox holds it, ahead of the Host receipt (${path})`, async ({ mock, start }) => {
+      it(`waits for the Host receipt for a ${placement} prompt observed in the Inbox (${path})`, async ({ mock, start }) => {
         const onEngaged = vi.fn()
         const session = await sessionBench(mock, start, SID, { onEngaged })
         await session.open()
@@ -149,6 +149,11 @@ describe('beginSubmission', () => {
             data: { target, start: 0, inserted: [message] },
           })
         }
+        expect(session.getSnapshot()).toMatchObject({ pendingSubmissions: [], blank: !running, promptAttempted: false })
+        expect(onEngaged).not.toHaveBeenCalled()
+        expect(onAccept).not.toHaveBeenCalled()
+        receipt.resolve({ ok: true, value: { accepted: true } })
+        expect((await inFlight).ok).toBe(true)
         expect(session.getSnapshot()).toMatchObject({
           pendingSubmissions: [{ requestId: handle.requestId, placement, text: '先进收件箱' }],
           blank: false,
@@ -157,16 +162,11 @@ describe('beginSubmission', () => {
         })
         expect(onEngaged).toHaveBeenCalledOnce()
         expect(onAccept).toHaveBeenCalledOnce()
-        receipt.resolve({ ok: true, value: { accepted: true } })
-        expect((await inFlight).ok).toBe(true)
-        expect(session.getSnapshot().pendingSubmissions).toHaveLength(1)
-        expect(onEngaged).toHaveBeenCalledOnce()
-        expect(onAccept).toHaveBeenCalledOnce()
       })
     }
   }
 
-  it('never publishes an echo whose message was observed before the Host receipt', async ({ mock, start }) => {
+  it('settles an echo observed in history after the Host receipt', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID)
     await session.open()
     const retirements: PendingSubmissionRetirement[] = []
@@ -178,10 +178,78 @@ describe('beginSubmission', () => {
     const inFlight = session.prompt([{ type: 'text', text: '先到' }], 'queue', undefined, handle.requestId)
     await pushEvent(mock, promptEvent(SessionSeq(0), handle.requestId))
     await settleFrames()
-    expect(retirements).toEqual([{ reason: 'observed', attachments: [] }])
+    expect(retirements).toEqual([])
     receipt.resolve({ ok: true, value: { accepted: true } })
     expect((await inFlight).ok).toBe(true)
+    await settleFrames()
+    expect(retirements).toEqual([{ reason: 'observed', attachments: [] }])
     expect(session.getSnapshot().pendingSubmissions).toEqual([])
+  })
+
+  it('keeps the same request replayable after the Inbox is observed and confirmation fails', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const onAccept = vi.fn()
+    const handle = session.beginSubmission({ mode: 'queue', text: 'Retry once', attachments: [], onAccept })
+    const content = [{ type: 'text' as const, text: 'Retry once' }]
+    mock.remote.session.prompt.mockResolvedValueOnce(err(new RemoteError(
+      'session/prompt-checkpoint-failed', 'Confirmation unavailable', { requestId: handle.requestId },
+    )))
+    session.projections.apply('inbox', { 'next-turn': [queuedItem(handle.requestId)], 'next-step': [] }, SessionSeq(0))
+    expect(await session.prompt(content, 'queue', undefined, handle.requestId)).toMatchObject({ ok: false })
+    expect(onAccept).not.toHaveBeenCalled()
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(await session.prompt(content, 'queue', undefined, handle.requestId)).toMatchObject({ ok: true })
+    expect(onAccept).toHaveBeenCalledOnce()
+    expect(session.getSnapshot().pendingSubmissions.map(({ requestId }) => requestId)).toEqual([handle.requestId])
+  })
+
+  it('retains the draft until its receipt even when the Inbox occurrence is withdrawn first', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const onAccept = vi.fn()
+    const onRetire = vi.fn()
+    const handle = session.beginSubmission({ mode: 'queue', text: 'Withdrawn prompt', attachments: [], onAccept, onRetire })
+    const receipt = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+    mock.remote.session.prompt.mockImplementationOnce(() => receipt.promise)
+    const sending = session.prompt([{ type: 'text', text: 'Withdrawn prompt' }], 'queue', undefined, handle.requestId)
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(0), time: 1,
+      data: { target: 'next-turn', start: 0, inserted: [queuedItem(handle.requestId)] },
+    })
+    await pushEvent(mock, {
+      type: 'agent/inbox/spliced', seq: SessionSeq(1), time: 2,
+      data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [], outcome: 'canceled' },
+    })
+    expect(onAccept).not.toHaveBeenCalled()
+    expect(onRetire).not.toHaveBeenCalled()
+    receipt.resolve({ ok: true, value: { accepted: true } })
+    expect((await sending).ok).toBe(true)
+    expect(onAccept).toHaveBeenCalledOnce()
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'failed' })
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+  })
+
+  it('retains attachments on reconnect until the observed prompt is confirmed', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID)
+    await session.open()
+    const onRetire = vi.fn()
+    const handle = session.beginSubmission({ mode: 'queue', text: 'Keep image', attachments: [], onRetire })
+    const refs = [imageRef('saved-image')]
+    const message = queuedItem(handle.requestId, refs)
+    session.projections.apply('inbox', { 'next-turn': [message], 'next-step': [] }, SessionSeq(0))
+    await Promise.resolve()
+    const replacement = {
+      ...historyValue([ev.turnEnd(SessionSeq(10), 2)], true),
+      projections: { asOfSeq: 10, values: { inbox: { 'next-turn': [message], 'next-step': [] } } },
+    }
+    mock.stream(FOLLOW, followScript({ ok: true, value: replacement }))
+    await session.resync()
+    await settleFrames()
+    expect(onRetire).not.toHaveBeenCalled()
+    expect((await session.prompt([{ type: 'text', text: 'Keep image' }], 'queue', undefined, handle.requestId)).ok).toBe(true)
+    await settleFrames()
+    expect(onRetire).toHaveBeenCalledExactlyOnceWith({ reason: 'observed', attachments: refs })
   })
 
   it('derives and captures the echo placement from running state and delivery mode', async ({ mock, start }) => {
@@ -517,7 +585,7 @@ describe('observed retirement', () => {
     const session = await sessionBench(mock, start, SID)
     const retirements: PendingSubmissionRetirement[] = []
     session.handleRunning(true)
-    const handle = session.beginSubmission({
+    const handle = await submitAccepted(session, {
       mode: 'queue',
       text: '排队',
       attachments: [{ type: 'image', value: { previewUrl: 'blob:p1' } }],
@@ -539,7 +607,7 @@ describe('observed retirement', () => {
     await session.open()
     const retirements: PendingSubmissionRetirement[] = []
     const file = fileRef('file-1')
-    const handle = session.beginSubmission({
+    const handle = await submitAccepted(session, {
       mode: 'queue',
       text: 'mixed',
       attachments: [
@@ -607,7 +675,7 @@ describe('observed retirement', () => {
     await session.open()
     session.handleRunning(true)
     const onRetire = vi.fn()
-    const handle = session.beginSubmission({ mode: 'steer', text: 'accepted', attachments: [], onRetire })
+    const handle = await submitAccepted(session, { mode: 'steer', text: 'accepted', attachments: [], onRetire })
     const refs = [imageRef('claimed-image')]
     const message = queuedItem(handle.requestId, refs)
     await pushEvent(mock, {
@@ -638,7 +706,7 @@ describe('observed retirement', () => {
     const session = await sessionBench(mock, start, SID)
     await session.open()
     const retirements: PendingSubmissionRetirement[] = []
-    const handle = session.beginSubmission({
+    const handle = await submitAccepted(session, {
       mode: 'queue',
       text: '先观察',
       attachments: [],
@@ -654,7 +722,7 @@ describe('observed retirement', () => {
     const session = await sessionBench(mock, start, SID)
     await session.open()
     const retirements: PendingSubmissionRetirement[] = []
-    const handle = session.beginSubmission({
+    const handle = await submitAccepted(session, {
       mode: 'queue',
       text: '同一请求',
       attachments: [],

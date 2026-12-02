@@ -345,22 +345,37 @@ export class SessionCommandController {
    * has already validated the content and built the durable message source.
    * @param request - Session identity, prompt content, and delivery mode.
    * @param source - caller metadata recorded on the accepted ordinary or retry user message.
-   * @returns acknowledgement that the Agent accepted the prompt.
+   * @returns acknowledgement after admission and the Session persistence checkpoint, including for repeated request ids.
    */
   async prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue> {
     const agent = await this.resolveAgent(request.sessionId)
-    if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+    await this.admitPrompt(agent, request, source)
+    try {
+      const persisted = await this.ctx.sessions.flush(agent.session)
+      if (!persisted && this.ctx.get('sessionPersistence') !== undefined) {
+        throw new Error('Session persistence did not acknowledge the checkpoint')
+      }
+    } catch (error) {
+      throw new RemoteError('session/prompt-checkpoint-failed', 'Prompt saving was not confirmed. Retry this submission.',
+        { requestId: request.requestId }, { cause: error })
+    }
+    return { accepted: true }
+  }
+
+  private async admitPrompt(agent: Agent, request: SessionPromptRequest, source: MessageSource): Promise<void> {
+    if (this.hasPromptRequest(agent.session, request.requestId)) return
     if (request.content.length === 0) {
       try {
-        return await agent.runMaintenance(() => {
+        await agent.runMaintenance(() => {
           const inbox = agent.inbox
           if (request.mode !== 'queue' || this.continuation.stateOf(agent.session).ending === null
             || inbox.nextTurn.length > 0 || inbox.nextStep.some(message => message.source.kind === 'user')) {
             throw new RemoteError('session/agent-busy', 'generation continuation is unavailable', { reason: 'NO_CONTINUABLE_FAILURE_OR_PENDING_INPUT' })
           }
           agent.followup(createUserMessage({ content: [], source }))
-          return Promise.resolve({ accepted: true as const })
+          return Promise.resolve()
         })
+        return
       } catch (error: unknown) {
         if (remoteErrorOf(error) !== undefined) throw error
         throw new RemoteError('session/agent-busy', 'generation continuation was not accepted', { reason: String(error) })
@@ -372,9 +387,9 @@ export class SessionCommandController {
     )
     // Encoded images and image upload receipts both make an image prompt.
     const hasImage = admission.content.some(part => part.type === 'image')
-    const admit = async (): Promise<SessionPromptValue> => {
+    const admit = async (): Promise<void> => {
       try {
-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+        if (this.hasPromptRequest(agent.session, request.requestId)) return
         if (hasImage) {
           const current = agent.model.current()
           if (current !== undefined) {
@@ -389,7 +404,7 @@ export class SessionCommandController {
           }
         }
         const content = await this.ctx.attachments.admitPromptContent(admission.content)
-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+        if (this.hasPromptRequest(agent.session, request.requestId)) return
         const message: UserMessage = createUserMessage({ content, source })
         if (this.ctx.agents.get(agent.id) !== agent) {
           throw new RemoteError(
@@ -403,14 +418,13 @@ export class SessionCommandController {
         else agent.followup(message)
         binding.commit()
       } catch (error) {
-        if (this.hasPromptRequest(agent.session, request.requestId)) return { accepted: true }
+        if (this.hasPromptRequest(agent.session, request.requestId)) return
         if (remoteErrorOf(error) !== undefined) throw error
         if (error instanceof AttachmentError) {
           throw new RemoteError('session/attachment-invalid', error.message, { reason: error.code })
         }
         throw new RemoteError('session/agent-busy', 'prompt rejected', { reason: String(error) })
       }
-      return { accepted: true }
     }
     return hasImage ? this.agents.serializeImageAdmission(agent, admit) : admit()
   }
