@@ -56,6 +56,9 @@ const browserStorage: PendingPromptStorage = {
 export class PendingPrompts {
   /** Saved submissions currently available to the composer. */
   readonly entries = createSnapshotStore<readonly SavedPrompt[]>([])
+  /** Local sends awaiting their receipt or the removal of their saved payload. */
+  readonly sending = createSnapshotStore<readonly { requestId: SessionRequestId; transcript: boolean }[]>([])
+
   /** Initial durable read, awaited before accepting a new submission. */
   readonly ready: Promise<void>
   /** Attempt attached to the current editor's ordinary retry control. */
@@ -173,6 +176,16 @@ export class PendingPrompts {
     this.editorRequest = requestId
     this.revision++
     this.entries.set([...this.entries.getSnapshot().filter(p => p.requestId !== requestId), prompt])
+  }
+
+  /** Reserve the local presentation of a saved prompt until its send settles.
+   * @param requestId - Original request identity.
+   * @param transcript - Whether acknowledgement will place the echo in the transcript.
+   * @returns Release the reservation on success or failure.
+   */
+  beginSend(requestId: SessionRequestId, transcript: boolean): () => void {
+    this.sending.set([...this.sending.getSnapshot(), { requestId, transcript }])
+    return () => { this.sending.set(this.sending.getSnapshot().filter(entry => entry.requestId !== requestId)) }
   }
 
   /** Forget an acknowledged or explicitly discarded request.

@@ -14886,6 +14886,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
+      '@electron-internal/extract-zip':
+        specifier: 1.0.5
+        version: 1.0.5
       '@ocean/ocean':
         specifier: workspace:*
         version: link:../../apps/cli

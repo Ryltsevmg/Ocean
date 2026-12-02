@@ -285,6 +285,7 @@ export class ConversationController extends Service implements IConversation {
     // The composer owns the attachments until the Host accepts the prompt.
     const ownership = { accepted: false, retiredUnobserved: false }
     const acceptance = Promise.withResolvers<undefined>()
+    const transcript = !session.getSnapshot().running
     const submission = session.beginSubmission({
       mode,
       text,
@@ -310,7 +311,11 @@ export class ConversationController extends Service implements IConversation {
       submission.abandon()
       throw error
     }
-    const send = async (sendSignal?: AbortSignal): Promise<SubmitOutcome> => {
+    const send = (sendSignal?: AbortSignal): Promise<SubmitOutcome> => {
+      const release = pending?.store.beginSend(submission.requestId, transcript)
+      return dispatch(sendSignal).finally(release)
+    }
+    const dispatch = async (sendSignal?: AbortSignal): Promise<SubmitOutcome> => {
       const result = await Promise.race([session.prompt(content, mode, sendSignal, submission.requestId), acceptance.promise])
       if (result !== undefined && !result.ok) {
         const { code } = result.error

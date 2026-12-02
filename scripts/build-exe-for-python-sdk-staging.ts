@@ -9,14 +9,18 @@ function isHoistedLocations(value: unknown): value is Record<string, string[]> {
       && paths.every((path: unknown) => typeof path === 'string'))
 }
 
+function isChildPath(local: string): boolean {
+  return local !== '' && local !== '..' && !local.startsWith(`..${sep}`) && !isAbsolute(local)
+}
+
 /**
  * Share root workspace packages with nested consumers of the same pnpm dependency identity.
  * Different peer resolutions and third-party packages keep their installed locations.
  * All metadata paths are checked before deletion; the caller first materializes links.
  * @param staging - Symlink-free deployed payload root.
- * @param metadataRoot - Base for pnpm hoistedLocations: the workspace for legacy deploy, the deployment for default deploy.
+ * @param workspace - Source workspace used as the metadata base by pnpm legacy deploy.
  */
-export async function deduplicateStagedWorkspacePackages(staging: string, metadataRoot: string): Promise<void> {
+export async function deduplicateStagedWorkspacePackages(staging: string, workspace: string): Promise<void> {
   const modules = resolve(staging, 'node_modules')
   const file = join(modules, '.modules.yaml')
   const manifest: unknown = load(await readFile(file, 'utf8'))
@@ -24,12 +28,16 @@ export async function deduplicateStagedWorkspacePackages(staging: string, metada
     || !isHoistedLocations(manifest.hoistedLocations)) {
     throw new Error(`${file}: hoistedLocations must map dependency identities to path lists`)
   }
+  // Default deploy writes deployment-relative locations. Legacy deploy writes workspace-relative locations.
+  const deploymentRelative = Object.values(manifest.hoistedLocations).every(locations =>
+    locations.every(location => isChildPath(relative(modules, resolve(staging, location)))))
+  const metadataRoot = deploymentRelative ? staging : workspace
   const duplicates: string[] = []
   for (const [identity, locations] of Object.entries(manifest.hoistedLocations)) {
     const paths = locations.map((location) => {
       const path = resolve(metadataRoot, location)
       const local = relative(modules, path)
-      if (local === '' || local === '..' || local.startsWith(`..${sep}`) || isAbsolute(local)) {
+      if (!isChildPath(local)) {
         throw new Error(`${file}: hoistedLocations path is outside deployed node_modules: ${location}`)
       }
       return { path, parts: local.split(sep) }

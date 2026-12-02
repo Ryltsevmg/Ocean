@@ -59,13 +59,15 @@ function SavedPrompts({ actions, disabled, editorRetry, t, report }: {
   report: (message: string) => void
 }) {
   const entries = useSyncExternalStore(callback => actions.store.entries.subscribe(callback), () => actions.store.entries.getSnapshot())
+  const sending = useSyncExternalStore(callback => actions.store.sending.subscribe(callback), () => actions.store.sending.getSnapshot())
   const [working, setWorking] = useState(false)
   const run = (operation: Promise<void>) => {
     setWorking(true)
     void operation.catch((error: unknown) => { report(error instanceof Error ? error.message : String(error)) })
       .finally(() => { setWorking(false) })
   }
-  return entries.filter(prompt => !editorRetry || prompt.requestId !== actions.store.editorRequest).map(prompt => (
+  return entries.filter(prompt => (!editorRetry || prompt.requestId !== actions.store.editorRequest)
+    && !sending.some(entry => entry.requestId === prompt.requestId)).map(prompt => (
     <div className={clsx(css.notice, css.retryNotice)} key={prompt.requestId}>
       <span className={css.savedPromptText}>{t('input.savedPrompt')} {prompt.content.find(p => p.type === 'text')?.text}</span>
       <Button size="sm" disabled={disabled || working} onClick={() => { run(actions.retry(prompt)) }}>{t('input.retrySend')}</Button>
