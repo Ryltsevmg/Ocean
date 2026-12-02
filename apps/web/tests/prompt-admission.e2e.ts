@@ -72,4 +72,46 @@ describe('web e2e: prompt admission', () => {
     expect(userMessages()).toBe(1)
     expect(tripwire.pageErrors).toEqual([])
   })
+
+  it.skipIf(MODE === 'record')('retries the same prompt after the Host saves it and the receipt is lost', async () => {
+    const sessionEvents: SessionEvent[] = []
+    scaffold = await launchWebScaffold({ replayFixture: FIXTURE, compareReplaySession: false })
+    const host = scaffold
+    host.ctx.on('session/event', (_session, event: SessionEvent) => { sessionEvents.push(event) })
+    browser = await chromium.launch()
+    const page = await newEnglishPage(browser)
+    await page.goto(host.authenticatedUrl, { waitUntil: 'load' })
+    await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
+    await connectFreshWorkspace(page, host.workspaceCwd)
+    onTestFailed(() => saveFailureShot(page, 'web-e2e-prompt-lost-receipt'))
+
+    const confirmation = Promise.withResolvers<Route>()
+    await page.route('**/api/session/prompt', async (route) => {
+      await route.fetch()
+      confirmation.resolve(route)
+    }, { times: 1 })
+    const input = page.locator('[data-composer-input]').first()
+    await input.fill(HELD)
+    const settled = host.whenTurnSettled()
+    await input.press('Enter')
+    const original = await confirmation.promise
+    await settled
+    await page.locator('[data-chat-flow-kind="user"]', { hasText: HELD }).waitFor()
+    expect(await input.getAttribute('contenteditable')).toBe('false')
+    expect(await input.textContent()).toBe(HELD)
+
+    await original.abort()
+    await page.getByText('Sending was not confirmed. Your draft is still here.', { exact: true }).waitFor()
+    const retry = page.getByRole('button', { name: 'Retry sending', exact: true })
+    expect(await retry.isEnabled()).toBe(true)
+    const replay = page.waitForResponse('**/api/session/prompt')
+    await retry.click()
+    const response = await replay
+    expect(response.ok()).toBe(true)
+    const originalBody = original.request().postDataJSON() as { payload: { args: { request: unknown } } }
+    expect(originalBody).toHaveProperty('payload.args.request.requestId', expect.any(String))
+    expect(response.request().postDataJSON()).toHaveProperty('payload.args.request', originalBody.payload.args.request)
+    await expect.poll(() => input.textContent()).toBe('')
+    expect(sessionEvents.filter(event => event.type === 'user/message' && event.data.source.kind === 'user')).toHaveLength(1)
+  })
 })

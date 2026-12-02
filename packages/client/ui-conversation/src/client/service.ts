@@ -217,9 +217,9 @@ export class ConversationController extends Service implements IConversation {
    * local submission echo is registered first and enters the session snapshot
    * once the Host accepts the prompt; serialization and the prompt round-trip
    * start after the browser can paint the composer's sending state. The
-   * outcome is success as soon as the Host accepts the prompt, which an Inbox
-   * row carrying the request id can show before the receipt. The echo's
-   * observed retirement seeds admitted image previews into the durable cache
+   * ordinary send settles on the Host receipt. A subagent continuation also
+   * settles on a matching Inbox row. The echo's observed retirement seeds
+   * admitted image previews into the durable cache
    * and removes every attachment from the draft registry; an accepted prompt
    * whose echo retires unobserved also releases them. Until the Host accepts
    * the prompt, every attachment remains registered for the composer.
@@ -229,7 +229,8 @@ export class ConversationController extends Service implements IConversation {
    * @param mode - queue or steer delivery selected by composer policy.
    * @param signal - optional cancellation for the complete Host admission.
    * @param accept - called inside the Session's acceptance, before the echo renders, so the composer settles with it.
-   * @returns the Host admission outcome; local attachment preparation failures reject.
+   * @returns the admission outcome and same-identity recovery when confirmation is lost.
+   * Local attachment preparation failures reject.
    */
   async sendSession(
     session: SessionFace,
@@ -304,14 +305,22 @@ export class ConversationController extends Service implements IConversation {
       submission.abandon()
       throw error
     }
-    // An Inbox row can show the acceptance before the receipt; a receipt that fails afterwards changes
-    // nothing here because the Host already holds the message.
-    const result = await Promise.race([session.prompt(content, mode, signal, submission.requestId), acceptance.promise])
-    if (result !== undefined && !result.ok) return { kind: 'error' }
-    ownership.accepted = true
-    // An accepted prompt whose echo already retired unobserved, as when its queue entry was removed.
-    if (ownership.retiredUnobserved) this.releaseDraftAttachments(attachments)
-    return { kind: 'success' }
+    const send = async (sendSignal?: AbortSignal): Promise<SubmitOutcome> => {
+      const result = await Promise.race([session.prompt(content, mode, sendSignal, submission.requestId), acceptance.promise])
+      if (result !== undefined && !result.ok) {
+        const { code } = result.error
+        if (session.getSnapshot().subagent === null && (code === 'session/prompt-checkpoint-failed'
+          || code === 'gateway/internal' || code === 'gateway/cancelled')) {
+          return { kind: 'error', recovery: { retry: send, abandon: () => { submission.abandon() } } }
+        }
+        return { kind: 'error' }
+      }
+      ownership.accepted = true
+      // An accepted prompt whose echo already retired unobserved, as when its queue entry was removed.
+      if (ownership.retiredUnobserved) this.releaseDraftAttachments(attachments)
+      return { kind: 'success' }
+    }
+    return send(signal)
   }
 
   /**

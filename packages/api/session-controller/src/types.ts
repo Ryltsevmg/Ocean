@@ -216,6 +216,8 @@ declare module '@ocean/ocean-typert-protocol' {
     }
     'session/projections-unavailable': Record<string, never>
     'session/writer-held': { readonly sessionId: SessionId }
+    /** Input was admitted but persistence has not confirmed its checkpoint. Retry the same request id. */
+    'session/prompt-checkpoint-failed': { readonly requestId: SessionRequestId }
     'session/agent-busy': { readonly reason: string }
     'session/invalid-time-zone': { readonly value: string }
     'session/workspace-attach-failed': { readonly sessionId: SessionId; readonly workspaceId: string }
@@ -355,7 +357,7 @@ export interface SessionPromptRequest {
   readonly clientTimeZone?: string
 }
 
-/** Receipt after one prompt enters the target Agent inbox. */
+/** Receipt after prompt admission and the Session checkpoint, including for repeated request ids. */
 export interface SessionPromptValue {
   readonly accepted: true
 }

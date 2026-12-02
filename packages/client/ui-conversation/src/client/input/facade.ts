@@ -173,6 +173,11 @@ export class SessionInputShell implements SessionInput {
   private draftSnapshotCache: { revision: number; value: DraftSnapshot } | undefined
   private attachmentIds: readonly DraftAttachmentId[] = []
   private disposed = false
+  private recovery: {
+    readonly revision: number
+    readonly attachments: readonly DraftAttachmentId[]
+    readonly action: NonNullable<SubmitOutcome['recovery']>
+  } | undefined
   /** Conversation store writer for the current semantic document. */
   private persistDraft: ((draft: DraftSnapshot) => void) | undefined
   /** A restored draft's command token waiting for the trigger pipeline, with the revision its restore produced. */
@@ -423,9 +428,10 @@ export class SessionInputShell implements SessionInput {
       ...allowEmpty ? { allowEmpty: true } : {},
       mode,
       draft: this.projection.clipboardText,
+      draftRevision: this.rev,
       occurrences: [...this.projection.occurrences],
       quotes: [...this.projection.quotes],
-      attachmentIds: [...this.attachmentIds],
+      attachmentIds: this.attachmentIds,
       submission,
     })
     if (frozen(this.snapshot.phase)) {
@@ -609,6 +615,8 @@ export class SessionInputShell implements SessionInput {
     if (this.disposed) return []
     const retained = [...this.attachmentIds]
     this.disposed = true
+    this.recovery?.action.abandon()
+    this.recovery = undefined
     this.cancelCommandRestore()
     this.dispatchRun(({ type: 'release' }))
     this.unsubscribeInbox?.()
@@ -730,6 +738,10 @@ export class SessionInputShell implements SessionInput {
     mode: InputSubmitMode,
   ): void {
     this.notifySubmission(attempt.submission)
+    if (this.recovery !== undefined) {
+      this.settleSink(attempt, this.recovery.action.retry(attempt.signal))
+      return
+    }
     const { occurrences, quotes, attachmentIds } = attempt
     const inputTriggers = this.deps.inputTriggers?.()
     const prompt = serializeDraftPrompt(snapshotDraft(draft, occurrences, undefined, quotes), async (source, ref) => {
@@ -776,12 +788,21 @@ export class SessionInputShell implements SessionInput {
   }
 
   private applySinkOutcome(attempt: SubmitAttempt, outcome: SubmitOutcome): void {
+    if (this.core.sendingAttempt !== attempt) return
     const accepted = outcome.kind === 'success'
+    const preserveDraft = attempt.draftRevision !== this.rev || attempt.attachmentIds !== this.attachmentIds
+    if (preserveDraft) outcome.recovery?.abandon()
+    this.recovery = preserveDraft || outcome.recovery === undefined
+      ? undefined
+      : { revision: attempt.draftRevision, attachments: attempt.attachmentIds, action: outcome.recovery }
     if (accepted && attempt.attachmentIds.length > 0) {
       const sent = new Set(attempt.attachmentIds)
       this.attachmentIds = this.attachmentIds.filter(id => !sent.has(id))
     }
-    this.dispatchRun(({ type: 'sink-settled', attempt, ok: accepted, outcome }))
+    this.dispatchRun({
+      type: 'sink-settled', attempt, ok: accepted, outcome,
+      ...(preserveDraft ? { preserveDraft: true } : {}),
+    })
   }
 
   /** Settle a send that ended without a Host outcome; the draft stays for correction. */
@@ -865,6 +886,7 @@ export class SessionInputShell implements SessionInput {
       attachmentIds: this.attachmentIds,
       draftRev: this.rev,
       phase: core.phase,
+      ...(this.recovery === undefined ? {} : { unconfirmed: true }),
       ...(core.claim !== undefined ? { claim: core.claim } : {}),
       occurrences: this.projection.occurrences,
       queue: this.deps.inbox?.getSnapshot()?.['next-turn'] ?? EMPTY_QUEUE,
@@ -872,6 +894,10 @@ export class SessionInputShell implements SessionInput {
   }
 
   private publish(): void {
+    if (this.recovery !== undefined && (this.recovery.revision !== this.rev || this.recovery.attachments !== this.attachmentIds)) {
+      this.recovery.action.abandon()
+      this.recovery = undefined
+    }
     const next = this.compose()
     this.state.set(next)
     const draft = this.draftSnapshot

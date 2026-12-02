@@ -7,7 +7,7 @@ import { SessionId } from '@ocean/ocean-session'
 import { expect, it, onTestFinished } from 'vitest'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
-import { createSessionTestRemote } from './test-remote.ts'
+import { createSessionTestRemote, testSessionPersistence } from './test-remote.ts'
 
 async function setup() {
   const ctx = new Context()
@@ -120,4 +120,38 @@ it('deduplicates empty continuation after claim and before user-message admissio
   expect(adapter.requests).toHaveLength(2)
   expect(agent.session.snapshotEvents().flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
     .filter(message => message.source.kind === 'retry')).toHaveLength(1)
+})
+
+it('waits for the checkpoint on initial admission and on replay after a failed write', async () => {
+  const { ctx, remote, agent, request } = await setup()
+  const entered = Promise.withResolvers<undefined>()
+  const gate = Promise.withResolvers<undefined>()
+  let flushes = 0
+  ctx.on('session/flush', async () => {
+    flushes++
+    if (flushes === 1) throw new Error('disk unavailable')
+    entered.resolve(undefined)
+    await gate.promise
+  })
+  const input = { ...request('durable-input'), content: [{ type: 'text' as const, text: 'keep this message' }] }
+  expect(await remote.prompt(input)).toMatchObject({ ok: false, error: { code: 'session/prompt-checkpoint-failed' } })
+  let acknowledged = false
+  const replay = remote.prompt(input).then((result) => { acknowledged = result.ok })
+  await entered.promise
+  expect(acknowledged).toBe(false)
+  gate.resolve(undefined)
+  await replay
+  expect(acknowledged).toBe(true)
+  expect(flushes).toBe(2)
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'agent/inbox/spliced'
+    && event.data.inserted.some(message => message.source.kind === 'user' && 'rpcId' in message.source && message.source.rpcId === input.requestId))).toHaveLength(1)
+})
+
+it('reports an unconfirmed prompt when the configured store has no checkpoint listener', async () => {
+  const { ctx, remote, request } = await setup()
+  ctx.provide('sessionPersistence', testSessionPersistence(ctx, {}) as never)
+  const input = { ...request('missing-writer'), content: [{ type: 'text' as const, text: 'save this' }] }
+  expect(await remote.prompt(input)).toMatchObject({
+    ok: false, error: { code: 'session/prompt-checkpoint-failed', details: { requestId: input.requestId } },
+  })
 })

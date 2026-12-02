@@ -17,7 +17,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
-  focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
+  focusWithoutRing, IconPlusOutlineMedium, IconRefreshOutlineRegular, IconTriangleRightFillRegular,
+  IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -120,17 +121,13 @@ export const InputBar = memo(function InputBar({
   const uploadsHeldText = failedUpload?.status !== 'error'
     ? t('file.stillUploading')
     : failedUpload.reason === undefined ? t('file.uploadFailed') : attachmentErrorText(t, failedUpload.reason, imageLimits)
-  // Prompt failures are ordinary failures (no create/attach transaction exists
-  // anymore): the toast announces promptError, the draft stays in the machine,
-  // and the user resubmits. A remount over a session whose machine still holds
-  // an unresolved promptError deliberately re-announces it once — the failure
-  // is still pending, and a transient banner is its only surface. Attachment
-  // rejections show product copy keyed by the wire reason — whichever domain
-  // refused them. Writer contention has localized recovery guidance; other
-  // failures retain the diagnostic message and code.
+  // Missing prompt confirmation has a persistent notice beside the retained draft.
+  // Stop and prompt refusals retain the existing toast and diagnostic copy.
   useEffect(() => {
     if (promptError === null) return
     const { error } = promptError
+    if (promptError.op === 'send' && subagent === null && (error.code === 'session/prompt-checkpoint-failed'
+      || error.code === 'gateway/internal' || error.code === 'gateway/cancelled') && input?.unconfirmed) return
     if (error.code === 'session/writer-held') {
       showToast(t('error.sessionInUse'))
       return
@@ -138,7 +135,7 @@ export const InputBar = memo(function InputBar({
     showToast(error.code === 'session/attachment-invalid' || error.code === 'subagent/attachment-invalid'
       ? attachmentErrorText(t, error.details.reason, imageLimits)
       : `${error.message} (${error.code})`)
-  }, [promptError, showToast, t, imageLimits])
+  }, [promptError, showToast, t, imageLimits, subagent, input?.unconfirmed])
   useEffect(() => {
     if (notice?.level === 'error') showToast(notice.text)
   }, [notice, showToast])
@@ -387,11 +384,13 @@ export const InputBar = memo(function InputBar({
     ? t('input.stop')
     : sending
       ? t('input.sending')
-      : primaryRetries
-        ? t('input.continue')
-        : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
-          ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
-          : t('input.send')
+      : input?.unconfirmed
+        ? t('input.retrySend')
+        : primaryRetries
+          ? t('input.continue')
+          : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
+            ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
+            : t('input.send')
   const onPrimary = (): void => {
     if (primaryStops) {
       stopAction?.()
@@ -444,6 +443,9 @@ export const InputBar = memo(function InputBar({
           anchor={cardRef.current}
           onDone={dismissToast}
         />
+      )}
+      {input?.unconfirmed && !sending && (
+        <div className={css.notice} role="status">{t('input.sendUnconfirmed')}</div>
       )}
       {notice?.level === 'info' && (
         <div className={css.notice} role="status">
@@ -580,6 +582,8 @@ export const InputBar = memo(function InputBar({
                       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
                       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                     </svg>
+                  ) : input?.unconfirmed ? (
+                    <IconRefreshOutlineRegular size={16} />
                   ) : primaryRetries ? (
                     <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
                   ) : (
