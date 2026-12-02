@@ -2,6 +2,7 @@
 
 import { BrowserPasswordStore } from './browser-password-store.ts'
 import { installFileActions } from './file-actions.ts'
+import { setMacDockIcon } from './mac-dock-icon.ts'
 import { configurationFailure, channelSaveFailure, configurationMessage } from './update-configuration.ts'
 import type { DesktopChannelState, DesktopChannelChangeResult } from '@ocean/ocean-client-ui-settings-general/types'
 import { DesktopUpdateSettings } from './update-settings.ts'
@@ -1319,6 +1320,11 @@ async function main(): Promise<void> {
     powerMonitor.off('resume', automaticCheck)
     updates.dispose()
   })
+
+  if (process.platform === 'darwin' && app.dock !== undefined) {
+    const resources = development ? join(app.getAppPath(), 'resources') : process.resourcesPath
+    setMacDockIcon(resources, path => nativeImage.createFromPath(path), app.dock)
+  }
 
   const applicationIconPath = development ? join(app.getAppPath(), 'resources', 'icon-windows.png')
     : join(process.resourcesPath, 'icon.png')
