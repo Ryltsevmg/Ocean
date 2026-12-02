@@ -161,7 +161,7 @@ describe('WorkspaceController commands', () => {
   ] as const)('reports %s on Workspace creation with a recovery action and the original cause', async (code, action) => {
     const { controller, ctx, root } = await harness()
     const failure = new StorageError(code, 'private storage path')
-    vi.spyOn(ctx.workspaceRegistry, 'create').mockRejectedValueOnce(failure)
+    vi.spyOn(ctx.workspaceRegistry, 'createOrReuse').mockRejectedValueOnce(failure)
     await expect(controller.create({ path: stageDir(root, 'valid') })).rejects.toMatchObject({
       code: 'gateway/internal', details: {}, message: expect.stringMatching(action) as string, cause: failure,
     })
@@ -170,7 +170,7 @@ describe('WorkspaceController commands', () => {
   it('preserves Remote failures and propagates unexpected registry failures', async () => {
     const { controller, ctx, root } = await harness()
     const remoteFailure = new RemoteError('fixture/failure', 'already mapped', {})
-    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
+    const createOrReuse = vi.spyOn(ctx.workspaceRegistry, 'createOrReuse')
       .mockRejectedValueOnce(remoteFailure)
       .mockRejectedValueOnce('plain failure')
     await expect(controller.create({ path: stageDir(root, 'remote-failure') }))
@@ -178,7 +178,7 @@ describe('WorkspaceController commands', () => {
     const plainFailure = controller.create({ path: stageDir(root, 'plain-failure') })
     await expect(plainFailure).rejects.toMatchObject({ code: 'workspace/invalid-path' })
     await expect(plainFailure).rejects.toThrow('plain failure')
-    resolveByPath.mockRestore()
+    createOrReuse.mockRestore()
 
     const created = await controller.create({ path: stageDir(root, 'created') })
     const workspace = ctx.workspaceRegistry.get(created.workspace.workspaceId)
@@ -222,11 +222,11 @@ describe('WorkspaceController commands', () => {
     const target = await controller.create({ path: stageDir(root, 'target') })
     const blockerPath = stageDir(root, 'blocker')
     const gate = deferred<undefined>()
-    const originalResolveByPath = ctx.workspaceRegistry.resolveByPath.bind(ctx.workspaceRegistry)
-    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
-    resolveByPath.mockImplementationOnce(async (path) => {
+    const originalCreateOrReuse = ctx.workspaceRegistry.createOrReuse.bind(ctx.workspaceRegistry)
+    const createOrReuse = vi.spyOn(ctx.workspaceRegistry, 'createOrReuse')
+    createOrReuse.mockImplementationOnce(async (path) => {
       await gate.promise
-      return originalResolveByPath(path)
+      return originalCreateOrReuse(path)
     })
 
     const blocker = controller.create({ path: blockerPath })

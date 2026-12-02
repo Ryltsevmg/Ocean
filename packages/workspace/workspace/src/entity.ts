@@ -39,6 +39,13 @@ export interface WorkspaceEntityHost {
   table(): KvTable<WorkspaceId, WorkspaceRecord>
 
   /**
+   * Execute a mutation on the registry's shared writer queue.
+   * @param operation - Mutation to run against the latest committed workspace records.
+   * @returns The operation result.
+   */
+  write<T>(operation: () => Promise<T>): Promise<T>
+
+  /**
    * Validate an already-accounted session, preserving ownership when its fully
    * qualified cwd cannot resolve because a path component is missing.
    * @param id - Session already present in this workspace's candidate account.
@@ -83,6 +90,14 @@ export class WorkspaceEntity implements Workspace {
     this.record = record
   }
 
+  /**
+   * Replace the synchronous snapshot with a validated record from a peer Host.
+   * @param record - Current committed record.
+   */
+  importRecord(record: WorkspaceRecord): void {
+    this.record = record
+  }
+
   get path(): string {
     return this.record.path
   }
@@ -104,49 +119,60 @@ export class WorkspaceEntity implements Workspace {
   }
 
   async setTitle(title: string): Promise<void> {
-    await this.mutate(record => ({ ...record, title }))
+    await this.host.write(() => this.setTitleWhileLocked(title))
+  }
+
+  /**
+   * Commit a title validated by the caller under the registry guard.
+   * @param title - New committed title.
+   * @returns Completion after the record write.
+   */
+  setTitleWhileLocked(title: string): Promise<void> {
+    return this.applyMutation(record => ({ ...record, title }))
   }
 
   async attachSession(sessionId: SessionId): Promise<void> {
-    // Validation is skipped when the settled snapshot already accounts the
-    // id: the cwd fact was checked when it first attached and both inputs
-    // (stored header cwd, workspace path) are immutable. Membership itself is
-    // decided on the write chain inside `mutate`, never on this snapshot.
-    if (!this.record.sessionIds.includes(sessionId)) {
-      const header = await this.host.readSessionHeader(sessionId)
-      if (header.cwd === undefined) {
-        throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
-          + 'its stored header carries no cwd to validate against',
-        )
+    await this.host.write(async () => {
+      // Validation is skipped when the settled snapshot already accounts the
+      // id: the cwd fact was checked when it first attached and both inputs
+      // (stored header cwd, workspace path) are immutable. Membership itself is
+      // decided on the write chain inside `mutate`, never on this snapshot.
+      if (!this.record.sessionIds.includes(sessionId)) {
+        const header = await this.host.readSessionHeader(sessionId)
+        if (header.cwd === undefined) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + 'its stored header carries no cwd to validate against',
+          )
+        }
+        let cwd: string
+        try {
+          cwd = await realpathNormalize(header.cwd)
+        } catch (error) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + `its cwd '${header.cwd}' does not resolve, so it cannot be validated`,
+            { cause: error },
+          )
+        }
+        if (!(await stat(cwd)).isDirectory()) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + `its cwd '${header.cwd}' is not a directory`,
+          )
+        }
+        if (cwd !== this.record.path) {
+          throw new Error(
+            `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
+            + `its cwd resolves to '${cwd}'`,
+          )
+        }
+        this.host.rememberSessionPath(sessionId, cwd)
       }
-      let cwd: string
-      try {
-        cwd = await realpathNormalize(header.cwd)
-      } catch (error) {
-        throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
-          + `its cwd '${header.cwd}' does not resolve, so it cannot be validated`,
-          { cause: error },
-        )
-      }
-      if (!(await stat(cwd)).isDirectory()) {
-        throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
-          + `its cwd '${header.cwd}' is not a directory`,
-        )
-      }
-      if (cwd !== this.record.path) {
-        throw new Error(
-          `cannot attach session '${sessionId}' to workspace '${this.record.path}': `
-          + `its cwd resolves to '${cwd}'`,
-        )
-      }
-      this.host.rememberSessionPath(sessionId, cwd)
-    }
-    await this.mutate(record => record.sessionIds.includes(sessionId)
-      ? record
-      : { ...record, sessionIds: [sessionId, ...record.sessionIds] })
+      await this.applyMutation(record => record.sessionIds.includes(sessionId)
+        ? record
+        : { ...record, sessionIds: [sessionId, ...record.sessionIds] })
+    })
   }
 
   async insertSessionBefore(sessionId: SessionId, beforeSessionId?: SessionId): Promise<void> {
@@ -200,7 +226,11 @@ export class WorkspaceEntity implements Workspace {
    * through the sentinel when pruning also finds nothing, so a no-op neither
    * rewrites the medium nor emits a change event.
    */
-  private async mutate(fn: (record: WorkspaceRecord) => WorkspaceRecord): Promise<void> {
+  private mutate(fn: (record: WorkspaceRecord) => WorkspaceRecord): Promise<void> {
+    return this.host.write(() => this.applyMutation(fn))
+  }
+
+  private async applyMutation(fn: (record: WorkspaceRecord) => WorkspaceRecord): Promise<void> {
     let next: WorkspaceRecord
     try {
       next = await this.host.table().update(this.id, (current) => {

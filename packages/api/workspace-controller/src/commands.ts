@@ -9,6 +9,7 @@ import {
   WorkspaceId,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
+  WorkspaceTitleConflictError,
   WorkspaceUnknownSessionError,
 } from '@ocean/ocean-workspace'
 import { RemoteError, remoteErrorOf } from '@ocean/ocean-typert-protocol'
@@ -46,12 +47,8 @@ export class WorkspaceCommands {
   create(request: WorkspaceCreateRequest): Promise<WorkspaceCreateValue> {
     return this.enqueue(async () => {
       try {
-        const existing = await this.ctx.workspaceRegistry.resolveByPath(request.path)
-        if (existing !== undefined) {
-          return { workspace: workspaceView(existing), created: false }
-        }
-        const workspace = await this.ctx.workspaceRegistry.create(request.path)
-        return { workspace: workspaceView(workspace), created: true }
+        const { workspace, created } = await this.ctx.workspaceRegistry.createOrReuse(request.path)
+        return { workspace: workspaceView(workspace), created }
       } catch (error) {
         if (remoteErrorOf(error) !== undefined) throw error
         const recovery = storageContentionRecovery(error)
@@ -77,19 +74,14 @@ export class WorkspaceCommands {
       return Promise.reject(new RemoteError('gateway/bad-request', 'Workspace rename requires a non-blank title', {}))
     }
     return this.enqueue(async () => {
-      const workspace = this.requireWorkspace(request.workspaceId)
-      if (title !== workspace.title) {
-        if (this.ctx.workspaceRegistry.list().some(candidate =>
-          candidate.id !== workspace.id && candidate.title === title)) {
-          throw new RemoteError(
-            'workspace/name-conflict',
-            `Workspace name '${title}' is already in use`,
-            { name: title },
-          )
-        }
-        await workspace.setTitle(title)
+      try {
+        const workspace = await this.ctx.workspaceRegistry.rename(WorkspaceId(request.workspaceId), title)
+        if (workspace === undefined) throw workspaceNotFound(request.workspaceId)
+        return { workspace: workspaceView(workspace) }
+      } catch (error) {
+        if (!(error instanceof WorkspaceTitleConflictError)) throw error
+        throw new RemoteError('workspace/name-conflict', error.message, { name: error.title }, { cause: error })
       }
-      return { workspace: workspaceView(workspace) }
     })
   }
 
@@ -133,6 +125,7 @@ export class WorkspaceCommands {
    * @returns the updated Workspace projection.
    */
   async insertSessionBefore(request: WorkspaceInsertSessionBeforeRequest): Promise<WorkspaceValue> {
+    await this.ctx.workspaceRegistry.refresh()
     const workspace = this.requireWorkspace(request.workspaceId)
     try {
       await workspace.insertSessionBefore(request.sessionId, request.beforeSessionId)

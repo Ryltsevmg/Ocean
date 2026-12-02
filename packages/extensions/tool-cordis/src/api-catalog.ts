@@ -4182,6 +4182,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the existing or newly durable workspace.',
       },
       {
+        signature: 'async createOrReuse(path: string, title?: string): Promise<{ workspace: Workspace; created: boolean }>',
+        description: 'Register a directory and report whether this operation created its canonical record.',
+        parameters: [{ name: 'path', description: 'Fully qualified path to an existing directory.' }, { name: 'title', description: 'Title for a newly registered directory. Omission uses its basename.' }],
+        returns: 'The durable workspace and whether this writer created it.',
+      },
+      {
         signature: 'initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | undefined>',
         description: 'Initialize the default Workspace only while both the registry and Session history are empty. Repeated requests reuse its durable identity; deleting that registration permanently disables automatic creation.',
         parameters: [{ name: 'resolveDirectory', description: 'resolve the absolute directory; called only for eligible creation, inside the registry mutation queue. Missing directories are created recursively before registration, and the initial title is the requested directory\'s own final segment — not the canonical one, so a symlink at that path does not retitle the Workspace after its target. After resolution, caller cancellation does not roll back creation or registration.' }],
@@ -4194,6 +4200,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the workspace, or `undefined` when unknown.',
       },
       {
+        signature: 'refresh(): Promise<void>',
+        description: 'Import the latest committed records and sets before an asynchronous lookup or feed opening.',
+        parameters: [],
+        returns: 'Resolution after the local cache reflects one committed registry snapshot.',
+      },
+      {
         signature: 'list(): Workspace[]',
         description: 'Synchronous workspace projection in durable registry order. Every entity\'s `sessionIds` getter is already filtered by the startup/live canonical-cwd header index; this method performs no persistence reads.',
         parameters: [],
@@ -4204,6 +4216,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Delete one workspace registration while retaining its directory and every session log. The durable order is updated before the table deletion; a failed table write restores the prior order and keeps the entity published. Unknown ids are an idempotent no-op for domain callers.',
         parameters: [{ name: 'id', description: 'Workspace registration to remove.' }],
         returns: '`true` when a record was deleted, `false` when it was unknown.',
+      },
+      {
+        signature: 'rename(id: WorkspaceId, title: string): Promise<Workspace | undefined>',
+        description: 'Rename a Workspace to an unused title under the same guard as creation and record writes.',
+        parameters: [{ name: 'id', description: 'Workspace to rename.' }, { name: 'title', description: 'Requested title.' }],
+        returns: 'The updated Workspace, or undefined if it was deleted.',
       },
       {
         signature: 'insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>',
@@ -4944,6 +4962,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'request', description: 'owner, requested path (null validates the current directory), and the access\'s cancellation.' }, { name: 'next', description: 'perform validation and commit.' }],
   },
   {
+    name: 'workspace/reloaded',
+    mode: 'emit',
+    signature: '\'workspace/reloaded\'(): void',
+    summary: 'The registry loaded a newer committed snapshot from another Host.',
+    description: 'The registry loaded a newer committed snapshot from another Host.',
+    parameters: [],
+  },
+  {
     name: 'workspace/session-activity',
     mode: 'waterfall',
     signature: '\'workspace/session-activity\'( request: SessionActivityRequest, next: () => Promise<readonly SessionActivity[]>, ): Promise<readonly SessionActivity[]>',
@@ -4956,7 +4982,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
     mode: 'parallel',
     signature: '\'workspace/session-archived\'(request: SessionActivityRequest): Promise<void> | void',
     summary: 'Admit optional follow-up work after durable archival and any stop requests.',
-    description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry\'s write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.',
+    description: 'Admit optional follow-up work after durable archival and any stop requests. Dispatched after the writer guard is released. A listener may write Workspace records. Archive and restore requests for this Session wait for its listeners, so a listener must defer those requests and any unbounded work until it returns. Listener failures are logged and the archive remains durable.',
     parameters: [{ name: 'request', description: 'newly archived Session; repeated archive requests do not dispatch.' }],
   },
   {

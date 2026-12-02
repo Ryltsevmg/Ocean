@@ -61,20 +61,21 @@ class RestartableServer {
     finally { clearTimeout(timer) }
   }
 
-  async stop(): Promise<void> {
+  async stop(signal: 'SIGTERM' | 'SIGKILL' = 'SIGTERM'): Promise<void> {
     const child = this.child
     if (child === undefined) return
-    this.resumeStartup()
+    if (signal === 'SIGTERM') this.resumeStartup()
     let forced = false
     const timer = setTimeout(() => { forced = true; child.kill('SIGKILL') }, 15_000)
     try {
-      if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM')
+      if (child.exitCode === null && child.signalCode === null) child.kill(signal)
       await this.closed
     } finally {
       clearTimeout(timer)
       this.child = undefined
     }
-    if (forced) throw new Error('Server did not stop after SIGTERM\n' + this.logs())
+    if (forced) throw new Error('Server did not stop after ' + signal + '\n' + this.logs())
+    if (signal === 'SIGKILL' && child.signalCode !== signal) throw new Error('Server did not exit from ' + signal)
   }
 
   resumeStartup(): void {
@@ -96,8 +97,8 @@ async function hostRpc(url: string): Promise<HostRpc> {
       method: 'POST', headers: { 'content-type': 'application/json', cookie },
       body: JSON.stringify({ type: 'client-request', rpcId: randomUUID(), method: endpoint, payload: { args } }),
     })
-    const result = await response.json() as { result: { ok: boolean; value: T; error?: { message: string } } }
-    if (!result.result.ok) throw new Error(`${endpoint}: ${String(result.result.error?.message)}`)
+    const result = await response.json() as { result: { ok: boolean; value: T; error?: { message: string; code?: string } } }
+    if (!result.result.ok) throw Object.assign(new Error(`${endpoint}: ${String(result.result.error?.message)}`), { code: result.result.error?.code })
     return result.result.value
   }
 }
@@ -267,4 +268,62 @@ it('keeps a live blank Session blank across a graceful server restart', async ()
   await server.stop()
   const after = await hostRpc(await server.start(0))
   expect(await listed(after)).toMatchObject({ blank: true, agentAvailable: false })
+})
+
+it('reconciles concurrent Workspace creates, archives and pins after a Host is killed', async () => {
+  const world = await mkdtemp(join(tmpdir(), 'ocean-workspace-writers-'))
+  const first = new RestartableServer(world, 'http://127.0.0.1:9')
+  const second = new RestartableServer(world, 'http://127.0.0.1:9')
+  onTestFinished(async () => {
+    try { await Promise.all([first.stop(), second.stop()]) }
+    finally { await rm(world, { recursive: true, force: true }) }
+  })
+  const paths = [join(world, 'first-workspace'), join(world, 'second-workspace'), join(world, 'shared-workspace')] as const
+  await Promise.all(paths.map(path => mkdir(path)))
+  const firstRpc = await hostRpc(await first.start(0))
+  const secondRpc = await hostRpc(await second.start(0))
+  const register = (rpc: HostRpc, path: string): Promise<{ created: boolean; workspace: { workspaceId: string } }> =>
+    rpc('workspace/create', { request: { path } })
+
+  const [firstCreated, secondCreated] = await Promise.all([register(firstRpc, paths[0]), register(secondRpc, paths[1])])
+  expect([firstCreated.created, secondCreated.created]).toEqual([true, true])
+  const shared = await Promise.all([register(firstRpc, paths[2]), register(secondRpc, paths[2])])
+  expect(shared.map(value => value.created).sort()).toEqual([false, true])
+  expect(shared[0]?.workspace.workspaceId).toBe(shared[1]?.workspace.workspaceId)
+  const rename = (rpc: HostRpc, workspaceId: string) =>
+    rpc('workspace/rename', { request: { workspaceId, title: 'Conflicting title' } })
+  const titles = await Promise.allSettled([
+    rename(firstRpc, firstCreated.workspace.workspaceId),
+    rename(secondRpc, secondCreated.workspace.workspaceId),
+  ])
+  expect(titles.filter(result => result.status === 'fulfilled')).toHaveLength(1)
+  expect(titles.find(result => result.status === 'rejected')).toMatchObject({
+    reason: { code: 'workspace/name-conflict' },
+  })
+
+  const createSession = async (rpc: HostRpc): Promise<string> =>
+    (await rpc<{ sessionId: string }>('session/create', { request: { cwd: world, agentPreset: 'minimal' } })).sessionId
+  const firstPin = await createSession(firstRpc)
+  const secondPin = await createSession(secondRpc)
+  const firstArchive = await createSession(firstRpc)
+  const secondArchive = await createSession(secondRpc)
+  const pin = (rpc: HostRpc, sessionId: string) => rpc<{ pinnedSessionIds: string[] }>('workspace/pinSession', { request: { sessionId } })
+  const archive = (rpc: HostRpc, sessionId: string) => rpc<{ archivedSessionIds: string[] }>('workspace/archiveSession', { request: { sessionId } })
+  const pins = await Promise.all([pin(firstRpc, firstPin), pin(secondRpc, secondPin)])
+  expect(pins[0]?.pinnedSessionIds).toContain(firstPin)
+  expect(pins[1]?.pinnedSessionIds).toContain(secondPin)
+  const archives = await Promise.all([archive(firstRpc, firstArchive), archive(secondRpc, secondArchive)])
+  expect(archives[0]?.archivedSessionIds).toContain(firstArchive)
+  expect(archives[1]?.archivedSessionIds).toContain(secondArchive)
+  await expect(pin(firstRpc, secondArchive)).rejects.toMatchObject({ code: 'gateway/bad-request' })
+  await Promise.all([first.stop('SIGKILL'), second.stop()])
+
+  const restored = await hostRpc(await first.start(0))
+  for (const path of paths) expect(await register(restored, path)).toMatchObject({ created: false })
+  // The unknown identity makes both commands read-only probes of the restored sets.
+  const unrelated = { request: { sessionId: 'synthetic-unrelated-session' } }
+  const restoredPins = await restored<{ pinnedSessionIds: string[] }>('workspace/unpinSession', unrelated)
+  const restoredArchives = await restored<{ archivedSessionIds: string[] }>('workspace/unarchiveSession', unrelated)
+  expect(restoredPins.pinnedSessionIds.toSorted()).toEqual([firstPin, secondPin].sort())
+  expect(restoredArchives.archivedSessionIds.toSorted()).toEqual([firstArchive, secondArchive].sort())
 })

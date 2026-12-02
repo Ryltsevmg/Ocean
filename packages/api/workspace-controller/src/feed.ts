@@ -15,9 +15,6 @@ import type {
   WorkspaceView,
 } from './types.ts'
 
-/** The frames the feed produces: every follow frame except `replace`, which only access filtering sends. */
-type WorkspaceFeedFrame = Exclude<WorkspaceFollowFrame, { readonly type: 'replace' }>
-
 /**
  * Project one authoritative Workspace entity into its Remote value.
  * @param workspace - authoritative registry entity.
@@ -62,6 +59,7 @@ export class WorkspaceFeed {
     this.archived = ctx.workspaceRegistry.archivedSessionIds.map(String)
     this.pinned = ctx.workspaceRegistry.pinnedSessionIds.map(String)
     ctx.on('domain/changed', (change: DomainChanged) => { this.changed(change) })
+    ctx.on('workspace/reloaded', () => { this.reloaded() })
     ctx.effect(() => () => {
       for (const follower of this.followers) follower.close()
       this.followers.clear()
@@ -85,7 +83,9 @@ export class WorkspaceFeed {
    * @param signal - generation cancellation.
    * @returns baseline followed by ordered Workspace increments.
    */
-  async *follow(signal: AbortSignal): AsyncIterable<WorkspaceFeedFrame> {
+  async *follow(signal: AbortSignal): AsyncIterable<WorkspaceFollowFrame> {
+    signal.throwIfAborted()
+    await this.ctx.workspaceRegistry.refresh()
     signal.throwIfAborted()
     const follower = new WorkspaceFollower()
     this.followers.add(follower)
@@ -96,6 +96,15 @@ export class WorkspaceFeed {
       this.followers.delete(follower)
       follower.close()
     }
+  }
+
+  private reloaded(): void {
+    const baseline = this.baseline()
+    this.order = baseline.items.map(workspace => String(workspace.workspaceId))
+    this.knownIds = new Set(this.order)
+    this.archived = baseline.archivedSessionIds
+    this.pinned = baseline.pinnedSessionIds
+    this.publish({ type: 'replace', value: baseline })
   }
 
   private changed(change: DomainChanged): void {
@@ -141,7 +150,7 @@ export class WorkspaceFeed {
     })
   }
 
-  private publish(frame: Exclude<WorkspaceFeedFrame, { readonly type: 'baseline' }>): void {
+  private publish(frame: Exclude<WorkspaceFollowFrame, { readonly type: 'baseline' }>): void {
     for (const follower of this.followers) follower.push(frame)
   }
 }
@@ -151,11 +160,11 @@ function sameStrings(left: readonly string[], right: readonly string[]): boolean
 }
 
 class WorkspaceFollower {
-  private readonly frames = new Deque<WorkspaceFeedFrame>()
+  private readonly frames = new Deque<WorkspaceFollowFrame>()
   private waiting: (() => void) | undefined
   private closed = false
 
-  push(frame: WorkspaceFeedFrame): void {
+  push(frame: WorkspaceFollowFrame): void {
     /* v8 ignore next -- closed followers are removed before later publication can reach them. */
     if (this.closed) return
     this.frames.pushBack(frame)
@@ -168,7 +177,7 @@ class WorkspaceFollower {
     this.waiting?.()
   }
 
-  async *read(signal: AbortSignal): AsyncIterable<WorkspaceFeedFrame> {
+  async *read(signal: AbortSignal): AsyncIterable<WorkspaceFollowFrame> {
     while (!this.closed && !signal.aborted) {
       const frame = this.frames.popFront()
       if (frame !== undefined) {

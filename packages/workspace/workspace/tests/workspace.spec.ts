@@ -1547,6 +1547,28 @@ declare module '@ocean/ocean-workspace/types' {
 }
 
 describe('archive follow-up lifecycle', () => {
+  it('admits an archive follow-up that writes to a Workspace before the same Session can be restored', async () => {
+    const dir = await makeDir('archive-follow-up-write')
+    const id = SessionId('follow-up-write')
+    const result = await harness({ sessions: [header(id, dir)] })
+    try {
+      const workspace = await result.registry.create(dir)
+      const actions: string[] = []
+      result.ctx.on('workspace/session-archived', async () => {
+        expect(storedState(result.pool).archivedSessionIds).toEqual([id])
+        await workspace.setTitle('From archive follow-up')
+        actions.push('archived')
+      })
+      result.ctx.on('workspace/session-unarchiving', () => { actions.push('unarchiving') })
+      const archive = result.registry.archiveSession(id)
+      const unarchive = result.registry.unarchiveSession(id)
+      await Promise.all([archive, unarchive])
+      expect(actions).toEqual(['archived', 'unarchiving'])
+      expect(workspace.title).toBe('From archive follow-up')
+      expect(storedState(result.pool).archivedSessionIds).toEqual([])
+    } finally { await result.ctx.fiber.dispose() }
+  })
+
   it('dispatches only after durability and waits before unarchiving', async () => {
     const result = await harness({ sessions: [header('cleanup')] })
     try {
