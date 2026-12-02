@@ -4,18 +4,18 @@ import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
 import { createUserMessage, LlmError } from '@ocean/ocean-llm'
 import { SessionId } from '@ocean/ocean-session'
-import { expect, it, onTestFinished } from 'vitest'
+import { expect, it, onTestFinished, vi } from 'vitest'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import type { SessionPromptRequest, SessionRequestId } from '../src/types.ts'
 import { createSessionTestRemote, testSessionPersistence } from './test-remote.ts'
 
-async function setup() {
+async function setup(success = false) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
   await ctx.plugin(AgentLoop, { agents: [] })
   const fail = (): never => { throw new LlmError('busy', 'SERVER') }
-  const adapter = new MockAdapter([fail, fail, textResponse('done')])
+  const adapter = new MockAdapter(success ? [textResponse('first'), textResponse('second')] : [fail, fail, textResponse('done')])
   ctx.effect(() => ctx.llm.registerAdapter(['mock'], adapter))
   const remote = await createSessionTestRemote(ctx, { defaultModelSelection: () => ({ provider: 'mock', model: 'mock' }), cwd: '/workspace' })
   const agent = await ctx.agentLoop.create(SessionId('empty-prompt'), { provider: 'mock', model: 'mock' })
@@ -24,6 +24,26 @@ async function setup() {
   })
   return { ctx, remote, agent, adapter, request }
 }
+
+it('wakes a saved human queue explicitly and preserves its original FIFO and identities', async () => {
+  const { remote, agent, adapter, request } = await setup(true)
+  const rows = ['first', 'second'].map(text => createUserMessage({
+    content: [{ type: 'text', text }], source: { kind: 'user', rpcId: request(text).requestId },
+  }))
+  for (const message of rows) agent.send(message, 'next-turn', false)
+  expect(adapter.requests).toHaveLength(0)
+  const resume = { sessionId: agent.id, itemId: rows[1]!.id, action: { kind: 'resume' as const } }
+  expect(await remote.updateQueue(resume)).toMatchObject({ ok: true, value: { accepted: true } })
+  await agent.whenIdle()
+  const events = agent.session.snapshotEvents()
+  const users = events.flatMap(event => event.type === 'user/message' ? [event.data.id] : [])
+  expect(users).toEqual(rows.map(row => row.id))
+  const inserted = events.flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted.map(row => row.id) : [])
+  expect(inserted).toEqual(users)
+  expect(adapter.requests).toHaveLength(2)
+  await expect(remote.updateQueue(resume)).resolves.toMatchObject({ ok: false })
+  expect(adapter.requests).toHaveLength(2)
+})
 
 it('records empty retry user messages without duplicate requests', async () => {
   const { remote, agent, adapter, request } = await setup()
@@ -154,4 +174,103 @@ it('reports an unconfirmed prompt when the configured store has no checkpoint li
   expect(await remote.prompt(input)).toMatchObject({
     ok: false, error: { code: 'session/prompt-checkpoint-failed', details: { requestId: input.requestId } },
   })
+})
+
+it('retries the saved prompt exactly once after failed step preparation', async () => {
+  const { ctx, remote, agent, adapter, request } = await setup()
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const dispose = ctx.on('agent/pre-step', async () => {
+    entered.resolve(undefined)
+    await release.promise
+    throw new Error('workspace unavailable')
+  })
+  onTestFinished(() => { release.resolve(undefined) })
+  const input = { ...request('saved'), content: [{ type: 'text' as const, text: 'original' }] }
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await entered.promise
+  expect((await remote.prompt(input)).ok).toBe(true)
+  release.resolve(undefined)
+  await agent.whenIdle()
+  dispose()
+  const ids = () => ctx.sessionProjections.snapshot(agent.session, ['failedPromptClaims']).values.failedPromptClaims
+  expect(ids()).toEqual([input.requestId])
+  expect(adapter.requests).toHaveLength(0)
+  const read = ctx.sessionQuery.readEvent.bind(ctx.sessionQuery)
+  vi.spyOn(ctx.sessionQuery, 'readEvent').mockImplementationOnce(async (address) => {
+    const window = await read(address)
+    if (window.target.type !== 'agent/inbox/spliced') throw new Error('Expected the original insertion')
+    return { ...window, target: { ...window.target, data: { ...window.target.data, inserted: [] } } }
+  })
+  expect(await remote.prompt(input)).toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
+  expect(ids()).toEqual([input.requestId])
+  const changed = { ...input, content: [{ type: 'text' as const, text: 'replacement' }], mode: 'steer' as const }
+  expect((await Promise.all([remote.prompt(changed), remote.prompt(request('saved'))])).every(result => result.ok)).toBe(true)
+  await agent.whenIdle()
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  expect(ids()).toEqual([])
+  expect(adapter.requests).toHaveLength(1)
+  expect(adapter.requests[0]!.messages.filter(m => m.role === 'user').map(m => m.content)).toEqual([input.content])
+  expect(agent.session.snapshotEvents().filter(e => e.type === 'user/message' && e.data.source.kind === 'user')).toHaveLength(1)
+})
+
+it('recovers an opened step when request preparation fails before admitting its user message', async () => {
+  const { ctx, remote, agent, adapter, request } = await setup()
+  const stop = ctx.on('agent/request', async () => { throw new Error('could not prepare request') })
+  const input = { ...request('before-admission'), content: [{ type: 'text' as const, text: 'original' }] }
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  stop()
+  expect(ctx.sessionProjections.snapshot(agent.session, ['failedPromptClaims']).values.failedPromptClaims).toEqual([input.requestId])
+  expect(adapter.requests).toHaveLength(0)
+  expect((await remote.prompt({ ...input, content: [] })).ok).toBe(true)
+  await agent.whenIdle()
+  expect(adapter.requests).toHaveLength(1)
+  expect(adapter.requests[0]!.messages.filter(m => m.role === 'user').map(m => m.content)).toEqual([input.content])
+})
+
+it('reports an interrupted admitted request without dispatching a second model request', async () => {
+  const { remote, agent, adapter, request } = await setup()
+  const input = request('outcome-unknown')
+  const message = createUserMessage({
+    content: [{ type: 'text', text: 'saved' }], source: { kind: 'user', rpcId: input.requestId },
+  })
+  agent.session.append('agent/inbox/spliced', { target: 'next-turn', inserted: [message], start: 0 })
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('agent/inbox/spliced', { target: 'next-turn', inserted: [], start: 0, removedCount: 1 })
+  agent.session.append('step/start', { turn: 1, step: 1, inputMessageIds: [message.id] })
+  agent.session.append('user/message', message, { surfaceOp: 'append' })
+  agent.session.append('step/end', { turn: 1, step: 1 })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+  const before = agent.session.seq
+  for (const result of await Promise.all([remote.prompt(input), remote.prompt(input)])) {
+    expect(result).toMatchObject({ ok: false, error: { code: 'session/prompt-outcome-unknown', details: { requestId: input.requestId } } })
+  }
+  expect(agent.session.seq).toBe(before)
+  expect(adapter.requests).toEqual([])
+})
+
+it.each(['reject', 'cancel'] as const)('keeps an explicit %s final for repeated prompt IDs', async (outcome) => {
+  const { ctx, remote, agent, adapter, request } = await setup()
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  onTestFinished(() => { release.resolve(undefined) })
+  const stop = ctx.on('agent/pre-step', async () => {
+    entered.resolve(undefined)
+    await release.promise
+    return { kind: 'reject' } as const
+  })
+  const input = { ...request('final'), content: [{ type: 'text' as const, text: 'do not replay' }] }
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await entered.promise
+  if (outcome === 'cancel') agent.cancel({ kind: 'user' })
+  release.resolve(undefined)
+  await agent.whenIdle()
+  stop()
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  expect(adapter.requests).toEqual([])
+  expect(ctx.sessionProjections.snapshot(agent.session, ['failedPromptClaims']).values.failedPromptClaims).toEqual([])
+  expect(agent.session.snapshotEvents().filter(e => e.type === 'turn/start')).toHaveLength(1)
 })

@@ -16,6 +16,15 @@ import type { FileDragHandle } from '@ocean/ocean-util-file-drag'
 function createProductApi(): OceanDesktopProductApi {
   return {
     protocolVersion: 1,
+    pendingPrompts: {
+      readDraft: sessionId => ipcRenderer.invoke(DESKTOP_IPC.pendingPromptDraftRead, sessionId) as
+        ReturnType<OceanDesktopProductApi['pendingPrompts']['readDraft']>,
+      writeDraft: (sessionId, draft, guard) =>
+        ipcRenderer.invoke(DESKTOP_IPC.pendingPromptDraftWrite, sessionId, draft, guard) as Promise<void>,
+      list: sessionId => ipcRenderer.invoke(DESKTOP_IPC.pendingPromptList, sessionId) as Promise<readonly unknown[]>,
+      put: (sessionId, prompt) => ipcRenderer.invoke(DESKTOP_IPC.pendingPromptPut, sessionId, prompt) as Promise<void>,
+      remove: (sessionId, id) => ipcRenderer.invoke(DESKTOP_IPC.pendingPromptRemove, sessionId, id) as Promise<void>,
+    },
     fileActions: {
       save: request => ipcRenderer.invoke(DESKTOP_IPC.fileSave, request) as Promise<FileSaveResult>,
       readClipboardImage: url => ipcRenderer.invoke(DESKTOP_IPC.clipboardImageRead, url) as

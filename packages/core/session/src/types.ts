@@ -3,6 +3,7 @@ import type {
   AssistantMessage,
   DeveloperMessage,
   AssistantStreamRecord,
+  MessageId,
   ToolCallId,
   LlmCallConfig,
   LlmCallConfigAdapterDefaults,
@@ -302,7 +303,15 @@ export interface SessionEventMap {
    */
   'turn/end': { turn: number; reason: TurnEndReason }
   /** Opens step `step` of turn `turn` — one model call plus the tool executions it requested. */
-  'step/start': { turn: number; step: number }
+  'step/start': {
+    turn: number
+    step: number
+    /**
+     * Original human input IDs retained by pre-step admission. Empty means it retained none.
+     * Absent means no human claim or an older writer.
+     */
+    inputMessageIds?: readonly MessageId[]
+  }
   /** Closes step `step` of turn `turn`. */
   'step/end': { turn: number; step: number }
   /**

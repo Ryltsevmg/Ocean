@@ -16,6 +16,8 @@ import type { WorkspaceId } from '@ocean/ocean-workspace/types'
 
 declare module '@ocean/ocean-session-projection/types' {
   interface SessionProjectionMap {
+    /** Ordinary submissions available for an explicit retry after step preparation failed. */
+    failedPromptClaims: SessionProjectionSummaryExcluded<readonly SessionRequestId[]>
     /** Eligible latest failed turn/end for an empty prompt, or null. */
     conversationContinuation: SessionSeq | null
     /** Persisted facts used to summarize a Session without activating it. */
@@ -171,6 +173,7 @@ export type QueueAction =
   }
   | { readonly kind: 'remove' }
   | { readonly kind: 'steer' }
+  | { readonly kind: 'resume' }
 
 /** One Session list entry. */
 export interface SessionSummary {
@@ -218,6 +221,8 @@ declare module '@ocean/ocean-typert-protocol' {
     'session/writer-held': { readonly sessionId: SessionId }
     /** Input was admitted but persistence has not confirmed its checkpoint. Retry the same request id. */
     'session/prompt-checkpoint-failed': { readonly requestId: SessionRequestId }
+    /** An interrupted step has no confirmed response to this input. Repeating the id cannot dispatch it again. */
+    'session/prompt-outcome-unknown': { readonly requestId: SessionRequestId }
     'session/agent-busy': { readonly reason: string }
     'session/invalid-time-zone': { readonly value: string }
     'session/workspace-attach-failed': { readonly sessionId: SessionId; readonly workspaceId: string }
@@ -227,6 +232,7 @@ declare module '@ocean/ocean-typert-protocol' {
     }
     'session/attachment-invalid': { readonly reason: string }
     'session/queue-item-not-found': { readonly itemId: MessageId }
+    'session/queue-resume-unavailable': { readonly itemId: MessageId }
     'session/steer-unavailable': { readonly itemId: MessageId }
     'session/title-invalid': { readonly sessionId: SessionId }
     'session/fork-unavailable': { readonly sessionId: SessionId }
@@ -352,7 +358,10 @@ export interface SessionPromptRequest {
   readonly requestId: SessionRequestId
   readonly sessionId: SessionId
   readonly mode: 'queue' | 'steer'
-  /** Non-whitespace text or attachments; an empty array continues an eligible failed idle Session. */
+  /**
+   * Non-whitespace text or attachments. Empty input retries a failed claim by its original ID,
+   * or requests generation continuation with a fresh ID.
+   */
   readonly content: readonly PromptContentPart[]
   readonly clientTimeZone?: string
 }

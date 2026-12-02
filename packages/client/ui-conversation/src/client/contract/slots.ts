@@ -14,6 +14,7 @@ import type {
 } from '@ocean/ocean-client-ui-slots'
 import type { SessionPendingInteraction } from '@ocean/ocean-client-ui-session/client'
 import type {} from '@ocean/ocean-client-ui-layout/client'
+import type { SessionRequestId } from '@ocean/ocean-api-session-controller/types'
 import type { SessionId, SessionSeq } from '@ocean/ocean-session/types'
 import type { WorkspaceId } from '@ocean/ocean-workspace/types'
 import type { ComposerBlock } from './composer-blocks.ts'
@@ -607,6 +608,12 @@ export interface ComposerBarInjected {
    * @param failureSeq - sequence of the displayed failed turn/end.
    */
   retry: ((failureSeq: SessionSeq) => void) | undefined
+  /**
+   * Retry a previously accepted message from its durable claim.
+   * @param requestId - identity of the original submission.
+   * @returns completion of the retry admission attempt.
+   */
+  retryClaim: ((requestId: SessionRequestId) => Promise<void>) | undefined
   hooks: {
     /** Readable sequence while the fixed Stop command is registered. */
     stopShortcut: ObservableSnapshot<readonly string[]>

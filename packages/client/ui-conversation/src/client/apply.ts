@@ -43,7 +43,7 @@ import { ConversationContent } from './skeleton/ConversationContent.tsx'
 import { ConversationPanel } from './skeleton/ConversationPanel.tsx'
 import { ConversationHeader } from './skeleton/ConversationHeader.tsx'
 import { ConversationSession, ConversationSessionHeader } from './skeleton/ConversationSession.tsx'
-import { InputBar } from './input/view/InputBar.tsx'
+import { InputBar, type PendingPromptActions } from './input/view/InputBar.tsx'
 import { todoDockEntry } from './skeleton/TodoPanel.tsx'
 import { installStopShortcut } from './stop-shortcut.ts'
 import { TRAJECTORY_VIEW_ID, resolveActiveView } from './view-selection.ts'
@@ -425,7 +425,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
             },
           },
         },
-        bindDraftPersistence: write => inputHub.shell(sessionId).bindDraftPersistence(write),
+        bindDraftPersistence: write => inputHub.bindDraftPersistence(sessionId, write),
         openView,
       }
     },
@@ -476,7 +476,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       'conversation.input.activity': { kind: 'single', scope: 'session' },
       'conversation.composer.dock': { kind: 'list', scope: 'session' },
     },
-    inject: (sessionId: SessionId | undefined): ComposerBarInjected => {
+    inject: (sessionId: SessionId | undefined): ComposerBarInjected & { pendingPrompts?: PendingPromptActions } => {
       if (sessionId === undefined) {
         return {
           registerFileIntake: fileIntake,
@@ -488,6 +488,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
           toggleCommandMenu: undefined,
           stop: undefined,
           retry: undefined,
+          retryClaim: undefined,
           hooks: {
             stopShortcut,
             busyEnter: submissionPolicy.busyEnter,
@@ -499,7 +500,9 @@ export function apply(ctx: Context, config: Config = Config({})): void {
         }
       }
       const conversation = concreteConversation(ctx)
-      const shell = inputHub.shell(sessionId)
+      const binding = sessions.binding(sessionId)
+      if (binding === undefined) throw new Error(`conversation.input: session "${sessionId}" resolved no binding`)
+      const shell = inputHub.shellFor(binding)
       const inputTriggers = inputHub.inputTriggers(sessionId)
       const bridge = hostPathBridge()
       return {
@@ -569,6 +572,8 @@ export function apply(ctx: Context, config: Config = Config({})): void {
           },
         stop: () => { stop(sessionId) },
         retry: (failureSeq) => { inputHub.retry(sessionId, failureSeq) },
+        retryClaim: requestId => inputHub.retryClaim(sessionId, requestId),
+        pendingPrompts: { store: inputHub.pendingFor(binding), retry: async (prompt) => { await inputHub.retrySaved(binding, prompt) } },
         hooks: {
           stopShortcut,
           busyEnter: submissionPolicy.busyEnter,

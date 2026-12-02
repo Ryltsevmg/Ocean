@@ -11,6 +11,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type {
   ISessions, SessionBinding, SessionFace,
 } from '@ocean/ocean-api-session-controller/client'
+import type { SessionRequestId } from '@ocean/ocean-api-session-controller/types'
 import type { SessionId, SessionSeq } from '@ocean/ocean-session/types'
 import type { TranslateNS } from '@ocean/ocean-client-locale/client'
 import type { InboxState } from '@ocean/ocean-agent/types'
@@ -27,6 +28,8 @@ import type { PopupDismissFace } from './facade.ts'
 import { SessionInputShell } from './facade.ts'
 import { reportMessageSubmission } from './submission-analytics.ts'
 import { readConversationDraft } from '../stores.ts'
+import { PendingPrompts, type SavedPrompt } from '../pending-prompts.ts'
+import type { DraftSnapshot } from '../contract/draft-editor.ts'
 
 /** Structural command face for per-session popup resolution. */
 interface CommandFace {
@@ -49,6 +52,7 @@ interface ConversationAttachmentFace {
     mode: InputSubmitMode,
     signal?: AbortSignal,
     accept?: () => void,
+    pending?: { store: PendingPrompts; draft: DraftSnapshot },
   ): Promise<SubmitOutcome>
   serializeDraftAttachments(attachmentIds: readonly DraftAttachmentId[]): Promise<DraftAttachmentSerializationResult>
   releaseDraftAttachment(id: DraftAttachmentId): void
@@ -57,6 +61,58 @@ interface ConversationAttachmentFace {
 /** Session-addressed input facade registry (SessionInputResolver face + composer-layer extras). */
 export class InputHub implements SessionInputResolver {
   private readonly shells = new WeakMap<SessionBinding, SessionInputShell>()
+  private readonly retryingClaims = new WeakSet<SessionBinding>()
+  private readonly pending = new WeakMap<SessionBinding, PendingPrompts>()
+
+  /** Read the saved submissions belonging to a retained ordinary Session.
+   * @param binding - Retained Session.
+   * @returns That Session's submission store.
+   */
+  pendingFor(binding: SessionBinding): PendingPrompts {
+    let pending = this.pending.get(binding)
+    if (pending === undefined) {
+      pending = new PendingPrompts(binding.sessionId, () => this.t('input.promptStorageError'), () => this.shells.get(binding)?.draftSnapshot)
+      this.pending.set(binding, pending)
+    }
+    return pending
+  }
+
+  /** Bind the standard draft writer while a Desktop recovery can assume ownership of that draft.
+   * @param sessionId - Retained Session.
+   * @param write - Standard conversation draft writer.
+   * @returns Writer and subscription disposer.
+   */
+  bindDraftPersistence(sessionId: SessionId, write: (draft: DraftSnapshot) => void): () => void {
+    const binding = this.sessions().binding(sessionId)
+    if (binding === undefined) throw new Error(`conversation.input: session "${sessionId}" resolved no binding`)
+    const store = this.pendingFor(binding)
+    const reset = () => { write({ text: '', references: [] }) }
+    store.resetOrdinaryDraft = reset
+    const unbind = this.shellFor(binding).bindDraftPersistence((draft) => {
+      if (!store.privateEditor || binding.session.getSnapshot().subagent !== null) write(draft)
+    })
+    return () => {
+      if (store.resetOrdinaryDraft === reset) store.resetOrdinaryDraft = undefined
+      unbind()
+    }
+  }
+
+  /** Retry the saved payload independently of the current draft.
+   * @param binding - Retained Session.
+   * @param prompt - Saved ordinary submission.
+   * @param signal - Optional cancellation signal.
+   * @returns Host confirmation or failure.
+   */
+  async retrySaved(binding: SessionBinding, prompt: SavedPrompt, signal?: AbortSignal): Promise<SubmitOutcome> {
+    const store = this.pendingFor(binding)
+    await store.refresh()
+    if (!store.entries.getSnapshot().some(p => p.requestId === prompt.requestId)) return { kind: 'success' }
+    const result = await binding.session.prompt(prompt.content, prompt.mode, signal, prompt.requestId)
+    if (result.ok || result.error.code === 'session/prompt-outcome-unknown') await store.remove(prompt.requestId)
+    if (result.ok) return { kind: 'success' }
+    if (result.error.code === 'session/prompt-outcome-unknown') return { kind: 'error' }
+    return { kind: 'error', recovery: { retry: next => this.retrySaved(binding, prompt, next), abandon() {} } }
+  }
 
   /**
    * @param ctx - client root context (services resolved lazily per call — boot order stays free).
@@ -100,7 +156,7 @@ export class InputHub implements SessionInputResolver {
     const existing = this.shells.get(binding)
     if (existing !== undefined) return existing
     const { session, ctx: actx } = binding
-    const shell = new SessionInputShell({
+    const shell: SessionInputShell = new SessionInputShell({
       actx,
       submissionState: () => {
         const state = session.getSnapshot()
@@ -125,7 +181,23 @@ export class InputHub implements SessionInputResolver {
       inputTriggers: () => this.controller(actx),
       popup: () => this.popup(actx),
       inbox: session.projections.faceOf('inbox') as ObservableSnapshot<InboxState | undefined>,
-      defaultSink: (text, attachmentIds, mode, signal, accept) => this.sink(session, text, attachmentIds, mode, signal, accept),
+      defaultSink: async (text, attachmentIds, mode, signal, accept) => {
+        if (session.getSnapshot().subagent !== null || (text === '' && !attachmentIds.length)) {
+          return this.sink(session, text, attachmentIds, mode, signal, accept)
+        }
+        const draft = shell.submittingDraft
+        await restored
+        if (signal.aborted) throw signal.reason
+        if (ambiguous && shell.snapshot.draftRev === initialRevision && store.entries.getSnapshot().some(p => p.draft === originalDraft)) {
+          shell.notify('info', this.t('input.selectSavedPrompt'))
+          return { kind: 'error' }
+        }
+        if (restoredPrompt !== undefined && shell.snapshot.draftRev === initialRevision && !attachmentIds.length
+          && store.entries.getSnapshot().some(p => p.requestId === restoredPrompt?.requestId)) {
+          return this.retrySaved(binding, restoredPrompt, signal)
+        }
+        return this.conversation().sendSession(session, text, attachmentIds, mode, signal, accept, { store, draft })
+      },
       quoteRemoveLabel: () => this.t('quote.remove'),
       quoteInsertionAllowed: () => {
         const state = session.getSnapshot()
@@ -180,7 +252,57 @@ export class InputHub implements SessionInputResolver {
         return () => { shell.refreshLexiconSubscription() }
       }, 'conversation.input: reference catalogs')
     })
-    shell.setDraft(readConversationDraft(binding.sessionId))
+    const store = this.pendingFor(binding)
+    const privateEditor = store.privateEditor && session.getSnapshot().subagent === null
+    if (!privateEditor) shell.setDraft(readConversationDraft(binding.sessionId))
+    let initialRevision = shell.snapshot.draftRev
+    let originalDraft = JSON.stringify(shell.draftSnapshot)
+    let restoringEditor = false
+    let ambiguous = false
+    let restoredPrompt: SavedPrompt | undefined
+    const restored = store.ready.then(async () => {
+      if (session.getSnapshot().subagent !== null) return
+      const draft = await store.readEditorDraft() ?? (privateEditor ? readConversationDraft(binding.sessionId) : undefined)
+      if (shell.snapshot.draftRev !== initialRevision) {
+        await store.writeEditorDraft(shell.draftSnapshot, shell.snapshot.phase === 'sending')
+        return
+      }
+      if (draft !== undefined) {
+        restoringEditor = true
+        try { shell.setDraft(draft) } finally { restoringEditor = false }
+        initialRevision = shell.snapshot.draftRev
+        originalDraft = JSON.stringify(shell.draftSnapshot)
+      }
+      const matches = store.entries.getSnapshot().filter(p => p.draft === originalDraft)
+      ambiguous = matches.length > 1
+      if (matches.length === 1) restoredPrompt = matches[0]
+      const prompt = restoredPrompt
+      if (prompt !== undefined) {
+        store.editorRequest = prompt.requestId
+        shell.recoverSubmission({ retry: signal => this.retrySaved(binding, prompt, signal), abandon() {} })
+      }
+    })
+    actx.effect(() => {
+      let revision = shell.snapshot.draftRev
+      const off = shell.state.subscribe(() => {
+        if (revision === shell.snapshot.draftRev) return
+        revision = shell.snapshot.draftRev
+        if (!privateEditor || restoringEditor) return
+        void store.writeEditorDraft(shell.draftSnapshot, shell.snapshot.phase === 'sending').catch((error: unknown) => {
+          shell.notify('error', error instanceof Error ? error.message : String(error))
+        })
+      })
+      const refresh = (event: StorageEvent) => {
+        if (event.key !== null && !event.key.startsWith('ocean.pending-prompt.')) return
+        void store.refresh().catch((error: unknown) => { shell.notify('error', error instanceof Error ? error.message : String(error)) })
+      }
+      window.addEventListener('storage', refresh)
+      return () => {
+        off()
+        window.removeEventListener('storage', refresh)
+      }
+    }, 'conversation.input: cross-document prompt recovery')
+    void restored.catch((error: unknown) => { shell.notify('error', error instanceof Error ? error.message : String(error)) })
     return shell
   }
 
@@ -228,6 +350,32 @@ export class InputHub implements SessionInputResolver {
       || inbox?.['next-step'].some(message => message.source.kind === 'user')
       || this.conversation().blocks.storeFor(id).getSnapshot() !== undefined) return
     shell.submit('queue', 'click', true)
+  }
+
+  /**
+   * Request another admission for the oldest failed claim. The Host owns its original content.
+   * @param id - retained ordinary Session identity.
+   * @param requestId - identity of the failed prompt shown by the composer.
+   * @returns completion of the admission attempt.
+   */
+  async retryClaim(id: SessionId, requestId: SessionRequestId): Promise<void> {
+    const binding = this.sessions().binding(id)
+    if (binding === undefined || this.retryingClaims.has(binding)) return
+    const claims = binding.session.projections.faceOf('failedPromptClaims').getSnapshot() as readonly SessionRequestId[] | undefined
+    if (claims?.[0] !== requestId) return
+    const session = binding.session.getSnapshot()
+    const shell = this.shellFor(binding)
+    if (session.running || session.removed || session.openState !== 'open' || session.subagent !== null
+      || session.pendingSubmissions.length > 0 || shell.snapshot.phase !== 'plain'
+      || this.conversation().blocks.storeFor(id).getSnapshot() !== undefined) return
+    this.retryingClaims.add(binding)
+    try {
+      await binding.session.prompt([], 'queue', undefined, requestId)
+    } catch (error) {
+      shell.notify('error', error instanceof Error ? error.message : String(error))
+    } finally {
+      this.retryingClaims.delete(binding)
+    }
   }
 
   /**

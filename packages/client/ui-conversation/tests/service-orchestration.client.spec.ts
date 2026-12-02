@@ -4,6 +4,7 @@
 // service's scopeOf/binding path runs against production resolution (no local
 // tag probe).
 import type { UserMessage } from '@ocean/ocean-llm/types'
+import type { SessionRequestId } from '@ocean/ocean-api-session-controller/types'
 import type { MessageId } from '@ocean/ocean-llm/brand'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
@@ -13,6 +14,7 @@ import type {
 } from '@ocean/ocean-api-session-controller/client'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { ComposerBlockRegistry } from '../src/client/input/blocks.ts'
+import type { SavedPrompt } from '../src/client/pending-prompts.ts'
 import { InputHub } from '../src/client/input/hub.ts'
 import { reportMessageSubmission } from '../src/client/input/submission-analytics.ts'
 import { ConversationController } from '../src/client/service.ts'
@@ -75,6 +77,337 @@ async function bench(maxConcurrentFileUploads = 2) {
 }
 
 describe('ConversationController', () => {
+  it.each([true, false])('restores the same ordinary request across client runtimes (first request delivered: %s)', async (delivered) => {
+    const original = 'unchanged after restart'
+    const first = await bench()
+    const lateAck = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+    const firstSession = first.runtime.sessions.binding('s1')!
+    const outgoing = vi.spyOn(firstSession.session, 'prompt').mockReturnValueOnce(lateAck.promise)
+    const host = new Set<string>()
+    first.shell.setDraft(original)
+    first.shell.submit('steer')
+    await vi.waitFor(() => { expect(outgoing).toHaveBeenCalledOnce() })
+    const [parts, mode, , requestId] = outgoing.mock.calls[0]!
+    expect(first.hub.pendingFor(firstSession).entries.getSnapshot()).toMatchObject([{ requestId, mode, content: parts }])
+    if (delivered) host.add(requestId!)
+    const draftKey = 'ocean.conversation.s1'
+    localStorage.setItem(draftKey, JSON.stringify({ draft: first.shell.draftSnapshot }))
+    const restarted = await bench()
+    try {
+      await vi.waitFor(() => { expect(restarted.shell.snapshot.unconfirmed).toBe(true) })
+      const second = restarted.runtime.sessions.binding('s1')!
+      const confirmation = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+      const replay = vi.spyOn(second.session, 'prompt').mockReturnValueOnce(confirmation.promise)
+      restarted.shell.submit('queue')
+      await vi.waitFor(() => { expect(replay).toHaveBeenCalledOnce() })
+      expect(replay.mock.calls[0]).toEqual([parts, mode, expect.any(AbortSignal), requestId])
+      host.add(replay.mock.calls[0]![3]!)
+      restarted.shell.setDraft('a different draft')
+      confirmation.resolve({ ok: true, value: { accepted: true } })
+      lateAck.resolve({ ok: true, value: { accepted: true } })
+      await vi.waitFor(() => { expect(restarted.shell.snapshot.phase).toBe('plain') })
+      expect(host.size).toBe(1)
+      expect(restarted.shell.snapshot.draft).toBe('a different draft')
+      expect(restarted.hub.pendingFor(second).entries.getSnapshot()).toEqual([])
+    } finally {
+      lateAck.resolve({ ok: true, value: { accepted: true } })
+      localStorage.removeItem(draftKey)
+      await first.runtime.dispose()
+      await restarted.runtime.dispose()
+    }
+  })
+
+  it('moves only the matching pending draft out of shared browser storage when local Desktop homes reuse a Session ID', async () => {
+    const key = 'ocean.conversation.s1'
+    const local = (requests: Map<string, SavedPrompt>) => ({
+      list: () => [...requests.values()],
+      put: (_session: string, p: SavedPrompt) => { requests.set(p.requestId, p) },
+      remove: (_session: string, id: string) => { requests.delete(id) },
+      readDraft: () => Promise.resolve(null),
+      writeDraft: () => Promise.resolve(),
+    })
+    vi.stubGlobal('oceanDesktop', { pendingPrompts: local(new Map()) })
+    const source = await bench()
+    const binding = source.runtime.sessions.binding('s1')!
+    const stop = source.hub.bindDraftPersistence(binding.sessionId, (draft) => {
+      localStorage.setItem(key, JSON.stringify({ draft }))
+    })
+    try {
+      source.shell.setDraft('home A pending')
+      expect(localStorage.getItem(key) ?? '').not.toContain('home A pending')
+      const book = source.hub.pendingFor(binding)
+      const draft = source.shell.draftSnapshot
+      await book.save('one' as SessionRequestId, 'queue', [{ type: 'text', text: draft.text }], draft)
+      expect(localStorage.getItem(key) ?? '').not.toContain('home A pending')
+      source.shell.setDraft('private new draft')
+      expect(localStorage.getItem(key) ?? '').not.toContain('private new draft')
+      vi.stubGlobal('oceanDesktop', { pendingPrompts: local(new Map()) })
+      const other = await bench()
+      try {
+        const rebound = other.runtime.sessions.binding('s1')!
+        await other.hub.pendingFor(rebound).ready
+        expect(other.shell.draftSnapshot.text).toBe('')
+        expect(other.hub.pendingFor(rebound).entries.getSnapshot()).toEqual([])
+        localStorage.setItem(key, JSON.stringify({ draft: 'unrelated home B draft' }))
+        await book.save('two' as SessionRequestId, 'queue', [{ type: 'text', text: draft.text }], draft)
+        expect(localStorage.getItem(key)).toContain('unrelated home B draft')
+        localStorage.setItem(key, 'unreadable older browser draft')
+        await book.save('three' as SessionRequestId, 'queue', [{ type: 'text', text: draft.text }], draft)
+        expect(localStorage.getItem(key)).toBe('unreadable older browser draft')
+      } finally { await other.runtime.dispose() }
+    } finally {
+      stop()
+      await source.runtime.dispose()
+      localStorage.removeItem(key)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('shows an older unowned browser draft only when the Desktop scope has no private draft', async () => {
+    const key = 'ocean.conversation.s1'
+    const writeDraft = vi.fn()
+    const put = vi.fn()
+    localStorage.setItem(key, JSON.stringify({ draft: 'ordinary older draft' }))
+    try {
+      for (const own of [null, 'current private draft']) {
+        vi.stubGlobal('oceanDesktop', { pendingPrompts: {
+          list: () => [], writeDraft, put,
+          readDraft: async () => own === null ? null : { value: JSON.stringify({ text: own, references: [] }), revision: null },
+        } })
+        const b = await bench()
+        try {
+          await vi.waitFor(() => { expect(b.shell.snapshot.draft).toBe(own ?? 'ordinary older draft') })
+          expect(writeDraft).not.toHaveBeenCalled()
+          expect(put).not.toHaveBeenCalled()
+        } finally { await b.runtime.dispose() }
+      }
+    } finally {
+      localStorage.removeItem(key)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('isolates both new Desktop documents even if the first private draft write has not finished', async () => {
+    const started = Promise.withResolvers<undefined>()
+    const persisted = Promise.withResolvers<undefined>()
+    vi.stubGlobal('oceanDesktop', { pendingPrompts: {
+      list: () => [], readDraft: async () => null,
+      writeDraft: async () => {
+        started.resolve(undefined)
+        await persisted.promise
+      },
+      put: () => {}, remove: () => {},
+    } })
+    const a = await bench()
+    const session = a.runtime.sessions.binding('s1')!
+    const key = 'ocean.conversation.s1'
+    const unbind = a.hub.bindDraftPersistence(session.sessionId, (draft) => { localStorage.setItem(key, JSON.stringify({ draft })) })
+    try {
+      a.shell.setDraft('first private document')
+      a.shell.submit('queue')
+      await started.promise
+      a.shell.setDraft('new private document')
+      vi.stubGlobal('oceanDesktop', { pendingPrompts: { list: () => [], readDraft: async () => null, writeDraft: async () => {} } })
+      const b = await bench()
+      try {
+        await b.runtime.flush()
+        expect(b.shell.draftSnapshot.text).toBe('')
+        expect(localStorage.getItem(key) ?? '').not.toContain('private document')
+        expect(a.prompt).not.toHaveBeenCalled()
+        persisted.resolve(undefined)
+        await vi.waitFor(() => { expect(a.prompt).toHaveBeenCalledOnce() })
+        expect(a.shell.draftSnapshot.text).toBe('new private document')
+      } finally { await b.runtime.dispose() }
+    } finally {
+      persisted.resolve(undefined)
+      unbind()
+      await a.runtime.dispose()
+      localStorage.removeItem(key)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('moves edits made while the first private receipt is being written into the same Desktop scope', async () => {
+    const key = 'ocean.conversation.s1'
+    const writing = Promise.withResolvers<undefined>()
+    const fileWritten = Promise.withResolvers<undefined>()
+    const rows: SavedPrompt[] = []
+    let privateDraft: string | null = null
+    vi.stubGlobal('oceanDesktop', { pendingPrompts: {
+      list: () => rows,
+      readDraft: async () => privateDraft === null ? null : { value: privateDraft, revision: null },
+      writeDraft: (_session: string, draft: string | null) => { privateDraft = draft },
+      put: async (_session: string, prompt: SavedPrompt) => {
+        writing.resolve(undefined)
+        await fileWritten.promise
+        rows.push(prompt)
+      },
+      remove: () => {},
+    } })
+    const b = await bench()
+    const session = b.runtime.sessions.binding('s1')!
+    const unbind = b.hub.bindDraftPersistence(session.sessionId, (draft) => {
+      localStorage.setItem(key, JSON.stringify({ draft }))
+    })
+    try {
+      b.shell.setDraft('first document')
+      b.shell.submit('queue')
+      await writing.promise
+      expect(localStorage.getItem(key) ?? '').not.toContain('first document')
+      b.shell.setDraft('')
+      await b.runtime.flush()
+      b.shell.setDraft('typed while storing the original')
+      expect(localStorage.getItem(key) ?? '').not.toContain('typed while storing the original')
+      expect(privateDraft).toContain('typed while storing the original')
+      fileWritten.resolve(undefined)
+      await vi.waitFor(() => { expect(b.prompt).toHaveBeenCalledOnce() })
+      expect(privateDraft).toContain('typed while storing the original')
+      expect(localStorage.getItem(key) ?? '').not.toContain('typed while storing the original')
+    } finally {
+      fileWritten.resolve(undefined)
+      unbind()
+      await b.runtime.dispose()
+      localStorage.removeItem(key)
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['draft', 'receipt'])('keeps the editor and reports a private %s write failure before dispatch', async (failure) => {
+    vi.stubGlobal('oceanDesktop', { pendingPrompts: {
+      list: () => [],
+      readDraft: async () => null,
+      writeDraft: () => { if (failure === 'draft') throw new Error('desktop draft write denied') },
+      put: () => { if (failure === 'receipt') throw new Error('desktop receipt write denied') },
+    } })
+    const b = await bench()
+    try {
+      b.shell.setDraft('pending storage failure')
+      b.shell.submit('queue')
+      await vi.waitFor(() => {
+        expect(b.shell.notices.getSnapshot()).toMatchObject({ level: 'error', text: zh['input.promptStorageError'] })
+        expect(b.shell.snapshot.phase).toBe('plain')
+      })
+      expect(b.prompt).not.toHaveBeenCalled()
+      expect(b.shell.snapshot.draft).toBe('pending storage failure')
+    } finally {
+      await b.runtime.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it.each(['new draft', 'submitted'])('retains a second live Desktop editor after a late ACK from the first editor (last value: %s)', async (value) => {
+    const rows = new Map<string, SavedPrompt>()
+    let current: { value: string; revision: string } | null = null
+    vi.stubGlobal('oceanDesktop', { pendingPrompts: {
+      list: () => [...rows.values()],
+      put: (_session: string, p: SavedPrompt) => { rows.set(p.requestId, p) },
+      remove: (_session: string, id: string) => { rows.delete(id) },
+      readDraft: async () => current,
+      writeDraft: (_session: string, text: string | null, guard: { revision: string; expected?: string | null }) => {
+        if (guard.expected !== undefined && (current?.revision ?? null) !== guard.expected) return
+        current = text === null ? null : { value: text, revision: guard.revision }
+      },
+    } })
+    const a = await bench()
+    const late = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+    const send = vi.spyOn(a.runtime.sessions.binding('s1')!.session, 'prompt').mockReturnValueOnce(late.promise)
+    try {
+      a.shell.setDraft('submitted')
+      a.shell.submit('queue')
+      await vi.waitFor(() => { expect(send).toHaveBeenCalledOnce() })
+      const b = await bench()
+      try {
+        await vi.waitFor(() => { expect(b.shell.snapshot.draft).toBe('submitted') })
+        b.shell.setDraft('intermediate')
+        b.shell.setDraft(value)
+        late.resolve({ ok: true, value: { accepted: true } })
+        await vi.waitFor(() => {
+          expect(a.shell.snapshot.draft).toBe('')
+          expect(rows.size).toBe(0)
+        })
+        expect(b.shell.snapshot.draft).toBe(value)
+        const reopened = await bench()
+        try {
+          await vi.waitFor(() => { expect(reopened.shell.snapshot.draft).toBe(value) })
+        } finally { await reopened.runtime.dispose() }
+      } finally { await b.runtime.dispose() }
+    } finally {
+      late.resolve({ ok: true, value: { accepted: true } })
+      await a.runtime.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('retains an edited Desktop draft across loss of the remote renderer and a delayed Host acknowledgement', async () => {
+    const rows = new Map<string, SavedPrompt>()
+    let draft: string | null = null
+    vi.stubGlobal('oceanDesktop', { pendingPrompts: {
+      list: () => [...rows.values()],
+      put: (_session: string, p: SavedPrompt) => { rows.set(p.requestId, p) },
+      remove: (_session: string, id: string) => { rows.delete(id) },
+      readDraft: async () => draft === null ? null : { value: draft, revision: null },
+      writeDraft: (_session: string, value: string | null) => { draft = value
+        return Promise.resolve() },
+    } })
+    const first = await bench()
+    const original = first.runtime.sessions.binding('s1')!
+    const late = Promise.withResolvers<{ ok: true; value: { accepted: true } }>()
+    const send = vi.spyOn(original.session, 'prompt').mockReturnValueOnce(late.promise)
+    try {
+      first.shell.setDraft('submitted')
+      first.shell.submit('queue')
+      await vi.waitFor(() => { expect(send).toHaveBeenCalledOnce() })
+      first.shell.setDraft('edited before disconnect')
+      await vi.waitFor(() => { expect(draft).toContain('edited before disconnect') })
+      await first.runtime.dispose()
+      const reopened = await bench()
+      try {
+        const binding = reopened.runtime.sessions.binding('s1')!
+        await vi.waitFor(() => { expect(reopened.shell.snapshot.draft).toBe('edited before disconnect') })
+        const entry = reopened.hub.pendingFor(binding).entries.getSnapshot()[0]!
+        await reopened.hub.retrySaved(binding, entry)
+        late.resolve({ ok: true, value: { accepted: true } })
+        await vi.waitFor(() => { expect(rows.size).toBe(0) })
+        expect(reopened.shell.snapshot.draft).toBe('edited before disconnect')
+        expect(draft).toContain('edited before disconnect')
+      } finally { await reopened.runtime.dispose() }
+    } finally {
+      late.resolve({ ok: true, value: { accepted: true } })
+      await first.runtime.dispose()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('keeps other saved requests and staged files when another document confirms or dismisses one', async () => {
+    const first = await bench()
+    const other = await bench()
+    const binding = first.runtime.sessions.binding('s1')!
+    const restored = other.runtime.sessions.binding('s1')!
+    const outgoing = first.hub.pendingFor(binding)
+    const incoming = other.hub.pendingFor(restored)
+    const earlier = 'earlier-request' as SessionRequestId
+    const later = 'later-request' as SessionRequestId
+    try {
+      await outgoing.save(earlier, 'queue', [{ type: 'text', text: 'first' }], first.shell.draftSnapshot)
+      await outgoing.save(later, 'steer', [{ type: 'file', receiptId: 'upload-receipt' as never }, { type: 'text', text: 'second' }], first.shell.draftSnapshot)
+      await incoming.refresh()
+      const [original, attached] = [earlier, later].map(id => incoming.entries.getSnapshot().find(p => p.requestId === id)!)
+      await outgoing.remove(earlier)
+      const rpc = vi.spyOn(restored.session, 'prompt')
+      await other.hub.retrySaved(restored, original!)
+      expect(rpc).not.toHaveBeenCalled()
+      await other.hub.retrySaved(restored, attached!)
+      expect(rpc).toHaveBeenCalledOnce()
+      expect(rpc).toHaveBeenCalledWith([{ type: 'file', receiptId: 'upload-receipt' }, { type: 'text', text: 'second' }], 'steer', undefined, later)
+      await outgoing.refresh()
+      expect(outgoing.entries.getSnapshot()).toEqual([])
+    } finally {
+      await outgoing.remove(earlier)
+      await outgoing.remove(later)
+      await Promise.all([first.runtime.dispose(), other.runtime.dispose()])
+    }
+  })
+
   it('does not revive a withdrawn generation when an old input submits before scoped cleanup', async () => {
     const b = await bench()
     try {

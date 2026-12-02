@@ -76,7 +76,7 @@ Subagent Activations own runtime tree membership.
 
 Persisted agents retain a Cordis dependency on their persistence provider until cancellation, scope disposal and final write-handle drain finish. This keeps live event routing available for closing `step/end` and `turn/end` during both root shutdown and backend-only unload.
 
-AgentLoop rolls back failed initialization and awaits serial `agent/created` before queued work; shutdown cancels and awaits active work despite queue-cleanup failures before releasing resources ([ordering](../packages/core/agent-loop/README.md#understand-the-implementation)).
+AgentLoop rolls back failed initialization and awaits serial `agent/created` before queued work; shutdown cancels and awaits active work despite queue-cleanup failures before releasing resources ([ordering](../packages/core/agent-loop/README.md#understand-the-implementation)). An explicit queue resume wakes the idle driver on its existing FIFO after the Host checkpoints pending human input. See [ADR-0002](adr/0002-recover-unconfirmed-prompts.md).
 
 [Event producers and consumers](event-producer-consumer.md).
 
@@ -91,7 +91,7 @@ turn/start
   -> agent/pre-step; project runtime context at fallback
                                      reject | enter(messages, startsRequestSeries?)
      reject, or a first enter rewritten empty -> close the turn with no step
-     step/start
+     step/start (IDs of original human inputs retained by the decision)
      agent/request -> prepareCall (cancellation commits neither system nor users)
      reconcile system/message using the prepared call capability
      append entered messages as user/message; reconcile retained runtime context

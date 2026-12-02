@@ -78,7 +78,7 @@ Subagent Activation 拥有运行时树成员关系。
 
 持久化 agent 会保留对其持久化提供方的 Cordis 依赖，直到取消、作用域释放和最终写入句柄排空完成。这使根上下文关闭或仅后端卸载时，实时事件路由仍可用于写入收尾的 `step/end` 和 `turn/end`。
 
-AgentLoop 回滚失败的初始化，并在启动已排队工作前等待串行 `agent/created`；关闭时即使队列清理失败，也会取消并等待当前工作，再释放资源（[顺序](../packages/core/agent-loop/README.zh.md#understand-the-implementation)）。
+AgentLoop 回滚失败的初始化，并在启动已排队工作前等待串行 `agent/created`；关闭时即使队列清理失败，也会取消并等待当前工作，再释放资源（[顺序](../packages/core/agent-loop/README.zh.md#understand-the-implementation)）。 显式恢复队列时，宿主先持久化待处理的用户输入，再唤醒空闲驱动器按原有 FIFO 顺序处理。参见 [ADR-0002](adr/0002-recover-unconfirmed-prompts.md)。
 
 [事件生产者与消费者](event-producer-consumer.zh.md)。
 
@@ -95,7 +95,7 @@ turn/start
   -> agent/pre-step; project runtime context at fallback
                                      reject | enter(messages, startsRequestSeries?)
      reject, or a first enter rewritten empty -> close the turn with no step
-     step/start
+     step/start (IDs of original human inputs retained by the decision)
      agent/request -> prepareCall (cancellation commits neither system nor users)
      reconcile system/message using the prepared call capability
      append entered messages as user/message; reconcile retained runtime context

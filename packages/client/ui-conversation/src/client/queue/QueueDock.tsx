@@ -5,7 +5,7 @@ import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@ocean/oce
 import type { SessionId } from '@ocean/ocean-session/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
-  FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
+  Button, FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
   IconTrashOutlineRegular, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InboxState } from '@ocean/ocean-agent/types'
@@ -102,7 +102,7 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * collapsible count header; an empty queue renders nothing. Local queued submissions
  * show sending status and disabled actions until their Host queue rows arrive.
  */
-export function QueueDock({ useSession, useProjection, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
+export function QueueDock({ useSession, useProjection, useAccess, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const queue = useMemo(() => {
@@ -123,6 +123,10 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   const rowCount = queue.length + pendingQueue.length
   const running = useSession(s => s.running)
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
+  const ordinary = useSession(s => s.subagent === null && !s.removed)
+  const mayResume = useAccess('session/updateQueue')
+  const resumeItem = ordinary && !running && mayResume
+    ? queue.find(({ source }) => source.kind === 'user' && 'rpcId' in source) : undefined
   const [editing, setEditing] = useState<{ id: MessageId; text: string } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
@@ -168,6 +172,13 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   return (
     <div className={css.dock} data-queue-dock="">
       <div className={css.panel}>
+        {resumeItem !== undefined && (
+          <div className={css.resume}>
+            <Button size="sm" disabled={interactionActive}
+              onClick={() => { void applyAction(resumeItem.id, { kind: 'resume' }, t('queue.resumeFailed')) }}
+            >{t('queue.resume')}</Button>
+          </div>
+        )}
         {rowCount > 1 && (
           <button
             type="button"

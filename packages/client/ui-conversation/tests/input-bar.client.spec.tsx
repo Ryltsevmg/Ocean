@@ -26,6 +26,7 @@ import type { SessionListState, SessionSnapshot } from '@ocean/ocean-api-session
 import type { ContextPressureProjection } from '@ocean/ocean-token-meter/client'
 import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
 import type { Context } from '@deepseek-ai/cordis'
+import type { SessionRequestId } from '@ocean/ocean-api-session-controller/types'
 import type { SessionId, SessionSeq } from '@ocean/ocean-session/types'
 import type { SubmitOutcome } from '../src/client/contract/input.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
@@ -83,6 +84,8 @@ interface BenchOptions {
   draft?: string
   running?: boolean
   retryableFailure?: SessionSeq
+  failedPromptClaims?: readonly SessionRequestId[]
+  retryClaim?: (requestId: SessionRequestId) => Promise<void>
   subagent?: Exclude<SessionSnapshot['subagent'], null>
   disabled?: boolean
   inert?: boolean
@@ -210,7 +213,8 @@ function bench(over?: BenchOptions) {
           : key === 'conversationContinuation' ? over?.retryableFailure
             : key === 'inbox' ? { 'next-turn': over?.queue ?? [], 'next-step': over?.nextStep ?? [] }
               : key === 'imageLimits' ? over?.imageLimits
-                : key === 'contextPressure' ? over?.contextPressure : undefined)),
+                : key === 'failedPromptClaims' ? over?.failedPromptClaims
+                  : key === 'contextPressure' ? over?.contextPressure : undefined)),
     useInput: bindSnapshotSelector(shell.state),
     inputActions: shell.actions,
     keyboard: shell,
@@ -226,6 +230,7 @@ function bench(over?: BenchOptions) {
     toggleCommandMenu: over?.toggleCommandMenu ?? vi.fn(),
     useBusyEnter: bindSnapshotSelector(busyEnter),
     retry,
+    retryClaim: over?.retryClaim,
     useStopShortcut: bindSnapshotSelector(stopShortcut),
     useNotices: bindSnapshotSelector(shell.notices),
     useLexicon: bindSnapshotSelector(shell.lexicon),
@@ -279,6 +284,39 @@ function bench(over?: BenchOptions) {
     get inputDisabled() { return textarea.getAttribute('aria-disabled') === 'true' },
   }
 }
+
+it('retries the oldest failed message while preserving the current draft and its attachments', async () => {
+  const first = 'first' as SessionRequestId
+  const second = 'second' as SessionRequestId
+  const settled = Promise.withResolvers<undefined>()
+  const retryClaim = vi.fn(async () => { await settled.promise })
+  const attachment: ComposerAttachment = {
+    id: 'draft-attachment' as DraftAttachmentId, kind: 'file', file: new File(['d'], 'draft.txt'),
+  }
+  const b = bench({
+    draft: 'Follow-up', failedPromptClaims: [first, second], retryClaim, attachments: [attachment],
+    t: makeTranslate(en),
+  })
+  const retry = b.view.getByRole('button', { name: 'Retry message' })
+  fireEvent.click(retry)
+  expect(retryClaim).toHaveBeenCalledExactlyOnceWith(first)
+  expect(retry).toHaveProperty('disabled', true)
+  expect(retry.getAttribute('aria-busy')).toBe('true')
+  expect(b.shell.snapshot.draft).toBe('Follow-up')
+  expect(b.shell.snapshot.attachmentIds).toEqual([attachment.id])
+  await act(async () => { settled.resolve(undefined) })
+  expect(retry).toHaveProperty('disabled', false)
+})
+
+it('disables failed-message recovery while the Session is running and hides it without prompt access', () => {
+  const failedPromptClaims = ['first' as SessionRequestId]
+  const retryClaim = vi.fn(() => Promise.resolve())
+  const b = bench({ failedPromptClaims, retryClaim, running: true, t: makeTranslate(en) })
+  expect(b.view.getByRole('button', { name: 'Retry message' })).toHaveProperty('disabled', true)
+  b.view.unmount()
+  const denied = bench({ failedPromptClaims, retryClaim, deniedEndpoints: ['session/prompt'], t: makeTranslate(en) })
+  expect(denied.view.queryByRole('button', { name: 'Retry message' })).toBeNull()
+})
 
 it('offers the play action only for an empty, idle composer with an eligible failure', async () => {
   const b = bench({ retryableFailure: 2 as SessionSeq })
@@ -2118,6 +2156,24 @@ describe('insertText (scoped event body)', () => {
 })
 
 describe('strips and variants', () => {
+  it.each([zh, en])('keeps the draft editable and reports an unknown model outcome beside it', (dictionary) => {
+    const { view, shell } = bench({
+      draft: 'Follow-up draft',
+      failedPromptClaims: ['previous' as SessionRequestId],
+      retryClaim: vi.fn(),
+      promptError: {
+        op: 'send',
+        error: new RemoteError('session/prompt-outcome-unknown', 'internal diagnostic', { requestId: 'previous' as SessionRequestId }),
+      },
+      t: makeTranslate(dictionary, commonZh),
+    })
+    expect(view.getByRole('status').textContent).toBe(dictionary['input.promptOutcomeUnknown'])
+    expect(view.queryByRole('alert')).toBeNull()
+    expect(shell.snapshot.draft).toBe('Follow-up draft')
+    expect(view.getByRole('textbox').getAttribute('contenteditable')).toBe('true')
+    expect(view.queryByRole('button', { name: dictionary['input.retryClaim'] })).toBeNull()
+  })
+
   it.each([zh, en])('shows localized guidance when another writer owns the Session', (dictionary) => {
     const send = bench({
       promptError: {

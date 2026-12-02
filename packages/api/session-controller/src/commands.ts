@@ -3,11 +3,12 @@
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import { continuationProjectionDefinition, type ContinuationState } from './continuation.ts'
 
+import { failedPromptClaimsDefinition, type FailedPromptClaims } from './failed-prompt-claims.ts'
 import { modelAvailable } from './catalog.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@ocean/ocean-brand'
-import type { Agent, ModelSelection as AgentModelSelection } from '@ocean/ocean-agent'
+import { resumePendingInbox, type Agent, type ModelSelection as AgentModelSelection } from '@ocean/ocean-agent'
 import { AttachmentError } from '@ocean/ocean-attachment'
 import type {
   AttachmentAdmissionPart,
@@ -94,10 +95,13 @@ export class SessionCommandController {
     requests: Set<SessionRequestId>
   }>()
 
+  private failedPromptClaims!: ProjectionHandle<FailedPromptClaims>
+
   private continuation!: ProjectionHandle<ContinuationState>
 
   /** Register complete-history empty-prompt eligibility. @returns when command admission is ready. */
   async initialize(): Promise<void> {
+    this.failedPromptClaims = await this.ctx.sessionProjections.register(failedPromptClaimsDefinition)
     this.continuation = await this.ctx.sessionProjections.register(continuationProjectionDefinition)
   }
 
@@ -350,6 +354,11 @@ export class SessionCommandController {
   async prompt(request: SessionPromptRequest, source: MessageSource): Promise<SessionPromptValue> {
     const agent = await this.resolveAgent(request.sessionId)
     await this.admitPrompt(agent, request, source)
+    await this.checkpointPrompt(agent, request.requestId)
+    return { accepted: true }
+  }
+
+  private async checkpointPrompt(agent: Agent, requestId: SessionPromptRequest['requestId']): Promise<void> {
     try {
       const persisted = await this.ctx.sessions.flush(agent.session)
       if (!persisted && this.ctx.get('sessionPersistence') !== undefined) {
@@ -357,13 +366,15 @@ export class SessionCommandController {
       }
     } catch (error) {
       throw new RemoteError('session/prompt-checkpoint-failed', 'Prompt saving was not confirmed. Retry this submission.',
-        { requestId: request.requestId }, { cause: error })
+        { requestId }, { cause: error })
     }
-    return { accepted: true }
   }
 
   private async admitPrompt(agent: Agent, request: SessionPromptRequest, source: MessageSource): Promise<void> {
-    if (this.hasPromptRequest(agent.session, request.requestId)) return
+    if (this.hasPromptRequest(agent.session, request.requestId)) {
+      await this.retryFailedClaim(agent, request.requestId)
+      return
+    }
     if (request.content.length === 0) {
       try {
         await agent.runMaintenance(() => {
@@ -427,6 +438,32 @@ export class SessionCommandController {
       }
     }
     return hasImage ? this.agents.serializeImageAdmission(agent, admit) : admit()
+  }
+
+  /** Requeue the original committed insertion only while the same failed attempt is still eligible. */
+  private async retryFailedClaim(agent: Agent, requestId: SessionRequestId): Promise<void> {
+    const current = () => this.failedPromptClaims.stateOf(agent.session)
+    const state = current()
+    if (state.unknown.includes(requestId)) {
+      throw new RemoteError('session/prompt-outcome-unknown',
+        'The Host stopped before it could confirm the model response. This request was not resent. Check the conversation before sending a new message.',
+        { requestId })
+    }
+    const claim = state.failed.find(entry => entry.requestId === requestId)
+    if (claim === undefined) return
+    const { target: event } = await this.ctx.sessionQuery.readEvent({ sessionId: agent.id, seq: claim.insertion })
+    if (this.ctx.agents.get(agent.id) !== agent) {
+      throw new RemoteError('session/not-found', 'Session was disposed during prompt recovery', { sessionId: agent.id })
+    }
+    if (!current().failed.some(entry => entry.requestId === requestId && entry.insertion === claim.insertion)) return
+    const message = event.type === 'agent/inbox/spliced' && event.data.target === claim.target && agent.session.isOwnSeq(event.seq)
+      ? event.data.inserted.find(m => m.id === claim.messageId && m.source.kind === 'user' && 'rpcId' in m.source
+        && m.source.rpcId === requestId) : undefined
+    if (message === undefined) {
+      throw new RemoteError('gateway/internal', 'The original input could not be verified for this submission.', {})
+    }
+    if (claim.target === 'next-turn') agent.followup(message)
+    else agent.steer(message)
   }
 
   /** Recover first input acceptance, including claimed or removed messages, from unseen log entries. */
@@ -536,6 +573,18 @@ export class SessionCommandController {
       throw new RemoteError('session/steer-unavailable', 'current turn no longer accepts steering', { itemId: request.itemId })
     }
     switch (request.action.kind) {
+      case 'resume': {
+        const driver = agent as Agent & { [resumePendingInbox]?: () => boolean }
+        if (hasApiSessionSubagentOwner(agent.session) || target !== 'next-turn' || message.source.kind !== 'user'
+          || !('rpcId' in message.source) || agent.status !== 'idle') {
+          throw new RemoteError('session/queue-resume-unavailable', 'queued input cannot be resumed', { itemId: request.itemId })
+        }
+        await this.checkpointPrompt(agent, message.source.rpcId)
+        if (!agent.inbox.nextTurn.some(item => item.id === message.id) || !driver[resumePendingInbox]?.()) {
+          throw new RemoteError('session/queue-resume-unavailable', 'queued input cannot be resumed', { itemId: request.itemId })
+        }
+        break
+      }
       case 'edit':
         agent.inbox.replace(request.itemId, freezeMessage<UserMessage>({
           ...message,

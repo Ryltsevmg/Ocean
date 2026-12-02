@@ -31,6 +31,8 @@ import type {
   DraftAttachmentId, DraftAttachmentSerializationResult, SessionInputResolver, SubmitAttachment, SubmitOutcome,
 } from './contract/input.ts'
 import type { InputSubmitMode } from './contract/composer-submission.ts'
+import type { PendingPrompts } from './pending-prompts.ts'
+import type { DraftSnapshot } from './contract/draft-editor.ts'
 
 /**
  * The outward conversation face (`ctx.conversation`): the scope-addressed
@@ -229,6 +231,7 @@ export class ConversationController extends Service implements IConversation {
    * @param mode - queue or steer delivery selected by composer policy.
    * @param signal - optional cancellation for the complete Host admission.
    * @param accept - called inside the Session's acceptance, before the echo renders, so the composer settles with it.
+   * @param pending - saves the ordinary composer's original request before dispatch.
    * @returns the admission outcome and same-identity recovery when confirmation is lost.
    * Local attachment preparation failures reject.
    */
@@ -239,6 +242,7 @@ export class ConversationController extends Service implements IConversation {
     mode: InputSubmitMode,
     signal?: AbortSignal,
     accept?: () => void,
+    pending?: { store: PendingPrompts; draft: DraftSnapshot },
   ): Promise<SubmitOutcome> {
     const attachments = this.resolveDraftAttachments(attachmentIds)
     if (attachments.length !== attachmentIds.length) {
@@ -301,6 +305,7 @@ export class ConversationController extends Service implements IConversation {
       await nextPaint()
       const uploaded = await serializeAttachments()
       content = [...uploaded, ...(text === '' ? [] : [{ type: 'text' as const, text }])]
+      await pending?.store.save(submission.requestId, mode, content, pending.draft)
     } catch (error) {
       submission.abandon()
       throw error
@@ -313,9 +318,11 @@ export class ConversationController extends Service implements IConversation {
           || code === 'gateway/internal' || code === 'gateway/cancelled')) {
           return { kind: 'error', recovery: { retry: send, abandon: () => { submission.abandon() } } }
         }
+        await pending?.store.remove(submission.requestId)
         return { kind: 'error' }
       }
       ownership.accepted = true
+      await pending?.store.remove(submission.requestId)
       // An accepted prompt whose echo already retired unobserved, as when its queue entry was removed.
       if (ownership.retiredUnobserved) this.releaseDraftAttachments(attachments)
       return { kind: 'success' }

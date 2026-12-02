@@ -304,6 +304,21 @@ export class SessionInputShell implements SessionInput {
     return value
   }
 
+  /** Editor content captured when the current ordinary submission started. */
+  get submittingDraft(): DraftSnapshot {
+    const attempt = this.core.sendingAttempt
+    return attempt === undefined ? this.draftSnapshot : snapshotDraft(attempt.draftSnapshot, attempt.occurrences, undefined, attempt.quotes)
+  }
+
+  /** Reuse the original prompt identity while the restored draft remains unchanged.
+   * @param action - Retry or abandon the saved submission.
+   */
+  recoverSubmission(action: NonNullable<SubmitOutcome['recovery']>): void {
+    if (this.disposed || this.snapshot.phase !== 'plain') return
+    this.recovery = { revision: this.rev, attachments: this.attachmentIds, action }
+    this.publish()
+  }
+
   /** Persist the latest document without changing the editor or binding a writer. */
   persistCurrentDraft(): void {
     this.persistDraft?.(this.draftSnapshot)

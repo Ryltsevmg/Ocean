@@ -68,6 +68,7 @@ function mountOf(address: string): string {
 /** Owns the encrypted machine records under Electron userData. */
 export class RemoteConnectionStore {
   private readonly path: string
+  private readonly pendingRecoveryRemoval = new Map<string, string>()
   private pendingWrite = Promise.resolve()
 
   /**
@@ -136,9 +137,9 @@ export class RemoteConnectionStore {
   /**
    * Remove one route, keeping the machine while another route reaches it, or discard an unreadable file.
    * @param address - Saved route to remove. Omit only to discard an unreadable file.
-   * @returns After the encrypted file has been updated or removed.
+   * @returns Host identities whose last route this operation removed from the encrypted file.
    */
-  remove(address?: string): Promise<void> {
+  remove(address?: string): Promise<readonly string[]> {
     return this.update(async () => {
       const machines = await this.readMachines().catch((error: unknown) => {
         if (address === undefined && error instanceof RemoteConnectionStoreError
@@ -149,21 +150,48 @@ export class RemoteConnectionStore {
       const remaining = machines
         .map(machine => ({ ...machine, routes: machine.routes.filter(saved => saved !== mount) }))
         .filter(machine => machine.routes.length > 0)
+      const removed = machines.filter(machine => machine.routes.every(saved => saved === mount)).map(machine => machine.hostId)
       if (remaining.length > 0) {
         const changed = remaining.length < machines.length
           || remaining.some((machine, index) => machine.routes.length !== machines[index]?.routes.length)
         if (changed) await this.writeMachines(remaining)
-        return
+        return removed
       }
       try { await rm(this.path, { force: true }) } catch (_error) {
         throw new RemoteConnectionStoreError('DESKTOP_REMOTE_STORAGE_REMOVE')
       }
+      return removed
     })
   }
 
-  private update(operation: () => Promise<void>): Promise<void> {
+  /**
+   * Remove recovery data for machines whose last route was forgotten and that still have no saved route.
+   * A failed removal can be retried for the same address while this store is open.
+   * @param address - Normalized route used by the forget command.
+   * @param removed - Host identities returned by that command's route removal.
+   * @param clear - Remove one machine's recovery data while saved-route changes are serialized.
+   * @returns After cleanup finishes or a saved route retains the data.
+   */
+  clearForgottenRecovery(address: string, removed: readonly string[], clear: (hostId: string) => Promise<void>): Promise<void> {
+    return this.update(async () => {
+      for (const hostId of removed) this.pendingRecoveryRemoval.set(hostId, address)
+      const pending = [...this.pendingRecoveryRemoval].filter(([, route]) => route === address)
+      if (pending.length === 0) return
+      const machines = await this.readMachines()
+      for (const [hostId] of pending) {
+        if (!machines.some(machine => machine.hostId === hostId)) {
+          try { await clear(hostId) } catch (_error) {
+            throw new RemoteConnectionStoreError('DESKTOP_REMOTE_STORAGE_REMOVE')
+          }
+        }
+        this.pendingRecoveryRemoval.delete(hostId)
+      }
+    })
+  }
+
+  private update<T>(operation: () => Promise<T>): Promise<T> {
     const next = this.pendingWrite.then(operation)
-    this.pendingWrite = next.catch((_error: unknown) => {
+    this.pendingWrite = next.then(() => {}, (_error: unknown) => {
       // The caller receives the failure; later updates may still run.
     })
     return next

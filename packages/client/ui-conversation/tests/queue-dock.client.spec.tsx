@@ -150,6 +150,21 @@ function imageRow(id: string, refId: string, text = ''): UserMessage {
 }
 
 describe('QueueDock', () => {
+  it('resumes a retained queue only on user action, using the original first message ID', async () => {
+    const first: UserMessage = { ...row('first', 'one'), source: { kind: 'user', rpcId: 'request-one' as never } }
+    const second: UserMessage = { ...row('second', 'two'), source: { kind: 'user', rpcId: 'request-two' as never } }
+    const snapshot = { ...snapshotWith([first, second]), running: false }
+    const source = liveSession(snapshot)
+    const props = kitFor(snapshot)
+    const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
+    const action = view.getByRole('button', { name: '继续处理队列' })
+    expect(props.updateQueue).not.toHaveBeenCalled()
+    fireEvent.click(action)
+    await waitFor(() => { expect(props.updateQueue).toHaveBeenCalledExactlyOnceWith(first.id, { kind: 'resume' }) })
+    act(() => { source.push({ ...snapshot, running: true }) })
+    expect(view.queryByRole('button', { name: '继续处理队列' })).toBeNull()
+  })
+
   it('keeps the same quote preview when a queued echo hands off to Host content', () => {
     const requestId = 'quote-handoff' as SessionSnapshot['pendingSubmissions'][number]['requestId']
     const content = [{ type: 'text' as const, text: '> @literal /review' }]
