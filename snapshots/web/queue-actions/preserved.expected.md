@@ -20,6 +20,7 @@
 - button "Bad response"
 - button "Branch into a new conversation"
 - text: {{clock}}
+- button "Resume queue"
 - button "2 queued messages" [expanded]
 - list:
   - listitem:

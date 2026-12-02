@@ -62,7 +62,8 @@ async function scenario(path: 'sdk' | 'native', cwd: string) {
         ? [{ round: event.data.source.round, revision: event.data.source.revision,
           currentGoal: event.data.source.goalId === goal?.id }] : []),
       turns: events.flatMap(event => event.type === 'turn/start' ? [event.data.turn] : []),
-      steps: events.flatMap(event => event.type === 'step/start' ? [event.data] : []),
+      steps: events.flatMap(event => event.type === 'step/start'
+        ? [{ turn: event.data.turn, step: event.data.step, inputCount: event.data.inputMessageIds?.length }] : []),
       permissionEvents: events.filter(event => event.type === 'sandbox/mode' || event.type === 'approval/policy'),
     }
   } finally {

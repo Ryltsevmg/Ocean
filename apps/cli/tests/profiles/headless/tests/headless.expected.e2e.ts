@@ -686,13 +686,13 @@ describe('headless stream-json snapshots', () => {
       })
 
       expect(result.stderr).toBe('')
-      expect(server.requests).toHaveLength(2)
-      expect(server.paths).toEqual(['/v1/messages', '/v1/messages'])
+      // perf(desktop): trim the first turn — a prompt within the fallback limits keeps its local title, so only the main request is sent.
+      expect(server.requests).toHaveLength(1)
+      expect(server.paths).toEqual(['/v1/messages'])
       const agentRequest = server.requests.find(request => request.max_tokens === 256_000)
       const titleRequest = server.requests.find(isTitleRequest)
-      expect(titleRequest?.max_tokens).toBe(TITLE_MAX_TOKENS)
+      expect(titleRequest).toBeUndefined()
       expect(agentRequest?.output_config).toEqual({ effort: 'low' })
-      expect(titleRequest).toBeDefined()
       const header = (parseJsonl(result.stdout)
         .map(record => record.event)
         .find((event): event is JsonObject => (
@@ -760,7 +760,7 @@ describe('headless stream-json snapshots', () => {
   })
 
   it('sends pi-ai DeepSeek compatibility through the one-shot app', async () => {
-    const server = await deepseekDefaultsServer({ waitForTitleRequest: true, piAiCompatibility: true })
+    const server = await deepseekDefaultsServer({ piAiCompatibility: true })
     try {
       const result = await runLoaderSmoke({
         label: 'pi-ai DeepSeek compatibility headless stream-json snapshot',
@@ -781,11 +781,12 @@ describe('headless stream-json snapshots', () => {
       })
 
       expect(result.stderr).toBe('')
-      expect(server.requests).toHaveLength(2)
+      // perf(desktop): trim the first turn — the short prompt keeps its local fallback title, so no title request follows the main one.
+      expect(server.requests).toHaveLength(1)
       const agentRequest = server.requests.find(request => !isTitleRequest(request))
       const titleRequest = server.requests.find(isTitleRequest)
       expect(agentRequest).not.toHaveProperty('max_completion_tokens')
-      expect(titleRequest?.max_tokens).toBe(TITLE_MAX_TOKENS)
+      expect(titleRequest).toBeUndefined()
       const header = (parseJsonl(result.stdout)
         .map(record => record.event)
         .find((event): event is JsonObject => (
