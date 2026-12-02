@@ -1,21 +1,24 @@
 /** Main-process ownership and fixed isolation policy for Sidebar webview guests. */
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
-import type { DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@ocean/ocean-client-ui-sidebar-browser/types'
+import type { DesktopBrowserProfileResult, DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@ocean/ocean-client-ui-sidebar-browser/types'
 import type { BrowserAgentMethod, BrowserAgentResult } from '@ocean/ocean-client-ui-sidebar-browser/agent-protocol'
 import { AGENT_METHODS, BrowserAgentError, captureBrowserScreenshot, executeBrowserAgent, watchDialogs, type DialogWatch } from './browser-agent.ts'
+import type { BrowserPasswordStore } from './browser-password-store.ts'
+import { parseBrowserProfileRequest, runLoginAction } from './browser-profile.ts'
 import { DESKTOP_IPC } from './ipc.ts'
 
 interface GuestLease {
   readonly owner: WebContents
   readonly partition: string
+  profileBusy?: boolean
   attached: boolean
   guest?: WebContents
   releaseInput?: () => void
-  /** Exact Session whose Agent may read and act on this guest. */
-  agentSessionId?: string | undefined
+  /** Each grant has its own identity, including a new grant to the same Session. */
+  agentBinding?: { readonly sessionId: string }
   /** Serializes Agent commands for this guest in arrival order. */
   agentTail?: Promise<void>
   /** Scoped CDP watch owned by the lease; present only while its Agent binding is active. */
@@ -82,9 +85,13 @@ function agentFailure(code: string, message: string): BrowserAgentResult {
   return { type: 'browser-agent-result', requestId: 0, ok: false, error: { code, message } }
 }
 
+function sharingEnded(): BrowserAgentResult {
+  return agentFailure('BROWSER_NOT_SHARED', 'Sharing ended for this tab.')
+}
+
 /** Owns workspace storage partitions independently from individual tab guests. */
 export class DesktopBrowserGuests {
-  private readonly partitions = new Map<string, string>()
+  private readonly partitions = new Set<string>()
   private readonly leases = new Map<DesktopBrowserLeaseId, GuestLease>()
   private readonly agentSessions = new Map<string, DesktopBrowserLeaseId[]>()
   private readonly guestLeases = new Map<number, GuestLease>()
@@ -95,20 +102,21 @@ export class DesktopBrowserGuests {
     private readonly ownerSend: (request: { lease: DesktopBrowserLeaseId; message: string }) => void = () => {}) {}
 
   /**
-   * Reserve one guest in a workspace's process-lifetime partition.
+   * Reserve one guest in a Host and workspace's persistent Chromium partition.
    * @param owner - authenticated primary application WebContents.
+   * @param host - storage identity of the Host belonging to the authenticated sender.
    * @param workspace - workspace identity received over IPC.
    * @returns opaque lease and the partition approved for it.
    */
-  acquire(owner: WebContents, workspace: unknown): DesktopBrowserReservation {
+  acquire(owner: WebContents, host: string, workspace: unknown): DesktopBrowserReservation {
     if (typeof workspace !== 'string' || workspace.length === 0 || workspace.length > 4096) {
       throw new Error('desktop browser: a workspace storage identity is required')
     }
-    let partition = this.partitions.get(workspace)
-    if (partition === undefined) {
-      partition = `ocean-sidebar-browser-${randomUUID()}`
+    const digest = createHash('sha256').update(JSON.stringify([host, workspace])).digest('hex')
+    const partition = `persist:ocean-sidebar-browser-${digest}`
+    if (!this.partitions.has(partition)) {
       this.configureSession(session.fromPartition(partition))
-      this.partitions.set(workspace, partition)
+      this.partitions.add(partition)
     }
     const lease = randomUUID() as DesktopBrowserLeaseId
     this.leases.set(lease, { owner, partition, attached: false, downloads: [] })
@@ -138,6 +146,40 @@ export class DesktopBrowserGuests {
     }
   }
 
+  /** @param owner - authenticated main application contents. @param id - owned guest lease.
+   * @param value - browser chrome request. @param passwords - local protected password store.
+   * @returns bounded result for the person who selected the action.
+   */
+  async runProfile(owner: WebContents, id: unknown, value: unknown, passwords: BrowserPasswordStore): Promise<DesktopBrowserProfileResult> {
+    const request = parseBrowserProfileRequest(value)
+    if (typeof id !== 'string' || request === undefined) return { status: 'failed' }
+    const key = id as DesktopBrowserLeaseId
+    const lease = this.leases.get(key)
+    if (lease === undefined || lease.owner !== owner) return { status: 'changed' }
+    if (request.action === 'clear-site-data') {
+      try {
+        await session.fromPartition(lease.partition).clearData()
+        return { status: 'ok' }
+      } catch { return { status: 'failed' } }
+    }
+    const guest = lease.guest
+    if (!guest || lease.agentBinding !== undefined || lease.profileBusy) return { status: 'changed' }
+    let documentChanged = false
+    const onNavigate = (event: Electron.WebContentsDidStartNavigationEventParams): void => {
+      if (event.isMainFrame && !event.isSameDocument) documentChanged = true
+    }
+    guest.on('did-start-navigation', onNavigate)
+    lease.profileBusy = true
+    try {
+      await lease.agentTail
+      return await runLoginAction(guest, lease.partition, request, passwords,
+        () => !documentChanged && this.leases.get(key) === lease && lease.agentBinding === undefined && lease.guest === guest)
+    } finally {
+      guest.off('did-start-navigation', onNavigate)
+      delete lease.profileBusy
+    }
+  }
+
   /**
    * Let one Session's Agent read and act on a mounted guest.
    * @param owner - authenticated IPC sender.
@@ -151,29 +193,33 @@ export class DesktopBrowserGuests {
     const key = id as DesktopBrowserLeaseId
     const lease = this.leases.get(key)
     if (lease === undefined || lease.owner !== owner) throw new Error('desktop browser: guest belongs to another window')
+    if (lease.profileBusy) throw new Error('desktop browser: password manager is busy')
     const shared = this.agentSessions.get(sessionId) ?? []
-    if (shared.includes(key)) return
+    if (lease.agentBinding?.sessionId === sessionId) return
+    if (lease.agentBinding !== undefined) throw new Error('desktop browser: guest is already shared with another Session')
+    if (shared.length >= MAX_SHARED_TABS) throw new Error('desktop browser: this Session already shares the maximum number of tabs')
     if (lease.guest !== undefined && !lease.guest.isDestroyed() && lease.dialogWatch === undefined) {
       lease.dialogWatch = watchDialogs(lease.guest)
     }
-    if (shared.length >= MAX_SHARED_TABS) throw new Error('desktop browser: this Session already shares the maximum number of tabs')
-    lease.agentSessionId = sessionId
+    lease.agentBinding = { sessionId }
     // The newest shared tab becomes active; browser_tab_select switches.
     this.agentSessions.set(sessionId, [key, ...shared])
   }
 
   /**
-   * Revoke Agent access to one mounted guest. Idempotent.
+   * Revoke Agent access immediately and drain any action already delivered to Chromium.
    * @param owner - authenticated IPC sender.
    * @param id - lease received over IPC.
+   * @returns after pending work from the revoked grant settles.
    */
-  unbindAgent(owner: WebContents, id: unknown): void {
+  async unbindAgent(owner: WebContents, id: unknown): Promise<void> {
     if (typeof id !== 'string') return
     const key = id as DesktopBrowserLeaseId
     const lease = this.leases.get(key)
     if (lease === undefined) return
     if (lease.owner !== owner) throw new Error('desktop browser: guest belongs to another window')
     this.forgetAgent(key, lease)
+    await lease.agentTail
   }
 
   /** Release a handoff so the Agent may act again. Idempotent.
@@ -224,54 +270,53 @@ export class DesktopBrowserGuests {
     }
     const key = shared[0] as DesktopBrowserLeaseId
     const lease = this.leases.get(key)
-    if (method !== 'handoff' && lease?.handedOff !== undefined) {
+    const binding = lease?.agentBinding
+    if (lease === undefined || binding?.sessionId !== sessionId) return sharingEnded()
+    if (method !== 'handoff' && lease.handedOff !== undefined) {
       return agentFailure('BROWSER_HANDOFF_ACTIVE', 'The person is working in the tab; wait for browser_handoff to return.')
     }
     if (method === 'handoff') {
-      if (lease === undefined) return agentFailure('BROWSER_NOT_READY', 'The active shared tab is not ready.')
       if (lease.handedOff !== undefined) return agentFailure('BROWSER_HANDOFF_ACTIVE', 'A handoff is already waiting for the person.')
       const message = typeof args.message === 'string' ? args.message.slice(0, 1000) : ''
-      const settled = Promise.withResolvers<void>()
-      lease.handedOff = { resolve: settled.resolve }
-      this.ownerSend({ lease: key, message })
-      const answered = await Promise.race([
-        settled.promise.then(() => true),
-        new Promise<boolean>((resolve) => {
-          const timer = setTimeout(() => { resolve(false) }, 300_000)
-          timer.unref()
-        }),
-      ])
-      delete lease.handedOff
-      const guest = lease.guest
-      if (!answered || guest === undefined || guest.isDestroyed()) {
-        return agentFailure('BROWSER_HANDOFF_TIMEOUT', 'The person did not resume the tab within five minutes.')
+      const settled = Promise.withResolvers<boolean>()
+      const handoff = { resolve: () => { settled.resolve(true) } }
+      lease.handedOff = handoff
+      const timer = setTimeout(() => { settled.resolve(false) }, 300_000).unref()
+      try {
+        this.ownerSend({ lease: key, message })
+        const resumed = await settled.promise
+        if (lease.agentBinding !== binding) return sharingEnded()
+        if (!resumed) return agentFailure('BROWSER_HANDOFF_TIMEOUT', 'The person did not resume the tab within five minutes.')
+      } finally {
+        clearTimeout(timer)
+        if (lease.handedOff === handoff) delete lease.handedOff
       }
-      return { type: 'browser-agent-result', requestId: 0, ok: true, text: await executeBrowserAgent(guest, 'snapshot', {}) }
+      method = 'snapshot'
     }
     if (method === 'console' || method === 'network') {
-      const read = lease?.dialogWatch?.[method]
+      const read = lease.dialogWatch?.[method]
       if (read === undefined) return agentFailure('BROWSER_NOT_READY', 'The active shared tab is not ready; select another tab with browser_tab_select.')
       return { type: 'browser-agent-result', requestId: 0, ok: true, text: read() }
     }
     if (method === 'downloads') {
-      const rows = (lease?.downloads ?? []).map((item, index) =>
+      const rows = lease.downloads.map((item, index) =>
         `${String(index)} ${item.state} ${item.filename} ${item.path}`)
       return { type: 'browser-agent-result', requestId: 0, ok: true,
         text: rows.length === 0 ? 'no downloads' : `downloads of the active tab:\n${rows.join('\n')}` }
     }
-    const guest = lease?.guest
-    if (lease === undefined || guest === undefined || guest.isDestroyed()) {
+    const guest = lease.guest
+    if (guest === undefined || guest.isDestroyed()) {
       return agentFailure('BROWSER_NOT_READY', 'The active shared tab is not ready; select another tab with browser_tab_select.')
     }
     let result: BrowserAgentResult = agentFailure('BROWSER_ACTION_FAILED', 'The browser action failed.')
     const previous = lease.agentTail ?? Promise.resolve()
     const next = previous.catch(() => {}).then(async () => {
-      const current = this.leases.get(key)
-      if (current?.guest !== guest || guest.isDestroyed()) {
+      if (lease.agentBinding !== binding) return
+      if (guest.isDestroyed()) {
         result = agentFailure('BROWSER_GUEST_CLOSED', 'The shared tab is closed.')
         return
       }
-      const watch = current.dialogWatch
+      const watch = lease.dialogWatch
       if (method !== 'dialog' && watch?.pending() !== undefined) {
         result = agentFailure('BROWSER_DIALOG_PENDING',
           'A JavaScript dialog is open; answer it with browser_dialog before acting.')
@@ -295,6 +340,7 @@ export class DesktopBrowserGuests {
         }
         try {
           await watch.answer(action, typeof args.promptText === 'string' ? args.promptText : undefined)
+          if (lease.agentBinding !== binding) return
           result = { type: 'browser-agent-result', requestId: 0, ok: true, text: await executeBrowserAgent(guest, 'snapshot', {}) }
         } catch (error) {
           result = error instanceof BrowserAgentError
@@ -319,17 +365,19 @@ export class DesktopBrowserGuests {
     })
     lease.agentTail = next.then(() => {}, () => {})
     await next
-    return result
+    return lease.agentBinding === binding ? result : sharingEnded()
   }
 
   /** Clear one lease's Agent binding without touching the guest. */
   private forgetAgent(id: DesktopBrowserLeaseId, lease: GuestLease): void {
-    const sessionId = lease.agentSessionId
+    const sessionId = lease.agentBinding?.sessionId
+    delete lease.agentBinding
+    lease.handedOff?.resolve()
+    delete lease.handedOff
     if (lease.dialogWatch !== undefined) {
       lease.dialogWatch.dispose()
       delete lease.dialogWatch
     }
-    lease.agentSessionId = undefined
     if (sessionId === undefined) return
     const shared = this.agentSessions.get(sessionId)
     if (shared === undefined) return
@@ -426,9 +474,9 @@ export class DesktopBrowserGuests {
     // workspace share the Session object, and each new guest must not stack listeners.
     browserSession.on('will-download', (event, item, source) => {
       const lease = this.guestLeases.get(source.id)
-      const shared = lease?.agentSessionId
+      const shared = lease?.agentBinding?.sessionId
       if (lease === undefined || shared === undefined) {
-        // Sidebar browsing never writes to disk: private tabs keep downloads blocked.
+        // Private tabs keep downloads blocked.
         event.preventDefault()
         return
       }

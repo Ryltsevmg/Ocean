@@ -78,6 +78,15 @@ it.each(['dsh-app://shell/plugin-manager.html', 'dsh-app://other/index.html', 'h
   expect(electron.ipcRenderer.on.mock.calls.some(([channel]) => channel === DESKTOP_IPC.browserOpenRequested)).toBe(false)
 })
 
+it.each([false, true])('advertises native guests only in the local application window (remote=%s)', async (remote) => {
+  vi.stubGlobal('location', new URL('dsh-app://app/'))
+  vi.stubGlobal('process', { ...process, isMainFrame: true, argv: remote ? ['electron', '--ocean-remote-host'] : ['electron'] })
+  await import('../src/preload-app.ts')
+  const product = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'oceanDesktop')![1] as OceanDesktopProductApi
+  expect(product.browser !== undefined).toBe(!remote)
+  expect(electron.ipcRenderer.on.mock.calls.some(([channel]) => channel === DESKTOP_IPC.browserOpenRequested)).toBe(!remote)
+})
+
 it('reads the local machine description only from the application main frame', async () => {
   const description = 'platform=darwin; os=15.6; app_arch=arm64; cpu=Apple M4; memory_gib=32.0'
   vi.stubGlobal('location', new URL('dsh-app://app/index.html'))

@@ -28,12 +28,14 @@ it('waits for a mounted container and observes native history, titles and new-ta
   expect(guest.element.getAttribute('partition')).toBe(h.reservation.partition)
   expect(guest.element.getAttribute('src')).toBe(`about:blank#${h.reservation.lease}`)
   guest.emit('dom-ready')
+  expect(h.visited).not.toHaveBeenCalled()
   expect(guest.loadURL).toHaveBeenCalledWith(target.url)
   guest.state.url = target.url
   guest.state.title = 'Title'
   guest.state.back = true
   guest.state.forward = true
   guest.emit('did-navigate')
+  expect(h.visited.mock.calls).toEqual([[target.url]])
   expect(guest.clearHistory).toHaveBeenCalledOnce()
   expect(h.frame.getSnapshot()).toMatchObject({ address: 'observed', target: { ...target, title: 'Title' } })
   expect(guest.element.getAttribute('aria-label')).toBe('Title')
@@ -54,6 +56,7 @@ it('waits for a mounted container and observes native history, titles and new-ta
   guest.state.loading = false
   guest.emit('page-title-updated')
   guest.emit('did-stop-loading')
+  expect(h.visited.mock.calls).toEqual([[target.url], [guest.state.url]])
   expect(h.frame.getSnapshot()).toMatchObject({ loading: false, target: { url: guest.state.url, title: 'example.test' } })
   const open = h.bridge.onOpenRequested.mock.calls[0]![1]
   open('https://new.example/')

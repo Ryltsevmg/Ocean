@@ -28,7 +28,12 @@ export class IframeImpl implements BrowserFrame {
    */
   handleLoaded(revision: number): void {
     if (this.disposed) return
+    const previous = this.navigation.snapshot.navigation
     this.navigation.frameLoaded(revision)
+    const { navigation, request } = this.navigation.snapshot
+    if (previous.status === 'loading' && navigation.status === 'known' && request !== undefined && this.error === undefined) {
+      this.options.visited(request.target.url)
+    }
     this.publish()
   }
 

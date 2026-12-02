@@ -1,25 +1,33 @@
 /** Common browser chrome; a presentation adapter attaches the page inside its content container. */
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import type { FormEvent, ReactNode } from 'react'
 import {
   Button,
   IconAgentPresetOutlineRegular,
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
+  IconCloseOutlineRegular,
+  IconEllipsisOutlineRegular,
   IconLinkOutlineRegular,
   IconRefreshOutlineRegular, Tooltip,
   IconRightUpOutlineRegular,
+  Menu, MenuItemButton,
   SHIELD_OUTLINE_PATH,
   ICON_REGULAR_STROKE,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@ocean/ocean-client-ui-slots'
 import type { BrowserInjected } from '../BrowserController.ts'
+import type { DesktopBrowserProfileRequest } from '../../../types.ts'
+import { BrowserHistory } from './BrowserHistory.tsx'
+import { BrowserPasswords } from './BrowserPasswords.tsx'
+import { BrowserSiteData } from './BrowserSiteData.tsx'
 import { emptyBrowserFrame } from '../BrowserFrame.ts'
 import { currentBrowserTarget } from '../BrowserPersistence.ts'
 import type { BrowserStore } from '../store.ts'
 import css from './Browser.module.css'
 
 const EMPTY_FRAME = emptyBrowserFrame()
+type BrowserPanel = 'history' | 'passwords' | 'siteData'
 
 function SandboxPolicyIcon({ sandboxed }: { readonly sandboxed: boolean }): ReactNode {
   return (
@@ -49,8 +57,12 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const { mount, loadUrl, restore, goBack, goForward, reload, setSandbox, setAgentEnabled, resumeAgent,
     useBrowserState, useStore, useTabInfo, t } = props
   const { tab } = useTabInfo()
+  const [menuOpen, setMenuOpen] = useState(false)
+  const [panel, setPanel] = useState<BrowserPanel>()
+  const menuButton = useRef<HTMLButtonElement>(null)
   useEffect(() => tab.actions.bindCommands({ refresh: () => { reload(tab.id) } }), [tab.actions, tab.id, reload])
   const saved = useStore(state => state.byTab[tab.id])
+  const visits = props.useBrowserVisits(list => list)
   const initial = useRef(saved)
   const initialUrl = useRef(tab.navigation.params?.url)
   const viewportId = useId()
@@ -76,7 +88,16 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const sandboxed = frame.sandboxEnabled
   const failure = state?.addressFailure
   const error = frame.error
-  const submit = (event: FormEvent): void => { event.preventDefault(); loadUrl(tab.id, draft) }
+  const desktop = frame.agentEnabled !== undefined
+  const passwordAccess = desktop && !frame.agentEnabled && !frame.agentBusy
+  const origin = frame.address === 'observed' && frame.target?.kind === 'https' && !frame.loading && error === undefined
+    ? new URL(frame.target.url).origin : undefined
+  const { runProfile } = props
+  const run = useCallback((request: DesktopBrowserProfileRequest) => runProfile(tab.id, request), [runProfile, tab.id])
+  const openPanel = (next: BrowserPanel): void => { setPanel(next); setMenuOpen(false) }
+  const closePanel = (): void => { setPanel(undefined); menuButton.current?.focus() }
+  const openAddress = (value: string): void => { setPanel(undefined); loadUrl(tab.id, value) }
+  const submit = (event: FormEvent): void => { event.preventDefault(); openAddress(draft) }
 
   return (
     <div className={css.root}>
@@ -98,7 +119,7 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {unknown && <span className={css.addressChanged}>{t('address.changed')}</span>}
           <button type="submit" className={[css.tool, css.addressGo].join(' ')} aria-label={t('go')} title={t('go')}><IconLinkOutlineRegular /></button>
         </div>
-        <button type="button" className={css.tool} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
+        <button type="button" className={[css.tool, css.externalAction].join(' ')} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>
         {frame.agentEnabled !== undefined && <button
@@ -118,7 +139,26 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           aria-pressed={!sandboxed}
           onClick={() => { setSandbox(tab.id, !sandboxed) }}
         ><SandboxPolicyIcon sandboxed={sandboxed} /></button>}
+        <Menu open={menuOpen} onClose={() => { setMenuOpen(false) }} align="end" portal autoFocus
+          anchor={<Tooltip label={t('menu.label')} side="bottom" delayMs={500}><button type="button"
+            className={css.tool} ref={menuButton} aria-label={t('menu.label')} aria-haspopup="menu" aria-expanded={menuOpen}
+            onClick={() => { setMenuOpen(open => !open) }}><IconEllipsisOutlineRegular /></button></Tooltip>}>
+          {desktop && <MenuItemButton disabled={!passwordAccess} onSelect={() => { openPanel('passwords') }}>{t('menu.passwords')}</MenuItemButton>}
+          <MenuItemButton onSelect={() => { openPanel('history') }}>{t('menu.history')}</MenuItemButton>
+          {desktop && <MenuItemButton onSelect={() => { openPanel('siteData') }}>{t('menu.siteData')}</MenuItemButton>}
+        </Menu>
       </form>
+      {panel !== undefined && (panel !== 'passwords' || passwordAccess) && <section className={css.panel} aria-label={t(`menu.${panel}`)}
+        onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); closePanel() } }}>
+        <div className={css.panelHeading}>
+          <h3>{t(`menu.${panel}`)}</h3>
+          <Tooltip label={t('close')} side="bottom"><button type="button" className={css.tool} aria-label={t('close')}
+            onClick={closePanel}><IconCloseOutlineRegular /></button></Tooltip>
+        </div>
+        {panel === 'history' && <BrowserHistory visits={visits} t={t} onOpen={openAddress} onClear={props.clearVisits} />}
+        {panel === 'passwords' && <BrowserPasswords key={origin} t={t} run={run} origin={origin} />}
+        {panel === 'siteData' && <BrowserSiteData t={t} run={run} origin={origin} />}
+      </section>}
       {frame.agentEnabled && !frame.handoffActive && <div className={css.agentNotice} role="status">{t('agent.notice')}</div>}
       {frame.handoffActive && <div className={css.handoff} role="status">
         <span className={css.handoffText}>{frame.handoffMessage === undefined ? t('handoff.waiting') : `${t('handoff.waiting')} — ${frame.handoffMessage}`}</span>

@@ -28,6 +28,7 @@ export function createDesktopBrowserBridge(): DesktopBrowserBridge {
       return () => { handoffListeners.delete(listener) }
     },
     resumeAgent: lease => ipcRenderer.invoke(DESKTOP_IPC.browserAgentResume, lease) as Promise<void>,
+    runProfile: (lease, request) => ipcRenderer.invoke(DESKTOP_IPC.browserProfile, lease, request) as ReturnType<DesktopBrowserBridge['runProfile']>,
     acquire: workspace => ipcRenderer.invoke(DESKTOP_IPC.browserAcquire, workspace) as ReturnType<DesktopBrowserBridge['acquire']>,
     release: lease => ipcRenderer.invoke(DESKTOP_IPC.browserRelease, lease) as Promise<void>,
     bindAgent: (lease, sessionId) => ipcRenderer.invoke(DESKTOP_IPC.browserAgentBind, lease, sessionId) as Promise<void>,
