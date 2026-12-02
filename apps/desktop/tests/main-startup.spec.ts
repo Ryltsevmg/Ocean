@@ -467,7 +467,7 @@ vi.mock('../src/welcome-backend.ts', () => ({
     return {
       analyticsEnabled: async () => harness.analyticsEnabled,
       report: harness.analytics,
-      readLocalePreference: async () => null,
+      readAppearance: async (): Promise<unknown> => (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>,
       read: async (): Promise<unknown> => (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>,
       save: async () => ({ ok: true }),
       account: { watch: harness.watchAccount, state: async () => ({ status: 'signed-out', attempt: null }) },

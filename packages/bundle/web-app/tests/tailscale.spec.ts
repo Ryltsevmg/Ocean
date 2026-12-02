@@ -30,7 +30,11 @@ const running = (overrides: Record<string, unknown> = {}): Partial<TailscaleRun>
 })
 
 const FREE = { stdout: '{}' }
-const FREE_STATUS = FREE
+const DNS = 'bigpc.tail71ee4f.ts.net'
+const owned = (port: number) => ({ stdout: JSON.stringify({
+  TCP: { [port]: { HTTPS: true } },
+  Web: { [`${DNS}:${port}`]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3080' } } } },
+}) })
 
 beforeEach(() => { calls = []; commands = [] })
 afterEach(() => { tailscale.run = original })
@@ -43,11 +47,11 @@ it('reads the node name from a running tailnet with HTTPS certificates', () => {
 })
 
 it('runs every command through the executable it was given', () => {
-  script(running(), FREE_STATUS, {}, {})
+  script(running(), FREE, {}, owned(8443), {})
   expect(resolveTailscaleHost('/usr/local/bin/tailscale-sudo')).toBe('bigpc.tail71ee4f.ts.net')
-  startTailscaleServe('/usr/local/bin/tailscale-sudo', 8443, 3080)()
+  startTailscaleServe('/usr/local/bin/tailscale-sudo', 8443, 3080, DNS)()
   expect(new Set(commands)).toEqual(new Set(['/usr/local/bin/tailscale-sudo']))
-  expect(commands).toHaveLength(4)
+  expect(commands).toHaveLength(5)
 })
 
 it('names a missing executable in the failure', () => {
@@ -81,8 +85,8 @@ it('forms the HTTPS root with a port only when it is not 443', () => {
 
 
 it('publishes the loopback port in the background and removes the mapping on request', () => {
-  script(FREE, {})
-  const remove = startTailscaleServe('tailscale', 443, 3080)
+  script(FREE, {}, owned(443), {})
+  const remove = startTailscaleServe('tailscale', 443, 3080, DNS)
   expect(calls).toEqual([['serve', 'status', '--json'], ['serve', '--bg', '--https=443', 'http://127.0.0.1:3080']])
   expect(remove()).toBeUndefined()
   expect(calls.at(-1)).toEqual(['serve', '--https=443', 'off'])
@@ -90,7 +94,7 @@ it('publishes the loopback port in the background and removes the mapping on req
 
 it('treats an empty serve status as a free port', () => {
   script({ stdout: '' }, {})
-  expect(() => startTailscaleServe('tailscale', 443, 3080)).not.toThrow()
+  expect(() => startTailscaleServe('tailscale', 443, 3080, DNS)).not.toThrow()
 })
 
 it('leaves other ports and unrelated sites alone', () => {
@@ -98,7 +102,7 @@ it('leaves other ports and unrelated sites alone', () => {
     TCP: { 443: { HTTPS: true }, 2222: { TCPForward: '127.0.0.1:22' } },
     Web: { 'bigpc.tail71ee4f.ts.net:443': { Handlers: { '/': { Proxy: 'http://100.72.163.58:49374' } } } },
   }) }, {})
-  expect(() => startTailscaleServe('tailscale', 8443, 3080)).not.toThrow()
+  expect(() => startTailscaleServe('tailscale', 8443, 3080, DNS)).not.toThrow()
   expect(calls.at(-1)).toEqual(['serve', '--bg', '--https=8443', 'http://127.0.0.1:3080'])
 })
 
@@ -107,7 +111,7 @@ it('accepts a port that already forwards only to this listener', () => {
     TCP: { 8443: { HTTPS: true } },
     Web: { 'bigpc.tail71ee4f.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3080' } } } },
   }) }, {})
-  expect(() => startTailscaleServe('tailscale', 8443, 3080)).not.toThrow()
+  expect(() => startTailscaleServe('tailscale', 8443, 3080, DNS)).not.toThrow()
 })
 
 it.each([
@@ -119,8 +123,8 @@ it.each([
   { description: 'a TCP forward', config: { TCP: { 443: { TCPForward: '127.0.0.1:22' } } } },
 ])('refuses a port used by $description before changing anything', ({ config }) => {
   script({ stdout: JSON.stringify(config) })
-  expect(() => startTailscaleServe('tailscale', 443, 3080)).toThrow('already used by another Tailscale mapping')
-  expect(() => startTailscaleServe('tailscale', 443, 3080)).toThrow('--tailscale-serve-port')
+  expect(() => startTailscaleServe('tailscale', 443, 3080, DNS)).toThrow('already used by another Tailscale mapping')
+  expect(() => startTailscaleServe('tailscale', 443, 3080, DNS)).toThrow('--tailscale-serve-port')
   expect(calls.every(call => call[1] === 'status')).toBe(true)
 })
 
@@ -131,7 +135,7 @@ it.each([
   { description: 'a status that is not JSON', reply: { stdout: 'nope' }, message: 'did not return JSON' },
 ])('refuses to publish after $description', ({ reply, message }) => {
   script(reply)
-  expect(() => startTailscaleServe('tailscale', 443, 3080)).toThrow(message)
+  expect(() => startTailscaleServe('tailscale', 443, 3080, DNS)).toThrow(message)
   expect(calls).toHaveLength(1)
 })
 
@@ -141,13 +145,35 @@ it.each([
   { description: 'a silent failure', reply: { status: 3 }, reason: 'exit 3' },
 ])('reports $description without leaving a mapping', ({ reply, reason }) => {
   script(FREE, reply)
-  expect(() => startTailscaleServe('tailscale', 8443, 3080)).toThrow(`could not publish port 8443: ${reason}`)
+  expect(() => startTailscaleServe('tailscale', 8443, 3080, DNS)).toThrow(`could not publish port 8443: ${reason}`)
 })
 
 it('reports a mapping it cannot remove with the command that removes it', () => {
-  script(FREE, {}, { status: 1, stderr: 'busy' })
-  const remove = startTailscaleServe('tailscale', 8443, 3080)
+  script(FREE, {}, owned(8443), { status: 1, stderr: 'busy' })
+  const remove = startTailscaleServe('tailscale', 8443, 3080, DNS)
   expect(remove()).toContain('tailscale serve --https=8443 off')
+})
+
+it.each([
+  { name: 'changed proxy', reply: { stdout: JSON.stringify({ Web: { [DNS]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:9999' } } } } }) } },
+  { name: 'an additional path', reply: { stdout: JSON.stringify({ Web: { [DNS]: { Handlers: { '/': { Proxy: 'http://127.0.0.1:3080' }, '/files': { Path: '/srv/files' } } } } }) } },
+  { name: 'a replacement hostname', reply: { stdout: JSON.stringify({ Web: { 'other.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:3080' } } } } }) } },
+  { name: 'a raw TCP forward', reply: { stdout: JSON.stringify({ TCP: { 443: { TCPForward: '127.0.0.1:22' } } }) } },
+  { name: 'public Funnel enablement', reply: { stdout: JSON.stringify({ ...JSON.parse(owned(443).stdout), AllowFunnel: { [DNS + ':443']: true } }) } },
+  { name: 'unreadable status', reply: { status: 1 } },
+])('retains the routing configuration after $name during service', ({ reply }) => {
+  script(FREE, {}, reply)
+  const remove = startTailscaleServe('tailscale', 443, 3080, DNS)
+  expect(remove()).toBeTypeOf('string')
+  expect(calls.at(-1)).toEqual(['serve', 'status', '--json'])
+  expect(calls.some(args => args.includes('off'))).toBe(false)
+})
+
+it('leaves an already removed mapping alone', () => {
+  script(FREE, {}, FREE)
+  const remove = startTailscaleServe('tailscale', 443, 3080, DNS)
+  expect(remove()).toBeUndefined()
+  expect(calls.at(-1)).toEqual(['serve', 'status', '--json'])
 })
 
 it('reports a missing binary from the real command', () => {

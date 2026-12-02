@@ -1074,7 +1074,7 @@ async function main(): Promise<void> {
     assertOwnedApplication(event)
     if (remoteByContents.has(event.sender)) return { languages: systemLanguages, preference: null }
     if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
-    return { languages: systemLanguages, preference: await welcomeBackend.readLocalePreference() }
+    return { languages: systemLanguages, preference: (await welcomeBackend.readAppearance()).localePreference }
   })
   ipcMain.on(DESKTOP_IPC.localeChanged, (event, next: unknown) => {
     const window = mainWindow
@@ -2338,7 +2338,8 @@ async function main(): Promise<void> {
 
   const openInitialWindow = async (): Promise<void> => {
     if (quitting || recovery.active) return
-    const state = await readWelcomeState()
+    if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+    const state = await welcomeBackend.readAppearance()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
     locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)

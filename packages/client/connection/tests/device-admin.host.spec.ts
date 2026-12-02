@@ -1,8 +1,9 @@
 /** The local administration listener uses filesystem permissions and bounded commands. */
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
+import { spawn } from 'node:child_process'
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { once } from 'node:events'
 import { request, type Server } from 'node:http'
-import { connect as netConnect, type Socket } from 'node:net'
+import { connect as netConnect, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, it, onTestFinished, vi } from 'vitest'
@@ -71,6 +72,41 @@ async function adminDir(): Promise<string> {
   return dir
 }
 
+it.skipIf(process.platform === 'win32')('recovers a dead socket once across concurrent starts', async () => {
+  const path = join(await adminDir(), 'admin.sock')
+  const child = spawn(process.execPath, ['-e',
+    "require('node:net').createServer().listen(process.argv[1], () => process.send('ready'))", path],
+  { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+  const exited = once(child, 'exit')
+  try {
+    await once(child, 'message')
+  } finally {
+    child.kill('SIGKILL')
+    await exited
+  }
+  const starts = await Promise.allSettled([listenDeviceAdmin(path, async () => []), listenDeviceAdmin(path, async () => [])])
+  const owners = starts.filter(result => result.status === 'fulfilled')
+  try {
+    expect(owners).toHaveLength(1)
+    expect(starts.find(result => result.status === 'rejected')?.reason).toMatchObject({ code: 'EADDRINUSE' })
+    expect(await post(path, { action: 'list' })).toBe(200)
+  } finally {
+    await Promise.all(owners.map(owner => owner.value()))
+  }
+})
+
+it.skipIf(process.platform === 'win32')('preserves files and symlinks at the socket path', async () => {
+  const dir = await adminDir()
+  const path = join(dir, 'owned-file')
+  const link = join(dir, 'admin.sock')
+  await writeFile(path, 'preserve')
+  await symlink(path, link)
+  for (const occupied of [path, link]) {
+    await expect(listenDeviceAdmin(occupied, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(await readFile(occupied, 'utf8')).toBe('preserve')
+  }
+})
+
 it.skipIf(process.platform === 'win32')('accepts valid local requests only from an owner-only socket directory', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ocean-device-'))
   onTestFinished(() => rm(dir, { recursive: true, force: true }))
@@ -95,6 +131,21 @@ it.skipIf(process.platform === 'win32')('accepts valid local requests only from 
     if (!(error instanceof Error) || !('code' in error)) throw error
     expect(['ENOENT', 'EPIPE']).toContain(error.code)
   })
+})
+
+it.skipIf(process.platform === 'win32')('preserves a live Unix listener belonging to a version without the sidecar lock', async () => {
+  const path = join(await adminDir(), 'legacy.sock')
+  const legacy = createNetServer((socket) => { socket.end('original') })
+  legacy.listen(path)
+  await once(legacy, 'listening')
+  try {
+    await expect(listenDeviceAdmin(path, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    const client = netConnect(path).setEncoding('utf8')
+    expect(await once(client, 'data')).toEqual(['original'])
+    client.destroy()
+  } finally {
+    await new Promise<void>((resolve) => { legacy.close(() => { resolve() }) })
+  }
 })
 
 it.skipIf(process.platform === 'win32')('dispatches the pairing password command and refuses a password outside the rule', async () => {
@@ -374,6 +425,8 @@ it.skipIf(process.platform === 'win32')('surfaces a listener that stopped before
     if (server === undefined) throw new Error('administration listener was not captured')
     await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
     await expect(close()).rejects.toMatchObject({ code: 'ERR_SERVER_NOT_RUNNING' })
+    const replacement = await listenDeviceAdmin(path, async () => [])
+    await replacement()
   } finally {
     await close().catch(() => {})
   }

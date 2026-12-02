@@ -45,6 +45,7 @@
   },
   "license": "MIT",
   "dependencies": {
+    "@deepseek-ai/node-addon-system": "workspace:~",
     "@ocean/ocean-credentials": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6"
