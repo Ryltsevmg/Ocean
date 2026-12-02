@@ -5838,6 +5838,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes

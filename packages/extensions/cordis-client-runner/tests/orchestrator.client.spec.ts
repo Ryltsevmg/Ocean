@@ -78,7 +78,7 @@ function boot(overrides: {
   }
   const load = vi.fn(overrides.loaded ?? (() => Promise.resolve({ ok: true as const, pluginRunId: RUN })))
   const orchestrator = new CordisRunOrchestrator({
-    runner: { load, retract: vi.fn() } as unknown as DynamicCordisPackageRunner,
+    runner: { load, retract: vi.fn<DynamicCordisPackageRunner['retract']>() },
     host,
   })
   return { orchestrator, host, load, answers }

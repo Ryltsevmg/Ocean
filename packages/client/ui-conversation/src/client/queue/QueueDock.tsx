@@ -106,7 +106,9 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * collapsible count header; an empty queue renders nothing. Local queued submissions
  * show sending status and disabled actions until their Host queue rows arrive.
  */
-export function QueueDock({ useSession, useProjection, useAccess, updateQueue, notify, loadImage, renderFactorySlot, sending, t }: QueueDockProps) {
+export function QueueDock({
+  useSession, useProjection, useAccess, updateQueue, notify, loadImage, renderFactorySlot, sending, t,
+}: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
   const localSends = useSyncExternalStore(callback => sending.subscribe(callback), () => sending.getSnapshot())
