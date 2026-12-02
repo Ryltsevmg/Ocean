@@ -13,7 +13,7 @@ import type { Agent } from '@ocean/ocean-agent'
 // composed. A rosterless deployment records no preset for a created Session.
 import type {} from '@ocean/ocean-agent-preset-registry'
 import type { ContentBlock } from '@ocean/ocean-llm'
-import { storageContentionRecovery } from '@ocean/ocean-storage-domain'
+import { storageContentionRecovery } from '@ocean/ocean-storage-domain/error'
 import { delegationDepthOf } from '@ocean/ocean-subagent'
 import type {} from '@ocean/ocean-system-prompt'
 import { defineTool } from '@ocean/ocean-tools'

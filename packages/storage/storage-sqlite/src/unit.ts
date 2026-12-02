@@ -9,8 +9,9 @@
  */
 
 import type { DatabaseSync, StatementSync } from 'node:sqlite'
-import { StorageError, waitForUnitLock } from '@ocean/ocean-storage'
+import { StorageError } from '@ocean/ocean-storage'
 import type { KvUnit, KvUnitDescriptor } from '@ocean/ocean-storage'
+import { waitForUnitLock } from '@ocean/ocean-storage/unit-lock'
 import { recordTableName } from './schema.ts'
 
 /** Prepared statements for one declared table. */

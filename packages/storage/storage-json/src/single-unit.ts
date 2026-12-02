@@ -12,8 +12,9 @@
 
 import { createHash } from 'node:crypto'
 import { dirname, join } from 'node:path'
-import { acquireUnitLock, StorageError, waitForUnitLock } from '@ocean/ocean-storage'
+import { StorageError } from '@ocean/ocean-storage'
 import type { KvUnit, KvUnitDescriptor } from '@ocean/ocean-storage'
+import { acquireUnitLock, waitForUnitLock } from '@ocean/ocean-storage/unit-lock'
 import { readUnitFile } from './unit-file.ts'
 import { writeAtomic } from './atomic.ts'
 import { parse, serialize } from './format.ts'

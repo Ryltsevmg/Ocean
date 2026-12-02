@@ -22,6 +22,10 @@
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
+    "./resume-pending-inbox": {
+      "types": "./lib/types/resume-pending-inbox.d.ts",
+      "default": "./lib/types/resume-pending-inbox.js"
+    },
     "./src/*": "./src/*",
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"

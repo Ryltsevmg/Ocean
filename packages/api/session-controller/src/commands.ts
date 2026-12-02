@@ -8,7 +8,8 @@ import { modelAvailable } from './catalog.ts'
 import { randomUUID } from 'node:crypto'
 import type { Context } from '@deepseek-ai/cordis'
 import { brandString } from '@ocean/ocean-brand'
-import { resumePendingInbox, type Agent, type ModelSelection as AgentModelSelection } from '@ocean/ocean-agent'
+import type { Agent, ModelSelection as AgentModelSelection } from '@ocean/ocean-agent'
+import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
 import { AttachmentError } from '@ocean/ocean-attachment'
 import type {
   AttachmentAdmissionPart,

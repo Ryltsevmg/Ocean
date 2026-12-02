@@ -9,7 +9,6 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import { StorageError } from './error.ts'
 import { BackendRegistry } from './registry.ts'
 
-export { acquireUnitLock, waitForUnitLock } from './unit-lock.ts'
 export { BackendRegistry } from './registry.ts'
 export { StorageError } from './error.ts'
 export type { StorageErrorCode } from './error.ts'

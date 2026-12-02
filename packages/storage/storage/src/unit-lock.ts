@@ -1,6 +1,6 @@
 /**
  * Process ownership for file-backed storage units.
- * @module @ocean/ocean-storage/src/unit-lock
+ * @module @ocean/ocean-storage/unit-lock
  */
 
 import { mkdir } from 'node:fs/promises'

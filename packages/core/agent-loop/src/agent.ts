@@ -18,7 +18,8 @@ import type {
   PreStepDecision,
   RequestErrorAction,
 } from '@ocean/ocean-agent'
-import { AgentModel, agentEvents, assembleContextFor, resumePendingInbox } from '@ocean/ocean-agent'
+import { AgentModel, agentEvents, assembleContextFor } from '@ocean/ocean-agent'
+import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
 import type { GenerateOptions, LlmCallConfig, Message, MessageId, PreparedLlmCall } from '@ocean/ocean-llm'
 import {
   LlmError,

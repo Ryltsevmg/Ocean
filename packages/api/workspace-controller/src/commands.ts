@@ -1,7 +1,7 @@
 /** Workspace command implementation and stable Remote failure mapping. */
 
 import type { Context } from '@deepseek-ai/cordis'
-import { storageContentionRecovery } from '@ocean/ocean-storage-domain'
+import { storageContentionRecovery } from '@ocean/ocean-storage-domain/error'
 import type { Workspace } from '@ocean/ocean-workspace'
 import {
   WorkspaceActiveSessionError,

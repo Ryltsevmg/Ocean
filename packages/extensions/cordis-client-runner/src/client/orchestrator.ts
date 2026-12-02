@@ -84,8 +84,8 @@ export interface CordisRunHostSeam {
 
 /** Dependencies of one page's orchestrator. */
 export interface CordisRunOrchestratorEnv {
-  /** Page-local Client loader. */
-  runner: DynamicCordisPackageRunner
+  /** Page-local Client loader; this page drives only load and retract. */
+  runner: Pick<DynamicCordisPackageRunner, 'load' | 'retract'>
   /** Folded Host RPC operations. */
   host: CordisRunHostSeam
 }

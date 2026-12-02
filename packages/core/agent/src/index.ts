@@ -24,8 +24,6 @@ export { AgentModel, modelSelectionProjectionDefinition, installModelSelection }
 export type { ModelSelectionProjectionState } from './model-selection.ts'
 export type * from './projection.ts'
 export * from './consumed-work.ts'
-/** Internal driver capability for an explicit Host request to resume an existing inbox. */
-export const resumePendingInbox: unique symbol = Symbol.for('@ocean/ocean-agent/resume-pending-inbox')
 
 export { agentCarrier, agentEvents, assembleContextFor, emitAgentEvent } from './dispatch.ts'
 export type { AgentEventDispatch, AgentSubjectEvent } from './dispatch.ts'
