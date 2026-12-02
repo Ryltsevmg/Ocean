@@ -78,7 +78,7 @@ function boot(overrides: {
   }
   const load = vi.fn(overrides.loaded ?? (() => Promise.resolve({ ok: true as const, pluginRunId: RUN })))
   const orchestrator = new CordisRunOrchestrator({
-    runner: { load } as unknown as DynamicCordisPackageRunner,
+    runner: { load, retract: vi.fn() } as unknown as DynamicCordisPackageRunner,
     host,
   })
   return { orchestrator, host, load, answers }
@@ -99,6 +99,19 @@ function ask(bench: Bench, requestId: ApprovalRequestId = REQ): void {
 }
 
 describe('the waiting affordance', () => {
+  it('drops a late source response for a retracted activation', async () => {
+    const entered = Promise.withResolvers<undefined>()
+    const source = Promise.withResolvers<DynamicCordisClientSource>()
+    const bench = boot({ clientCode: () => { entered.resolve(undefined); return source.promise } })
+    const running = bench.orchestrator.startUserRun(DUAL)
+    await entered.promise
+    bench.orchestrator.retract(PLUGIN, RUN)
+    source.resolve({ code: 'return {}', name: 'fixture', pluginId: PLUGIN, packageId: PACKAGE, pluginRunId: RUN })
+    await running
+    expect(bench.load).not.toHaveBeenCalled()
+    expect(bench.host.settleUserRun).not.toHaveBeenCalled()
+  })
+
   it('publishes failures on their own observable', async () => {
     const bench = boot({ hostHalf: () => Promise.resolve({ ok: false, message: 'nope' }) })
     let notified = 0

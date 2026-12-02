@@ -44,7 +44,7 @@ export interface CordisObservable<T> {
 }
 
 /** Which stage of a load failed, as the page classified it. */
-export type DynamicCordisLoadErrorCause = 'evaluate' | 'module-import' | 'activate'
+export type DynamicCordisLoadErrorCause = 'evaluate' | 'module-import' | 'activate' | 'retracted'
 
 /** Error fields retained by the page runner and Host transport. */
 export interface CordisErrorDetails {
@@ -176,6 +176,7 @@ export interface DynamicCordisLivePackage {
 /** The browser-side load engine for dynamic packages. */
 export class DynamicCordisPackageRunner {
   private readonly live = new Map<CordisDynamicPluginId, LivePackage>()
+  private readonly loading = new Set<{ runId: CordisDynamicPluginRunId; retracted: boolean }>()
   /** Serializes load/unload per package id (a second request can outrun a slow load). */
   private readonly queues = new Map<CordisDynamicPluginId, Promise<unknown>>()
   private readonly changeListeners = new Set<() => void>()
@@ -286,6 +287,8 @@ export class DynamicCordisPackageRunner {
    * @returns the outcome the run orchestration reports to the host.
    */
   load(half: DynamicCordisClientHalf): Promise<DynamicCordisLoadResult> {
+    const load = { runId: half.pluginRunId, retracted: false }
+    this.loading.add(load)
     return this.enqueue(half.pluginId, async () => {
       const current = this.live.get(half.pluginId)
       if (current !== undefined) {
@@ -294,10 +297,10 @@ export class DynamicCordisPackageRunner {
         if (current.pkg.pluginRunId === half.pluginRunId) return settled(current)
         await this.teardown(current.pkg.pluginId, current.entryId, current.styles)
       }
-      const result = await this.mount(half)
+      const result = await this.mount(half, () => load.retracted)
       this.notify()
       return result
-    })
+    }).finally(() => { this.loading.delete(load) })
   }
 
   /**
@@ -307,6 +310,9 @@ export class DynamicCordisPackageRunner {
    * @param pluginRunId - exact activation being retracted; a newer run survives.
    */
   retract(pluginId: CordisDynamicPluginId, pluginRunId: CordisDynamicPluginRunId): void {
+    for (const load of this.loading) {
+      if (load.runId === pluginRunId) load.retracted = true
+    }
     void this.enqueue(pluginId, async () => {
       const current = this.live.get(pluginId)
       if (current === undefined || current.pkg.pluginRunId !== pluginRunId) return
@@ -340,7 +346,8 @@ export class DynamicCordisPackageRunner {
     return next
   }
 
-  private async mount(half: DynamicCordisClientHalf): Promise<DynamicCordisLoadResult> {
+  private async mount(half: DynamicCordisClientHalf, isRetracted: () => boolean): Promise<DynamicCordisLoadResult> {
+    const retracted = { ok: false, cause: 'retracted', message: `activation "${half.pluginRunId}" was retracted` } as const
     const styles = new DynamicCordisStyles(half.pluginId)
     const ledger: DynamicCordisSlotLedgerRow[] = []
     let plugin: DynamicCordisEvaluatedPlugin | ((ctx: unknown) => unknown)
@@ -358,6 +365,10 @@ export class DynamicCordisPackageRunner {
       return { ok: false, cause: 'evaluate', ...errorDetails(error), error }
     }
 
+    if (isRetracted()) {
+      styles.dispose()
+      return retracted
+    }
     const pkg: DynamicCordisPackage = {
       pluginId: half.pluginId,
       packageId: half.packageId,
@@ -390,6 +401,10 @@ export class DynamicCordisPackageRunner {
     // Settled but not active = legal pending on an unsatisfied declaration. The
     // record is seated only now, so an error mirrored during `apply` cannot
     // claim the package is already live.
+    if (isRetracted()) {
+      await this.teardown(half.pluginId, entryId, styles)
+      return retracted
+    }
     const waitingFor = Object.keys(fiber.inject).filter(name => this.env.ctx.get(name) === undefined)
     const record: LivePackage = { pkg, entryId, styles, ledger, waitingFor }
     this.live.set(half.pluginId, record)

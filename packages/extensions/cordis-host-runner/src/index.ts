@@ -149,7 +149,13 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
   private readonly rootCtx: Context
   private readonly registry = new DynamicCordisRegistry()
   private readonly inspectRegistry: CordisInspectRegistryService
-  private readonly starting = new Map<CordisDynamicPluginId, Promise<DynamicCordisHostHalfResult>>()
+  private readonly starting = new Map<CordisDynamicPluginId, {
+    packageId: CordisDynamicPackageId
+    mode: CordisDynamicRunMode
+    cancellation: AbortController
+    result: Promise<DynamicCordisHostHalfResult>
+  }>()
+  private readonly stopping = new Map<CordisDynamicPluginId, { remove: boolean; result: Promise<void> }>()
   private readonly resolved: ResolvedConfig
   private group: Fiber | undefined
 
@@ -229,9 +235,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     const plugin = this.owned(agent, pluginId)
     if (plugin === undefined) return { ok: false, reason: 'plugin-missing', message: missingPluginMessage(pluginId) }
     const wasRunning = plugin.run !== undefined
-    this.cancelPending(pluginId, `dynamic plugin "${pluginId}" was removed before approval`)
-    if (plugin.run !== undefined) await this.retract(plugin)
-    this.registry.delete(pluginId)
+    await this.stopActivation(plugin, true)
     return { ok: true, wasRunning }
   }
 
@@ -288,6 +292,9 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     if (plan.definition.clientCode === undefined) {
       const started = await this.activate(plan, undefined, false, attempt)
       if (started.ok) return this.runResponse(plan.plugin, started)
+      if (this.stopping.has(pluginId)) {
+        return { ok: false, reason: 'cancelled', message: started.message }
+      }
       this.failAttempt(plan.plugin, attempt, 'host-load', started)
       return { ...started, reason: 'host-half-failed' }
     }
@@ -350,6 +357,11 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
   ): Promise<DynamicCordisHostHalfResult> {
     const plan = this.resolvePlan(agent, pluginId, packageId, mode, requestId === null)
     if (!plan.ok) return { ok: false, message: plan.response.message }
+    const starting = this.starting.get(pluginId)
+    if (starting !== undefined && requestId === null) {
+      return !starting.cancellation.signal.aborted && starting.packageId === packageId && starting.mode === mode
+        ? starting.result : { ok: false, message: `dynamic plugin "${pluginId}" has a different activation in progress` }
+    }
     let attempt: DynamicCordisRunAttempt
     if (requestId !== null) {
       const pending = this.registry.peekRequest(requestId)
@@ -387,7 +399,9 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
       if (attempt.host.status !== 'absent') attempt.host = { status: 'pending', waitingFor: [] }
     }
     const started = await this.activate(plan, requestId ?? undefined, attaching, attempt)
-    if (!started.ok) this.failAttempt(plan.plugin, attempt, 'host-load', started)
+    if (!started.ok && !this.stopping.has(pluginId)) {
+      this.failAttempt(plan.plugin, attempt, 'host-load', started)
+    }
     return started
   }
 
@@ -475,16 +489,10 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     const plugin = this.owned(agent, pluginId)
     if (plugin === undefined) return { ok: false, reason: 'plugin-missing', message: missingPluginMessage(pluginId) }
     const pending = this.registry.pendingRequestFor(pluginId)
-    if (plugin.run === undefined && pending === undefined) {
+    if (plugin.run === undefined && pending === undefined && !this.starting.has(pluginId) && !this.stopping.has(pluginId)) {
       return { ok: false, reason: 'not-running', message: `dynamic plugin "${pluginId}" is not running` }
     }
-    if (pending !== undefined) this.cancelPending(pluginId, `dynamic plugin "${pluginId}" was stopped before approval`)
-    if (plugin.run !== undefined) await this.retract(plugin)
-    if (plugin.latestRun !== undefined) {
-      plugin.latestRun.status = 'stopped'
-      if (plugin.latestRun.host.status !== 'absent') plugin.latestRun.host = { status: 'stopped', waitingFor: [] }
-      if (plugin.latestRun.client.status !== 'absent') plugin.latestRun.client = { status: 'stopped', waitingFor: [] }
-    }
+    await this.stopActivation(plugin, false)
     return { ok: true }
   }
 
@@ -820,8 +828,8 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
         },
       }
     }
-    if (!allowActiveAttach && this.starting.has(pluginId)) {
-      return { ok: false, response: { ok: false, reason: 'transition-in-flight', message: `plugin "${pluginId}" is already starting` } }
+    if (this.stopping.has(pluginId) || (!allowActiveAttach && this.starting.has(pluginId))) {
+      return { ok: false, response: { ok: false, reason: 'transition-in-flight', message: `plugin "${pluginId}" is changing state` } }
     }
     return { ok: true, plugin, definition, mode }
   }
@@ -832,11 +840,12 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     allowActiveAttach: boolean,
     attempt: DynamicCordisRunAttempt,
   ): Promise<DynamicCordisHostHalfResult> {
-    const inFlight = this.starting.get(plan.plugin.pluginId)
-    if (inFlight !== undefined) return inFlight
-    const starting = this.startFresh(plan, requestId, allowActiveAttach, attempt)
-    this.starting.set(plan.plugin.pluginId, starting)
-    return starting.finally(() => { this.starting.delete(plan.plugin.pluginId) })
+    const cancellation = new AbortController()
+    const result = Promise.resolve()
+      .then(() => this.startFresh(plan, requestId, allowActiveAttach, attempt, () => cancellation.signal.aborted))
+      .finally(() => { this.starting.delete(plan.plugin.pluginId) })
+    this.starting.set(plan.plugin.pluginId, { packageId: plan.definition.packageId, mode: plan.mode, cancellation, result })
+    return result
   }
 
   private async startFresh(
@@ -844,6 +853,7 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     requestId: ApprovalRequestId | undefined,
     allowActiveAttach: boolean,
     attempt: DynamicCordisRunAttempt,
+    stopped: () => boolean,
   ): Promise<DynamicCordisHostHalfResult> {
     const { plugin, definition, mode } = plan
     if (allowActiveAttach
@@ -859,6 +869,8 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
       }
     }
     if (plugin.run !== undefined) await this.retract(plugin)
+    const cancelled = { ok: false, message: `activation "${attempt.pluginRunId}" was stopped` } as const
+    if (stopped()) return cancelled
     if (mode === 'update' || plugin.currentPackageId === undefined) plugin.nextPackageId = definition.packageId
     const run: DynamicCordisRun = {
       pluginRunId: attempt.pluginRunId,
@@ -871,6 +883,10 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     if (definition.hostCode !== undefined) {
       const failure = await this.startHost(plugin, definition.hostCode, run)
       if (failure !== undefined) return { ok: false, ...failure }
+    }
+    if (stopped()) {
+      await this.disposeRun(run)
+      return cancelled
     }
     plugin.run = run
     this.ctx.emit('cordis/dynamic-package', {
@@ -1232,12 +1248,41 @@ export class DynamicCordisRunnerService extends TypertRemoteService {
     }
   }
 
+  private stopActivation(plugin: DynamicCordisPlugin, remove: boolean): Promise<void> {
+    const { pluginId } = plugin
+    const existing = this.stopping.get(pluginId)
+    if (existing !== undefined) {
+      existing.remove ||= remove
+      return existing.result
+    }
+    const starting = this.starting.get(pluginId)
+    const transition = { remove, result: Promise.resolve().then(async () => {
+      await Promise.all([starting?.result, this.retract(plugin)])
+      if (transition.remove) {
+        this.registry.delete(pluginId)
+      } else if (plugin.latestRun !== undefined) {
+        const attempt = plugin.latestRun
+        attempt.status = 'stopped'
+        if (attempt.host.status !== 'absent') attempt.host = { status: 'stopped', waitingFor: [] }
+        if (attempt.client.status !== 'absent') attempt.client = { status: 'stopped', waitingFor: [] }
+      }
+    }).finally(() => { this.stopping.delete(pluginId) }) }
+    this.stopping.set(pluginId, transition)
+    starting?.cancellation.abort()
+    this.cancelPending(pluginId, `dynamic plugin "${pluginId}" was ${remove ? 'removed' : 'stopped'} before approval`)
+    return transition.result
+  }
+
+  private async disposeRun(run: DynamicCordisRun): Promise<void> {
+    for (const dispose of run.handlerDisposers.splice(0)) dispose()
+    if (run.fiber !== undefined) await run.fiber.dispose()
+  }
+
   private async retract(plugin: DynamicCordisPlugin): Promise<void> {
     const run = plugin.run
     if (run === undefined) return
     delete plugin.run
-    for (const dispose of run.handlerDisposers.splice(0)) dispose()
-    if (run.fiber !== undefined) await run.fiber.dispose()
+    await this.disposeRun(run)
     this.ctx.emit('cordis/dynamic-retract', {
       pluginId: plugin.pluginId,
       packageId: run.packageId,

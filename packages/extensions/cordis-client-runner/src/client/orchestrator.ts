@@ -122,7 +122,10 @@ export class CordisRunOrchestrator {
   private readonly requests = new Map<ApprovalRequestId, CordisRunRequest>()
   private readonly activity = new Map<CordisDynamicPluginId, CordisRunActivity>()
   private readonly failures = new Map<CordisDynamicPluginId, CordisRunFailure>()
-  private readonly inFlight = new Map<CordisDynamicPluginId, Promise<void>>()
+  private readonly inFlight = new Map<CordisDynamicPluginId, {
+    result: Promise<void>
+    retracted: Set<CordisDynamicPluginRunId>
+  }>()
   private readonly listeners = new Set<() => void>()
   private activityCache: ReadonlyMap<CordisDynamicPluginId, CordisRunActivity> | undefined
   private failureCache: ReadonlyMap<CordisDynamicPluginId, CordisRunFailure> | undefined
@@ -309,9 +312,19 @@ export class CordisRunOrchestrator {
     for (const fn of [...this.listeners]) fn()
   }
 
+  /**
+   * Cancel loading or settling the exact Client run withdrawn by the Host.
+   * @param pluginId - Plugin owning the activation.
+   * @param pluginRunId - withdrawn activation identity.
+   */
+  retract(pluginId: CordisDynamicPluginId, pluginRunId: CordisDynamicPluginRunId): void {
+    this.inFlight.get(pluginId)?.retracted.add(pluginRunId)
+    this.env.runner.retract(pluginId, pluginRunId)
+  }
+
   private orchestrate(plan: RunPlan): Promise<void> {
     const running = this.inFlight.get(plan.pluginId)
-    if (running !== undefined) return running
+    if (running !== undefined) return running.result
     this.activity.set(plan.pluginId, {
       phase: 'orchestrating',
       agentId: plan.agentId,
@@ -321,16 +334,17 @@ export class CordisRunOrchestrator {
     this.failures.delete(plan.pluginId)
     if (plan.requestId !== undefined) this.requests.delete(plan.requestId)
     this.commit()
-    const attempt = this.drive(plan).finally(() => {
+    const retracted = new Set<CordisDynamicPluginRunId>()
+    const attempt = this.drive(plan, retracted).finally(() => {
       this.inFlight.delete(plan.pluginId)
       this.activity.delete(plan.pluginId)
       this.commit()
     })
-    this.inFlight.set(plan.pluginId, attempt)
+    this.inFlight.set(plan.pluginId, { result: attempt, retracted })
     return attempt
   }
 
-  private async drive(plan: RunPlan): Promise<void> {
+  private async drive(plan: RunPlan, retracted: ReadonlySet<CordisDynamicPluginRunId>): Promise<void> {
     const started = await this.startHost(plan)
     if (!started.ok) {
       this.fail(plan, 'host-half-failed', started)
@@ -339,7 +353,7 @@ export class CordisRunOrchestrator {
       }
       return
     }
-    if (!plan.hasClientHalf) return
+    if (!plan.hasClientHalf || retracted.has(started.pluginRunId)) return
 
     let source: DynamicCordisClientSource
     try {
@@ -348,6 +362,7 @@ export class CordisRunOrchestrator {
       await this.finishClientFailure(plan, started.pluginRunId, started.startedHere, errorDetails(error), error)
       return
     }
+    if (retracted.has(started.pluginRunId)) return
     const loaded = await this.env.runner.load({
       pluginId: source.pluginId,
       packageId: source.packageId,
@@ -356,6 +371,7 @@ export class CordisRunOrchestrator {
       name: source.name,
       code: source.code,
     }).catch((error: unknown) => ({ ok: false, cause: 'evaluate', ...errorDetails(error), error }) as const)
+    if (retracted.has(started.pluginRunId)) return
     if (!loaded.ok) {
       await this.finishClientFailure(
         plan,

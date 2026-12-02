@@ -297,7 +297,7 @@ export function apply(ctx: Context): void {
   })
   ctx.remote.$on('cordis/request-run-resolved', (resolved) => { orchestrator.close(resolved.requestId) })
   ctx.remote.$on('cordis/dynamic-retract', (retracted) => {
-    runner.retract(retracted.pluginId, retracted.pluginRunId)
+    orchestrator.retract(retracted.pluginId, retracted.pluginRunId)
   })
   ctx.remote.$on('cordis/inspect-query', (request) => {
     void inspect.query(request).catch((error: unknown) => {
