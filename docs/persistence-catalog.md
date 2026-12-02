@@ -761,7 +761,7 @@ Source: [`packages/sandbox/sandbox-policy/src/session-mode.ts:33`](../packages/s
 
 Types: [ScheduleChange](subsystems/schedule.md)
 
-Source: [`packages/schedule/schedule/src/types.ts:625`](../packages/schedule/schedule/src/types.ts)
+Source: [`packages/schedule/schedule/src/types.ts:627`](../packages/schedule/schedule/src/types.ts)
 
 ### `session/*`
 
@@ -870,7 +870,7 @@ Source: [`packages/core/session/src/types.ts:313`](../packages/core/session/src/
 'step/start': {
   turn: number
   step: number
-  /** Original human input IDs retained by pre-step admission. Empty means it retained none. Absent means no human claim or an older writer. */
+  /** Human input IDs retained before this step. Empty if none. Absent for older writers or steps without a human claim. */
   inputMessageIds?: readonly MessageId[]
 }
 ```
