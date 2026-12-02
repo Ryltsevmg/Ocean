@@ -102,6 +102,14 @@ ocean plugin --profile demo add ./hello-plugin
 }
 ```
 
+如果要测试打包后的组合包，而不是链接 checkout，请在组合包目录中运行 `pnpm pack`。在单独或干净的 `demo` profile 中安装生成的归档，并将示例路径替换为归档的绝对路径：
+
+```sh
+ocean plugin --profile demo add /absolute/path/to/ocean-hello-plugin-0.1.0.tgz
+```
+
+归档包含打包时的文件快照。修改 checkout 不会影响这次安装，直到你重新打包并安装新的归档；上面的链接安装则会随本地文件变化。
+
 通过链接安装的 checkout 保留自己的 `node_modules`。与 harness 自身的包一样，需要与宿主共享实例的 ocean 包同时声明在 `peerDependencies` 与 `devDependencies` 中。在该 manifest 的查询位置，运行中 ocean 的 runtime resolution 已包含的 peer 使用安装中的副本；devDependency 副本供类型检查和独立测试使用。需要独立版本的第三方依赖和无状态 ocean 工具包放在 `dependencies` 中。
 
 普通 linked import 遵循 Node 的祖先顺序，检查每个目录当前的 peer 声明。更近的物理包先于更高的 peer 声明。link 目标可以没有 `package.json`，祖先 peer 仍可生效，即使该 manifest 旁没有物理 `node_modules`。显式 `require.resolve(..., { paths })` 始终是原生查询，包括指向 profile 内的路径。npm、Desktop 与源码启动共用这些规则；规则覆盖包名与带作用域的查询，不会使已加载模块失效，也不校验 peer 版本范围。
