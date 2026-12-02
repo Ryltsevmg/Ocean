@@ -56,6 +56,7 @@ kind: "package-reference"
 - `backend-not-found`——领域数据形式路由到未挂载的后端；请添加后端包。数据形式会等待所有已配置后端注册，因此行序不会造成失败。
 - `form-not-mounted`——消费方在 `ocean-storage-domain` 加载前读取 `ctx.storage.domain`；请把领域行放在消费方之前。
 - `duplicate-backend`／`duplicate-mount`——同一名称或形式注册了两次；这是组合错误，会明确报错。
+- `write-conflict` 要求重新打开过期领域。`unit-owned` 表示跨进程预留已被占用。
 
 -----
 

@@ -438,7 +438,7 @@ describe('per-record layout', () => {
       await expect(unit.loadAll()).rejects.toMatchObject({ name: 'StorageError', code: 'malformed-medium' })
       expect(await readFile(join(root, 'sentinel.json'))).toEqual(sentinel)
       expect(await readFile(join(root, 'recs.json'), 'utf8')).toBe(legacy)
-      expect((await readdir(root)).sort()).toEqual(['recs.json', 'sentinel.json'])
+      expect((await readdir(root)).sort()).toEqual(['recs.json', 'recs.json.lock', 'sentinel.json'])
     },
   )
 
@@ -455,7 +455,7 @@ describe('per-record layout', () => {
 
     expect(await unit.loadAll()).toEqual({ tables: { t: {}, later: {} }, global: null })
     expect(await readFile(join(root, 'recs.json'), 'utf8')).toBe(legacy)
-    expect(await readdir(root)).toEqual(['recs.json'])
+    expect((await readdir(root)).sort()).toEqual(['recs.json', 'recs.json.lock'])
   })
 
   it.each(['null', '[]', '{"unit":null}', '{"unit":{"name":"recs","version":2},"tables":[]}'])(
@@ -468,7 +468,7 @@ describe('per-record layout', () => {
       const unit = await backend.kv.open(descriptor)
       expect(await unit.loadAll()).toEqual({ tables: { t: {} }, global: null })
       expect(await readFile(join(root, 'recs.json'), 'utf8')).toBe(legacy)
-      expect(await readdir(root)).toEqual(['recs.json'])
+      expect((await readdir(root)).sort()).toEqual(['recs.json', 'recs.json.lock'])
     },
   )
 
@@ -485,7 +485,7 @@ describe('per-record layout', () => {
 
     await expect(unit.loadAll()).rejects.toBe(defect)
     expect(await readFile(join(root, 'recs.json'), 'utf8')).toBe(legacy)
-    expect(await readdir(root)).toEqual(['recs.json'])
+    expect((await readdir(root)).sort()).toEqual(['recs.json', 'recs.json.lock'])
   })
 
   it('bootstraps from a legacy file only when its stored version is accepted', async () => {
@@ -615,8 +615,7 @@ describe('per-record layout', () => {
     // A directory where the legacy file should be: the migration read fails loudly.
     await mkdir(join(root3, 'recs.json'))
     const backend3 = new JsonStorageBackend(root3)
-    const unit3 = await backend3.kv.open(descriptor)
-    await expect(unit3.loadAll()).rejects.toMatchObject({ code: 'EISDIR' })
+    await expect(backend3.kv.open(descriptor)).rejects.toMatchObject({ code: 'EISDIR' })
     await backend3.close()
 
     const root4 = await freshRoot()

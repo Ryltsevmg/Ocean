@@ -291,7 +291,7 @@ export class DomainImpl {
       try {
         return await job()
       } catch (error: unknown) {
-        if (error instanceof StorageError && error.code === 'unknown-state') this.failure = error
+        if (error instanceof StorageError && (error.code === 'unknown-state' || error.code === 'write-conflict')) this.failure = error
         throw error
       }
     }

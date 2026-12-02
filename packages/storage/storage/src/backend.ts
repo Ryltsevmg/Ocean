@@ -41,6 +41,16 @@ export interface KvFacet {
    * @returns the opened unit.
    */
   open(descriptor: KvUnitDescriptor): Promise<KvUnit>
+
+  /**
+   * Acquire cross-process ownership before loading a unit, held until close.
+   * All workers that can execute effects for this unit must use this operation.
+   * Contention rejects with `unit-owned`. Strict per-record JSON readers reject malformed
+   * authoritative records and finish interrupted batch deletions before serving reads.
+   * @param descriptor - Identity and accepted versions of the owned unit.
+   * @returns the handle that releases ownership on close.
+   */
+  openExclusive?(descriptor: KvUnitDescriptor): Promise<KvUnit>
 }
 
 /** Static identity and shape of one KV unit, projected from its owner's spec. */
@@ -123,7 +133,7 @@ export interface KvUnit {
    * instead: the readable or durable state is then unknown, every later operation on that
    * unit rejects with the same error until {@link close} releases it, and
    * calls after close reject `closed`. On the `single` layout a
-   * directory-fsync failure can arrive after the atomic replacement: the new
+   * directory-fsync failure raises `unknown-state` after atomic replacement: the new
    * file may already hold the batch while the caller sees a rejection. Close
    * the backend and its domains, then reopen to inspect saved state before
    * retrying. Per-record batches are not crash-atomic before resolution.

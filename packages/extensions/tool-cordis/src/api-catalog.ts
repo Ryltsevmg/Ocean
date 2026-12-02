@@ -3176,10 +3176,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'The mounted domain facility. Opens declared domains over routed backends; one facility instance owns the open-domain table and enforces single-open per domain name.',
     methods: [
       {
-        signature: 'async open<S extends DomainSpec>(spec: S): Promise<Domain<S>>',
+        signature: 'open<S extends DomainSpec>(spec: S): Promise<Domain<S>>',
         description: 'Open one declared domain. Steps, each failing the whole call: reject a name that is already open (`already-open`); resolve the backend route (`backend-not-found` passes through from the hub); require its `kv` facet (`facet-unsupported`); open the unit projected from the spec (backend `version-mismatch`/`malformed-medium` pass through); load and validate every stored record against the spec\'s zod schemas (`invalid-record` with the offending table and key — unless the spec declares `invalidRecords: \'backup-and-skip\'` and the unit can move documents aside, in which case the failing record is backed up, logged, and skipped); construct the domain.\n\nLifecycle: the CALLER owns the returned handle and closes it via `Domain.close()` (typically as its own `ctx.effect` disposer) — the facility does not tie the domain to any consumer fiber. Domains still open when the facility unmounts are closed by the plugin disposer.',
         parameters: [{ name: 'spec', description: 'The domain declaration, typically from `defineDomain`.' }],
         returns: 'the opened domain handle, typed by the spec.',
+      },
+      {
+        signature: 'openExclusive<S extends DomainSpec>(spec: S): Promise<Domain<S>>',
+        description: 'Hold cross-process ownership from before validation until all writes drain. A backend without ownership support rejects with `facet-unsupported`.',
+        parameters: [{ name: 'spec', description: 'Domain shared by cooperating executors.' }],
+        returns: 'the owned domain, or a `unit-owned` rejection for a competing owner.',
       },
       {
         signature: 'get(name: string): DomainImpl | undefined',
@@ -3188,8 +3194,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the open domain runtime, or `undefined` when not open.',
       },
       {
-        signature: 'async closeAll(): Promise<void>',
-        description: 'Close every domain still open on this facility. The unmount path for consumers that never called `Domain.close()` themselves; closing is idempotent, so double-closing an already-closed domain is harmless.',
+        signature: 'closeAll(): Promise<void>',
+        description: 'Close every domain still open on this facility. The unmount path for consumers that never called `Domain.close()` themselves. Pending opens release their units before teardown completes. Closing is idempotent, so double-closing an already-closed domain is harmless.',
         parameters: [],
         returns: 'resolution after every unit is released.',
       },
@@ -6105,7 +6111,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'KvFacet',
-    declaration: 'export interface KvFacet {\n    open(descriptor: KvUnitDescriptor): Promise<KvUnit>;\n}',
+    declaration: 'export interface KvFacet {\n    open(descriptor: KvUnitDescriptor): Promise<KvUnit>;\n    openExclusive?(descriptor: KvUnitDescriptor): Promise<KvUnit>;\n}',
   },
   {
     name: 'KvTable',

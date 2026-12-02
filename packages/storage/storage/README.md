@@ -56,6 +56,7 @@ With these rows, the `json` backend registers itself and the `domain` data form 
 - `backend-not-found` — the domain form routes to a backend that is not mounted; add the backend package. The form waits for every configured backend to register, so row order is not a failure mode.
 - `form-not-mounted` — a consumer reads `ctx.storage.domain` before `ocean-storage-domain` loads; mount the domain row before the consumer.
 - `duplicate-backend` / `duplicate-mount` — the same name or form registers twice; that is a composition bug and fails loud.
+- `write-conflict` requires reopening a stale domain. `unit-owned` identifies a busy cross-process reservation.
 
 -----
 

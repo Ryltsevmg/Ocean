@@ -55,6 +55,22 @@ function mutateUnit(unit: KvUnit, operation: 'putRecord' | 'deleteRecords'): Pro
 }
 
 describe('sqlite backend specifics', () => {
+  it('allows shared handles and excludes them from a unit owned by a worker', async () => {
+    const path = await freshDbPath()
+    const a = backendAt(path)
+    const first = await a.kv.open(DESCRIPTOR)
+    const b = backendAt(path)
+    const second = await b.kv.open(DESCRIPTOR)
+    await second.close()
+    await expect(b.kv.openExclusive!(DESCRIPTOR)).rejects.toMatchObject({ code: 'unit-owned' })
+    await first.close()
+    const owner = await b.kv.openExclusive!(DESCRIPTOR)
+    await expect(a.kv.open(DESCRIPTOR)).rejects.toMatchObject({ code: 'unit-owned' })
+    await expect(a.kv.open({ ...DESCRIPTOR, name: 'independent' })).resolves.toBeDefined()
+    await owner.close()
+    await expect(a.kv.open(DESCRIPTOR)).resolves.toBeDefined()
+  })
+
   it('opens an in-memory database', async () => {
     const backend = backendAt(':memory:')
     const unit = await backend.kv.open(DESCRIPTOR)

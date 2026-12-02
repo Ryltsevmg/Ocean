@@ -97,6 +97,39 @@ describe('DomainFacility.open', () => {
     expect(domain.table('items').get('a')).toEqual({ label: 'first', count: 1 })
   })
 
+  it('drains a pending exclusive open before teardown returns', async () => {
+    const memory = new MemoryStorageBackend()
+    const ready = Promise.withResolvers<undefined>()
+    const close = vi.fn()
+    const { facility } = await harness({ backend: {
+      kv: {
+        open: descriptor => memory.kv.open(descriptor),
+        async openExclusive(descriptor) {
+          const unit = await memory.kv.open(descriptor)
+          await ready.promise
+          const release = unit.close.bind(unit)
+          unit.close = async () => { close(); await release() }
+          return unit
+        },
+      },
+      close: () => memory.close(),
+    } })
+    const opening = facility.openExclusive(spec)
+    const closing = facility.closeAll()
+    ready.resolve(undefined)
+    await expect(opening).rejects.toMatchObject({ code: 'closed' })
+    await closing
+    expect(close).toHaveBeenCalledOnce()
+    await expect(facility.open(spec)).resolves.toHaveProperty('name', spec.name)
+    await facility.closeAll()
+  })
+
+  it('requires explicit backend support for exclusive workers', async () => {
+    const { facility } = await harness()
+    await expect(facility.openExclusive(spec)).rejects.toMatchObject({ code: 'facet-unsupported' })
+    await expect(facility.open(spec)).resolves.toHaveProperty('name', spec.name)
+  })
+
   it('routes per domain name and fails loud on an unregistered route target', async () => {
     const { facility } = await harness({ config: { routes: { demo: 'nonexistent' } } })
     await expect(facility.open(spec)).rejects.toMatchObject({

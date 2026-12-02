@@ -146,6 +146,8 @@ Reads are synchronous from authoritative in-memory state: `KvTable` exposes `get
 
 `DomainFacility` ([signatures](#ctxstoragedomain--domainfacility)) opens declared domains over routed backends. Routing is the domain plugin's configuration, never the hub's: `backend` names the required default route and `routes` overrides it per domain name. `open(spec)` runs a strict sequence, each step failing the whole call: it rejects a name already open or still closing (`already-open`), resolves the route (`backend-not-found`), requires the backend's `kv` facet (`facet-unsupported`), opens the unit (backend `version-mismatch`/`malformed-medium` pass through), and validates every stored record and global against the spec's zod schemas (`invalid-record` with the offending table and key). The caller owns the returned handle and releases it with `Domain.close()`; domains still open when the plugin unmounts are closed by the facility, and a closed domain's name frees for reopening only after teardown fully completes. `get(name)` is an untyped diagnostic lookup onto the package-private `DomainImpl` runtime behind every typed handle; `closeAll()` is the unmount path.
 
+For effect executors, `openExclusive(spec)` holds cross-process ownership from before recovery through final close. Each executor must opt in. Contention fails before the executor reads pending work. See [domain opening and failures](../../packages/storage/storage-domain/README.md).
+
 ## The change event: `domain/changed`
 
 Every durable write emits one event strictly after the backend acknowledged durability, in the domain's write-chain order ([event entry](#domainchanged--emit)):
@@ -229,7 +231,15 @@ The mounted domain facility. Opens declared domains over routed backends; one fa
  * @param spec - The domain declaration, typically from `defineDomain`.
  * @returns the opened domain handle, typed by the spec.
  */
-async open<S extends DomainSpec>(spec: S): Promise<Domain<S>>
+open<S extends DomainSpec>(spec: S): Promise<Domain<S>>
+
+/**
+ * Hold cross-process ownership from before validation until all writes drain.
+ * A backend without ownership support rejects with `facet-unsupported`.
+ * @param spec - Domain shared by cooperating executors.
+ * @returns the owned domain, or a `unit-owned` rejection for a competing owner.
+ */
+openExclusive<S extends DomainSpec>(spec: S): Promise<Domain<S>>
 
 /**
  * Look up an open domain by name, untyped. Diagnostic surface; typed
@@ -241,11 +251,12 @@ get(name: string): DomainImpl | undefined
 
 /**
  * Close every domain still open on this facility. The unmount path for
- * consumers that never called `Domain.close()` themselves; closing is
+ * consumers that never called `Domain.close()` themselves. Pending opens release
+ * their units before teardown completes. Closing is
  * idempotent, so double-closing an already-closed domain is harmless.
  * @returns resolution after every unit is released.
  */
-async closeAll(): Promise<void>
+closeAll(): Promise<void>
 ```
 
 Source: [`packages/storage/storage-domain/src/index.ts`](../../packages/storage/storage-domain/src/index.ts)
