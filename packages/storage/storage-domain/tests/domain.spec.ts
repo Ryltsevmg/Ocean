@@ -3,7 +3,7 @@ import { Context } from '@deepseek-ai/cordis'
 import { z } from 'zod'
 import Storage, { StorageError, storageBackendServiceKey } from '@ocean/ocean-storage'
 import type { KvUnit, StorageBackend } from '@ocean/ocean-storage'
-import { apply, defineDomain, descriptorOf, DomainFacility, domainTable } from '../src/index.ts'
+import { apply, defineDomain, descriptorOf, DomainFacility, domainTable, storageContentionRecovery } from '../src/index.ts'
 import type { Config } from '../src/index.ts'
 import type { DomainChanged } from '../src/events.ts'
 import { MemoryMediaPool, MemoryStorageBackend } from './helpers/memory-backend.ts'
@@ -38,6 +38,17 @@ async function harness(options?: { pool?: MemoryMediaPool; config?: Partial<Conf
   ctx.on('domain/changed', (change) => { changes.push(change) })
   return { ctx, backend, facility, changes }
 }
+
+it('offers recovery only for known storage contention, including a failed Workspace rollback', () => {
+  const stale = new StorageError('write-conflict', 'private path')
+  const locked = new StorageError('unit-owned', 'private path')
+  const damaged = new StorageError('unknown-state', 'private path')
+  expect(storageContentionRecovery(new AggregateError([stale, locked]))).toEqual(storageContentionRecovery(stale))
+  expect(storageContentionRecovery(new AggregateError([locked, locked]))).toMatchObject({ code: 'unit-owned', message: expect.stringMatching(/Wait for it to finish/) as string })
+  for (const failure of [damaged, {}, new AggregateError([]), new AggregateError([stale, damaged])]) {
+    expect(storageContentionRecovery(failure)).toBeUndefined()
+  }
+})
 
 describe('defineDomain', () => {
   it('rejects invalid names and versions loudly', () => {

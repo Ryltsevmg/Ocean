@@ -1,5 +1,6 @@
 /** Host-wide management of Host tasks: identities, listing, atomic edits, revision checks, notices, and manual runs. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { StorageError } from '@ocean/ocean-storage'
 import { SessionId } from '@ocean/ocean-session'
 import {
   createAfterScheduleRecord, createAtScheduleRecord, createCronScheduleRecord, createDailyScheduleRecord,
@@ -55,6 +56,19 @@ it('manages Host tasks globally with Host-generated ids', async () => {
   expect(await service.view({ id: ScheduleId('missing') })).toEqual({
     id: ScheduleId('missing'), code: 'schedule_not_found',
   })
+})
+
+it.each([
+  ['write-conflict', /Restart this Host/], ['unit-owned', /Wait for it to finish/],
+] as const)('reports %s on Remote task creation with a recovery action and the original cause', async (code, action) => {
+  const { service } = await setup()
+  const failure = new StorageError(code, 'private storage path')
+  vi.spyOn(service, 'create').mockRejectedValueOnce(failure)
+  await expect(service.remoteCreate({ title: 'Task', prompt: 'Prompt', timing: { kind: 'rrule', rrule: daily }, target: { kind: 'new' } }))
+    .rejects.toMatchObject({ code: 'schedule/storage-contention', details: { code }, message: expect.stringMatching(action) as string, cause: failure })
+  vi.spyOn(service, 'edit').mockRejectedValueOnce(failure)
+  await expect(service.remoteEdit({ id: ScheduleId('task'), action: 'delete' }))
+    .rejects.toMatchObject({ code: 'schedule/storage-contention', details: { code } })
 })
 
 it('keeps committed mutations successful when a change observer throws', async () => {

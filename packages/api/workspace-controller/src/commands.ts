@@ -1,6 +1,7 @@
 /** Workspace command implementation and stable Remote failure mapping. */
 
 import type { Context } from '@deepseek-ai/cordis'
+import { storageContentionRecovery } from '@ocean/ocean-storage-domain'
 import type { Workspace } from '@ocean/ocean-workspace'
 import {
   WorkspaceActiveSessionError,
@@ -53,6 +54,8 @@ export class WorkspaceCommands {
         return { workspace: workspaceView(workspace), created: true }
       } catch (error) {
         if (remoteErrorOf(error) !== undefined) throw error
+        const recovery = storageContentionRecovery(error)
+        if (recovery) throw new RemoteError('gateway/internal', recovery.message, {}, { cause: error })
         throw new RemoteError(
           'workspace/invalid-path',
           `cannot create a Workspace at "${request.path}": ${errorMessage(error)}`,

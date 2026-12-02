@@ -210,6 +210,9 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   'dynamic-tool-updates': {
     expectedFinalResponse: 'DONE',
   },
+  'schedule-storage-contention': {
+    patches: [fileURLToPath(new URL('./schedule-storage-contention/runtime.cordis.yml', import.meta.url))],
+  },
   'tool-scheduler-recovery': {
     patches: [fileURLToPath(new URL('./tool-scheduler-recovery/runtime.cordis.yml', import.meta.url))],
   },
@@ -1577,6 +1580,15 @@ describe('TypeScript SDK snapshots over the jsonrpc runtime', () => {
         expect(denied).toMatchObject({ data: {
           message: { content: [{ type: 'text', text: expect.stringContaining('subagent limit reached (active child limit: 1)') }], isError: true },
         } })
+      }
+      if (scenario.name === 'schedule-storage-contention') {
+        const toolResults = results.flatMap(result => result.events).filter(event => event.type === 'tool/result')
+        expect(toolResults.map(event => event.data.message)).toMatchObject([{
+          role: 'tool', toolCallId: 'schedule-create', content: [{
+            type: 'text', text: JSON.stringify({ code: 'internal_error',
+              message: 'Another Host is writing this data. Wait for it to finish or close the Host that owns the data, then retry.' }),
+          }],
+        }])
       }
       if (scenario.name === 'tool-error-details') {
         const events = results.flatMap(result => result.events)

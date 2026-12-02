@@ -72,7 +72,7 @@ The generated [configuration catalog](../../../docs/config-catalog.md#oceanocean
 
 `openExclusive(spec)` reserves the physical unit before reading it and holds ownership through close. Use it for every worker that recovers or executes effects from the domain. A competing owner gets `unit-owned`; a backend without this operation gets `facet-unsupported`. A `write-conflict` invalidates reads and writes on the stale domain until the caller closes and reopens it.
 
-Every write resolves only after the backend acknowledges durability, and each emits one `domain/changed` event in write order. Failures carry stable `DomainError` codes: `already-open` (the name is open or still closing), `facet-unsupported` (the routed backend serves no `kv` facet), `invalid-record` (a stored record or global fails its schema, naming the table and key), `missing-key` (an `update` on an absent record), and `closed` (any use after close). Backend failures such as `version-mismatch` pass through unchanged.
+Every write resolves only after the backend acknowledges durability, and each emits one `domain/changed` event in write order. Failures carry stable `DomainError` codes: `already-open` (the name is open or still closing), `facet-unsupported` (the routed backend serves no `kv` facet), `invalid-record` (a stored record or global fails its schema, naming the table and key), `missing-key` (an `update` on an absent record), and `closed` (any use after close). Backend failures such as `version-mismatch` pass through unchanged. Use `storageContentionRecovery(error)` to read the error code and a recovery message for `unit-owned` and `write-conflict` without displaying a storage path.
 
 -----
 
