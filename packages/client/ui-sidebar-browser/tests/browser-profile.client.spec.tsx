@@ -82,3 +82,11 @@ it('clears site data only after confirmation and reports the outcome', async () 
   await waitFor(() => { expect(view.getByRole('status').textContent).toBe(en['siteData.cleared']) })
   expect(run).toHaveBeenLastCalledWith({ action: 'clear-site-data' })
 })
+
+it('asks the user to reopen the tab when its browser profile changes', async () => {
+  const run = vi.fn<BrowserProfileProps['run']>().mockResolvedValue({ status: 'changed' })
+  const view = render(<BrowserSiteData t={t} origin={undefined} run={run} />)
+  fireEvent.click(view.getByRole('button', { name: en['siteData.clear'] }))
+  expect((await view.findByRole('alert')).textContent).toBe('The browser profile changed. Close and reopen this tab to clear site data.')
+  expect(view.queryByText(en['siteData.cleared'])).toBeNull()
+})

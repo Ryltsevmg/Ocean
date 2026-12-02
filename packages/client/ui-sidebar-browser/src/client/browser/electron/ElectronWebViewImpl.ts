@@ -39,7 +39,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   /**
    * @param options - saved address, persistence and source-tab opening callback.
    * @param bridge - main-process guest operations.
-   * @param workspace - resolves the storage account once for this frame lifetime.
+   * @param workspace - resolves the Session's current storage account.
    * @param presentation - tag and Sidebar placement adapter.
    */
   constructor(private readonly options: BrowserPageOptions, private readonly bridge: DesktopBrowserBridge,
@@ -96,19 +96,26 @@ export class ElectronWebViewImpl implements BrowserFrame {
     else this.initialize()
   }
 
-  /** @param request - action from the browser menu. @returns the main-process result for this tab's profile. */
+  /** @param request - action from the browser menu. @returns the result, or `changed` if site data belongs to an earlier Workspace. */
   async runProfile(request: DesktopBrowserProfileRequest): Promise<DesktopBrowserProfileResult> {
     if (!this.alive()) return { status: 'changed' }
+    const lease = this.lease
     try {
-      if (this.lease !== undefined) return await this.bridge.runProfile(this.lease, request)
-      if (request.action !== 'clear-site-data') return { status: 'changed' }
-      const workspace = this.workspaceKey ?? await this.workspace(this.lifetime.signal)
-      if (!this.alive()) return { status: 'changed' }
+      if (request.action !== 'clear-site-data') {
+        return lease === undefined ? { status: 'changed' } : await this.bridge.runProfile(lease, request)
+      }
+      const workspace = await this.workspace(this.lifetime.signal)
+      if (!this.alive() || this.lease !== lease) return { status: 'changed' }
+      if (lease !== undefined) {
+        return workspace !== this.workspaceKey ? { status: 'changed' } : await this.bridge.runProfile(lease, request)
+      }
       const reserved = await this.bridge.acquire(workspace)
       try {
-        return this.alive() ? await this.bridge.runProfile(reserved.lease, request) : { status: 'changed' }
+        const currentWorkspace = await this.workspace(this.lifetime.signal)
+        return this.alive() && currentWorkspace === workspace
+          ? await this.bridge.runProfile(reserved.lease, request) : { status: 'changed' }
       } finally { await this.bridge.release(reserved.lease) }
-    } catch { return { status: 'failed' } }
+    } catch { return { status: this.alive() ? 'failed' : 'changed' } }
   }
 
   /** Move backward through Chromium history. */
@@ -251,12 +258,13 @@ export class ElectronWebViewImpl implements BrowserFrame {
   }
 
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
-    this.workspaceKey ??= await this.workspace(attachmentSignal)
+    const workspace = await this.workspace(attachmentSignal)
     if (attachmentSignal.aborted) return
-    const reservation = await this.bridge.acquire(this.workspaceKey)
+    const reservation = await this.bridge.acquire(workspace)
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
+    this.workspaceKey = workspace
     if (this.handoffOff === undefined) {
       this.handoffOff = this.bridge.onHandoff((lease, message) => {
         if (this.lifetime.signal.aborted || lease !== this.lease || !this.agentDesired) return
@@ -381,6 +389,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.firstDocument = true
     const lease = this.lease
     this.lease = undefined
+    this.workspaceKey = undefined
     return lease === undefined ? Promise.resolve() : this.release(lease)
   }
 
