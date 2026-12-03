@@ -1,6 +1,6 @@
 /** The local administration listener uses filesystem permissions and bounded commands. */
 import { execFile, spawn } from 'node:child_process'
-import { renameSync, writeFileSync } from 'node:fs'
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
 import { EventEmitter, once } from 'node:events'
 import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { request, type Server } from 'node:http'
@@ -124,17 +124,20 @@ async function adminDir(): Promise<string> {
   return dir
 }
 
-/** A socket inode its owner abandoned without closing, as a crash leaves behind. */
+/** A socket inode its owner abandoned without closing, as a crash leaves behind.
+ * Readiness travels through a file: an IPC channel reports ECONNRESET on Linux once the child is killed. */
 async function deadSocket(path: string): Promise<void> {
+  const ready = `${path}.ready`
   const child = spawn(process.execPath, ['-e',
-    "require('node:net').createServer().listen(process.argv[1], () => process.send('ready'))", path],
-  { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] })
+    "require('node:net').createServer().listen(process.argv[1], () => require('node:fs').writeFileSync(process.argv[2], ''))", path, ready],
+  { stdio: ['ignore', 'ignore', 'ignore'] })
   const exited = once(child, 'exit')
   try {
-    await once(child, 'message')
+    await vi.waitFor(() => { expect(existsSync(ready)).toBe(true) }, { timeout: 10_000, interval: 20 })
   } finally {
     child.kill('SIGKILL')
     await exited
+    rmSync(ready, { force: true })
   }
 }
 
