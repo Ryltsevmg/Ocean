@@ -195,7 +195,11 @@ it.skipIf(process.platform === 'win32')('accepts valid local requests only from 
 
 it.skipIf(process.platform === 'win32')('preserves a live Unix listener belonging to a version without the sidecar lock', async () => {
   const path = join(await adminDir(), 'legacy.sock')
-  const legacy = createNetServer((socket) => { socket.end('original') })
+  const legacy = createNetServer((socket) => {
+    // The client resets its side after reading the reply; Linux reports that reset on this socket.
+    socket.on('error', () => {})
+    socket.end('original')
+  })
   legacy.listen(path)
   await once(legacy, 'listening')
   try {
