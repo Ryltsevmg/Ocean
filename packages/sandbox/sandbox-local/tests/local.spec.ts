@@ -14,7 +14,8 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LAUNCHER_FAILURE_EXIT } from '@deepseek-ai/node-addon-system/landlock-run'
-import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@ocean/ocean-sandbox'
+import { resolveOceanHome } from '@ocean/ocean-home-paths'
+import { canonicalPath, SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@ocean/ocean-sandbox'
 import type { SandboxPolicy } from '@ocean/ocean-sandbox'
 import {
   LocalSandboxProvider,
@@ -82,6 +83,20 @@ describe('profile dialects', () => {
       '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
       '--tmpfs', '/tmp', '--bind', '/ws', '/ws',
     ])
+  })
+
+  it('bwrap masks an existing Host run directory after writable binds', () => {
+    const run = '/ws/ocean-home/run'
+    expect(bwrapProfileArgs(WW, run).slice(-7)).toEqual([
+      '--bind', '/ws', '/ws', '--tmpfs', run, '--remount-ro', run,
+    ])
+  })
+
+  it('seatbelt denies Host run file reads and writes after broader grants', () => {
+    const run = '/ws/ocean home/run'
+    const profile = seatbeltProfileArgs(WW, run)[1]
+    expect(profile).toMatch(/\(allow file-write\*/)
+    expect(profile).toMatch(/\(deny file-read\* file-write\* \(subpath "\/ws\/ocean home\/run"\)\)$/)
   })
 
   it('landlock read-only: readable tree plus a writable /dev/null, nothing else', () => {
@@ -251,7 +266,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'darwin', probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], RO)
     expect(confined).toEqual({
-      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
+      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO, join(canonicalPath(resolveOceanHome()), 'run')), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],
@@ -416,7 +431,7 @@ describe('the default seatbelt probe (sandbox-exec contract)', () => {
     const { sandbox } = await setup({}, { chain: ['bwrap', 'seatbelt'], probeBwrap: () => false, seatbeltExec: exec })
     const confined = await sandbox.confine(['true'], RO)
     expect(confined).toEqual({
-      argv: [exec, ...seatbeltProfileArgs(RO), '--', 'true'],
+      argv: [exec, ...seatbeltProfileArgs(RO, join(canonicalPath(resolveOceanHome()), 'run')), '--', 'true'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],
