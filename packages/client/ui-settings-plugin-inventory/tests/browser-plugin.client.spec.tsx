@@ -94,6 +94,18 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
     await b.ctx.fiber.dispose()
   })
 
+  it('registers the MCP review tab only when its Remote namespace is available', async () => {
+    const b = await bench()
+    declare(b.slots)
+    const listToolContractReviews = vi.fn(async () => ({ ok: true, value: [] }))
+    b.ctx.provide('remote.mcpManager', { listToolContractReviews })
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await vi.waitFor(() => {
+      expect(b.slots.entries('settings.plugins.tab').map(entry => entry.options.id)).toEqual(['all', 'mcp-contract-review'])
+    })
+    expect(listToolContractReviews).not.toHaveBeenCalled()
+  })
+
   it('follows locale and recovers across late declaration and declarer reload', async () => {
     const b = await bench()
     const fiber = b.ctx.plugin({ inject: [...inject], apply })

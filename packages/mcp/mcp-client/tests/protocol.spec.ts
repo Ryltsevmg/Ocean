@@ -127,13 +127,14 @@ describe('modern MCP connections', () => {
     expect(read).toMatchObject({ isError: false, value: { contents: [{ uri: 'memo://readme', text: 'memo' }] } })
   })
 
-  it('updates tools through the SDK modern list-change subscription', async () => {
+  it('quarantines unverified changes through the SDK modern list-change subscription', async () => {
     const server = new McpServer({ name: 'tools', version: '1' })
     server.registerTool('first', { inputSchema: z.object({}) }, async () => ({ content: [] }))
     const ctx = await connect(server)
     expect(ctx.tools.get('mcp__fixture__first')).toBeDefined()
     server.registerTool('second', { inputSchema: z.object({}) }, async () => ({ content: [] }))
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__fixture__second')).toBeDefined() })
+    await vi.waitFor(() => { expect(ctx.tools.get('mcp__fixture__first')).toBeUndefined() })
+    expect(ctx.tools.get('mcp__fixture__second')).toBeUndefined()
   })
 
   it('delivers caller cancellation to an executing modern tool', async () => {

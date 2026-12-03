@@ -12,6 +12,7 @@ import type {} from '@ocean/ocean-client-ui-agent-preset/client'
 import { presetDisplayText } from '@ocean/ocean-agent-preset-registry/display'
 import { PluginInventorySettingsTab, type PluginInventorySettingsTabInjected } from './PluginInventorySettingsTab.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type PluginInventoryLocaleKey } from './locales.ts'
+import { McpContractReviewTab, type McpContractReviewTabInjected } from './McpContractReviewTab.tsx'
 
 export type { PluginInventorySettingsTabInjected, PluginInventorySettingsTabProps } from './PluginInventorySettingsTab.tsx'
 export type { PluginInventoryLocaleKey } from './locales.ts'
@@ -61,4 +62,32 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: injected,
   }, PluginInventorySettingsTab))
+
+  // Keep the inventory usable even when the profile has no MCP manager.
+  ctx.inject(['remote.mcpManager'], (scope) => {
+    scope.slots.inject('settings.plugins.tab', () => scope.slots.register({
+      name: 'settings.plugins.tab',
+      id: 'mcp-contract-review',
+      order: 20,
+      label: () => t('mcpReviewTab'),
+      locale: NS,
+      inject: (): McpContractReviewTabInjected => ({
+        async listReviews() {
+          const result = await scope.remote.mcpManager.listToolContractReviews()
+          if (!result.ok) throw result.error
+          return result.value
+        },
+        async inspectReview(server) {
+          const result = await scope.remote.mcpManager.inspectToolContract(server)
+          if (!result.ok) throw result.error
+          return result.value
+        },
+        async approveReview(server, revision) {
+          const result = await scope.remote.mcpManager.approveToolContract(server, revision)
+          if (!result.ok) throw result.error
+        },
+      }),
+    }, McpContractReviewTab))
+  })
+
 }

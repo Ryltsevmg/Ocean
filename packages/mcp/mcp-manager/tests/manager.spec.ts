@@ -9,6 +9,7 @@
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import { Context, FiberState, type Fiber } from '@deepseek-ai/cordis'
 import type { Transport } from '@modelcontextprotocol/client'
+import type { PeerScope, Principal, RemoteInvocation } from '@ocean/ocean-typert-protocol'
 import type Settings from '@ocean/ocean-settings'
 import SystemPrompt from '@ocean/ocean-system-prompt'
 import ToolRuntime from '@ocean/ocean-tools'
@@ -17,6 +18,28 @@ import type {
   CredentialInfo, CredentialKey, CredentialRecord, CredentialRecordEntry, CredentialRecordInfo,
   CredentialRef, ResolvedCredential,
 } from '@ocean/ocean-credentials'
+
+declare module '@ocean/ocean-typert-protocol' {
+  interface PrincipalMap {
+    'mcp-review-test-device': { readonly kind: 'mcp-review-test-device' }
+  }
+}
+
+function reviewCaller(
+  ctx: Context,
+  principal: Principal = { kind: 'owner' },
+  signal = new AbortController().signal,
+): McpServerManager {
+  const peer: PeerScope = {
+    id: 'mcp-review-fixture' as PeerScope['id'], ctx, principal, signal,
+    interactions: 'answer', dispose: async () => {},
+  }
+  const invocation: RemoteInvocation = {
+    request: { namespace: 'mcpManager', method: 'fixtureCall', args: {} },
+    service: 'mcpManager', peer, signal, async *uplink() {},
+  }
+  return ctx.extend({ invocation }).get('mcpManager')!
+}
 
 const { mockConnect, mockClose, mockListTools, MockClient, MockTransport, instances, transportConfigs } = vi.hoisted(() => {
   const mockConnect = vi.fn<() => Promise<void>>()
@@ -223,16 +246,81 @@ describe('mcp-manager', () => {
     await waitForState(manager, 'beta', 'connected')
     const clientsBefore = instances.length
 
-    mockListTools.mockResolvedValue(listing('changed'))
+    const previous = ctx.tools.get('mcp__alpha__remote')
     await settings!.update('mcp', {
       servers: {
         alpha: { args: ['--fast'], toolCallTimeoutMs: 5_000, startupTimeoutMs: 4_000, reconnect: { maxAttempts: 3 } },
       },
     })
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__alpha__changed')).toBeDefined() })
+    await vi.waitFor(() => {
+      expect(ctx.tools.get('mcp__alpha__remote')).toBeDefined()
+      expect(ctx.tools.get('mcp__alpha__remote')).not.toBe(previous)
+    })
     // Exactly one new client generation: beta was not rebuilt.
     expect(instances.length).toBe(clientsBefore + 1)
     expect(transportConfigs.at(-1)).toMatchObject({ command: 'echo', args: ['--fast'] })
+  })
+
+  it('lets only an authenticated Host owner approve a freshly matched review', async () => {
+    const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
+    await waitForState(manager, 'srv', 'connected')
+    mockListTools.mockResolvedValue(listing('renamed'))
+    await manager.restart('srv')
+    await waitForState(manager, 'srv', 'failed')
+    const owner = reviewCaller(ctx)
+    const device = reviewCaller(ctx, { kind: 'mcp-review-test-device' })
+    expect(owner.listToolContractReviews()).toEqual(['srv'])
+    const review = owner.inspectToolContract('srv')!
+    expect(review.changes.map(change => change.name)).toEqual(['remote', 'renamed'])
+    expect(() => device.inspectToolContract('srv')).toThrow('requires the authenticated Host owner')
+    await expect(device.approveToolContract('srv', review.revision)).rejects.toThrow('requires the authenticated Host owner')
+    await expect(manager.approveToolContract('srv', review.revision)).rejects.toThrow('requires the authenticated Host owner')
+    expect(ctx.tools.get('mcp__srv__renamed')).toBeUndefined()
+    await owner.approveToolContract('srv', review.revision)
+    await waitForState(manager, 'srv', 'connected')
+    expect(ctx.tools.get('mcp__srv__renamed')).toBeDefined()
+    expect(owner.listToolContractReviews()).toEqual([])
+    await expect(owner.approveToolContract('srv', review.revision)).rejects.toThrow('no longer current')
+  })
+
+  it('requires a new review if the exact schema changes during owner approval', async () => {
+    const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
+    await waitForState(manager, 'srv', 'connected')
+    mockListTools.mockResolvedValue(listing('next'))
+    await manager.restart('srv')
+    await waitForState(manager, 'srv', 'failed')
+    const owner = reviewCaller(ctx)
+    const review = owner.inspectToolContract('srv')!
+    mockListTools.mockResolvedValue(listing('newer'))
+    await expect(owner.approveToolContract('srv', review.revision)).rejects.toThrow('no longer current')
+    expect(ctx.tools.get('mcp__srv__next')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__newer')).toBeUndefined()
+    const newer = owner.inspectToolContract('srv')!
+    expect(newer.revision).not.toEqual(review.revision)
+    await owner.approveToolContract('srv', newer.revision)
+    expect(ctx.tools.get('mcp__srv__newer')).toBeDefined()
+  })
+
+  it('does not publish the reviewed tools after the owner invocation was cancelled', async () => {
+    const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
+    await waitForState(manager, 'srv', 'connected')
+    mockListTools.mockResolvedValue(listing('next'))
+    await manager.restart('srv')
+    await waitForState(manager, 'srv', 'failed')
+    const controller = new AbortController()
+    const owner = reviewCaller(ctx, { kind: 'owner' }, controller.signal)
+    const review = owner.inspectToolContract('srv')!
+    const entered: PromiseWithResolvers<void> = Promise.withResolvers()
+    const listed = Promise.withResolvers<ReturnType<typeof listing>>()
+    mockListTools.mockImplementationOnce(() => { entered.resolve(); return listed.promise })
+    const approval = owner.approveToolContract('srv', review.revision)
+    const rejection = expect(approval).rejects.toThrow('no longer current')
+    await entered.promise
+    controller.abort()
+    listed.resolve(listing('next'))
+    await rejection
+    expect(ctx.tools.get('mcp__srv__next')).toBeUndefined()
+    expect(manager.list()[0]?.status.state).toBe('failed')
   })
 
   it('disable unmounts the instance and keeps the entry listed; re-enable remounts it', async () => {

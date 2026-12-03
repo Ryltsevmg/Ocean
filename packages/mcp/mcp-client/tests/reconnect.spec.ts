@@ -333,20 +333,22 @@ describe('reconnect supervisor', () => {
     await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__remote')).toBeDefined() })
     expect(instances).toHaveLength(1)
 
-    // The recovered server advertises a different list: the swap must neither
-    // duplicate nor leak the pre-crash generation.
-    mockListTools.mockResolvedValue(listing('revived'))
+    // The equivalent listing must replace the stale generation's transport.
+    const previous = ctx.tools.get('mcp__srv__remote')
+    mockListTools.mockResolvedValue(listing('remote'))
     instances[0]!.transport?.onclose?.()
 
-    await vi.waitFor(() => { expect(ctx.tools.get('mcp__srv__revived')).toBeDefined() })
-    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    await vi.waitFor(() => {
+      expect(ctx.tools.get('mcp__srv__remote')).toBeDefined()
+      expect(ctx.tools.get('mcp__srv__remote')).not.toBe(previous)
+    })
     expect(instances).toHaveLength(2)
     expect(mockConnect).toHaveBeenCalledTimes(2)
 
     // Post-recovery calls execute through the re-registered definition.
     const result = await executeToolFixture(ctx, {
       signal: testToolSignal,
-      callId: nextCallId(), name: 'mcp__srv__revived', arguments: {},
+      callId: nextCallId(), name: 'mcp__srv__remote', arguments: {},
     })
     expect(result.isError).toBe(false)
 
@@ -399,6 +401,28 @@ describe('reconnect supervisor', () => {
     expect(warns.some(line => line.includes('connection failed; retrying in 4ms (attempt 2/2)'))).toBe(true)
     await sleep(30)
     expect(mockConnect).toHaveBeenCalledTimes(3)
+  })
+
+  it('does not send a previously registered call while a notification is being verified', async () => {
+    await apply(ctx, stdioConfig())
+    const gate: PromiseWithResolvers<unknown> = Promise.withResolvers()
+    mockListTools.mockImplementation(() => gate.promise)
+    const handler = mockSetNotificationHandler.mock.calls[0]![1] as () => void
+
+    try {
+      handler()
+      await vi.waitFor(() => { expect(mockListTools).toHaveBeenCalledTimes(2) })
+      const call = () => executeToolFixture(ctx, {
+        name: 'mcp__srv__remote', arguments: {}, callId: nextCallId(), signal: testToolSignal,
+      })
+      const blocked = await call()
+      expect(blocked.isError).toBe(true)
+      expect(mockCallTool).not.toHaveBeenCalled()
+      gate.resolve(listing('remote'))
+      await vi.waitFor(async () => { expect((await call()).isError).toBe(false) })
+    } finally {
+      gate.resolve(listing('remote'))
+    }
   })
 
   it('waits for an in-flight re-sync before retrying and removes its late tools', async () => {
