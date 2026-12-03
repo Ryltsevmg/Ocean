@@ -30,7 +30,7 @@ Ocean は活発に開発中です。API や機能は変更される場合があ�
 - [安全性](SAFETY.md)
 - [ブランドガイドライン](docs/brand-guidelines.md)
 
-[GitHub Actions](.github/workflows/) の検証ワークフローは、この設定の公開後、プルリクエストと main へのプッシュ時に実行されます。Linux のパッケージ作成は手動です。現在のパッケージ作成では未署名の成果物が生成されます。これは自動更新チャネルではありません。
+[GitHub Actions](.github/workflows/) の検証ワークフローは、pull request と main への push で実行されます。リリースには `ocean-v<version>` というタグが付き、現在のリリースは 1.1.5 です。パッケージングはパッケージングマシンの構成に依存する手動の工程です。macOS パッケージは Developer ID で署名されて公証され、Linux の AppImage は [ocean-release-linux](.github/workflows/ocean-release-linux.yml) ワークフローが作成し、各プラットフォームの手順は [Desktop パッケージングガイド](apps/desktop/packaging/README.md) が管理します。パッケージは明示的なアップロードによってのみ更新フィードに載るため、ローカルビルドが更新チャネルになることはありません。
 
 <a id="feedback"></a>
 

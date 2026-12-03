@@ -26,7 +26,7 @@ Ocean 正在积极开发中，API 和功能可能变化。运行前请阅读[安
 - [安全](SAFETY.zh.md)
 - [品牌指南](docs/brand-guidelines.zh.md)
 
-此配置发布后，[GitHub Actions](.github/workflows/) 中的验证工作流会在 pull request 和推送到 main 时运行。Linux 打包仍需手动触发。目前打包生成未签名的产物，并非自动更新通道。
+[GitHub Actions](.github/workflows/) 中的验证工作流会在 pull request 和推送到 main 时运行。发布版本使用标签 `ocean-v<version>`，当前版本为 1.1.5。打包是依赖打包机器配置的手动步骤：macOS 包使用 Developer ID 签名并公证，Linux AppImage 由 [ocean-release-linux](.github/workflows/ocean-release-linux.yml) 工作流生成，各平台的流程由 [Desktop 打包指南](apps/desktop/packaging/README.zh.md) 维护。包只有经过显式上传才会进入更新源，因此本地构建永远不会成为更新通道。
 
 ## 反馈
 
