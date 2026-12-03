@@ -10,7 +10,7 @@ import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { SessionHeader, SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-session-persistence'
-import type { DomainGlobal, KvTable } from '@ocean/ocean-storage-domain'
+import { DomainError, type Domain, type DomainGlobal, type KvTable } from '@ocean/ocean-storage-domain'
 import { WorkspaceEntity } from './entity.ts'
 import type { WorkspaceEntityHost } from './entity.ts'
 
@@ -93,6 +93,14 @@ export class WorkspaceOrderInvalidError extends Error {
   }
 }
 
+/** An explicit Workspace rename requested a title already in use. */
+export class WorkspaceTitleConflictError extends Error {
+  /** @param title - Requested title held by a different Workspace. */
+  constructor(readonly title: string) {
+    super(`Workspace name '${title}' is already in use`)
+    this.name = 'WorkspaceTitleConflictError'
+  }
+}
 
 /** The session an archive request is about to write into the archive set. */
 export interface SessionActivityRequest {
@@ -116,6 +124,11 @@ declare module '@deepseek-ai/cordis' {
   }
 
   interface Events {
+    /**
+     * The registry loaded a newer committed snapshot from another Host.
+     * @mode emit
+     */
+    'workspace/reloaded'(): void
     /**
      * Ask the composed providers what still runs for a session before it is
      * archived. A listener prepends its own {@link SessionActivity} entries to
@@ -147,9 +160,10 @@ declare module '@deepseek-ai/cordis' {
     'workspace/session-stop'(request: SessionActivityRequest): Promise<void> | void
     /**
      * Admit optional follow-up work after durable archival and any stop requests.
-     * Dispatched inside the registry's write queue: a listener registers its work
-     * and returns, and runs the work and any unbounded I/O afterwards. Listener
-     * failures are logged without undoing archival. Listeners own and drain their background work.
+     * Dispatched after the writer guard is released. A listener may write Workspace
+     * records. Archive and restore requests for this Session wait for its listeners,
+     * so a listener must defer those requests and any unbounded work until it returns.
+     * Listener failures are logged and the archive remains durable.
      * @param request - newly archived Session; repeated archive requests do not dispatch.
      * @mode parallel
      */
@@ -186,6 +200,7 @@ const compareHeaders = (left: SessionHeader, right: SessionHeader): number =>
 export class WorkspaceRegistry extends Service {
   static inject = ['storageDomain', 'sessionPersistence']
 
+  private domain?: Domain<typeof workspaceDomainSpec>
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
   private state?: WorkspaceDomainState
@@ -194,10 +209,14 @@ export class WorkspaceRegistry extends Service {
   private readonly sessionPaths = new Map<SessionId, string>()
   private readonly missingSessionPaths = new Set<SessionId>()
   private readonly invalidSessionPaths = new Map<SessionId, string>()
+  private readonly archiveTransitions = new Map<SessionId, Promise<void>>()
   private operationTail: Promise<void> = Promise.resolve()
+  private closing = false
+  private importPending = false
 
   private readonly host: WorkspaceEntityHost = {
     table: () => this.requireTable(),
+    write: operation => this.enqueueOperation(operation),
     candidateMatches: (id, path) => this.sessionPaths.get(id) === path || this.missingSessionPaths.has(id),
     readSessionHeader: id => this.readSessionHeader(id),
     rememberSessionPath: (id, path) => {
@@ -214,25 +233,34 @@ export class WorkspaceRegistry extends Service {
   /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
-    this.ctx.effect(() => () => domain.close(), 'workspace.domainClose')
+    this.domain = domain
+    this.ctx.effect(() => async () => {
+      this.closing = true
+      await Promise.all(this.archiveTransitions.values())
+      await this.operationTail
+      await domain.close()
+    }, 'workspace.domainClose')
     this.table = domain.table('workspaces')
     this.global = domain.global
-    this.state = domain.global.get()
 
-    await this.recoverPendingMutation()
-    this.validateStoredState(this.state)
-    if (!this.state.initialized) {
-      const headers = await this.listStoredHeaders()
-      await this.replaceHeaderIndex(headers)
-      await this.bootstrap(headers)
-    } else if (this.table.size > 0) {
-      await this.replaceHeaderIndex(await this.listStoredHeaders())
-    }
-
-    await this.indexLiveSessions()
-    this.validateStoredState(this.requireState())
-    this.rebuildEntities()
-    this.reportFilteredCandidates()
+    const initialized = domain.withWriterLock(async () => {
+      this.state = domain.global.get()
+      await this.recoverPendingMutation()
+      this.validateStoredState(this.state)
+      if (!this.state.initialized) {
+        const headers = await this.listStoredHeaders()
+        await this.replaceHeaderIndex(headers)
+        await this.bootstrap(headers)
+      } else if (this.requireTable().size > 0) {
+        await this.replaceHeaderIndex(await this.listStoredHeaders())
+      }
+      await this.indexLiveSessions()
+      this.validateStoredState(this.requireState())
+      this.rebuildEntities()
+      this.reportFilteredCandidates()
+    })
+    this.operationTail = initialized.then(() => {}, () => {})
+    await initialized
   }
 
   /**
@@ -251,6 +279,16 @@ export class WorkspaceRegistry extends Service {
   // drop the parameter with its @param clause and the `create(path, title?)`
   // lines in this package's README pair.
   async create(path: string, title?: string): Promise<Workspace> {
+    return (await this.createOrReuse(path, title)).workspace
+  }
+
+  /**
+   * Register a directory and report whether this operation created its canonical record.
+   * @param path - Fully qualified path to an existing directory.
+   * @param title - Title for a newly registered directory. Omission uses its basename.
+   * @returns The durable workspace and whether this writer created it.
+   */
+  async createOrReuse(path: string, title?: string): Promise<{ workspace: Workspace; created: boolean }> {
     const canonical = await realpathNormalize(path)
     if (!(await stat(canonical)).isDirectory()) {
       throw new Error(`cannot create a workspace at '${canonical}': path is not a directory`)
@@ -285,7 +323,7 @@ export class WorkspaceRegistry extends Service {
       const canonical = await realpathNormalize(path)
       // A Session can start outside the registry queue while directory preparation awaits I/O.
       if ((await this.listStoredHeaders()).length > 0 || sessions.list().length > 0) return undefined
-      return this.createCanonical(canonical, defaultWorkspaceTitle(path), true)
+      return (await this.createCanonical(canonical, defaultWorkspaceTitle(path), true)).workspace
     })
   }
 
@@ -296,6 +334,14 @@ export class WorkspaceRegistry extends Service {
    */
   get(id: WorkspaceId): Workspace | undefined {
     return this.entities.get(id)
+  }
+
+  /**
+   * Import the latest committed records and sets before an asynchronous lookup or feed opening.
+   * @returns Resolution after the local cache reflects one committed registry snapshot.
+   */
+  refresh(): Promise<void> {
+    return this.enqueueOperation(() => Promise.resolve())
   }
 
   /**
@@ -324,6 +370,24 @@ export class WorkspaceRegistry extends Service {
    */
   delete(id: WorkspaceId): Promise<boolean> {
     return this.enqueueOperation(() => this.deleteKnown(id))
+  }
+
+  /**
+   * Rename a Workspace to an unused title under the same guard as creation and record writes.
+   * @param id - Workspace to rename.
+   * @param title - Requested title.
+   * @returns The updated Workspace, or undefined if it was deleted.
+   */
+  rename(id: WorkspaceId, title: string): Promise<Workspace | undefined> {
+    return this.enqueueOperation(async () => {
+      const workspace = this.entities.get(id)
+      if (workspace === undefined || workspace.title === title) return workspace
+      if (this.list().some(candidate => candidate.id !== id && candidate.title === title)) {
+        throw new WorkspaceTitleConflictError(title)
+      }
+      await workspace.setTitleWhileLocked(title)
+      return workspace
+    })
   }
 
   /**
@@ -378,26 +442,28 @@ export class WorkspaceRegistry extends Service {
    * @returns resolution after durability, any stop requests, and follow-up admission.
    */
   archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promise<void> {
-    return this.enqueueOperation(async () => {
-      // The chain slot serializes against every other registry write, so this
-      // check-then-write pair cannot interleave with another archive.
-      if (this.requireState().archivedSessionIds.includes(sessionId)) return
-      if (!(await this.sessionKnown(sessionId))) {
-        throw new WorkspaceUnknownSessionError(sessionId, 'archive')
-      }
-      if (options.stopActivity !== true) {
-        const activity = await this.ctx.waterfall(
-          'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
-        )
-        if (activity.length > 0) throw new WorkspaceActiveSessionError(sessionId, activity)
-      }
-      const state = this.requireState()
-      await this.setState({
-        ...state,
-        archivedSessionIds: [...state.archivedSessionIds, sessionId],
-        pinnedSessionIds: state.pinnedSessionIds.filter(id => id !== sessionId),
-      })
-      if (options.stopActivity === true) await this.stopSessionActivity(sessionId)
+    return this.enqueueArchiveTransition(sessionId, async () => {
+      const archived = await this.enqueueOperation(async () => {
+        if (this.requireState().archivedSessionIds.includes(sessionId)) return false
+        if (!(await this.sessionKnown(sessionId))) {
+          throw new WorkspaceUnknownSessionError(sessionId, 'archive')
+        }
+        if (options.stopActivity !== true) {
+          const activity = await this.ctx.waterfall(
+            'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+          )
+          if (activity.length > 0) throw new WorkspaceActiveSessionError(sessionId, activity)
+        }
+        const state = this.requireState()
+        await this.setState({
+          ...state,
+          archivedSessionIds: [...state.archivedSessionIds, sessionId],
+          pinnedSessionIds: state.pinnedSessionIds.filter(id => id !== sessionId),
+        })
+        if (options.stopActivity === true) await this.stopSessionActivity(sessionId)
+        return true
+      }, true)
+      if (!archived) return
       try {
         await this.ctx.parallel('workspace/session-archived', { sessionId })
       } catch (error) {
@@ -417,9 +483,7 @@ export class WorkspaceRegistry extends Service {
    * @returns resolution after durability.
    */
   unarchiveSession(sessionId: SessionId): Promise<void> {
-    return this.enqueueOperation(async () => {
-      // The chain slot serializes against every other registry write, so this
-      // check-then-write pair cannot interleave with a concurrent archive.
+    return this.enqueueArchiveTransition(sessionId, () => this.enqueueOperation(async () => {
       const state = this.requireState()
       if (!state.archivedSessionIds.includes(sessionId)) return
       await this.ctx.parallel('workspace/session-unarchiving', { sessionId })
@@ -427,7 +491,7 @@ export class WorkspaceRegistry extends Service {
         ...state,
         archivedSessionIds: state.archivedSessionIds.filter(id => id !== sessionId),
       })
-    })
+    }, true))
   }
 
   /**
@@ -522,15 +586,20 @@ export class WorkspaceRegistry extends Service {
    */
   async resolveByPath(path: string): Promise<Workspace | undefined> {
     const canonical = await realpathNormalize(path)
+    await this.refresh()
     for (const entity of this.entities.values()) {
       if (entity.path === canonical) return entity
     }
     return undefined
   }
 
-  private async createCanonical(canonical: string, title?: string, firstUse = false): Promise<WorkspaceEntity> {
+  private async createCanonical(
+    canonical: string,
+    title?: string,
+    firstUse = false,
+  ): Promise<{ workspace: WorkspaceEntity; created: boolean }> {
     for (const entity of this.entities.values()) {
-      if (entity.path === canonical) return entity
+      if (entity.path === canonical) return { workspace: entity, created: false }
     }
 
     const workspaceName = title ?? defaultWorkspaceTitle(canonical)
@@ -575,7 +644,6 @@ export class WorkspaceRegistry extends Service {
     try {
       await this.setState({
         ...state,
-        pendingMutation: undefined,
         initialized: true,
         ...(firstUse ? { defaultWorkspaceId: id } : {}),
         workspaceIds: [id, ...state.workspaceIds],
@@ -600,7 +668,7 @@ export class WorkspaceRegistry extends Service {
       }
       throw error
     }
-    return entity
+    return { workspace: entity, created: true }
   }
 
   private async deleteKnown(id: WorkspaceId): Promise<boolean> {
@@ -609,7 +677,6 @@ export class WorkspaceRegistry extends Service {
     const state = this.requireState()
     const nextState = {
       ...state,
-      pendingMutation: undefined,
       initialized: true,
       workspaceIds: state.workspaceIds.filter(workspaceId => workspaceId !== id),
     }
@@ -655,8 +722,7 @@ export class WorkspaceRegistry extends Service {
    * fails loud; this path never guesses which operation created a row from its shape alone.
    */
   private async recoverPendingMutation(): Promise<void> {
-    const state = this.requireState()
-    const pending = state.pendingMutation
+    const { pendingMutation: pending, ...state } = this.requireState()
     if (pending === undefined) return
     if (state.workspaceIds.includes(pending.workspaceId)) {
       throw new Error(
@@ -665,7 +731,7 @@ export class WorkspaceRegistry extends Service {
       )
     }
     await this.requireTable().delete(pending.workspaceId)
-    await this.setState({ ...state, pendingMutation: undefined })
+    await this.setState(state)
   }
 
   private async bootstrap(headers: readonly SessionHeader[]): Promise<void> {
@@ -764,6 +830,11 @@ export class WorkspaceRegistry extends Service {
 
   private validateStoredState(state: WorkspaceDomainState): void {
     const table = this.requireTable()
+    const pendingId = state.pendingMutation?.workspaceId
+    if (pendingId !== undefined && state.workspaceIds.includes(pendingId)) {
+      throw new Error(`workspace domain is inconsistent: pending workspace '${pendingId}' is still present in registry order`)
+    }
+    const committedSize = table.size - (pendingId !== undefined && table.get(pendingId) !== undefined ? 1 : 0)
     const order = new Set<WorkspaceId>()
     for (const id of state.workspaceIds) {
       if (order.has(id)) {
@@ -774,8 +845,8 @@ export class WorkspaceRegistry extends Service {
       }
       order.add(id)
     }
-    if (state.initialized && order.size !== table.size) {
-      const orphan = [...table.keys()].find(id => !order.has(id))
+    if (state.initialized && order.size !== committedSize) {
+      const orphan = [...table.keys()].find(id => id !== pendingId && !order.has(id))
       throw new Error(
         `workspace domain is inconsistent: workspace '${orphan as WorkspaceId}' is absent from registry order`,
       )
@@ -784,6 +855,7 @@ export class WorkspaceRegistry extends Service {
     const paths = new Map<string, WorkspaceId>()
     const accounted = new Map<SessionId, WorkspaceId>()
     for (const [id, record] of table.entries()) {
+      if (id === pendingId) continue
       const pathHolder = paths.get(record.path)
       if (pathHolder !== undefined) {
         throw new Error(
@@ -806,10 +878,16 @@ export class WorkspaceRegistry extends Service {
   }
 
   private rebuildEntities(): void {
-    this.entities.clear()
+    const table = this.requireTable()
+    const order = new Set(this.requireState().workspaceIds)
+    for (const id of this.entities.keys()) {
+      if (!order.has(id)) this.entities.delete(id)
+    }
     for (const id of this.requireState().workspaceIds) {
-      const record = this.requireTable().get(id) as WorkspaceRecord
-      this.entities.set(id, new WorkspaceEntity(this.host, id, record))
+      const record = table.get(id) as WorkspaceRecord
+      const entity = this.entities.get(id)
+      if (entity === undefined) this.entities.set(id, new WorkspaceEntity(this.host, id, record))
+      else entity.importRecord(record)
     }
   }
 
@@ -912,13 +990,40 @@ export class WorkspaceRegistry extends Service {
     this.state = state
   }
 
-  private enqueueOperation<T>(operation: () => Promise<T>): Promise<T> {
-    const result = this.operationTail.then(async () => {
-      // A committed delete may leave only its marker cleanup pending. Retry
-      // recovery before another create/delete can overwrite that pending operation record.
+  private enqueueArchiveTransition(sessionId: SessionId, operation: () => Promise<void>): Promise<void> {
+    if (this.closing) return Promise.reject(new DomainError('closed', 'workspace registry is closed'))
+    const result = this.archiveTransitions.get(sessionId)?.then(operation) ?? operation()
+    const settled = result.then(() => {}, () => {})
+    this.archiveTransitions.set(sessionId, settled)
+    void settled.then(() => {
+      if (this.archiveTransitions.get(sessionId) === settled) this.archiveTransitions.delete(sessionId)
+    })
+    return result
+  }
+
+  private enqueueOperation<T>(operation: () => Promise<T>, admitted = false): Promise<T> {
+    if (this.closing && !admitted) return Promise.reject(new DomainError('closed', 'workspace registry is closed'))
+    const domain = this.domain
+    if (domain === undefined) return Promise.reject(new Error('workspace registry is not started yet'))
+    const result = this.operationTail.then(() => domain.withWriterLock(async (changed) => {
+      this.importPending ||= changed
+      if (this.importPending) {
+        const state = domain.global.get()
+        this.validateStoredState(state)
+        await this.indexHeaders(await this.listStoredHeaders())
+        await this.indexLiveSessions()
+        this.state = state
+        this.rebuildEntities()
+        this.importPending = false
+        try {
+          this.ctx.emit('workspace/reloaded')
+        } catch (error) {
+          this.ctx.logger.warn('workspace: committed snapshot observer failed: %s', error)
+        }
+      }
       await this.recoverPendingMutation()
       return await operation()
-    })
+    }))
     this.operationTail = result.then(() => {}, () => {})
     return result
   }

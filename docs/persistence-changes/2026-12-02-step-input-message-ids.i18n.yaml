@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-02-step-input-message-ids.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-02-step-input-message-ids.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-02-step-input-message-ids:
+  en: 48923615b32844d4
+  zh: 29cba68e4e0eb8c5
+/2026-12-02-step-input-message-ids/summary:
+  en: 1e8c6c19f049222f
+  zh: c95f01a80e9b989d
+/2026-12-02-step-input-message-ids/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-02-step-input-message-ids/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-02-step-input-message-ids/compatibility:
+  en: fed5a7214dfcba2c
+  zh: 6e9cbc49fe6639b0
+/2026-12-02-step-input-message-ids/verification:
+  en: e7d04ed64e6e1b2f
+  zh: 1f6e270cd0dec041
+/2026-12-02-step-input-message-ids/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

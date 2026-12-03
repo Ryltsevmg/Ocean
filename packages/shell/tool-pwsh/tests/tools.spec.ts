@@ -821,7 +821,9 @@ describe('sandbox escalation through ctx.approval', () => {
 
   it('keeps the exhaustiveness backstop for a rogue approval implementation', async () => {
     const { ctx } = await setupSandboxed(true)
-    ctx.approval.request = () => Promise.resolve({ outcome: 'rogue' } as unknown as ApprovalDecision)
+    // A decision-shaped answer whose outcome is outside the closed vocabulary.
+    const rogue: { outcome: string } = { outcome: 'rogue' }
+    ctx.approval.request = () => Promise.resolve(rogue as ApprovalDecision)
     const result = await call(ctx, 'pwsh', escalate, sandboxAgent())
     expect(text(result)).toContain('unreachable variant in EscalationDecision')
   })

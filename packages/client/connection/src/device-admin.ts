@@ -1,7 +1,10 @@
 /** Local HTTP commands over a Unix socket inside an owner-only directory. */
-import { lstat } from 'node:fs/promises'
+import { constants } from 'node:fs'
+import { lstat, open, unlink } from 'node:fs/promises'
+import { createConnection } from 'node:net'
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http'
 import { dirname, isAbsolute } from 'node:path'
+import { tryLockExclusive } from '@deepseek-ai/node-addon-system/flock'
 import { z } from 'zod'
 import { DEVICE_SCOPES } from './device-scopes.ts'
 import { pairingPassword } from './device-pairing-password.ts'
@@ -20,8 +23,34 @@ const command = z.discriminatedUnion('action', [
 
 type DeviceAdminCommand = z.infer<typeof command>
 
+/** A refused connection leaves an inode after its owning process dies. */
+async function removeDeadSocket(path: string, uid: number): Promise<void> {
+  const identity = () => lstat(path, { bigint: true }).catch((error: unknown) => {
+    /* v8 ignore start -- the lock on the longer sibling path opens first, so an unreadable directory
+     * or over-long name already failed; only an I/O fault remains. */
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+    /* v8 ignore stop */
+  })
+  const socket = await identity()
+  if (!socket?.isSocket() || socket.uid !== BigInt(uid)) return
+  const refused = await new Promise<boolean>((resolve, reject) => {
+    const probe = createConnection(path)
+    probe.setTimeout(5_000, () => { probe.destroy(new Error('device administration socket owner did not answer')) })
+    probe.once('connect', () => { probe.destroy(); resolve(false) })
+    probe.once('error', (error: NodeJS.ErrnoException) => {
+      if (error.code === 'ECONNREFUSED' || error.code === 'ENOENT') resolve(true)
+      else reject(error)
+    })
+  })
+  if (!refused) return
+  const current = await identity()
+  if (current?.ino === socket.ino && current.dev === socket.dev) await unlink(path)
+}
+
 /**
- * Start a local-only administrator endpoint. An existing socket is left to its owner.
+ * Start a local-only administrator endpoint. A kernel lock excludes other owners through shutdown.
+ * Recovery removes only a refused, unchanged socket in the private directory.
  * @param path - Absolute socket path in an existing directory accessible only to its owner.
  * @param dispatch - Host operation returning only after its work has settled.
  * @returns An idempotent disposer that stops admission and waits for accepted replies.
@@ -46,13 +75,29 @@ export async function listenDeviceAdmin(
   server.on('connection', (socket) => {
     socket.setTimeout(5_000, () => { socket.destroy() })
   })
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject)
-    server.listen(path, () => {
-      server.removeListener('error', reject)
-      resolve()
+  const lock = await open(`${path}.lock`, constants.O_RDWR | constants.O_CREAT | constants.O_NOFOLLOW, 0o600)
+  try {
+    const record = await lock.stat()
+    if (!record.isFile() || record.uid !== uid) throw new Error('device administration requires an owner-held lock file')
+    await tryLockExclusive(lock.fd).catch((error: unknown) => {
+      const code = (error as NodeJS.ErrnoException).code
+      if (code === 'EAGAIN' || code === 'EWOULDBLOCK') {
+        throw Object.assign(new Error('device administration socket already in use'), { code: 'EADDRINUSE' })
+      }
+      throw error
     })
-  })
+    await removeDeadSocket(path, uid)
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject)
+      server.listen(path, () => {
+        server.removeListener('error', reject)
+        resolve()
+      })
+    })
+  } catch (error) {
+    await lock.close()
+    throw error
+  }
   let closing: Promise<void> | undefined
   return () => {
     if (closing !== undefined) return closing
@@ -61,10 +106,14 @@ export async function listenDeviceAdmin(
       const closed = new Promise<void>((resolve, reject) => {
         server.close((error) => { if (error === undefined) resolve(); else reject(error) })
       })
-      await Promise.all(pending)
-      server.closeIdleConnections()
-      await closed
-      // Node removes its own Unix socket on close.
+      try {
+        await Promise.all(pending)
+        server.closeIdleConnections()
+        await closed
+      } finally {
+        // The lock inode remains for the next owner.
+        await lock.close()
+      }
     })()
     return closing
   }

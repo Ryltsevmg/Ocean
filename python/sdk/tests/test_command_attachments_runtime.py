@@ -241,8 +241,11 @@ def test_prompt_images_queue_during_an_active_turn(tmp_path: Path, image_first: 
     assert [block["type"] for block in recorded] == [block["type"] for block in content]
     assert [block for block in recorded if block["type"] == "text"] == [text]
     assert not _of_type(events, "command/run")
+    first_input = next(event["data"]["id"] for event in _of_type(events, "user/message")
+                       if event["data"]["source"]["kind"] == "user")
     assert [event["data"] for event in _of_type(events, "step/start")] == [
-        {"turn": 1, "step": 1}, {"turn": 2, "step": 1},
+        {"turn": 1, "step": 1, "inputMessageIds": [first_input]},
+        {"turn": 2, "step": 1, "inputMessageIds": [message["data"]["id"]]},
     ]
 
 

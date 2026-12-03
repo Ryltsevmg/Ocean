@@ -56,7 +56,7 @@ The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Ifra
 
 **Passwords and autofill** is available in a private native tab on an HTTPS site. Enter the login in a form with one visible current-password field and choose **Save login from page** before submitting. Saving the same login updates it. Select a saved account for that exact origin to fill the form, then submit it yourself. You can also delete the account. Desktop uses the operating system's protected storage to encrypt saved logins locally. When protected storage is unavailable, Desktop cannot save or retrieve them.
 
-Native tabs share cookies, site storage and saved logins within the same Host and workspace directory. Sessions outside a workspace each have their own storage. Persistent cookies and site storage survive restart. Chromium expires session cookies when it exits. **Clear site data** clears cookies and site storage for all sites in that workspace or ungrouped Session. History and saved logins have their own removal actions.
+Native tabs share cookies, site storage and saved logins within the same Host and workspace directory. Sessions outside a workspace each have their own storage. Persistent cookies and site storage survive restart. Chromium expires session cookies when it exits. **Clear site data** clears cookies and site storage for all sites in the current workspace or ungrouped Session. After the Session's workspace changes, close and reopen an existing tab to clear site data for its new profile. History and saved logins have their own removal actions.
 
 <a id="desktop-agent-sharing"></a>
 ### Desktop Agent sharing

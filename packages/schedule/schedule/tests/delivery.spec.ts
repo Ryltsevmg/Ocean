@@ -6,7 +6,7 @@ import { expect, it, vi } from 'vitest'
 import { createAfterScheduleRecord, ScheduleId } from '../src/domain.ts'
 import { ScheduleRuntime } from '../src/runtime.ts'
 import type { ScheduleTask } from '../src/storage.ts'
-import { boundTask } from './harness.ts'
+import { boundTask, memoryAdmissions } from './harness.ts'
 
 it('acknowledges the real synchronous inbox splice after flush without claiming model execution', async () => {
   vi.useFakeTimers()
@@ -36,7 +36,7 @@ it('acknowledges the real synchronous inbox splice after flush without claiming 
       const commit = vi.fn(async (task: ScheduleTask) => { tasks[0] = task })
       const runtime = new ScheduleRuntime(ctx, () => tasks, work => work(), commit, () => {}, {
         retention: { days: 30, records: 200 }, newSessionIntervalMs: 3_600_000,
-      }, async sessionId => (await resolve(sessionId)).agent)
+      }, memoryAdmissions(), async sessionId => (await resolve(sessionId)).agent)
       try {
         runtime.requestDrive()
         await flushStarted.promise

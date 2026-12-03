@@ -272,7 +272,7 @@ export function createBrowserControllers(sessionId: string, actions: BoundAction
   const controller = (id: TabId): BrowserController | undefined => controllers.get(id)?.controller
   return {
     hooks: { browserVisits: history.source },
-    clearVisits: history.clear,
+    clearVisits: () => { void history.clear() },
     keyedHooks: { browserState: key => controller(key as TabId) },
     mount(request) {
       const { tabId, signal } = request
@@ -283,7 +283,10 @@ export function createBrowserControllers(sessionId: string, actions: BoundAction
           held.signal.removeEventListener('abort', held.forget)
           void held.controller.dispose()
         }
-        const created = new BrowserController({ ...request, actions: currentActions, createPage, recordVisit: history.visit })
+        const created = new BrowserController({
+          ...request, actions: currentActions, createPage,
+          recordVisit: (target) => { void history.visit(target) },
+        })
         const forget = (): void => {
           controllers.delete(tabId)
           // Plugin unload also aborts occurrences; only layout removal deletes saved navigation.

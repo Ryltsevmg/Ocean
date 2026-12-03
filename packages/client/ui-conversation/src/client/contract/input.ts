@@ -34,6 +34,13 @@ export interface DraftAttachmentSerializationResult {
 export interface SubmitOutcome {
   readonly kind: 'success' | 'error'
   readonly text?: string
+  /** Recovery for an ordinary send whose Host confirmation was lost. */
+  readonly recovery?: {
+    /** Replay the exact original payload and identity. */
+    retry(signal: AbortSignal): Promise<SubmitOutcome>
+    /** Release the local echo when the user changes the retained draft. */
+    abandon(): void
+  }
 }
 
 /** Command-mode credential supplied by one input-trigger source. */
@@ -317,6 +324,8 @@ export interface InputState {
    * attachments are read-only in all three.
    */
   readonly phase: 'plain' | 'adjudicating' | 'claimed' | 'submitting' | 'sending'
+  /** Whether the current unchanged draft can retry an unconfirmed send. */
+  readonly unconfirmed?: true
   /** Present exactly while claimed/submitting (claim snapshot during flight; submit closure withheld). */
   readonly claim?: { readonly name: string; readonly token: string; readonly hint?: string; readonly attachments?: boolean }
   /** Reference occurrence view of the editor's chips, sorted by offset. */
@@ -338,6 +347,8 @@ export interface SubmitAttempt {
   readonly signal: AbortSignal
   /** Clipboard-projection draft captured when the user sent. */
   readonly draftSnapshot: string
+  /** Content revision that owns the sent draft. */
+  readonly draftRevision: number
   /** Reference chips of the sent draft, captured with it. */
   readonly occurrences: readonly Occurrence[]
   /** Quotes of the sent draft, captured with it. */
@@ -367,6 +378,7 @@ export type InputEvent =
     readonly allowEmpty?: boolean
     readonly mode: InputSubmitMode
     readonly draft: string
+    readonly draftRevision: number
     readonly occurrences: readonly Occurrence[]
     readonly quotes: readonly DraftQuote[]
     readonly attachmentIds: readonly DraftAttachmentId[]
@@ -384,7 +396,15 @@ export type InputEvent =
     readonly message?: string
   }
   /** Settlement of the message being sent: the Host accepted it, or refused it or failed. */
-  | { readonly type: 'sink-settled'; readonly attempt: SubmitAttempt; readonly ok: boolean; readonly outcome?: SubmitOutcome; readonly message?: string }
+  | {
+    readonly type: 'sink-settled'
+    readonly attempt: SubmitAttempt
+    readonly ok: boolean
+    /** A later edit owns the composer and must be kept on acceptance. */
+    readonly preserveDraft?: true
+    readonly outcome?: SubmitOutcome
+    readonly message?: string
+  }
   | { readonly type: 'release' }
 
 /**

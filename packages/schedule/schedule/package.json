@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-schedule",
   "description": "Host-wide durable reminders with shared management and delivery to existing or new Sessions",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "publishConfig": {
     "access": "public"
   },
@@ -86,6 +86,7 @@
     "@ocean/ocean-storage": "workspace:*",
     "@ocean/ocean-storage-domain": "workspace:*",
     "@ocean/ocean-storage-json": "workspace:*",
+    "@ocean/ocean-storage-sqlite": "workspace:*",
     "@ocean/ocean-subagent": "workspace:*",
     "@ocean/ocean-system-prompt": "workspace:*",
     "@ocean/ocean-tool-executor-native": "workspace:*",

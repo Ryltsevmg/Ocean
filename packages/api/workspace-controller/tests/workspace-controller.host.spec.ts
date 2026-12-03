@@ -4,7 +4,7 @@ import { basename, join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import SessionStore, { SessionId } from '@ocean/ocean-session'
-import Storage from '@ocean/ocean-storage'
+import Storage, { StorageError } from '@ocean/ocean-storage'
 import { DomainFacility } from '@ocean/ocean-storage-domain'
 import { RemoteError, type PeerId, type Principal, type RemoteInvocation } from '@ocean/ocean-typert-protocol'
 import WorkspaceRegistry from '@ocean/ocean-workspace'
@@ -156,10 +156,21 @@ describe('WorkspaceController commands', () => {
       .rejects.toMatchObject({ code: 'workspace/not-found' })
   })
 
+  it.each([
+    ['write-conflict', /Restart this Host/], ['unit-owned', /Wait for it to finish/],
+  ] as const)('reports %s on Workspace creation with a recovery action and the original cause', async (code, action) => {
+    const { controller, ctx, root } = await harness()
+    const failure = new StorageError(code, 'private storage path')
+    vi.spyOn(ctx.workspaceRegistry, 'createOrReuse').mockRejectedValueOnce(failure)
+    await expect(controller.create({ path: stageDir(root, 'valid') })).rejects.toMatchObject({
+      code: 'gateway/internal', details: {}, message: expect.stringMatching(action) as string, cause: failure,
+    })
+  })
+
   it('preserves Remote failures and propagates unexpected registry failures', async () => {
     const { controller, ctx, root } = await harness()
     const remoteFailure = new RemoteError('fixture/failure', 'already mapped', {})
-    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
+    const createOrReuse = vi.spyOn(ctx.workspaceRegistry, 'createOrReuse')
       .mockRejectedValueOnce(remoteFailure)
       .mockRejectedValueOnce('plain failure')
     await expect(controller.create({ path: stageDir(root, 'remote-failure') }))
@@ -167,7 +178,7 @@ describe('WorkspaceController commands', () => {
     const plainFailure = controller.create({ path: stageDir(root, 'plain-failure') })
     await expect(plainFailure).rejects.toMatchObject({ code: 'workspace/invalid-path' })
     await expect(plainFailure).rejects.toThrow('plain failure')
-    resolveByPath.mockRestore()
+    createOrReuse.mockRestore()
 
     const created = await controller.create({ path: stageDir(root, 'created') })
     const workspace = ctx.workspaceRegistry.get(created.workspace.workspaceId)
@@ -211,11 +222,11 @@ describe('WorkspaceController commands', () => {
     const target = await controller.create({ path: stageDir(root, 'target') })
     const blockerPath = stageDir(root, 'blocker')
     const gate = deferred<undefined>()
-    const originalResolveByPath = ctx.workspaceRegistry.resolveByPath.bind(ctx.workspaceRegistry)
-    const resolveByPath = vi.spyOn(ctx.workspaceRegistry, 'resolveByPath')
-    resolveByPath.mockImplementationOnce(async (path) => {
+    const originalCreateOrReuse = ctx.workspaceRegistry.createOrReuse.bind(ctx.workspaceRegistry)
+    const createOrReuse = vi.spyOn(ctx.workspaceRegistry, 'createOrReuse')
+    createOrReuse.mockImplementationOnce(async (path) => {
       await gate.promise
-      return originalResolveByPath(path)
+      return originalCreateOrReuse(path)
     })
 
     const blocker = controller.create({ path: blockerPath })
@@ -547,6 +558,28 @@ describe('WorkspaceController follow', () => {
 
     abort.abort()
     await expect(iterator.next()).resolves.toEqual({ done: true, value: undefined })
+  })
+
+  it('replaces the whole projection for every follower when the Workspace registry reloads', async () => {
+    const { controller, ctx, root } = await harness()
+    const first = await controller.create({ path: stageDir(root, 'before-reload') })
+    const abort = new AbortController()
+    const iterator = controller.follow(abort.signal)[Symbol.asyncIterator]()
+    await nextFrame(iterator)
+    ctx.emit('workspace/reloaded')
+    await expect(nextFrame(iterator)).resolves.toEqual({
+      type: 'replace',
+      value: {
+        items: [expect.objectContaining({ workspaceId: first.workspace.workspaceId })],
+        archivedSessionIds: [],
+        pinnedSessionIds: [],
+      },
+    })
+    // The follower keeps consuming committed increments after the replacement.
+    const created = await controller.create({ path: stageDir(root, 'after-reload') })
+    await expect(nextFrame(iterator)).resolves.toMatchObject({ type: 'upsert', workspace: { workspaceId: created.workspace.workspaceId } })
+    abort.abort()
+    await iterator.return?.()
   })
 
   it('ignores unrelated domain writes and closes active followers on disposal', async () => {

@@ -12,6 +12,8 @@ export type StorageErrorCode =
   | 'version-mismatch'
   | 'malformed-medium'
   | 'unknown-state'
+  | 'write-conflict'
+  | 'unit-owned'
   | 'closed'
 
 /**

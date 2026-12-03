@@ -9,6 +9,8 @@ import SystemPrompt from '@ocean/ocean-system-prompt'
 import ToolRuntime from '@ocean/ocean-tools'
 import { defineContentToolFixture } from '@ocean/ocean-tool-testkit'
 import AgentRegistry, { type Agent } from '@ocean/ocean-agent'
+import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
+import type { ReactLoopAgent } from '../src/agent.ts'
 
 import AgentLoop from '@ocean/ocean-agent-loop'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
@@ -538,5 +540,21 @@ describe('driver bookkeeping edges', () => {
     expect(types.filter(t => t === 'step/end')).toHaveLength(1)
     const end = agent.session.snapshotEvents().findLast(e => e.type === 'turn/end')
     expect(end?.type === 'turn/end' && end.data.reason.kind).toBe('error')
+  })
+})
+
+describe('resumePendingInbox', () => {
+  it('declines to wake a driver that is already running or has nothing pending', async () => {
+    const ctx = await harness(new MockAdapter([textResponse('done')]))
+    const agent = await ctx.agentLoop.create(SessionId('resume'), { provider: 'mock', model: 'mock' })
+    const resume = (): boolean => (agent as ReactLoopAgent)[resumePendingInbox]()
+    // An idle driver with an empty inbox stays asleep.
+    expect(resume()).toBe(false)
+    send(agent, 'wake')
+    // The session controller's resume must not start a second turn beside the running one.
+    expect(resume()).toBe(false)
+    await waitForIdle(ctx, agent)
+    // The completed turn left nothing pending.
+    expect(resume()).toBe(false)
   })
 })

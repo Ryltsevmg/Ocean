@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-agent",
   "description": "Agent interface, registry, initiator scope, and event vocabulary for the Ocean",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "publishConfig": {
     "access": "public"
   },
@@ -21,6 +21,10 @@
     "./types": {
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
+    },
+    "./resume-pending-inbox": {
+      "types": "./lib/types/resume-pending-inbox.d.ts",
+      "default": "./lib/types/resume-pending-inbox.js"
     },
     "./src/*": "./src/*",
     "./package.json": "./package.json",

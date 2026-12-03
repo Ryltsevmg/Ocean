@@ -10,10 +10,12 @@
  * @module @ocean/ocean-storage-json/src/single-unit
  */
 
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { dirname, join } from 'node:path'
 import { StorageError } from '@ocean/ocean-storage'
 import type { KvUnit, KvUnitDescriptor } from '@ocean/ocean-storage'
+import { acquireUnitLock, waitForUnitLock } from '@ocean/ocean-storage/unit-lock'
+import { readUnitFile } from './unit-file.ts'
 import { writeAtomic } from './atomic.ts'
 import { parse, serialize } from './format.ts'
 import type { UnitState } from './format.ts'
@@ -24,21 +26,22 @@ import type { UnitState } from './format.ts'
  * @param descriptor - Static identity and shape of the unit.
  * @param root - Absolute backend root directory.
  * @param onClose - Backend callback releasing the unit's open-slot.
+ * @param owned - Whether the caller already holds the unit's write reservation.
  * @returns the opened unit.
  */
 export async function openSingleUnit(
   descriptor: KvUnitDescriptor,
   root: string,
   onClose: () => void,
+  owned = false,
 ): Promise<KvUnit> {
   const path = join(root, `${descriptor.name}.json`)
-  let text: string | undefined
-  try {
-    text = await readFile(path, 'utf8')
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error
-    // Missing file = empty unit; materialization defers to the first write.
-  }
+  const { state, revision } = await readState(descriptor, root)
+  return new SingleJsonUnit(descriptor, path, state, revision, owned, onClose)
+}
+
+async function readState(descriptor: KvUnitDescriptor, root: string): Promise<{ state: UnitState; revision: string | undefined }> {
+  const text = await readUnitFile(descriptor, root)
   const state: UnitState =
     text === undefined
       ? {
@@ -49,20 +52,45 @@ export async function openSingleUnit(
       : parse(text, descriptor)
   // Opening leaves the file untouched; the next atomic publish uses the current stamp.
   state.version = descriptor.version
-  return new SingleJsonUnit(descriptor, path, state, onClose)
+  return { state, revision: digest(text) }
+}
+
+function digest(text: string | undefined): string | undefined {
+  return text === undefined ? undefined : createHash('sha256').update(text).digest('hex')
 }
 
 class SingleJsonUnit implements KvUnit {
   private closed = false
+  private failure?: StorageError
+  private guarded = false
   /** In-flight publishes; close() drains them before releasing the unit. */
   private readonly inFlight = new Set<Promise<void>>()
 
   constructor(
     private readonly descriptor: KvUnitDescriptor,
     private readonly path: string,
-    private readonly state: UnitState,
+    private state: UnitState,
+    private revision: string | undefined,
+    private readonly owned: boolean,
     private readonly onClose: () => void,
   ) {}
+
+  async withWriterLock<T>(operation: () => Promise<T>): Promise<T> {
+    this.assertOpen()
+    if (this.owned) return operation()
+    const release = await waitForUnitLock(`${this.path}.lock`)
+    try {
+      this.assertOpen()
+      const { state, revision } = await readState(this.descriptor, dirname(this.path))
+      this.state = state
+      this.revision = revision
+      this.guarded = true
+      return await operation()
+    } finally {
+      this.guarded = false
+      release()
+    }
+  }
 
   // oxlint-disable-next-line typescript/require-await -- async keeps the closed guard a rejection, not a synchronous throw
   async loadAll(): Promise<{ tables: Record<string, Record<string, unknown>>; global: unknown }> {
@@ -139,6 +167,7 @@ class SingleJsonUnit implements KvUnit {
     if (this.closed) {
       throw new StorageError('closed', `unit '${this.descriptor.name}' is closed`)
     }
+    if (this.failure) throw this.failure
   }
   /* jscpd:ignore-end */
 
@@ -151,11 +180,28 @@ class SingleJsonUnit implements KvUnit {
   }
 
   private async publish(): Promise<void> {
-    const write = writeAtomic(this.path, serialize(this.descriptor.name, this.state))
+    const write = this.commit(serialize(this.descriptor.name, this.state))
     this.inFlight.add(write)
     // Swallow only on the tracking branch: the caller still awaits `write`
     // itself, so rejections stay observed exactly once.
     write.catch(() => {}).finally(() => this.inFlight.delete(write))
     return write
+  }
+
+  private async commit(next: string): Promise<void> {
+    const release = this.owned || this.guarded ? undefined : await acquireUnitLock(`${this.path}.lock`)
+    try {
+      if (digest(await readUnitFile(this.descriptor, dirname(this.path))) !== this.revision) {
+        this.failure = new StorageError('write-conflict', `unit '${this.descriptor.name}' changed on disk; reopen before writing`)
+        throw this.failure
+      }
+      await writeAtomic(this.path, next)
+      this.revision = digest(next)
+    } catch (error) {
+      if (error instanceof StorageError && error.code === 'unknown-state') this.failure = error
+      throw error
+    } finally {
+      release?.()
+    }
   }
 }

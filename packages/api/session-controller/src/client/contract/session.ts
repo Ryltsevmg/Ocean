@@ -37,8 +37,9 @@ export interface BeginSubmissionInput {
   /** Ordered image previews and durable file metadata matching the upcoming prompt attachments. */
   readonly attachments: readonly PendingSubmissionAttachment[]
   /**
-   * Called once when the Host accepted the prompt, in the same update that
-   * publishes the echo, whether the receipt or an Inbox row showed it first.
+   * Called once when the Host confirms the prompt, in the update that
+   * publishes the echo. For a subagent continuation, its Inbox row can
+   * also confirm acceptance.
    */
   readonly onAccept?: () => void
   /** Settlement callback fired exactly once when the echo retires. */
@@ -73,13 +74,13 @@ export interface ISession {
   /**
    * Register one local submission echo before the caller serializes and sends
    * the prompt. The echo reconciles against Host events from then on, and
-   * enters `snapshot.pendingSubmissions` once the Host accepted the prompt:
-   * when {@link prompt} reports the receipt or an Inbox row carrying the
-   * request id arrives, whichever comes first. The Chat echoes persist until
+   * enters `snapshot.pendingSubmissions` when {@link prompt} confirms the
+   * submission. For a subagent continuation, a matching Inbox row also confirms it. The Chat echoes persist until
    * durable admission; transcript identities also wait for the Inbox claim
    * watermark so stale queue rows stay suppressed. Queued echoes retire on
-   * queue acceptance. Identified failures retire submissions that have not
-   * already reached durable admission.
+   * queue acceptance. Refusals retire submissions that have not reached
+   * durable admission. Transport and checkpoint failures leave ordinary
+   * submissions available for retry with the same identity.
    * @param input - echo content and the optional settlement callback.
    * @returns the minted identity for {@link prompt} plus the pre-prompt abandon path.
    */
@@ -87,12 +88,12 @@ export interface ISession {
   /**
    * Send a prompt into the session. The Host can hold the prompt at its
    * admission stage, so the call can stay open; acceptance publishes the
-   * prompt's echo and moves a blank Session to engaging, before the call
-   * returns when an Inbox row carrying the request id arrives first.
+   * prompt's echo and moves a blank Session to engaging. A subagent
+   * continuation also accepts an earlier Inbox row carrying its request id.
    * @param content - text plus browser-owned temporary image uploads.
    * @param mode - 'queue' appends a turn; 'steer' interrupts the running one.
    * @param signal - optional caller cancellation for the complete admission round-trip.
-   * @param requestId - identity from {@link beginSubmission}; a failed identified prompt retires its echo.
+   * @param requestId - identity from {@link beginSubmission}; an identified refusal retires its echo.
    * @returns acceptance, or the business error (also mirrored into snapshot.promptError).
    */
   prompt(

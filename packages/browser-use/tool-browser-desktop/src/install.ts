@@ -10,7 +10,8 @@ import type {} from '@ocean/ocean-user-approval'
 import type {} from '@ocean/ocean-browser-use'
 import z from '@deepseek-ai/schemastery'
 import type { ImageAttachmentRef } from '@ocean/ocean-attachment'
-import type { ToolRunContext } from '@ocean/ocean-tools'
+import type {} from '@ocean/ocean-agent-preset-registry'
+import type { ToolActivationContext, ToolDefinition, ToolRunContext } from '@ocean/ocean-tools'
 import { defineTool } from '@ocean/ocean-tools'
 import { BrowserUseProviderName } from '@ocean/ocean-browser-use/brand'
 import { HarnessError } from '@ocean/ocean-error'
@@ -67,6 +68,8 @@ async function isUploadAllowed(roots: readonly string[], path: string): Promise<
 
 /** Deployment bounds for the raster observation the Desktop main process returns. */
 export interface Config {
+  /** Presets that declare browser actions only while the person shares a tab with their Session. */
+  shareFirstPresets?: string[]
   /** Maximum screenshot width in pixels before the main process downscales. */
   screenshotMaxWidth?: number
   /** Maximum encoded screenshot bytes accepted from the main process. */
@@ -79,6 +82,7 @@ export interface Config {
 
 /** Schemastery config for the screenshot bounds. */
 export const Config: z<Config> = z.object({
+  shareFirstPresets: z.array(z.string()).default([]),
   screenshotMaxWidth: z.number().step(1).min(64).max(4096).default(1280),
   screenshotMaxBytes: z.number().step(1).min(1024).max(16_000_000).default(4_000_000),
   confirmActions: z.boolean().default(false),
@@ -105,6 +109,16 @@ export function installDesktopBrowserAgent(ctx: Context,
     ctx.logger.warn(`desktop browser agent shares the process with browser provider "${registry.providerName}"; its own in-app tools remain available`)
   }
   const requester = new BrowserAgentRequester(transport)
+  const shareFirst = new Set(bounds.shareFirstPresets)
+  const needsSharing = (agent: ToolActivationContext['agent']): boolean => {
+    if (shareFirst.size === 0) return false
+    const preset = ctx.get('agentPresets')?.composedPreset(agent.ctx) ?? agent.session.header.agentPreset
+    return preset !== undefined && shareFirst.has(preset)
+  }
+  const admitted = shareFirst.size === 0 ? undefined : {
+    when: ({ agent }: ToolActivationContext) => !needsSharing(agent) || requester.hasSharedTab(agent.id),
+  }
+  const register = (tool: ToolDefinition) => ctx.tools.register(tool, admitted)
   const mutating = new Set<BrowserAgentMethod>(['click', 'fill', 'navigate', 'press_key', 'scroll', 'select', 'check', 'dialog', 'upload'])
   const confirm = async (exec: ToolRunContext, method: BrowserAgentMethod): Promise<void> => {
     const approval = ctx.get('approval')
@@ -139,13 +153,33 @@ export function installDesktopBrowserAgent(ctx: Context,
     return { text: observation.text }
   }
   ctx.effect(function* () {
+    yield () => { requester.dispose() }
+    if (shareFirst.size > 0) {
+      const watch = (enabled: boolean): void => {
+        void transport.watchSharing?.(enabled).catch((error: unknown) => {
+          ctx.logger.warn('Could not update the Desktop browser sharing subscription: %o', error)
+        })
+      }
+      watch(true)
+      yield () => { watch(false) }
+      yield ctx.systemPrompt.context({
+        name: 'browser-use:sharing',
+        order: ctx.systemPrompt.getContextOrder('WEB_SURFACE'),
+        required: true,
+        text: ({ agent, toolSet }) => {
+          if (agent === undefined || !needsSharing(agent)) return ''
+          return toolSet?.view(agent).has('browser_snapshot') === true ? GUIDANCE
+            : 'To use the browser, ask the person to open the Browser panel and enable "Share with agent" for this Session.'
+        },
+      })
+    }
     if (registry.providerName === undefined) yield registry.register(BrowserUseProviderName(PROVIDER))
     yield ctx.systemPrompt.section({
       name: 'browser-use:desktop-sidebar',
-      text: GUIDANCE,
+      text: ({ agent }) => agent !== undefined && needsSharing(agent) ? '' : GUIDANCE,
       order: ctx.systemPrompt.getSectionOrder('TOOL_COMPUTER_USE'),
     })
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_info',
       description: 'Report the title, URL, and loading state of the Shared browser tab.',
       parameters: {},
@@ -153,7 +187,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'info', {}),
       presentCall: () => ({ card: 'generic', title: 'Read shared browser tab', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_snapshot',
       description: 'Read the shared browser tab as a compact page tree with element refs. Call before acting.',
       parameters: {},
@@ -161,7 +195,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'snapshot', {}),
       presentCall: () => ({ card: 'generic', title: 'Read shared browser tab', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_navigate',
       description: 'Open an HTTP(S) address in the shared browser tab and return the resulting page tree.',
       parameters: {
@@ -171,7 +205,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'navigate', { url: args.url }),
       presentCall: args => ({ card: 'generic', title: 'Open page in shared browser', kind: 'other', rawInput: args.url }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_click',
       description: 'Click one element ref from the latest browser snapshot and return the resulting page tree.',
       parameters: {
@@ -181,7 +215,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'click', { ref: args.ref }),
       presentCall: args => ({ card: 'generic', title: 'Click in shared browser', kind: 'other', rawInput: args.ref }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_fill',
       description: 'Fill ordinary text into one element ref in the shared browser tab and return the resulting page tree.',
       parameters: {
@@ -192,7 +226,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'fill', { ref: args.ref, text: args.text }),
       presentCall: args => ({ card: 'generic', title: 'Fill shared browser field', kind: 'other', rawInput: args.ref }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_back',
       description: 'Go back in the shared browser tab and return the resulting page tree.',
       parameters: {},
@@ -200,7 +234,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'back', {}),
       presentCall: () => ({ card: 'generic', title: 'Go back in shared browser', kind: 'other' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_forward',
       description: 'Go forward in the shared browser tab and return the resulting page tree.',
       parameters: {},
@@ -208,7 +242,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'forward', {}),
       presentCall: () => ({ card: 'generic', title: 'Go forward in shared browser', kind: 'other' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_reload',
       description: 'Reload the shared browser tab and return the resulting page tree.',
       parameters: {},
@@ -216,7 +250,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'reload', {}),
       presentCall: () => ({ card: 'generic', title: 'Reload shared browser', kind: 'other' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_screenshot',
       description: 'Capture the shared browser tab viewport as one bounded PNG image.',
       parameters: {},
@@ -280,7 +314,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       },
       presentCall: () => ({ card: 'generic', title: 'Screenshot shared browser', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_press_key',
       description: 'Press one supported key in the shared browser tab and return the resulting page tree.',
       parameters: {
@@ -291,7 +325,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'press_key', args),
       presentCall: args => ({ card: 'generic', title: 'Press key in shared browser', kind: 'other', rawInput: args.key }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_scroll',
       description: 'Scroll the shared browser tab viewport or one element by bounded deltas and return the resulting page tree.',
       parameters: {
@@ -303,7 +337,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'scroll', args),
       presentCall: () => ({ card: 'generic', title: 'Scroll shared browser', kind: 'other' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_select',
       description: 'Choose one option value in a select control of the shared browser tab and return the resulting page tree.',
       parameters: {
@@ -314,7 +348,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'select', args),
       presentCall: args => ({ card: 'generic', title: 'Select option in shared browser', kind: 'other', rawInput: args.ref }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_check',
       description: 'Set one checkbox or radio in the shared browser tab to the requested state and return the resulting page tree.',
       parameters: {
@@ -325,7 +359,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'check', args),
       presentCall: args => ({ card: 'generic', title: 'Set checkbox in shared browser', kind: 'other', rawInput: args.ref }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_dialog',
       description: 'Read the pending JavaScript dialog of the shared browser tab, or accept or dismiss it.',
       parameters: {
@@ -336,7 +370,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'dialog', args),
       presentCall: args => ({ card: 'generic', title: 'Answer shared browser dialog', kind: 'other', rawInput: args.action }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_tabs',
       description: 'List the Browser tabs shared with this Session and mark the active one.',
       parameters: {},
@@ -344,7 +378,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'tabs', {}),
       presentCall: () => ({ card: 'generic', title: 'List shared browser tabs', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_tab_select',
       description: 'Make one shared Browser tab active for the other browser tools.',
       parameters: {
@@ -354,7 +388,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'tab_select', { index: args.index }),
       presentCall: args => ({ card: 'generic', title: 'Select shared browser tab', kind: 'other', rawInput: args.index }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_downloads',
       description: 'List files the active shared browser tab downloaded while shared, with their saved paths.',
       parameters: {},
@@ -362,7 +396,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'downloads', {}),
       presentCall: () => ({ card: 'generic', title: 'List shared browser downloads', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_upload',
       description: 'Choose a local file for a file input in the active shared browser tab and return the resulting page tree.',
       parameters: {
@@ -380,7 +414,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       },
       presentCall: args => ({ card: 'generic', title: 'Upload file in shared browser', kind: 'other', rawInput: args.ref }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_console',
       description: 'Read the bounded recent console output of the active shared browser tab.',
       parameters: {},
@@ -388,7 +422,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'console', {}),
       presentCall: () => ({ card: 'generic', title: 'Read shared browser console', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_network',
       description: 'Read the bounded recent network requests of the active shared browser tab.',
       parameters: {},
@@ -396,7 +430,7 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (_args, exec) => run(exec, 'network', {}),
       presentCall: () => ({ card: 'generic', title: 'Read shared browser network', kind: 'read' }),
     }))
-    yield ctx.tools.register(defineTool({
+    yield register(defineTool({
       name: 'browser_handoff',
       description: 'Hand the active shared browser tab to the person and wait until they resume it; returns the page tree after they finish.',
       parameters: {
@@ -407,7 +441,6 @@ export function installDesktopBrowserAgent(ctx: Context,
       execute: (args, exec) => run(exec, 'handoff', { message: args.message }),
       presentCall: args => ({ card: 'generic', title: 'Hand tab to the person', kind: 'other', rawInput: args.message }),
     }))
-    yield () => { requester.dispose() }
   }, 'desktop-browser-agent')
 }
 

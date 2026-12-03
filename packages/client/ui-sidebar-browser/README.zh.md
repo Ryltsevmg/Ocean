@@ -56,7 +56,7 @@ Client 插件可以调用 `ctx.sidebarRight.openTab('browser', { params: { url }
 
 在私有原生 tab 中访问 HTTPS 站点时，可使用**密码和自动填充**。在只有一个可见当前密码字段的表单中输入登录信息，提交前选择**保存页面上的登录信息**。再次保存同一账号会更新登录信息。选择相同 origin 的已存账号可填充表单，然后由用户提交。用户也可删除账号。Desktop 使用操作系统的受保护存储在本地加密保存登录信息。受保护存储不可用时，Desktop 无法保存或读取登录信息。
 
-同一 Host 和工作区目录的原生 tab 共享 Cookie、站点存储和已存登录信息。未加入工作区的 Session 各有独立存储。持久 Cookie 和站点存储跨重启保留，Chromium 退出时会使会话 Cookie 失效。**清除网站数据**会清除该工作区或未分组 Session 内所有站点的 Cookie 和站点存储。可分别通过历史记录和密码菜单删除对应数据。
+同一 Host 和工作区目录的原生 tab 共享 Cookie、站点存储和已存登录信息。未加入工作区的 Session 各有独立存储。持久 Cookie 和站点存储跨重启保留，Chromium 退出时会使会话 Cookie 失效。**清除网站数据**会清除当前工作区或未分组 Session 内所有站点的 Cookie 和站点存储。Session 所属工作区变更后，请关闭并重新打开已有 tab，再清除新配置中的网站数据。可分别通过历史记录和密码菜单删除对应数据。
 
 <a id="desktop-agent-sharing"></a>
 ### Desktop 的 Agent 共享

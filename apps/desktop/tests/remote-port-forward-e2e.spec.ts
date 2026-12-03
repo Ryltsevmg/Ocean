@@ -62,7 +62,8 @@ async function mountHost(scopes: Readonly<Record<string, readonly DeviceScope[]>
   await ctx.plugin(TypertGatewayService)
   ctx.provide('connection', {
     rpc: { intercept: () => () => Promise.resolve() },
-    deviceScopes: (deviceId: string) => scopes[deviceId],
+    devicePeerScopes: (peer: PeerScope): readonly DeviceScope[] | undefined =>
+      peer.principal.kind === 'remote-device' ? scopes[peer.principal.deviceId] : undefined,
   } as never)
   await ctx.plugin(PortForwardController)
   return ctx
@@ -79,7 +80,7 @@ interface WireStreamGateway {
 
 /** Serve the mounted Gateway's stream dispatch over a real WebSocket at `/api/remote.mux`, as that Peer. */
 async function serveMux(ctx: Context, peer: PeerScope): Promise<string> {
-  const gateway = ctx.get('typertGateway') as unknown as WireStreamGateway
+  const gateway = ctx.get('typertGateway') as WireStreamGateway
   const open: RemoteStreamOpener = (endpoint, payload, uplink, _peer, control) =>
     gateway.wireStream.open(endpoint, payload, uplink, peer, control.signal)
   const mux = new RemoteStreamMuxServer(open, mapFailure, {

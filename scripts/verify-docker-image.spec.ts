@@ -211,6 +211,12 @@ function expectOnlyOwnTagRemoved(calls: string[]): void {
   expect(removals[0]).toMatch(OWN_TAG)
 }
 
+/** A run that never issued `tag`: docker saw no tagging command and removed only its unique smoke tag. */
+function expectNeverTagged(calls: string[]): void {
+  expect(calls.some(call => call.startsWith('tag '))).toBe(false)
+  expectOnlyOwnTagRemoved(calls)
+}
+
 function indexAfter(calls: string[], later: (call: string) => boolean, earlier: (call: string) => boolean): number {
   const before = calls.findIndex(earlier)
   const after = calls.findIndex(later)
@@ -266,8 +272,7 @@ describe('image-ID handling against a fake docker', () => {
       expect(run.status).not.toBe(0)
       expect(run.stderr).toContain('ocean serve did not answer at http://127.0.0.1:3080/')
       expect(run.calls.some(call => call.includes('ocean:fake'))).toBe(false)
-      expect(run.calls.some(call => call.startsWith('tag '))).toBe(false)
-      expectOnlyOwnTagRemoved(run.calls)
+      expectNeverTagged(run.calls)
     } finally { await rm(dir, { recursive: true, force: true }) }
   })
 
@@ -291,8 +296,7 @@ describe('image-ID handling against a fake docker', () => {
       const run = await runSmoke(dir, ['--tag', 'ocean:fake'], { FAKE_TAG_EXISTS: '1' })
       expect(run.status).not.toBe(0)
       expect(run.stderr).toContain(`tag ocean:fake already exists (${SWAPPED})`)
-      expect(run.calls.some(call => call.startsWith('tag '))).toBe(false)
-      expectOnlyOwnTagRemoved(run.calls)
+      expectNeverTagged(run.calls)
     } finally { await rm(dir, { recursive: true, force: true }) }
   })
 
@@ -354,8 +358,7 @@ describe('image-ID handling against a fake docker', () => {
       await writeFile(join(dir, 'docker'), FAKE_DOCKER, { mode: 0o755 })
       const run = await runSmoke(dir, [])
       expect(run.status, run.stderr).toBe(0)
-      expect(run.calls.some(call => call.startsWith('tag '))).toBe(false)
-      expectOnlyOwnTagRemoved(run.calls)
+      expectNeverTagged(run.calls)
     } finally { await rm(dir, { recursive: true, force: true }) }
   })
 })

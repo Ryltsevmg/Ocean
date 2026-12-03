@@ -110,17 +110,18 @@ it('does not acquire a guest when Workspace resolution finishes after disposal',
   }
 })
 
-it('recreates the guest after physical remount or crash without resolving Workspace again', async () => {
+it('recreates the guest in the current Workspace after physical remount or crash', async () => {
   const h = fixture()
   const unmount = h.mount()
   h.frame.loadUrl(target)
   const first = await h.guest()
   first.emit('dom-ready')
+  h.workspace.mockResolvedValue('session:ungrouped')
   unmount()
   h.mount()
   const second = await h.guest()
   expect(second.element).not.toBe(first.element)
-  expect(h.workspace).toHaveBeenCalledOnce()
+  expect(h.bridge.acquire).toHaveBeenLastCalledWith('session:ungrouped')
   second.emit('dom-ready')
   expect(second.loadURL).toHaveBeenCalledWith(target.url)
   second.emit('render-process-gone')
@@ -132,6 +133,45 @@ it('recreates the guest after physical remount or crash without resolving Worksp
   expect(h.frame.getSnapshot().error).toBeUndefined()
   third.emit('destroyed')
   expect(h.frame.getSnapshot().error).toBeDefined()
+})
+
+it('requires reopening instead of clearing site data from a guest in the previous Workspace', async () => {
+  const h = fixture()
+  h.bridge.runProfile.mockResolvedValue({ status: 'ok' })
+  const unmount = h.mount()
+  h.frame.loadUrl(target)
+  const first = await h.guest()
+  first.emit('dom-ready')
+  const request = { action: 'clear-site-data' } as const
+  expect(await h.frame.runProfile?.(request)).toEqual({ status: 'ok' })
+  expect(h.bridge.runProfile).toHaveBeenCalledExactlyOnceWith(h.reservation.lease, request)
+
+  h.workspace.mockResolvedValue('session:ungrouped')
+  expect(await h.frame.runProfile?.(request)).toEqual({ status: 'changed' })
+  expect(h.bridge.runProfile).toHaveBeenCalledOnce()
+  expect(h.host.firstElementChild).toBe(first.element)
+
+  const replacement = { ...h.reservation, lease: `${h.reservation.lease}-new` as DesktopBrowserReservation['lease'] }
+  h.bridge.acquire.mockResolvedValue(replacement)
+  unmount()
+  h.mount()
+  expect((await h.guest()).element).not.toBe(first.element)
+  expect(await h.frame.runProfile?.(request)).toEqual({ status: 'ok' })
+  expect(h.bridge.runProfile).toHaveBeenLastCalledWith(replacement.lease, request)
+})
+
+it('releases the temporary reservation without clearing when Workspace changes during acquisition', async () => {
+  const h = fixture()
+  h.bridge.runProfile.mockResolvedValue({ status: 'ok' })
+  const acquiring = Promise.withResolvers<DesktopBrowserReservation>()
+  h.bridge.acquire.mockReturnValueOnce(acquiring.promise)
+  const clearing = h.frame.runProfile?.({ action: 'clear-site-data' })
+  await vi.waitFor(() => { expect(h.bridge.acquire).toHaveBeenCalledExactlyOnceWith('cwd:/workspace') })
+  h.workspace.mockResolvedValue('session:ungrouped')
+  acquiring.resolve(h.reservation)
+  expect(await clearing).toEqual({ status: 'changed' })
+  expect(h.bridge.runProfile).not.toHaveBeenCalled()
+  expect(h.bridge.release).toHaveBeenCalledExactlyOnceWith(h.reservation.lease)
 })
 
 it('contains acquisition, native command and release failures and keeps retry available', async () => {

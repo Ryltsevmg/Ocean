@@ -2,7 +2,7 @@
 import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { createStore, set } from 'idb-keyval'
-import { createBrowserVisitHistory } from '../src/client/browser/BrowserVisitHistory.ts'
+import { createBrowserVisitHistory, type BrowserVisit } from '../src/client/browser/BrowserVisitHistory.ts'
 import { MAX_BROWSER_HISTORY } from '../src/client/browser/BrowserPersistence.ts'
 
 const opened: ReturnType<typeof createBrowserVisitHistory>[] = []
@@ -26,8 +26,8 @@ describe('Browser visit history', () => {
     await vi.waitFor(() => {
       const visits = restarted.source.getSnapshot()
       expect(visits).toHaveLength(MAX_BROWSER_HISTORY)
-      expect(visits[0]).toMatchObject({ url: target('1').url, time: expect.any(Number) })
-      expect(visits).toEqual(expect.arrayContaining(['one', 'two'].map(path => expect.objectContaining({ url: target(path).url }))))
+      expect(visits[0]).toMatchObject({ url: target('1').url, time: expect.any(Number) as number })
+      expect(visits).toEqual(expect.arrayContaining(['one', 'two'].map(path => expect.objectContaining({ url: target(path).url }) as BrowserVisit)))
       expect(JSON.stringify(visits)).not.toMatch(/fragment|private/)
     })
   })
@@ -75,6 +75,6 @@ describe('Browser visit history', () => {
     expect(history.source.getSnapshot()).toBe('unavailable')
     failure.mockRestore()
     await history.visit(target('next'))
-    expect(history.source.getSnapshot()).toEqual(['next', 'retained'].map(path => expect.objectContaining({ url: target(path).url })))
+    expect(history.source.getSnapshot()).toEqual(['next', 'retained'].map(path => expect.objectContaining({ url: target(path).url }) as BrowserVisit))
   })
 })

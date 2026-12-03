@@ -9,6 +9,7 @@ import { isDesktopUpdateChannel } from './settings-file.ts'
 import type { ProductEventMap, ProductEvent } from '@ocean/ocean-client-product-analytics/types'
 import { WINDOWS_TITLEBAR_HEIGHT } from './windows-layout.ts'
 import { randomUUID } from 'node:crypto'
+import { realpathSync } from 'node:fs'
 import { access, readFile, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { hostname } from 'node:os'
@@ -44,6 +45,7 @@ import { DesktopPlatformView, PLATFORM_IPC, platformBounds } from './platform-vi
 import { installDesktopFileDrag } from './file-drag.ts'
 import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
+import { DesktopPendingPrompts, installPendingPromptIpc } from './pending-prompts.ts'
 import { RemoteConnectionStore } from './remote-connection-store.ts'
 import { findPairingArgument } from './remote-pairing.ts'
 import { answeringRoute, probeRoute } from './remote-routes.ts'
@@ -563,6 +565,7 @@ async function main(): Promise<void> {
     dispose(): Promise<void>
   }
   const remoteConnections = new Map<string, RemoteConnection>()
+  const removingRemoteRoutes = new Set<Promise<readonly string[]>>()
   let localHostPublication: DesktopHostPublication | undefined
   let hostSelectionRevision = 0
   let remoteConnection: RemoteConnection | undefined
@@ -608,6 +611,14 @@ async function main(): Promise<void> {
     }
     return owner
   }
+  const pendingPrompts = new DesktopPendingPrompts(app.getPath('userData'), safeStorage, () => remoteStore.canSave)
+  installPendingPromptIpc(ipcMain, pendingPrompts, (event) => {
+    const owner = assertOwnedApplication(event)
+    const remote = remoteByContents.get(event.sender)
+    if (remote !== undefined && remoteConnections.get(remote.host.hostId) === remote) return `remote:${remote.host.hostId}`
+    if (event.sender !== owner.webContents || backend.host === undefined) throw new Error('Desktop prompt Host is unavailable.')
+    return `local:${realpathSync(paths.profile)}`
+  })
   const assertProductSender = (event: IpcMainInvokeEvent): BrowserWindow => {
     const owner = assertOwnedApplication(event)
     if (owner !== mainWindow || event.sender !== activeContents()) throw new Error('ocean desktop: rejected IPC from an inactive window')
@@ -660,7 +671,24 @@ async function main(): Promise<void> {
         })
         operationJournal.enqueue(JSON.stringify(record))
       })
+    let sharing: { watcher: string; stop: () => void } | undefined
     host.onMessage((message) => {
+      if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'browser-agent-watch-sharing'
+        && 'watcher' in message && typeof message.watcher === 'string' && 'enabled' in message && typeof message.enabled === 'boolean') {
+        if (message.enabled) {
+          sharing?.stop()
+          const stop = browserGuests.observeSharing((sessions) => {
+            void host.send({ type: 'browser-agent-sharing', sessions }).catch((error: unknown) => {
+              console.error('desktop browser sharing update failed', error)
+            })
+          })
+          sharing = { watcher: message.watcher, stop }
+        } else if (sharing?.watcher === message.watcher) {
+          sharing.stop()
+          sharing = undefined
+        }
+        return true
+      }
       if (!isBrowserAgentCommand(message)) return false
       void browserGuests.executeAgent(message.sessionId, message.method, message.args).then(
         result => host.send({ ...result, requestId: message.requestId }),
@@ -703,6 +731,7 @@ async function main(): Promise<void> {
         }, (enabled) => { analyticsEnabled = enabled })
       },
       stop: async () => {
+        sharing?.stop()
         analyticsEnabled = false
         stopAccount?.()
         try { await notifications?.stop() } catch (_error) { console.warn('desktop: notification stream cleanup failed') }
@@ -1056,7 +1085,7 @@ async function main(): Promise<void> {
     assertOwnedApplication(event)
     if (remoteByContents.has(event.sender)) return { languages: systemLanguages, preference: null }
     if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
-    return { languages: systemLanguages, preference: await welcomeBackend.readLocalePreference() }
+    return { languages: systemLanguages, preference: (await welcomeBackend.readAppearance()).localePreference }
   })
   ipcMain.on(DESKTOP_IPC.localeChanged, (event, next: unknown) => {
     const window = mainWindow
@@ -1742,16 +1771,27 @@ async function main(): Promise<void> {
     if (switchingHost) return remoteFailure('busy', messages)
     if (address !== undefined && (typeof address !== 'string' || address.length > 2048)) return remoteFailure('invalid-input', messages)
     let mount: string | undefined
+    let logout: Promise<void> | undefined
+    let removed: readonly string[]
     try {
       mount = address === undefined ? undefined : DeviceClient.parseAddress(address).href
-      await remoteStore.remove(mount)
+      const connection = [...remoteConnections.values()].find(entry => entry.host.address === mount)
+      const removing = remoteStore.remove(mount).then((removedHosts) => {
+        // The old view detaches synchronously. Its cookie and browser session can finish closing independently.
+        if (connection !== undefined) logout = disconnectRemoteConnection(connection)
+        return removedHosts
+      })
+      removingRemoteRoutes.add(removing)
+      try { removed = await removing } finally { removingRemoteRoutes.delete(removing) }
     } catch (error) { return remoteErrorResult(error, messages) }
-    const connection = [...remoteConnections.values()].find(entry => entry.host.address === mount)
-    if (connection !== undefined) {
-      try { await disconnectRemoteConnection(connection) }
-      catch (_error) { return { kind: 'forgotten', logout: 'unconfirmed', message: messages.remoteLogoutUnconfirmed } }
+    let loggedOut = true
+    try { await logout } catch (_error) { loggedOut = false }
+    try {
+      if (mount !== undefined) await remoteStore.clearForgottenRecovery(mount, removed, hostId => pendingPrompts.forget(`remote:${hostId}`))
     }
-    return { kind: 'forgotten', logout: 'confirmed' }
+    catch (error) { return remoteErrorResult(error, messages) }
+    return loggedOut ? { kind: 'forgotten', logout: 'confirmed' }
+      : { kind: 'forgotten', logout: 'unconfirmed', message: messages.remoteLogoutUnconfirmed }
   })
   ipcMain.handle(DESKTOP_IPC.remoteConnect, async (event, address: unknown, token: unknown, remember: unknown) => {
     const window = assertRemoteDialog(event)
@@ -2236,6 +2276,8 @@ async function main(): Promise<void> {
         const route = await answeringRoute(saved, address, signal)
         next = await RemoteDesktopHost.connect(route, saved.token, signal, saved.hostId)
       } else return remoteFailure('token-required', messages)
+      // A concurrent Forget may still own the view this login would otherwise select.
+      await Promise.allSettled(removingRemoteRoutes)
       signal.throwIfAborted()
       if (isQuitting() || isMandatory() || input.window.isDestroyed()) return remoteFailure('cancelled', messages)
       const authenticated = next
@@ -2320,7 +2362,8 @@ async function main(): Promise<void> {
 
   const openInitialWindow = async (): Promise<void> => {
     if (quitting || recovery.active) return
-    const state = await readWelcomeState()
+    if (welcomeBackend === undefined) throw new Error('desktop welcome: backend unavailable')
+    const state = await welcomeBackend.readAppearance()
     if (isQuitting() || backend.state.phase !== 'ready') return
     nativeTheme.themeSource = state.themePreference
     locale = resolveDesktopStartupLocale(state.localePreference, systemLanguages)

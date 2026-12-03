@@ -1794,6 +1794,9 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
       '@ocean/ocean-storage-domain':
         specifier: workspace:*
         version: link:../../storage/storage-domain
@@ -2193,6 +2196,9 @@ importers:
       '@ocean/ocean-agent':
         specifier: workspace:*
         version: link:../../core/agent
+      '@ocean/ocean-agent-preset-registry':
+        specifier: workspace:*
+        version: link:../../preset/agent-preset-registry
       '@ocean/ocean-browser-use':
         specifier: workspace:*
         version: link:../browser-use
@@ -3312,6 +3318,9 @@ importers:
 
   packages/client/connection:
     dependencies:
+      '@deepseek-ai/node-addon-system':
+        specifier: workspace:~
+        version: link:../../../native/system/packages/entry
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
@@ -5829,6 +5838,9 @@ importers:
       '@deepseek-ai/cordis':
         specifier: workspace:~
         version: link:../../../vendor/cordis
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
       '@ocean/ocean-api-remotes':
         specifier: workspace:*
         version: link:../../api/remotes
@@ -10873,6 +10885,9 @@ importers:
       '@ocean/ocean-storage-json':
         specifier: workspace:*
         version: link:../../storage/storage-json
+      '@ocean/ocean-storage-sqlite':
+        specifier: workspace:*
+        version: link:../../storage/storage-sqlite
       '@ocean/ocean-subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent
@@ -10921,6 +10936,12 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@ocean/ocean-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
       '@ocean/ocean-subagent':
         specifier: workspace:*
         version: link:../../subagent/subagent
@@ -11727,6 +11748,9 @@ importers:
       '@ocean/ocean-agent-loop':
         specifier: workspace:*
         version: link:../../core/agent-loop
+      '@ocean/ocean-commands':
+        specifier: workspace:*
+        version: link:../../interaction/commands
       '@ocean/ocean-llm':
         specifier: workspace:*
         version: link:../../llm/llm
@@ -14865,6 +14889,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../vendor/schemastery
         version: link:../../vendor/schemastery
+      '@electron-internal/extract-zip':
+        specifier: 1.0.5
+        version: 1.0.5
       '@ocean/ocean':
         specifier: workspace:*
         version: link:../../apps/cli

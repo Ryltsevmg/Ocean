@@ -7,6 +7,7 @@ import type { Agent } from '@ocean/ocean-agent'
 import { createUserMessage } from '@ocean/ocean-llm'
 import { RemoteError, TypertRemoteService, Remote } from '@ocean/ocean-typert-protocol'
 import type { Domain } from '@ocean/ocean-storage-domain'
+import { storageContentionRecovery } from '@ocean/ocean-storage-domain/error'
 import { delegationDepthOf } from '@ocean/ocean-subagent'
 import { SessionId as toSessionId, type SessionId } from '@ocean/ocean-session'
 import type { SessionActivity } from '@ocean/ocean-workspace'
@@ -143,11 +144,13 @@ function resolveListPage(request: ScheduleListRequest): { readonly limit: number
   return { limit, offset }
 }
 
-/** Preserve stable Schedule validation codes across the Remote transport. */
-function throwRemoteScheduleInput(error: unknown): never {
+/** Preserve Schedule validation codes and report storage recovery instructions to Remote callers. */
+function throwRemoteScheduleError(error: unknown): never {
   if (error instanceof ScheduleInputError) {
     throw new RemoteError('schedule/input-invalid', error.message, { code: error.code })
   }
+  const recovery = storageContentionRecovery(error)
+  if (recovery) throw new RemoteError('schedule/storage-contention', recovery.message, { code: recovery.code }, { cause: error })
   throw error
 }
 
@@ -235,6 +238,7 @@ export class ScheduleService extends TypertRemoteService {
   private readonly ready: Promise<Domain<typeof scheduleDomain>>
   private readonly initialized: PromiseLike<unknown>
   private chain: Promise<unknown> = Promise.resolve()
+  private guardedDomain: Domain<typeof scheduleDomain> | undefined
   private notifications: Promise<void> = Promise.resolve()
   private runtime: ScheduleRuntime | undefined
   private resolveWebAgent: ((sessionId: SessionId) => Promise<Agent>) | undefined
@@ -308,7 +312,7 @@ export class ScheduleService extends TypertRemoteService {
           this.emitChanged()
         },
         () => { this.emitChanged() },
-        this.limits,
+        this.limits, domain.table('admissions'),
         (sessionId) => {
           if (this.resolveWebAgent === undefined) throw new Error('schedule: no Session activation provider')
           return this.resolveWebAgent(sessionId)
@@ -322,7 +326,7 @@ export class ScheduleService extends TypertRemoteService {
     // rows instead of letting them deliver into a closed Session.
     ctx.effect(() => {
       const activity = ctx.on('workspace/session-activity', async ({ sessionId }, next) => {
-        const active = activeSessionTasks(await this.getDomain(), sessionId)
+        const active = await this.read(domain => activeSessionTasks(domain, sessionId))
         const rest = await next()
         if (active.length === 0) return rest
         const own: SessionActivity = {
@@ -364,7 +368,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.create(request, undefined, signal)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -429,7 +433,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.list(request)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -449,7 +453,7 @@ export class ScheduleService extends TypertRemoteService {
    */
   @Remote('view')
   async view(request: ScheduleViewRequest): Promise<ScheduleViewResult> {
-    const task = (await this.getDomain()).table('tasks').get(request.id)
+    const task = await this.read(domain => domain.table('tasks').get(request.id))
     return task === undefined ? { id: request.id, code: 'schedule_not_found' } : this.entry(task)
   }
 
@@ -462,7 +466,7 @@ export class ScheduleService extends TypertRemoteService {
     if (!Number.isSafeInteger(request.limit) || request.limit < 1 || request.limit > 100) {
       throw new ScheduleInputError('invalid_rule', 'Delivery history limit must be a safe integer from 1 through 100.')
     }
-    const task = (await this.getDomain()).table('tasks').get(request.id)
+    const task = await this.read(domain => domain.table('tasks').get(request.id))
     return task === undefined
       ? { id: request.id, code: 'schedule_not_found' }
       : deliveryHistoryPage(task, request, this.limits.retention)
@@ -479,7 +483,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.history(request)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -538,7 +542,7 @@ export class ScheduleService extends TypertRemoteService {
     try {
       return await this.edit(request, undefined, signal)
     } catch (error: unknown) {
-      throwRemoteScheduleInput(error)
+      throwRemoteScheduleError(error)
     }
   }
 
@@ -681,7 +685,7 @@ export class ScheduleService extends TypertRemoteService {
 
   /** Every stored task as a catalog entry, in {@link compareEntries} order. */
   private async entries(): Promise<ScheduleCatalogEntry[]> {
-    return [...(await this.getDomain()).table('tasks').entries()].map(([, task]) => this.entry(task)).sort(compareEntries)
+    return this.read(domain => [...domain.table('tasks').entries()].map(([, task]) => this.entry(task)).sort(compareEntries))
   }
 
   private entry(task: ScheduleTask): ScheduleCatalogEntry {
@@ -792,9 +796,27 @@ export class ScheduleService extends TypertRemoteService {
     return removed
   }
 
+  /** Read the committed snapshot, including during a callback from the current guarded operation. */
+  private async read<T>(select: (domain: Domain<typeof scheduleDomain>) => T): Promise<T> {
+    if (this.guardedDomain !== undefined) return select(this.guardedDomain)
+    await this.initialized
+    return this.serialize(async () => select(await this.ready))
+  }
+
   private serialize<T>(work: () => Promise<T>): Promise<T> {
     if (this.stopping) return Promise.reject(new Error('Schedule service is stopping'))
-    const pending = this.chain.then(work)
+    const pending = this.chain.then(async () => {
+      const domain = await this.ready
+      return domain.withWriterLock(async (changed) => {
+        this.guardedDomain = domain
+        try {
+          if (changed) this.runtime?.requestDrive()
+          return await work()
+        } finally {
+          this.guardedDomain = undefined
+        }
+      })
+    })
     this.chain = pending.catch(() => undefined) // Preserve FIFO progress after the caller receives the failure.
     return pending
   }

@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-settings-models",
   "description": "Models settings and shared product-onboarding dialogs over existing settings and credential joins",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "publishConfig": {
     "access": "public"
   },
@@ -46,6 +46,7 @@
   },
   "devDependencies": {
     "@ocean/ocean-host-webserver": "workspace:*",
+    "@ocean/ocean-api-remote-access": "workspace:*",
     "@ocean/ocean-api-remotes": "workspace:*",
     "@ocean/ocean-client-locale": "workspace:*",
     "@ocean/ocean-client-store": "workspace:*",

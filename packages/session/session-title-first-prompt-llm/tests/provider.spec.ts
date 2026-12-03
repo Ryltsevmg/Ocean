@@ -1,4 +1,5 @@
-import AgentRegistry from '@ocean/ocean-agent'
+import CommandRuntime from '@ocean/ocean-commands'
+import AgentRegistry, { type Agent } from '@ocean/ocean-agent'
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished } from 'vitest'
 import LlmRuntime, { createUserMessage, LlmAdapter, ReasoningEffortId, ToolCallId } from '@ocean/ocean-llm'
@@ -102,6 +103,22 @@ function textOf(options: GenerateOptions | undefined): string {
 }
 
 describe('first-prompt LLM title provider', () => {
+  it('regenerates a short title only on a deliberate human command', async () => {
+    const { ctx, adapter } = await harness()
+    await ctx.plugin(CommandRuntime)
+    const session = ctx.sessions.create(SessionId('human-command'))
+    const agent = { id: session.id, session } as Agent
+    const run = (line: string) => ctx.commands.execute(agent, line, [], new AbortController().signal)
+    expect((await run('/regenerate-title'))?.result.kind).toBe('error')
+    appendHumanPrompt(session, 'hello')
+    expect((await run('/regenerate-title extra'))?.result.kind).toBe('error')
+    expect(adapter.requests).toHaveLength(0)
+    const executed = await run('/regenerate-title')
+    expect(executed?.result).toMatchObject({ kind: 'success', text: 'First-message model title' })
+    expect(ctx.sessionTitle.get(session)?.source.kind).toBe('provider')
+    expect(adapter.requests).toHaveLength(1)
+  })
+
   it('registers itself and always selects only the first eligible human message, including refresh', async () => {
     const { ctx, adapter } = await harness()
     const session = ctx.sessions.create(SessionId('first-plugin'))
