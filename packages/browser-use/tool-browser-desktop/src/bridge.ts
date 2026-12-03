@@ -136,23 +136,35 @@ export class BrowserAgentRequester {
   }
 }
 
+/** The part of Node's child-process IPC channel the desktop bridge uses.
+ * The default is the `process` object of the Desktop Host; tests pass a fake channel instead of
+ * mutating that process, which also carries the test runner's own IPC in a forked worker.
+ */
+export interface DesktopIpcChannel {
+  readonly connected: boolean
+  send?(message: unknown, callback: (error: Error | null) => void): void
+  on(event: 'message', listener: (message: unknown) => void): unknown
+  off(event: 'message', listener: (message: unknown) => void): unknown
+}
+
 /** Private IPC transport used by the real Desktop Host process.
+ * @param channel - IPC channel; defaults to the current process.
  * @returns transport over Node's child-process IPC channel.
  */
-export function processTransport(): DesktopBrowserTransport {
+export function processTransport(channel: DesktopIpcChannel = process): DesktopBrowserTransport {
   const watcher = randomUUID()
   const send = (message: BrowserAgentCommand | { type: 'browser-agent-watch-sharing'; watcher: string; enabled: boolean }): Promise<void> =>
     new Promise<void>((resolve, reject) => {
-      if (!process.connected || process.send === undefined) {
+      if (!channel.connected || channel.send === undefined) {
         reject(new Error('The desktop browser bridge is unavailable outside the desktop application.'))
         return
       }
-      process.send(message, (error) => { if (error === null) resolve(); else reject(error) })
+      channel.send(message, (error) => { if (error === null) resolve(); else reject(error) })
     })
   return { send, watchSharing: enabled => send({ type: 'browser-agent-watch-sharing', watcher, enabled }),
     subscribe: (listener) => {
-      process.on('message', listener)
-      return () => { process.off('message', listener) }
+      channel.on('message', listener)
+      return () => { channel.off('message', listener) }
     },
   }
 }
