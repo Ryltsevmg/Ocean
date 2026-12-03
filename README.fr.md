@@ -28,7 +28,7 @@ Consultez le [guide de développement](docs/development.md) pour configurer le p
 - [Sécurité](SAFETY.md)
 - [Charte graphique](docs/brand-guidelines.md)
 
-Une fois la configuration publiée, le processus de vérification de [GitHub Actions](.github/workflows/) s’exécute sur les demandes de fusion et les envois vers main. La création des paquets Linux reste manuelle. Les paquets produits ne sont pas signés et ne constituent pas un canal de mise à jour automatique.
+Le processus de vérification de [GitHub Actions](.github/workflows/) s'exécute sur les pull requests et les envois vers main. Les versions portent le tag `ocean-v<version>` ; la version actuelle est 1.1.5. Le packaging est une étape manuelle qui dépend de la configuration de la machine de packaging : les paquets macOS sont signés avec un Developer ID et notariés, les AppImage Linux sont produits par le workflow [ocean-release-linux](.github/workflows/ocean-release-linux.yml), et la procédure de chaque plateforme appartient au [guide de packaging Desktop](apps/desktop/packaging/README.md). Un paquet n'atteint le flux de mises à jour que par un envoi explicite ; une compilation locale n'est donc jamais un canal de mise à jour.
 
 <a id="feedback"></a>
 
