@@ -133,6 +133,7 @@ function bench(over?: BenchOptions) {
     attachmentIds: readonly DraftAttachmentId[],
     mode: 'queue' | 'steer',
     signal: AbortSignal,
+    accept: () => void,
   ) => Promise<SubmitOutcome>>(() => Promise.resolve({ kind: 'success' }))
   const lex = over?.lexicon
   const session = createSnapshotStore<SessionSnapshot>(snapshotOf({
@@ -775,6 +776,66 @@ describe('image draft rail', () => {
     expect(attachmentOwner(result.slotCalls).attachments).toEqual([])
     expect(view.getByRole('button', { name: '发送消息' }).getAttribute('aria-busy')).toBe('false')
   })
+
+  it('shows retry beside the unchanged draft even while the Inbox has pending input', async () => {
+    const { view, sink, shell, retry } = bench({ draft: 'Original prompt', running: true, queue: [row('q-1')] })
+    const resend = vi.fn(async () => ({ kind: 'success' as const }))
+    const abandon = vi.fn()
+    sink.mockResolvedValueOnce({ kind: 'error', recovery: { retry: resend, abandon } })
+    await act(async () => { shell.submit('queue') })
+    expect(view.getByRole('status').textContent).toContain('未收到发送确认')
+    expect(shell.snapshot.draft).toBe('Original prompt')
+    await act(async () => { fireEvent.click(view.getByRole('button', { name: '重试发送' })) })
+    expect(resend).toHaveBeenCalledExactlyOnceWith(expect.any(AbortSignal))
+    expect(sink).toHaveBeenCalledOnce()
+    expect(retry).not.toHaveBeenCalled()
+    expect(abandon).not.toHaveBeenCalled()
+    expect(shell.snapshot.draft).toBe('')
+  })
+
+  it('sends an edited draft as a new message after confirmation was lost', async () => {
+    const { view, sink, shell } = bench({ draft: 'Original prompt' })
+    const resend = vi.fn()
+    const abandon = vi.fn()
+    sink.mockResolvedValueOnce({ kind: 'error', recovery: { retry: resend, abandon } })
+    await act(async () => { shell.submit('queue') })
+    act(() => { shell.setDraft('Edited prompt') })
+    expect(view.queryByRole('button', { name: '重试发送' })).toBeNull()
+    await act(async () => { shell.submit('queue') })
+    expect(sink).toHaveBeenLastCalledWith('Edited prompt', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+    expect(abandon).toHaveBeenCalledOnce()
+    expect(resend).not.toHaveBeenCalled()
+  })
+
+  it.each(['lost receipt', 'successful receipt', 'early confirmation'] as const)(
+    'preserves a replacement draft when the previous send settles with %s',
+    async (settlement) => {
+      const { view, sink, shell } = bench({ draft: 'Original prompt' })
+      const pending = Promise.withResolvers<SubmitOutcome>()
+      const abandon = vi.fn()
+      const resend = vi.fn()
+      const confirm = Promise.withResolvers<() => void>()
+      sink.mockImplementationOnce((_text, _attachments, _mode, _signal, accept) => {
+        confirm.resolve(accept)
+        return pending.promise
+      })
+      act(() => { shell.submit('queue') })
+      const accept = await confirm.promise
+      act(() => { shell.setDraft('Replacement draft') })
+      if (settlement === 'early confirmation') act(accept)
+      await act(async () => {
+        pending.resolve(settlement === 'lost receipt'
+          ? { kind: 'error', recovery: { retry: resend, abandon } }
+          : { kind: 'success' })
+      })
+      expect(shell.snapshot).toMatchObject({ draft: 'Replacement draft', phase: 'plain' })
+      expect(view.queryByRole('button', { name: '重试发送' })).toBeNull()
+      expect(abandon).toHaveBeenCalledTimes(settlement === 'lost receipt' ? 1 : 0)
+      await act(async () => { shell.submit('queue') })
+      expect(sink).toHaveBeenLastCalledWith('Replacement draft', [], 'queue', expect.any(AbortSignal), expect.any(Function))
+      expect(resend).not.toHaveBeenCalled()
+    },
+  )
 
   it('keeps an image-only draft in the rail when its admission fails', async () => {
     const file = new File([Uint8Array.of(1)], 'pixel.png', { type: 'image/png' })

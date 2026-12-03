@@ -735,6 +735,31 @@ describe('sendSession submission echo', () => {
     await b.runtime.dispose()
   })
 
+  it('replays the original request id and ordered content after losing confirmation', async () => {
+    const b = await bench()
+    try {
+      const session = b.runtime.sessions.binding('s1')!.session
+      const prompt = vi.spyOn(session, 'prompt').mockResolvedValueOnce({
+        ok: false,
+        error: new RemoteError('gateway/internal', 'Connection closed', {}),
+      })
+      const drafts = b.root.createDrafts(session.sessionId, [
+        new File([Uint8Array.of(3)], 'shot.png', { type: 'image/png' }),
+      ], INLINE_IMAGES)
+      const result = await b.root.sendSession(session, 'Keep the image', drafts.map(draft => draft.id), 'steer')
+      expect(result.kind).toBe('error')
+      expect(result.recovery).toBeDefined()
+      await expect(result.recovery?.retry(new AbortController().signal)).resolves.toEqual({ kind: 'success' })
+      expect(prompt).toHaveBeenCalledTimes(2)
+      const [content, mode, , requestId] = prompt.mock.calls[0]!
+      expect(content.map(part => part.type)).toEqual(['image', 'text'])
+      expect(requestId).toBeDefined()
+      expect(prompt).toHaveBeenLastCalledWith(content, mode, expect.any(AbortSignal), requestId)
+    } finally {
+      await b.runtime.dispose()
+    }
+  })
+
   it('reports success once the Session accepts the prompt, ahead of a receipt that later fails', async () => {
     const b = await echoBench()
     try {

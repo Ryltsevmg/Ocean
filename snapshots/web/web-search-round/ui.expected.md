@@ -9,6 +9,7 @@
   - button "More conversation views"
 - text: Use web_search once with queries ["Ocean snapshot search","Ocean multi-query search"]. Then reply exactly SEARCH_DONE and stop. {{clock}}
 - button "Copy"
+- button "Edit in composer"
 - status: Completed
 - button "Completed in {{duration}}" [expanded]
 - button "Searched the web" [expanded]
