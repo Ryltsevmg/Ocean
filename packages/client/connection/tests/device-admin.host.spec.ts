@@ -1,6 +1,6 @@
 /** The local administration listener uses filesystem permissions and bounded commands. */
 import { execFile, spawn } from 'node:child_process'
-import { unlinkSync, writeFileSync } from 'node:fs'
+import { renameSync, writeFileSync } from 'node:fs'
 import { EventEmitter, once } from 'node:events'
 import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { request, type Server } from 'node:http'
@@ -344,7 +344,9 @@ it.skipIf(process.platform === 'win32')('keeps a socket path whose inode changed
   await deadSocket(path)
   probePlan.path = path
   probePlan.error = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
-  probePlan.before = () => { unlinkSync(path); writeFileSync(path, 'replacement') }
+  // The replacement is renamed over the socket so its inode differs from the socket's on every
+  // platform: unlinking first lets Linux filesystems hand the freed inode number to the new file.
+  probePlan.before = () => { writeFileSync(`${path}.replacement`, 'replacement'); renameSync(`${path}.replacement`, path) }
   try {
     await expect(listenDeviceAdmin(path, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
     expect(await readFile(path, 'utf8')).toBe('replacement')
