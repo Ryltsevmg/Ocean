@@ -94,20 +94,27 @@ function portablePath(path: string): boolean {
     && !/^(?:aux|con|nul|prn|(?:com|lpt)[1-9¹²³])(?:\.|$)/iu.test(segment))
 }
 
-function inspectArchive(bytes: Buffer): { manifest: Record<string, unknown>; files: ReadonlySet<string> } {
+async function inspectArchive(bytes: Buffer): Promise<{ manifest: Record<string, unknown>; files: ReadonlySet<string> }> {
   const data = gunzipSync(bytes, { maxOutputLength: UNPACKED_LIMIT })
+  // The tar end marker is the first fully zero 512-byte block; everything after it must be zero padding.
+  let endMarker = -1
+  for (let offset = 0; offset + 512 <= data.length; offset += 512) {
+    if (data.subarray(offset, offset + 512).every(byte => byte === 0)) { endMarker = offset; break }
+  }
+  if (endMarker === -1) throw new Error('archive is missing its end marker')
+  if (data.subarray(endMarker).some(byte => byte !== 0)) throw new Error('archive contains data after its end marker')
   const paths = new Map<string, string>()
   const directories = new Map<string, string>()
   const files = new Set<string>()
   const pathKey = (path: string) => path.normalize('NFC').toLowerCase()
-  const manifestChunks: Buffer[] = []
-  const tarState = { eof: false }
-  const parser = list({
-    strict: true, brotli: false, zstd: false, maxMetaEntrySize: MANIFEST_LIMIT,
-    onReadEntry(entry) {
+  let manifest: Record<string, unknown> | undefined
+  await list({
+    strict: true, maxMetaEntrySize: MANIFEST_LIMIT,
+    input: data.subarray(0, endMarker),
+    onEntry: async (entry) => {
       const directory = entry.type === 'Directory'
       const file = entry.type === 'File' || entry.type === 'OldFile'
-      const rawPath = entry.header.path ?? entry.path
+      const rawPath = entry.path
       const path = directory ? rawPath.replace(/\/$/u, '') : rawPath
       if (!(file || directory) || !portablePath(path) || !(path.startsWith('package/') || (directory && path === 'package'))) {
         throw new Error(`invalid archive entry ${JSON.stringify(rawPath)} (${entry.type})`)
@@ -119,21 +126,11 @@ function inspectArchive(bytes: Buffer): { manifest: Record<string, unknown>; fil
       if (file) files.add(path)
       if (file && path === MANIFEST_PATH) {
         if (entry.size > MANIFEST_LIMIT) throw new Error(`package.json must not exceed ${MANIFEST_LIMIT} bytes`)
-        entry.on('data', (chunk: Buffer) => { manifestChunks.push(chunk) })
+        manifest = JSON.parse(await entry.text()) as Record<string, unknown>
       }
     },
   })
-  parser.on('ignoredEntry', () => { throw new Error('archive contains an unsupported entry') })
-  parser.on('eof', () => { tarState.eof = true })
-  // Feed whole tar blocks so bytes after the first end marker can only be zero padding.
-  let offset = 0
-  for (; offset + 512 <= data.length && !tarState.eof; offset += 512) {
-    parser.write(data.subarray(offset, offset + 512))
-  }
-  parser.end()
-  if (!tarState.eof) throw new Error('archive is missing its end marker')
-  if (data.subarray(offset).some(byte => byte !== 0)) throw new Error('archive contains data after its end marker')
-  if (!files.has(MANIFEST_PATH)) throw new Error(`archive has no regular ${MANIFEST_PATH}`)
+  if (manifest === undefined) throw new Error(`archive has no regular ${MANIFEST_PATH}`)
   for (const path of paths.values()) {
     let parent = path
     for (let slash = parent.lastIndexOf('/'); slash !== -1; slash = parent.lastIndexOf('/')) {
@@ -146,7 +143,6 @@ function inspectArchive(bytes: Buffer): { manifest: Record<string, unknown>; fil
       directories.set(key, parent)
     }
   }
-  const manifest: unknown = JSON.parse(utf8.decode(Buffer.concat(manifestChunks)))
   if (!isRecord(manifest)) throw new Error('package.json must be an object')
   return { manifest, files }
 }
@@ -167,14 +163,14 @@ function checkPlatformDeclaration(manifest: Record<string, unknown>, bundle: Rec
   }
 }
 
-function inspectPlugin(approved: ApprovedPlugin, directory: string) {
+async function inspectPlugin(approved: ApprovedPlugin, directory: string) {
   const { archive, sha256: expected, ...metadata } = approved
   const path = resolve(directory, archive)
   try {
     const bytes = boundedFile(path, ARCHIVE_LIMIT)
     const sha256 = createHash('sha256').update(bytes).digest('hex')
     if (sha256 !== expected) throw new Error('archive does not match the approved sha256')
-    const { manifest, files } = inspectArchive(bytes)
+    const { manifest, files } = await inspectArchive(bytes)
     if (manifest.name !== approved.name || manifest.version !== approved.version) {
       throw new Error('package.json name/version do not match the approved identity')
     }
@@ -206,7 +202,7 @@ function inspectPlugin(approved: ApprovedPlugin, directory: string) {
  * @returns The complete version-1 catalog JSON with a trailing newline. No files or remote state are modified.
  * @throws If the inventory or any referenced archive is invalid; there is no partial catalog.
  */
-export function generatePluginCatalog(inventoryPath: string): string {
+export async function generatePluginCatalog(inventoryPath: string): Promise<string> {
   const path = resolve(inventoryPath)
   let inventory: z.infer<typeof inventorySchema>
   try {
@@ -227,7 +223,7 @@ export function generatePluginCatalog(inventoryPath: string): string {
       : cause instanceof Error ? cause.message : String(cause)
     throw failure('PLUGIN_CATALOG_INVALID_INVENTORY', `${path}: ${reason}`, cause)
   }
-  const plugins = inventory.plugins.map(plugin => inspectPlugin(plugin, dirname(path)))
+  const plugins = await Promise.all(inventory.plugins.map(async plugin => inspectPlugin(plugin, dirname(path))))
   plugins.sort((a, b) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0)
   const json = `${JSON.stringify({ schemaVersion: 1, plugins })}\n`
   if (Buffer.byteLength(json) > CATALOG_LIMIT) {
@@ -236,7 +232,7 @@ export function generatePluginCatalog(inventoryPath: string): string {
   return json
 }
 
-function main(args: string[]): void {
+async function main(args: string[]): Promise<void> {
   let inventories: string[] | undefined
   try {
     const { values } = parseArgs({ args, options: { inventory: { type: 'string', multiple: true } } })
@@ -246,15 +242,13 @@ function main(args: string[]): void {
   }
   const [inventoryPath] = inventories ?? []
   if (inventories?.length !== 1 || !inventoryPath?.trim()) throw failure('PLUGIN_CATALOG_USAGE', USAGE)
-  process.stdout.write(generatePluginCatalog(inventoryPath))
+  process.stdout.write(await generatePluginCatalog(inventoryPath))
 }
 
 if (import.meta.main) {
-  try {
-    main(process.argv.slice(2))
-  } catch (error) {
+  main(process.argv.slice(2)).catch((error) => {
     if (!(error instanceof HarnessError)) throw error
     process.stderr.write(`${error.code}: ${error.message}\n`)
     process.exitCode = 1
-  }
+  })
 }
