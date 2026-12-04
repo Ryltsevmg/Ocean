@@ -18,5 +18,7 @@ export default {
     publisherDisplayName: 'RMG Software',
     setBuildNumber: false,
     electronUpdaterAware: false,
+    // Diagnostic: /v makes makeappx log every payload file so a mapping failure names its file.
+    makeappxArgs: ['/v'],
   },
 }
