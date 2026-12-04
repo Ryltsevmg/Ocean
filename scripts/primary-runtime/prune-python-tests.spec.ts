@@ -92,9 +92,9 @@ it('removes python-docx\'s unzipped Store-reserved template tree and its RECORD 
       'docx/templates/default-docx-template/_rels/.rels',
       'docx/templates/default.docx',
       'docx/__init__.py',
-      `python-docx-${lock.pythonPackages['python-docx']}.dist-info/METADATA`,
+      `python_docx-${lock.pythonPackages['python-docx']}.dist-info/METADATA`,
     ]
-    const record = join(root, `python-docx-${lock.pythonPackages['python-docx']}.dist-info`, 'RECORD')
+    const record = join(root, `python_docx-${lock.pythonPackages['python-docx']}.dist-info`, 'RECORD')
     await mkdir(join(record, '..'), { recursive: true })
     for (const row of rows) {
       const file = join(root, row)

@@ -49,7 +49,9 @@ export function prunePrimaryRuntimePythonTests(sitePackages: string): void {
  * @throws If the locked python-docx RECORD is missing or malformed.
  */
 export function removeUnusedDocxTemplateTree(sitePackages: string): void {
-  const distInfo = join(sitePackages, `python-docx-${lock.pythonPackages['python-docx']}.dist-info`)
+  // Wheel dist-info directories escape the distribution name's hyphens as underscores.
+  const distName = 'python-docx'.replace(/-/gu, '_')
+  const distInfo = join(sitePackages, `${distName}-${lock.pythonPackages['python-docx']}.dist-info`)
   if (!existsSync(distInfo)) return
   const record = join(distInfo, 'RECORD')
   if (!existsSync(record)) throw new Error(`primary runtime: missing wheel RECORD: ${record}`)
