@@ -6,7 +6,7 @@ import { zipSync } from 'fflate'
 import { expect, it } from 'vitest'
 import lock from './lock.json' with { type: 'json' }
 import { unpackPrimaryRuntimeWheel } from './prepare.ts'
-import { prunePrimaryRuntimePythonTests } from './prune-python-tests.ts'
+import { prunePrimaryRuntimePythonTests, removeUnusedDocxTemplateTree } from './prune-python-tests.ts'
 
 const records = {
   numpy: `numpy-${lock.pythonPackages.numpy}.dist-info/RECORD`,
@@ -83,3 +83,33 @@ it.each(['"unterminated,,\n', 'numpy/tests/test_numpy.py,\n', '', ',,\n'])(
     }
   },
 )
+
+it('removes python-docx\'s unzipped Store-reserved template tree and its RECORD rows', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'primary-docx-template-'))
+  try {
+    const rows = [
+      'docx/templates/default-docx-template/[Content_Types].xml',
+      'docx/templates/default-docx-template/_rels/.rels',
+      'docx/templates/default.docx',
+      'docx/__init__.py',
+      `python-docx-${lock.pythonPackages['python-docx']}.dist-info/METADATA`,
+    ]
+    const record = join(root, `python-docx-${lock.pythonPackages['python-docx']}.dist-info`, 'RECORD')
+    await mkdir(join(record, '..'), { recursive: true })
+    for (const row of rows) {
+      const file = join(root, row)
+      await mkdir(join(file, '..'), { recursive: true })
+      await writeFile(file, row.includes('.xml') ? '<Types/>' : 'data')
+    }
+    await writeFile(record, `${rows.map(path => `${path},,`).join('\n')}\n`)
+    removeUnusedDocxTemplateTree(root)
+    await expect(readFile(join(root, 'docx/templates/default.docx'))).resolves.toBeTruthy()
+    await expect(readFile(join(root, 'docx/__init__.py'))).resolves.toBeTruthy()
+    await expect(readFile(join(root, 'docx/templates/default-docx-template/[Content_Types].xml'))).rejects.toThrow()
+    const saved = await readFile(record, 'utf8')
+    expect(saved).toContain('docx/templates/default.docx')
+    expect(saved).not.toContain('default-docx-template')
+  } finally {
+    await rm(root, { recursive: true, force: true })
+  }
+})
