@@ -10,7 +10,7 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import ts from 'typescript'
 import { deriveEventMessage, foldSurface, SESSION_FORMAT_VERSION } from '@ocean/ocean-session'
-import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../scripts/snapshot-workspace-parent.ts'
+import { assertWorkspaceOutsideTemp } from '../../scripts/snapshot-workspace-parent.ts'
 import {
   assertPersistedSessionVersion,
   assertSessionFixtureVersion,
@@ -55,6 +55,8 @@ import { resolvePwshPath } from '@ocean/ocean-pwsh-local'
 import { parseSessionLog, prepareSessionSnapshotFixtureForComparison } from '@ocean/ocean-llm-replay'
 
 const repoRoot = fileURLToPath(new URL('../../', import.meta.url))
+const snapshotWorkspacesDir = join(repoRoot, '.ocean-build', 'snapshot-workspaces')
+await mkdir(snapshotWorkspacesDir, { recursive: true })
 const snapshotsRoot = fileURLToPath(new URL('./', import.meta.url))
 const oceanBin = join(repoRoot, 'apps/cli/src/bin.ts')
 const tsconfigPath = join(repoRoot, 'tsconfig.json')
@@ -1280,7 +1282,10 @@ describe('headless recorded-session snapshots', () => {
           label: `${scenario.name} headless snapshot`,
           tempDirPrefix: 'ocean-log-snap-',
           ...(scenario.name === 'compaction-recovery' ? await compactionWorkspaceOptions() : {}),
-          ...(scenario.manifest.workspace?.parent === 'outside-temp' ? { tempDirParent: outsideTempWorkspaceParent() } : {}),
+          // Anchor the sandbox workspace inside the checkout: three levels under the repository root
+  // reproduce the recorded AGENTS.md walk-up and projectRoot depth on every machine, including
+  // CI runners whose HOME has no repository above it.
+  ...(scenario.manifest.workspace?.parent === 'outside-temp' ? { tempDirParent: snapshotWorkspacesDir } : {}),
           binScript: oceanBin,
           sourceImport: 'tsx/esm',
           configPath: join(baseComposition.dir, 'cordis.yml'),
