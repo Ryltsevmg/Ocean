@@ -246,7 +246,7 @@ async function main(args: string[]): Promise<void> {
 }
 
 if (import.meta.main) {
-  main(process.argv.slice(2)).catch((error) => {
+  main(process.argv.slice(2)).catch((error: unknown) => {
     if (!(error instanceof HarnessError)) throw error
     process.stderr.write(`${error.code}: ${error.message}\n`)
     process.exitCode = 1
