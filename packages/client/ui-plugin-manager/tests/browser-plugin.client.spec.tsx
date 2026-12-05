@@ -299,6 +299,7 @@ describe('ui-plugin-manager browser plugin', () => {
     const loadedDetails = face.hooks.bundleDetails.getSnapshot()
     face.retryDetail('ocean-a', '1.0.0', 'en', false)
     expect(face.detailImage('ocean-a', 'README.md', 'a.png', false)).toContain('api/plugin-manager/detail-file?bundle=ocean-a')
+    expect(face.bundleIcon('ocean-a')).toContain('api/plugin-manager/icon?bundle=ocean-a')
     expect(face.hooks.locale.getSnapshot().active).toBe('zh')
     b.remote.emit('plugin-manager/changed', [{ reason: 'bundle' }])
     await vi.waitFor(() => { expect(b.list).toHaveBeenCalledTimes(2) })

@@ -1886,6 +1886,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{RemoteError} `plugin-manager/unknown-bundle`, `plugin-manager/invalid-language`, or `plugin-manager/detail-unavailable`.'],
       },
       {
+        signature: '@Remote async readBundleIcon(name: string, options?: { npmFileSources?: NpmFileSource[] }): Promise<BundleIcon>',
+        description: 'Read a bundle\'s package icon: the `icon.svg` at its package root. An installed bundle is read from its directory without network access; an official bundle the installation offers before it is installed is read from the npm file CDNs at its offered version. Nothing is cached.',
+        parameters: [{ name: 'name', description: 'the bundle\'s package name, as `listBundles()` lists it.' }, { name: 'options', description: '`npmFileSources` names npm file CDNs to ask first for an offered bundle, in order, as `readBundleDetail` takes them; configured CDNs it omits follow, and CDNs that are not configured are not asked.' }],
+        returns: 'the icon bytes with their media type, or `none` when the bundle ships no icon file.',
+        throws: ['{RemoteError} `plugin-manager/unknown-bundle` or `plugin-manager/detail-unavailable`.'],
+      },
+      {
         signature: '@Remote listVersionExemptions(): { exemptions: Record<string, string[]>; warnings: string[] }',
         description: 'Read exact plugin-version exemptions saved in this profile.',
         parameters: [],
@@ -5332,6 +5339,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'BundleDetail',
     declaration: 'export type BundleDetail = {\n    readonly status: \'found\';\n    readonly origin: \'locale\' | \'readme\';\n    readonly path: string;\n    readonly markdown: string;\n} | {\n    readonly status: \'none\';\n};',
+  },
+  {
+    name: 'BundleIcon',
+    declaration: 'export type BundleIcon = {\n    readonly status: \'found\';\n    readonly bytes: Uint8Array;\n    readonly mediaType: string;\n} | {\n    readonly status: \'none\';\n};',
   },
   {
     name: 'BundleInfo',

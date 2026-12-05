@@ -124,6 +124,11 @@ it('addresses relative images through the Host route and leaves other destinatio
   }
 })
 
+it('addresses a bundle icon through the Host icon route', () => {
+  const { controller } = setup()
+  expect(controller.icon('@acme/x')).toBe('https://ocean.example/prefix/api/plugin-manager/icon?bundle=%40acme%2Fx')
+})
+
 
 it('retains a displayed document during invalidation and replaces it after one fresh read', async () => {
   const { controller, manager, state } = setup()

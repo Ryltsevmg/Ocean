@@ -161,6 +161,18 @@ Manage profile files and apply their declared reload lifecycle.
  */
 @Remote async readBundleDetail(name: string, language: string, options?: { npmFileSources?: NpmFileSource[] }): Promise<BundleDetail>
 
+/**
+ * Read a bundle's package icon: the `icon.svg` at its package root. An installed bundle is read from its directory
+ * without network access; an official bundle the installation offers before it is installed is read from the npm file
+ * CDNs at its offered version. Nothing is cached.
+ * @param name - the bundle's package name, as `listBundles()` lists it.
+ * @param options - `npmFileSources` names npm file CDNs to ask first for an offered bundle, in order, as
+ *   `readBundleDetail` takes them; configured CDNs it omits follow, and CDNs that are not configured are not asked.
+ * @returns the icon bytes with their media type, or `none` when the bundle ships no icon file.
+ * @throws {RemoteError} `plugin-manager/unknown-bundle` or `plugin-manager/detail-unavailable`.
+ */
+@Remote async readBundleIcon(name: string, options?: { npmFileSources?: NpmFileSource[] }): Promise<BundleIcon>
+
 /** Read exact plugin-version exemptions saved in this profile.
  * @returns Accepted package-name@version keys with the runtime versions they may run on, and any
  * record or file problem the reader rejected, which the caller reports instead of failing.

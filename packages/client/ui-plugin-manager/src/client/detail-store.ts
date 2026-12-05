@@ -30,6 +30,9 @@ export function bundleDetailKey(name: string, version: string | undefined, langu
 /** The Host route of images beside bundle detail documents, relative to the application base. */
 const DETAIL_FILE_ROUTE = 'api/plugin-manager/detail-file'
 
+/** The Host route of the icon a bundle ships at its package root, relative to the application base. */
+const BUNDLE_ICON_ROUTE = 'api/plugin-manager/icon'
+
 function failureOf(failure: RemoteFailure): BundleDetailFailure {
   return failure.code === 'plugin-manager/detail-unavailable' ? failure.details.reason : 'other'
 }
@@ -86,6 +89,16 @@ export class BundleDetailController {
     const sources = fromNpm ? this.npmFileSources : []
     const query = new URLSearchParams({ bundle: name, document, path: destination, ...sources.length > 0 ? { sources: sources.join(',') } : {} })
     return new URL(`${DETAIL_FILE_ROUTE}?${query.toString()}`, this.base()).href
+  }
+
+  /**
+   * The URL of the icon a bundle ships at its package root, which an image element loads lazily from the Host.
+   * @param name - the bundle's package name.
+   * @returns the authenticated Host URL.
+   */
+  icon(name: string): string {
+    const query = new URLSearchParams({ bundle: name })
+    return new URL(`${BUNDLE_ICON_ROUTE}?${query.toString()}`, this.base()).href
   }
 
   /** Invalidate reads while retaining settled documents until their replacements arrive. */

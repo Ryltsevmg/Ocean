@@ -23,7 +23,7 @@ Open Plugins → Catalogue in Ocean Web or Desktop to find bundles approved and 
 <a id="use-this-package"></a>
 ## Use this package
 
-The catalogue reads the public channel when opened and on Refresh. A newly published offer appears after a successful read without rebuilding Ocean. Removing an offer removes its card from the catalogue but never uninstalls an existing copy.
+The catalogue reads the public channel when opened and on Refresh. A newly published offer appears after a successful read without rebuilding Ocean. Removing an offer removes its card from the catalogue but never uninstalls an existing copy. Each card shows the `icon.svg` the package ships at its root, which the Host reads for installed bundles from their files and for the rest at the offered version from the npm file CDNs; a card without one keeps a placeholder with the title's first letter.
 
 **Install** is available only for a current, compatible offer that neither has its own bundle nor is mounted by an installed one; a mounted offer names its bundle and opens it instead. Script approvals and restart notices use the standard installation dialog. Use Installed to manage packages that are not in the catalogue, or Add plugin to provide your own source.
 
