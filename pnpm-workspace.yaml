@@ -35,7 +35,7 @@ overrides:
   'glob@>=9.0.0 <14.0.2': '14.0.2'
   'minimatch@>=7.0.0 <11.0.7': '11.0.7'
   # Audit backports for the transitive development-tooling closures (pnpm audit --audit-level=high).
-  'cross-spawn@>=7.0.0 <7.1.0': '7.1.0'
+  'cross-spawn@>=7.0.0 <7.1.1': '7.1.1'
   'tar@>=7.0.0 <8.0.2': '8.0.2'
   'ws@>=8.0.0 <8.23.0': '8.23.0'
   'tencentcloud-sdk-nodejs-common>uuid': '11.1.1'
