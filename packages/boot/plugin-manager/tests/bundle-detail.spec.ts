@@ -215,6 +215,14 @@ it('caps an oversized package icon at the detail image limit', async () => {
   expect(await capped.text()).toBe('too-large')
 })
 
+it('keeps icon route failures that are neither bundle nor detail failures', async () => {
+  const { manager, icon } = await fixture()
+  const listing = vi.spyOn(manager, 'listBundles').mockRejectedValueOnce(new TypeError('bug'))
+  await expect(icon('bundle=documented')).rejects.toThrow('bug')
+  listing.mockRestore()
+  expect((await icon('bundle=documented')).status).toBe(200)
+})
+
 it('lets a device Peer read a bundle\'s package icon, as it may already list the bundles', async () => {
   const { connection } = await fixture()
   expect(connection.routes.get('/api/plugin-manager/icon')?.allowRemoteDevice).toBe(true)
