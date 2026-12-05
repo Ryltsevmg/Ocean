@@ -54,6 +54,7 @@ async function fixture(config: Config = {}) {
     'guide/DETAIL.md': '---\ntitle: x\n---\n# Documented\n\n![shot](img/shot.svg)\n',
     'guide/DETAIL.zh.md': '# 有说明\n',
     'guide/img/shot.svg': '<svg xmlns="http://www.w3.org/2000/svg"/>',
+    'icon.svg': '<svg xmlns="http://www.w3.org/2000/svg"><rect width="4" height="4"/></svg>',
   })
   bundle('plain', { 'readme.md': '# Plain' })
   bundle('bare', {})
@@ -76,7 +77,9 @@ async function fixture(config: Config = {}) {
   const connection = RecordingConnection.current as RecordingConnection
   const image = (query: string) => (connection.routes.get('/api/plugin-manager/detail-file') as { fetch: (request: Request) => Promise<Response> }).fetch(
     new Request(`http://ocean.local/api/plugin-manager/detail-file?${query}`))
-  return { manager: ctx.pluginManager, image, connection }
+  const icon = (query: string) => (connection.routes.get('/api/plugin-manager/icon') as { fetch: (request: Request) => Promise<Response> }).fetch(
+    new Request(`http://ocean.local/api/plugin-manager/icon?${query}`))
+  return { manager: ctx.pluginManager, image, icon, connection }
 }
 
 const failureOf = async (promise: Promise<unknown>) => remoteErrorOf(await promise.catch((error: unknown) => error))
@@ -110,11 +113,14 @@ it('serves images beside a bundle document without caching and refuses other pat
   const read = vi.spyOn(manager, 'listBundles').mockRejectedValueOnce(new TypeError('bug'))
   await expect(image('bundle=documented&document=README.md&path=a.png')).rejects.toThrow('bug')
   read.mockRestore()
-  const { image: roomy } = await fixture()
+  const { image: roomy, icon: roomyIcon } = await fixture()
   const served = await roomy('bundle=documented&document=guide%2FDETAIL.md&path=img%2Fshot.svg')
   expect([served.status, served.headers.get('content-type')]).toEqual([200, 'image/svg+xml'])
   expect(await served.text()).toContain('<svg')
-  expect([...connection.routes.keys()]).toEqual(['/api/plugin-manager/detail-file'])
+  expect([...connection.routes.keys()]).toEqual(['/api/plugin-manager/detail-file', '/api/plugin-manager/icon'])
+  const iconResponse = await roomyIcon('bundle=documented')
+  expect([iconResponse.status, iconResponse.headers.get('content-type')]).toEqual([200, 'image/svg+xml'])
+  expect(await iconResponse.text()).toContain('<rect')
 })
 
 it('lets a device Peer read description images, as it may already list the bundles', async () => {
@@ -181,4 +187,64 @@ it('reports a listed bundle whose directory is gone, and keeps failures other th
   await expect(manager.readBundleDetail('documented', 'en')).rejects.toThrow('bug')
   vi.restoreAllMocks()
   expect((await image('bundle=documented&document=guide%2FDETAIL.md&path=img%2Fshot.svg')).status).toBe(200)
+})
+
+it('reads an installed bundle\'s package icon from its directory and reports none without one', async () => {
+  const fetch = vi.fn(() => Promise.reject(new Error('no network')))
+  vi.stubGlobal('fetch', fetch)
+  const { manager, icon } = await fixture()
+  const read = await manager.readBundleIcon('documented')
+  expect(read.status).toBe('found')
+  expect(read.status === 'found' && read.mediaType).toBe('image/svg+xml')
+  expect(read.status === 'found' && new TextDecoder().decode(read.bytes)).toContain('<rect')
+  expect(await manager.readBundleIcon('bare')).toEqual({ status: 'none' })
+  expect(fetch).not.toHaveBeenCalled()
+  expect(await failureOf(manager.readBundleIcon('absent'))).toMatchObject({ code: 'plugin-manager/unknown-bundle', details: { name: 'absent' } })
+  expect((await icon('bundle=bare')).status).toBe(404)
+  expect((await icon('bundle=absent')).status).toBe(404)
+  expect((await icon('document=guide%2FDETAIL.md')).status).toBe(400)
+})
+
+it('caps an oversized package icon at the detail image limit', async () => {
+  const { manager, icon } = await fixture({ detailImageMaxBytes: 20 })
+  expect(await failureOf(manager.readBundleIcon('documented'))).toMatchObject({
+    code: 'plugin-manager/detail-unavailable', details: { reason: 'too-large' },
+  })
+  const capped = await icon('bundle=documented')
+  expect([capped.status, capped.headers.get('cache-control')]).toEqual([413, 'no-store'])
+  expect(await capped.text()).toBe('too-large')
+})
+
+it('lets a device Peer read a bundle\'s package icon, as it may already list the bundles', async () => {
+  const { connection } = await fixture()
+  expect(connection.routes.get('/api/plugin-manager/icon')?.allowRemoteDevice).toBe(true)
+})
+
+it('reads an offered official bundle\'s icon from the npm CDNs at its offered version', async () => {
+  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
+  const version = getOceanRuntimeVersion()
+  const iconUrl = `https://registry.npmmirror.com/${name}/${version}/files/icon.svg`
+  const fetch = vi.fn((url: string) => Promise.resolve(url === iconUrl
+    ? new Response('<svg xmlns="http://www.w3.org/2000/svg"><circle r="2"/></svg>')
+    : url.includes('/files/') ? new Response('missing', { status: 404 }) : Promise.reject(new Error(`unexpected ${url}`))))
+  vi.stubGlobal('fetch', fetch)
+  const { manager, icon } = await fixture()
+  const read = await manager.readBundleIcon(name, { npmFileSources: ['npmmirror'] })
+  expect(read.status).toBe('found')
+  expect(read.status === 'found' && new TextDecoder().decode(read.bytes)).toContain('<circle')
+  expect(fetch.mock.calls[0]?.[0]).toBe(iconUrl)
+  expect((await icon(`bundle=${encodeURIComponent(name)}&sources=npmmirror`)).status).toBe(200)
+  vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('offline'))))
+  expect(await failureOf(manager.readBundleIcon(name))).toMatchObject({ code: 'plugin-manager/detail-unavailable', details: { reason: 'network' } })
+  expect((await icon(`bundle=${encodeURIComponent(name)}`)).status).toBe(502)
+})
+
+it('shows no icon for an offered bundle without a published version', async () => {
+  const name = OFFICIAL_ON_DEMAND_CATALOG[0]!.packageName
+  const { manager } = await fixture()
+  const list = manager.listBundles.bind(manager)
+  vi.spyOn(manager, 'listBundles').mockImplementation(async () => (await list()).map(bundle => bundle.name === name
+    ? { ...bundle, installTarget: { spec: 'link:../x', version: 'link:../x' } }
+    : bundle))
+  expect(await manager.readBundleIcon(name)).toEqual({ status: 'none' })
 })
