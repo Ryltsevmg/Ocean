@@ -19,7 +19,7 @@ overrides:
   'undici@>=8.0.0 <8.12.2': '8.12.2'
   'undici@>=7.0.0 <7.30.1': '7.30.1'
   'undici@>=6.0.0 <6.29.1': '6.29.1'
-  'dompurify@>=3.0.0 <3.4.17': '3.4.17'
+  'dompurify@>=3.0.0 <3.5.0': '3.5.0'
   # Security fixes for the existing runtime and development dependency closures.
   '@modelcontextprotocol/sdk@>=1.0.0 <1.32.2': '1.32.2'
   'fflate@>=0.8.0 <0.8.3': '0.8.3'
@@ -33,7 +33,11 @@ overrides:
   'katex@>=0.11.0 <0.18.7': '0.18.7'
   # These maintained releases retain the APIs used by the affected consumers.
   'glob@>=9.0.0 <14.0.2': '14.0.2'
-  'minimatch@>=7.0.0 <11.0.1': '11.0.1'
+  'minimatch@>=7.0.0 <11.0.7': '11.0.7'
+  # Audit backports for the transitive development-tooling closures (pnpm audit --audit-level=high).
+  'cross-spawn@>=7.0.0 <7.1.0': '7.1.0'
+  'tar@>=7.0.0 <8.0.2': '8.0.2'
+  'ws@>=8.0.0 <8.23.0': '8.23.0'
   'tencentcloud-sdk-nodejs-common>uuid': '11.1.1'
   '@fortune-sheet/core>uuid': '11.1.1'
   'exceljs>uuid': '11.1.1'
