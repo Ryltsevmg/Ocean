@@ -29,13 +29,15 @@ function owner(): EventEmitter & { isDestroyed: () => boolean } {
 
 let nextGuestId = 1
 const guestObjects: EventEmitter[] = []
-function attach(guests: DesktopBrowserGuests, ownerWebContents: ReturnType<typeof owner>, index: number): string {
-  const { lease, partition } = guests.acquire(ownerWebContents as never, 'workspace')
+const snapshot = { title: 'T', url: 'https://example.test/1', text: 'snapshot', truncated: false }
+function attach(guests: DesktopBrowserGuests, ownerWebContents: ReturnType<typeof owner>, index: number,
+  executeJavaScript = vi.fn(async (): Promise<unknown> => snapshot)): string {
+  const { lease, partition } = guests.acquire(ownerWebContents as never, 'local', 'workspace')
   const guest = Object.assign(new EventEmitter(), {
     id: nextGuestId++,
     getTitle: () => `Page ${String(index)}`, getURL: () => `about:blank#${lease}`,
     isDestroyed: () => false, close: vi.fn(),
-    executeJavaScript: vi.fn(async (): Promise<unknown> => ({ title: 'T', url: 'https://example.test/1', text: 'snapshot', truncated: false })),
+    executeJavaScript,
     debugger: { attach: vi.fn(), on: vi.fn(), removeListener: vi.fn(), sendCommand: vi.fn(async () => {}) },
     setWindowOpenHandler: vi.fn(),
     session: new EventEmitter(),
@@ -52,11 +54,28 @@ describe('DesktopBrowserGuests multi-tab sharing', () => {
   let ownerWebContents: ReturnType<typeof owner>
   beforeEach(async () => {
     state.userData = await mkdtemp(join(tmpdir(), 'ocean-desktop-userdata-'))
+    sessions.clear()
     handoffs.length = 0
     guestObjects.length = 0
     guests = new DesktopBrowserGuests(() => 'http://127.0.0.1:4000/', (request) => { handoffs.push(request) })
     ownerWebContents = owner()
     guests.bind({ webContents: ownerWebContents } as never, () => () => {})
+  })
+
+  it('publishes first grants and last revocations to current Host observers', async () => {
+    const updates: (readonly string[])[] = []
+    const first = attach(guests, ownerWebContents, 1)
+    const second = attach(guests, ownerWebContents, 2)
+    const other = attach(guests, ownerWebContents, 3)
+    guests.bindAgent(ownerWebContents as never, first, 'one')
+    const stop = guests.observeSharing((sessions) => { updates.push(sessions) })
+    guests.bindAgent(ownerWebContents as never, second, 'one')
+    guests.bindAgent(ownerWebContents as never, other, 'two')
+    await guests.unbindAgent(ownerWebContents as never, first)
+    await guests.unbindAgent(ownerWebContents as never, second)
+    stop()
+    await guests.unbindAgent(ownerWebContents as never, other)
+    expect(updates).toEqual([['one'], ['one', 'two'], ['two']])
   })
 
   it('binds several tabs, keeps the newest active, and rotates on tab_select', async () => {
@@ -83,7 +102,7 @@ describe('DesktopBrowserGuests multi-tab sharing', () => {
     for (let index = 0; index < 9; index++) keys.push(attach(guests, ownerWebContents, index))
     for (const key of keys.slice(0, 8)) guests.bindAgent(ownerWebContents as never, key, 'session-2')
     expect(() => { guests.bindAgent(ownerWebContents as never, keys[8]!, 'session-2') }).toThrow('maximum number of tabs')
-    guests.unbindAgent(ownerWebContents as never, keys[7])
+    await guests.unbindAgent(ownerWebContents as never, keys[7])
     const result = await guests.executeAgent('session-2', 'tabs', {})
     if (!result.ok) throw new Error('tabs listing failed')
     expect(result.text).toContain('* 0 Page 6')
@@ -134,6 +153,31 @@ describe('DesktopBrowserGuests multi-tab sharing', () => {
     expect(blocked.error.code).toBe('BROWSER_HANDOFF_ACTIVE')
     guests.resumeAgent(key)
     await expect(pending).resolves.toContain('snapshot')
+  })
+
+  it('revokes pending observations, queued commands and handoff when the same Session shares again', async () => {
+    const running = Promise.withResolvers<unknown>()
+    const execute = vi.fn(async (): Promise<unknown> => snapshot).mockReturnValueOnce(running.promise)
+    const key = attach(guests, ownerWebContents, 1, execute)
+    const bind = () => { guests.bindAgent(ownerWebContents as never, key, 'session') }
+    bind()
+    const first = guests.executeAgent('session', 'snapshot', {})
+    await vi.waitFor(() => { expect(execute).toHaveBeenCalledTimes(1) })
+    const queued = guests.executeAgent('session', 'snapshot', {})
+    const handoff = guests.executeAgent('session', 'handoff', {})
+    const revoked = guests.unbindAgent(ownerWebContents as never, key)
+    bind()
+    const nextHandoff = guests.executeAgent('session', 'handoff', {})
+    expect(handoffs).toHaveLength(2)
+    running.resolve(snapshot)
+    await revoked
+    for (const result of await Promise.all([first, queued, handoff])) {
+      expect(result).toMatchObject({ ok: false, error: { code: 'BROWSER_NOT_SHARED' } })
+    }
+    expect(execute).toHaveBeenCalledTimes(1)
+    guests.resumeAgent(key)
+    await expect(nextHandoff).resolves.toMatchObject({ ok: true })
+    expect(execute).toHaveBeenCalledTimes(2)
   })
 
   it('neutralizes a traversal filename and keeps repeated names apart', async () => {

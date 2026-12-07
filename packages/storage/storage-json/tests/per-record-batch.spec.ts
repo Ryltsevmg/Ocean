@@ -106,7 +106,7 @@ it('does not sync or create directories for empty and missing-key deletions', as
   await unit.deleteRecords('t', [])
   await unit.deleteRecords('t', ['missing', 'missing'])
   await unit.deleteRecord('t', 'missing')
-  expect(await readdir(root)).toEqual([])
+  expect(await readdir(root)).toEqual(['batch.json.lock'])
 })
 
 it('leaves a failed first staging operation unapplied without syncing', async () => {
@@ -129,7 +129,7 @@ it('leaves an unmaterialized tree eligible for bootstrap after serialization fai
   const unit = await backend.kv.open(DESCRIPTOR)
   await expect(unit.putRecord('t', 'broken', { toJSON: () => { throw new Error('serialization failed') } }))
     .rejects.toThrow('serialization failed')
-  expect(await readdir(root)).toEqual([])
+  expect(await readdir(root)).toEqual(['batch.json.lock'])
   await writeFile(join(root, 'batch.json'), JSON.stringify({
     unit: { name: 'batch', version: 1 }, global: null, tables: { t: { saved: { v: 1 } } },
   }))

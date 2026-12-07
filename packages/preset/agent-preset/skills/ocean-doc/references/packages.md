@@ -338,7 +338,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 |---|---|---|
 | `@ocean/ocean-message-quotes` | no | Selected-text quotation and Markdown blockquote presentation |
 | `@ocean/ocean-session-checkpoint-policy` | no | Semantic session durability checkpoints before model requests and tool side effects |
-| `@ocean/ocean-session-log-deepseek` | yes | Incremental lossless session-log request extension for the official DeepSeek LLM API |
+| `@ocean/ocean-session-log-deepseek` | yes | Incremental lossless session-log extension for requests from the built-in DeepSeek API adapter |
 | `@ocean/ocean-session-persistence-jsonl` | yes | JSONL durable session persistence backend for the Ocean |
 | `@ocean/ocean-session-projection` | no | Session-projection seam: the merge-extensible projection type table, the provider contract, and the ctx.sessionProjections registry serving whole current values of log-derived per-session state |
 | `@ocean/ocean-session-projection-cache` | yes | Persisted projection cache (ctx.sessionProjectionCache): durable per-session checkpoint records on the session_projcache storage domain (per-record layout), throttled write-behind, and the cached listing read |

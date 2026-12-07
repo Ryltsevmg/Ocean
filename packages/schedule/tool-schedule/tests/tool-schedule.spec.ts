@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@ocean/ocean-agent'
 import { ToolCallId } from '@ocean/ocean-llm'
+import { StorageError } from '@ocean/ocean-storage'
 import { SessionId } from '@ocean/ocean-session'
 import { createScope } from '@ocean/ocean-scope'
 import { renderPrompt } from '@ocean/ocean-system-prompt'
@@ -554,6 +555,16 @@ describe('Schedule model tools', () => {
     expect(await test.service.view({ id: other.id })).toMatchObject({
       involvedSessionIds: ['other-session', 'original'],
     })
+  })
+
+  it.each([
+    ['write-conflict', /Restart this Host/], ['unit-owned', /Wait for it to finish/],
+  ] as const)('gives the calling Agent a safe recovery action for %s', async (code, action) => {
+    const test = await setup()
+    vi.spyOn(test.service, 'create').mockRejectedValueOnce(new StorageError(code, 'private storage path'))
+    const result = await call(test, 'schedule_create', TASK)
+    expect(result).toEqual({ code: 'internal_error', message: expect.stringMatching(action) as string })
+    expect(JSON.stringify(result)).not.toContain('private storage path')
   })
 
   it('withholds failures that the tool does not declare', async () => {

@@ -65,7 +65,6 @@ export {
 export { HostConnectionService } from './rpc-host.ts'
 export { DeviceBootstrap } from './device-bootstrap.ts'
 export type { DeviceId, DeviceMetadata } from './device-tokens.ts'
-export { pairingPassword } from './device-pairing-password.ts'
 
 export { API_PATH } from './api-path.ts'
 

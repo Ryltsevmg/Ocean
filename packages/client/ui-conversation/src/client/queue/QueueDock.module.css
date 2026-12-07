@@ -36,6 +36,12 @@
   --ocean-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
+.resume {
+  display: flex;
+  justify-content: flex-end;
+  padding: 4px 12px;
+}
+
 .panel::before {
   position: absolute;
   z-index: -1;

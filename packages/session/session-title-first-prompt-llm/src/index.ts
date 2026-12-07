@@ -1,6 +1,7 @@
 /** First-human-message model provider for `ctx.sessionTitle`. */
 
 /* jscpd:ignore-start -- both shipped providers import the same shared packages. */
+import type {} from '@ocean/ocean-commands'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { LlmResolvedModelInfo, ReasoningEffortId } from '@ocean/ocean-llm'
@@ -145,6 +146,19 @@ function titleFromResponse(response: SessionTitleLlmResponse): string {
 export function apply(ctx: Context, config: Config): void {
   const resolved = resolveConfig(config)
   const titleProvider = SessionTitleProviderId(name)
+  ctx.inject(['commands'], (scope) => {
+    scope.commands.register({
+      name: 'regenerate-title',
+      description: 'Generate a new session title from the first message',
+      async handler({ agent, rawInput, signal }) {
+        if (rawInput.trim()) return { kind: 'error', text: 'Usage: /regenerate-title' }
+        const title = await scope.sessionTitle.refresh(agent.session, signal)
+        return title === undefined
+          ? { kind: 'error', text: 'Send a message before generating a title.' }
+          : { kind: 'success', text: title.title, sourceEventSeq: title.eventSeq }
+      },
+    })
+  })
   ctx.sessionTitle.register({
     id: titleProvider,
     automatic: 'first-prompt',

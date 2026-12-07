@@ -8,10 +8,8 @@
  * only then does the editor clear, and a refusal or failure returns it to
  * editing unchanged.
  */
-import type { InputSubmitMode, MessageSubmission } from '../contract/composer-submission.ts'
-import type { DraftQuote, Occurrence } from '../contract/draft-editor.ts'
 import type {
-  CommandClaim, DraftAttachmentId, InputEffect, InputEvent, InputState, SubmitAttempt,
+  CommandClaim, InputEffect, InputEvent, InputState, SubmitAttempt,
 } from '../contract/input.ts'
 
 /** Exhaustiveness backstop for the closed InputEvent union. */
@@ -104,25 +102,19 @@ export class SubmitMachine {
   }
 
   /** Occupy the frozen slot with the draft, references, quotes, and attachments the user sent. */
-  private beginAttempt(
-    mode: InputSubmitMode,
-    draft: string,
-    occurrences: readonly Occurrence[],
-    quotes: readonly DraftQuote[],
-    attachmentIds: readonly DraftAttachmentId[],
-    submission?: MessageSubmission,
-  ): SubmitAttempt {
+  private beginAttempt(enter: Extract<InputEvent, { type: 'enter' }>): SubmitAttempt {
     const controller = new AbortController()
     this.seq += 1
     const attempt: SubmitAttempt = {
       seq: this.seq,
       signal: controller.signal,
-      draftSnapshot: draft,
-      occurrences,
-      quotes,
-      attachmentIds,
-      mode,
-      ...submission === undefined ? {} : { submission },
+      draftSnapshot: enter.draft,
+      draftRevision: enter.draftRevision,
+      occurrences: enter.occurrences,
+      quotes: enter.quotes,
+      attachmentIds: enter.attachmentIds,
+      mode: enter.mode,
+      ...enter.submission === undefined ? {} : { submission: enter.submission },
     }
     this.inflight = { attempt, controller }
     return attempt
@@ -137,15 +129,15 @@ export class SubmitMachine {
 
   private onEnter(ev: Extract<InputEvent, { type: 'enter' }>): readonly InputEffect[] {
     if (this.phase === 'adjudicating' || this.phase === 'submitting' || this.phase === 'sending') return []
-    const { mode, draft, occurrences, quotes, attachmentIds, submission } = ev
+    const { draft, attachmentIds } = ev
     if (this.phase === 'claimed' && this.claim !== undefined) {
-      const attempt = this.beginAttempt(mode, draft, occurrences, quotes, attachmentIds, submission)
+      const attempt = this.beginAttempt(ev)
       this.phase = 'submitting'
       return [{ type: 'begin-submit', attempt, claim: this.claim, args: argsAfter(draft, this.claim.token) }]
     }
     const trimmed = draft.trim()
     if (trimmed === '' && attachmentIds.length === 0 && ev.allowEmpty !== true) return []
-    const attempt = this.beginAttempt(mode, draft, occurrences, quotes, attachmentIds, submission)
+    const attempt = this.beginAttempt(ev)
     if (trimmed.startsWith('/')) {
       this.phase = 'adjudicating'
       return [{ type: 'adjudicate', attempt, draft }]
@@ -202,13 +194,13 @@ export class SubmitMachine {
     return text === undefined ? [] : [{ type: 'notice', level: 'error', text }]
   }
 
-  /** An accepted message clears the editor; a refused or failed one returns to editing unchanged. */
+  /** Clear the accepted draft only while the attempt still owns the editor. */
   private onSinkSettled(ev: Extract<InputEvent, { type: 'sink-settled' }>): readonly InputEffect[] {
     const flight = this.inflight
     if (this.phase !== 'sending' || flight === undefined || flight.attempt.seq !== ev.attempt.seq) return []
     this.inflight = undefined
     this.phase = 'plain'
-    const effects: InputEffect[] = ev.ok ? [{ type: 'commit-draft', retainSuffixOf: null }] : []
+    const effects: InputEffect[] = ev.ok && ev.preserveDraft !== true ? [{ type: 'commit-draft', retainSuffixOf: null }] : []
     const text = ev.message ?? ev.outcome?.text
     if (text !== undefined) {
       effects.push({ type: 'notice', level: ev.ok && ev.outcome?.kind !== 'error' ? 'info' : 'error', text })

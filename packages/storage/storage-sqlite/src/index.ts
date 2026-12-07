@@ -7,9 +7,11 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
+import { realpath } from 'node:fs/promises'
 import type { DatabaseSync } from 'node:sqlite'
 import { StorageError, UNIT_NAME_RE, storageBackendServiceKey } from '@ocean/ocean-storage'
 import type { KvFacet, KvUnit, KvUnitDescriptor, StorageBackend } from '@ocean/ocean-storage'
+import { acquireUnitLock } from '@ocean/ocean-storage/unit-lock'
 import { collidingUnit, openDatabase, recordTableName, type JournalMode } from './schema.ts'
 import { SqliteKvUnit } from './unit.ts'
 
@@ -56,7 +58,10 @@ export const Config: z<Config> = z.object({
  */
 export class SqliteStorageBackend implements StorageBackend {
   /** The key-value facet; the only shape this backend serves. */
-  readonly kv: KvFacet = { open: descriptor => this.openUnit(descriptor) }
+  readonly kv: KvFacet = {
+    open: descriptor => this.openUnit(descriptor, false),
+    openExclusive: descriptor => this.openUnit(descriptor, true),
+  }
 
   private readonly ready: Promise<DatabaseSync>
   /** Open (or still-opening) units by name; presence is the double-open guard. */
@@ -67,7 +72,7 @@ export class SqliteStorageBackend implements StorageBackend {
   /**
    * @param config - Validated plugin configuration.
    */
-  constructor(config: Config) {
+  constructor(private readonly config: Config) {
     this.ready = openDatabase(config.path, (config as Required<Config>).journalMode)
     // Mark the rejection handled: every primitive re-awaits `ready`, so an
     // open failure still surfaces to each caller; this guard only prevents an
@@ -75,7 +80,7 @@ export class SqliteStorageBackend implements StorageBackend {
     this.ready.catch(() => {})
   }
 
-  private openUnit(descriptor: KvUnitDescriptor): Promise<KvUnit> {
+  private openUnit(descriptor: KvUnitDescriptor, exclusive: boolean): Promise<KvUnit> {
     if (this.closing !== undefined) {
       return Promise.reject(new StorageError('closed', 'sqlite storage backend is closed'))
     }
@@ -93,14 +98,28 @@ export class SqliteStorageBackend implements StorageBackend {
     }
     // Reserve the name synchronously so a concurrent second open of the same
     // name rejects instead of racing past the guard during the awaits below.
-    const pending = this.materializeUnit(descriptor)
+    const pending = this.materializeUnit(descriptor, exclusive)
     this.units.set(descriptor.name, pending)
     pending.catch(() => this.units.delete(descriptor.name))
     return pending
   }
 
-  private async materializeUnit(descriptor: KvUnitDescriptor): Promise<SqliteKvUnit> {
+  private async materializeUnit(descriptor: KvUnitDescriptor, exclusive: boolean): Promise<SqliteKvUnit> {
     const db = await this.ready
+    const lockPath = this.config.path !== ':memory:' ? `${await realpath(this.config.path)}.${descriptor.name}` : undefined
+    const release = lockPath === undefined ? undefined : await acquireUnitLock(`${lockPath}.lock`, exclusive ? 'exclusive' : 'shared')
+    try {
+      return this.createUnit(db, descriptor, () => {
+        release?.()
+        this.units.delete(descriptor.name)
+      }, exclusive || lockPath === undefined ? undefined : `${lockPath}.writer.lock`)
+    } catch (error) {
+      release?.()
+      throw error
+    }
+  }
+
+  private createUnit(db: DatabaseSync, descriptor: KvUnitDescriptor, onClose: () => void, writerPath?: string): SqliteKvUnit {
     this.ensureUsable()
     this.rejectCollidingTables(db, descriptor)
     const row = db.prepare('SELECT version FROM units WHERE name = ?').get(descriptor.name) as
@@ -127,9 +146,10 @@ export class SqliteStorageBackend implements StorageBackend {
       db,
       descriptor,
       row?.version ?? descriptor.version,
-      () => { this.units.delete(descriptor.name) },
+      onClose,
       () => { this.ensureUsable() },
       (error) => { this.failure = error },
+      writerPath,
     )
   }
 

@@ -331,8 +331,10 @@ export function PendingSubmissionBubble({ submission, loadImage, renderFactorySl
  * bubble without asking for it.
  */
 export const UserMessageNodeView = memo(function UserMessageNodeView({
-  node, renderFactorySlot, loadImage, renderSlotChain, t,
+  node, renderFactorySlot, loadImage, renderSlotChain, editDraft, t,
 }: ChatNodeViewProps<'user' | 'steering'> & {
+  /** Copy message text into an empty composer; a draft or busy composer stays intact. */
+  editDraft?: (text: string, unavailable: string) => void
   /** Bound by the `user` keyed registration, the only entry that declares the seat. */
   renderSlotChain: PropsRenderSlots<'conversation.chat.user.before'>['renderSlotChain']
 }) {
@@ -352,6 +354,9 @@ export const UserMessageNodeView = memo(function UserMessageNodeView({
         <MessageIconActions
           text={text}
           time={data.time}
+          onEdit={editDraft !== undefined && text.trim() !== '' && data.content.every(block => block.type === 'text')
+            ? () => { editDraft(text, t('message.editUnavailable')) }
+            : undefined}
           clock="start"
           className={css.actions}
           t={t}

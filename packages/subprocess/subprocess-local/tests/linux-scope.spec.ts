@@ -322,6 +322,17 @@ describe('Linux native capability selection', () => {
     }
   })
 
+  it('consults the kernel socket table when no table seam is supplied', () => {
+    const runtime = mkdtempSync(join(tmpdir(), 'ocean-runtime-'))
+    directories.push(runtime)
+    try {
+      vi.stubEnv('XDG_RUNTIME_DIR', runtime)
+      expect(linuxManagerListener()).toBeUndefined()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
   it.skipIf(process.platform === 'win32')('identifies the systemd-run binary that PATH resolves', () => {
     const root = mkdtempSync(join(tmpdir(), 'ocean-path-'))
     directories.push(root)

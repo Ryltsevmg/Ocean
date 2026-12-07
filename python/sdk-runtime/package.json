@@ -11,6 +11,7 @@
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/cordis-plugin-timer": "workspace:~",
     "@deepseek-ai/cosmokit": "workspace:~",
+    "@electron-internal/extract-zip": "1.0.5",
     "@ocean/ocean": "workspace:*",
     "@ocean/ocean-acp": "workspace:*",
     "@ocean/ocean-agent": "workspace:*",

@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.4/shared-storage-ownership/guide.md
+/:
+  en: 19e27476c064d5a3
+  zh: 0a7ed0a9b9d8a158
+/sharing-storage-between-host-processes:
+  en: 6777ab7e0bac8230
+  zh: 5c142ad760d8522e
+/sharing-storage-between-host-processes/change:
+  en: ca816c04027c8321
+  zh: 7a0d883b36842b97
+/sharing-storage-between-host-processes/migration:
+  en: ba69ac448ee843cc
+  zh: 1a8c83acbd72a648

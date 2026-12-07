@@ -1,4 +1,5 @@
 /** Carrier-neutral page navigation and observable state. */
+import type { DesktopBrowserProfileRequest, DesktopBrowserProfileResult } from '../../types.ts'
 import type { HostObservable } from '@ocean/ocean-client-ui-slots'
 import type { BrowserTarget } from './url.ts'
 
@@ -46,6 +47,8 @@ export interface BrowserAgentControl {
 
 /** Navigation owns page lifetime; mounting and hiding belong to BrowserPresentation. */
 export interface BrowserFrame extends HostObservable<BrowserFrameState> {
+  /** @param request - action selected in browser chrome. @returns local profile outcome. */
+  runProfile?(request: DesktopBrowserProfileRequest): Promise<DesktopBrowserProfileResult>
   readonly sandbox?: BrowserSandboxControl
   readonly agent?: BrowserAgentControl | undefined
   /** @param target - validated HTTP(S) address; loading failures are published in state. */

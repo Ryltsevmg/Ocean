@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
+import 'fake-indexeddb/auto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react'
 import { useSyncExternalStore } from 'react'
 import type { SessionId } from '@ocean/ocean-session/types'
 import type { PaneId, TabId } from '@ocean/ocean-client-ui-dockkit'
@@ -39,16 +40,17 @@ const absentState = {
 
 function mountBrowser(navigation?: { readonly url?: string },
   options: { initial?: BrowserTabState; createPage?: BrowserPageFactory; refreshShortcut?: ReturnType<BrowserBodyProps['useTabInfo']>['tab']['refreshShortcut'] } = {}) {
-  const store = createBrowserStore().create(`browser-body-test-${String(++mountSequence)}`)
+  const scope = `browser-body-test-${String(++mountSequence)}`
+  const store = createBrowserStore().create(scope)
   if (options.initial !== undefined) store.actions.replace(TAB, options.initial)
   const lifetime = new AbortController()
   lifetimes.add(lifetime)
-  const injected = createBrowserControllers(store.actions, options.createPage ?? createIframePage, () => true)
+  const injected = createBrowserControllers(scope, store.actions, options.createPage ?? createIframePage, () => true)
   controllers.push(injected)
-  const { keyedHooks, ...commands } = injected
+  const { hooks, keyedHooks, ...commands } = injected
   const tabActions = { bindCommands: vi.fn<ReturnType<BrowserBodyProps['useTabInfo']>['tab']['actions']['bindCommands']>(() => vi.fn()), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() }
-  const props: Pick<BrowserBodyProps, 'sessionId' | 'useTabInfo' | 'useStore' | 'actions' | 't' | 'useBrowserState'>
-    & Omit<BrowserInjected, 'keyedHooks'> = {
+  const props: Pick<BrowserBodyProps, 'sessionId' | 'useTabInfo' | 'useStore' | 'actions' | 't' | 'useBrowserState' | 'useBrowserVisits'>
+    & Omit<BrowserInjected, 'keyedHooks' | 'hooks'> = {
       sessionId: SESSION,
       useTabInfo: () => ({
         sidebar: { expanded: true, fullscreen: false }, panel: { id: 'pane' as PaneId, isFloating: false },
@@ -66,6 +68,7 @@ function mountBrowser(navigation?: { readonly url?: string },
         return params === undefined ? template : template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name]))
       },
       ...commands,
+      useBrowserVisits: hookOf(hooks.browserVisits),
       useBrowserState: (key: string) => {
         const state = keyedHooks.browserState(key) ?? absentState
         return useSyncExternalStore(state.subscribe, state.getSnapshot)
@@ -87,6 +90,94 @@ afterEach(async () => {
 })
 
 describe('BrowserBody', () => {
+  it('shows a storage error when the history database cannot open and leaves the tab usable', async () => {
+    vi.spyOn(indexedDB, 'open').mockImplementation(() => { throw new DOMException('Denied', 'SecurityError') })
+    const { view } = mountBrowser({ url: 'https://storage.example/' })
+    fireEvent.click(view.getByRole('button', { name: zh['menu.label'] }))
+    fireEvent.click(view.getByRole('menuitem', { name: zh['menu.history'] }))
+    const panel = view.getByRole('region', { name: zh['menu.history'] })
+    await within(panel).findByText(zh['history.unavailable'])
+    expect(view.container.querySelector('iframe')?.src).toBe('https://storage.example/')
+  })
+
+  it('only displays accounts from the committed private HTTPS page and keeps site data clearing explicit', async () => {
+    const target = { kind: 'https' as const, url: 'https://login.example/account', title: 'Example' }
+    const frame = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), agentEnabled: false, target, address: 'observed' })
+    const runProfile = vi.fn(async () => ({ status: 'ok' as const, accounts: ['saved-account'] }))
+    const { view } = mountBrowser(undefined, { createPage: () => ({
+      presentation: { mount: () => () => {} },
+      frame: { getSnapshot: () => frame.getSnapshot(), subscribe: listener => frame.subscribe(listener), runProfile,
+        loadUrl: vi.fn(), goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(), dispose: async () => {} },
+    }) })
+    const menuButton = view.getByRole('button', { name: zh['menu.label'] })
+    fireEvent.click(menuButton)
+    fireEvent.click(view.getByRole('menuitem', { name: zh['menu.passwords'] }))
+    await view.findByText('saved-account')
+    expect(runProfile).toHaveBeenCalledExactlyOnceWith({ action: 'list-logins', origin: 'https://login.example' })
+    act(() => { frame.set({ ...frame.getSnapshot(), loading: true }) })
+    expect(view.queryByText('saved-account')).toBeNull()
+    act(() => { frame.set({ ...frame.getSnapshot(), target: { ...target, kind: 'http', url: 'http://login.example/' }, loading: false }) })
+    expect(view.getByText(zh['passwords.open'])).toBeDefined()
+    expect(runProfile).toHaveBeenCalledTimes(1)
+    act(() => { frame.set({ ...frame.getSnapshot(), agentEnabled: true }) })
+    expect(view.queryByRole('region', { name: zh['menu.passwords'] })).toBeNull()
+    fireEvent.click(menuButton)
+    expect(view.getByRole('menuitem', { name: zh['menu.passwords'] })).toHaveProperty('disabled', true)
+    fireEvent.click(view.getByRole('menuitem', { name: zh['menu.siteData'] }))
+    expect(runProfile).toHaveBeenCalledTimes(1)
+    fireEvent.click(view.getByRole('button', { name: zh['siteData.clear'] }))
+    await view.findByText(zh['siteData.cleared'])
+    expect(runProfile).toHaveBeenLastCalledWith({ action: 'clear-site-data' })
+  })
+
+  it('opens the history menu, searches and reopens a visit, then clears visits without disturbing the current page', async () => {
+    const mounted = mountBrowser({ url: 'https://one.example/path?token=private#secret' })
+    const { view } = mounted
+    const frame = (): HTMLIFrameElement => view.container.querySelector('iframe')!
+    const menuButton = view.getByRole('button', { name: zh['menu.label'] })
+    fireEvent.click(menuButton)
+    await waitFor(() => { expect(document.activeElement).toBe(view.getByRole('menuitem', { name: zh['menu.history'] })) })
+    fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+    expect(view.queryByRole('menuitem')).toBeNull()
+    const openHistory = (): HTMLElement => {
+      fireEvent.click(menuButton)
+      const item = view.getByRole('menuitem', { name: zh['menu.history'] })
+      expect(view.queryByRole('menuitem', { name: zh['menu.passwords'] })).toBeNull()
+      fireEvent.click(item)
+      return view.getByRole('region', { name: zh['menu.history'] })
+    }
+    const address = view.getByRole('textbox')
+    fireEvent.load(frame())
+    fireEvent.change(address, { target: { value: 'https://two.example/' } })
+    fireEvent.submit(address.closest('form')!)
+    fireEvent.load(frame())
+    fireEvent.load(frame())
+    let panel = openHistory()
+    await waitFor(() => { expect(within(panel).getAllByRole('listitem')).toHaveLength(2) })
+    const search = within(panel).getByRole('searchbox')
+    fireEvent.keyDown(search, { key: 'a' })
+    fireEvent.change(search, { target: { value: 'absent' } })
+    expect(within(panel).getByRole('status').textContent).toBe(zh['history.noMatches'])
+    fireEvent.change(search, { target: { value: 'ONE' } })
+    expect(panel.textContent).not.toMatch(/two\.example|private|secret/)
+    fireEvent.click(within(panel).getByRole('button', { name: /one\.example/ }))
+    expect(frame().src).toBe('https://one.example/path')
+    fireEvent.load(frame())
+    panel = openHistory()
+    fireEvent.click(within(panel).getByRole('button', { name: zh['history.clear'] }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'cancel' }))
+    expect(within(panel).getAllByRole('listitem')).toHaveLength(2)
+    fireEvent.click(within(panel).getByRole('button', { name: zh['history.clear'] }))
+    fireEvent.click(within(panel).getByRole('button', { name: 'delete' }))
+    await waitFor(() => { expect(within(panel).getByRole('status').textContent).toBe(zh['history.empty']) })
+    expect(frame().src).toBe('https://one.example/path')
+    fireEvent.load(frame())
+    expect(mounted.injected.hooks.browserVisits.getSnapshot()).toEqual([])
+    fireEvent.keyDown(within(panel).getByRole('button', { name: 'close' }), { key: 'Escape' })
+    expect(view.queryByRole('region', { name: zh['menu.history'] })).toBeNull()
+    expect(document.activeElement).toBe(menuButton)
+  })
+
   it('shows the handoff banner without a message', () => {
     const state = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), agentEnabled: true, handoffActive: true })
     const mounted = mountBrowser(undefined, { createPage: () => ({

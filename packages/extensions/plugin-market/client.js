@@ -434,7 +434,8 @@ const zh = {
 /** @typedef {import('@ocean/ocean-client-ui-plugin-manager/client').PluginTabProps} PluginTabProps */
 /** @typedef {Pick<Market, 'load' | 'setEnabled' | 'getInstallTarget'>} MarketActions */
 /** @typedef {(key: import('./locales.js').MarketKey, params?: Record<string, string | number>) => string} MarketTranslate */
-/** @typedef {Pick<PluginTabProps, 'installPublished' | 'openPackage'> & {t: MarketTranslate, state: MarketSnapshot, actions: MarketActions}} Controls */
+/** @typedef {(name: string) => string} BundleIconUrl */
+/** @typedef {Pick<PluginTabProps, 'installPublished' | 'openPackage'> & {t: MarketTranslate, state: MarketSnapshot, actions: MarketActions, iconUrl: BundleIconUrl}} Controls */
 
 const border = '1px solid var(--dsw-alias-border-l2)'
 const errorInk = 'var(--dsw-alias-state-error-primary)'
@@ -470,6 +471,12 @@ const styles = {
   list: { display: 'flex', flexDirection: 'column', gap: 10 },
   card: { display: 'flex', flexDirection: 'column', gap: 8, padding: '12px 14px', border, borderRadius: 10, minWidth: 0 },
   cardHead: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '4px 10px', flexWrap: 'wrap' },
+  cardTitleGroup: { display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 },
+  /** The icon frame shares the card's radius tier; the image keeps its own aspect inside it. */
+  cardIcon: { position: 'relative', display: 'inline-flex', flex: 'none', alignItems: 'center', justifyContent: 'center',
+    width: 28, height: 28, borderRadius: 7, border, overflow: 'hidden', color: idleInk },
+  cardIconGlyph: { fontSize: 13, lineHeight: 1, opacity: 0.8 },
+  cardIconImage: { position: 'absolute', inset: 0, width: '100%', height: '100%', objectFit: 'contain' },
   cardTitle: { fontSize: 13, fontWeight: 500, margin: 0, minWidth: 0, overflowWrap: 'anywhere' },
   summary: { fontSize: 12, lineHeight: 1.5, margin: 0, overflowWrap: 'anywhere' },
   meta: { display: 'flex', alignItems: 'center', gap: '4px 12px', fontSize: 11, opacity: 0.85, flexWrap: 'wrap', overflowWrap: 'anywhere', minWidth: 0 },
@@ -557,6 +564,21 @@ function createMarketTab(React, Modal, dialogClass) {
     )
   }
 
+  /**
+   * A card's package icon, which the browser fetches from the Host only when the card nears the viewport. Until it
+   * loads, and whenever it fails or the bundle ships none, the frame keeps the title's first character.
+   * @param {{card: Card, iconUrl: BundleIconUrl}} props
+   */
+  function CardIcon({ card, iconUrl }) {
+    const [failed, setFailed] = React.useState(false)
+    return h('span', { style: styles.cardIcon, 'aria-hidden': true },
+      h('span', { style: styles.cardIconGlyph }, card.title.charAt(0).toUpperCase() || '·'),
+      failed ? null : h('img', {
+        src: iconUrl(card.name), loading: 'lazy', alt: '', style: styles.cardIconImage,
+        onError: () => { setFailed(true) },
+      }))
+  }
+
   /** @param {Controls & {card: Card | undefined, onClose: () => void}} props */
   function DetailsDialog({ card, t, state, onClose, installPublished, openPackage, actions }) {
     if (card === undefined) return null
@@ -576,9 +598,13 @@ function createMarketTab(React, Modal, dialogClass) {
   }
 
   /** @param {Controls & {card: Card, onDetails: () => void}} props */
-  function MarketCard({ card, t, state, ...rest }) {
+  function MarketCard({ card, t, iconUrl, state, ...rest }) {
     return h('article', { style: styles.card },
-      h('div', { style: styles.cardHead }, h('h3', { style: styles.cardTitle }, card.title), h('span', { style: badgeStyle(card.badge) }, t(card.badge))),
+      h('div', { style: styles.cardHead },
+        h('div', { style: styles.cardTitleGroup },
+          h(CardIcon, { card, iconUrl }),
+          h('h3', { style: styles.cardTitle }, card.title)),
+        h('span', { style: badgeStyle(card.badge) }, t(card.badge))),
       h('p', { style: styles.summary }, card.description),
       h(BundleMeta, { card, t, pending: state.busy?.name === card.name }),
       h(CardNotes, { card, t }),
@@ -587,7 +613,7 @@ function createMarketTab(React, Modal, dialogClass) {
   }
 
   /** @param {Controls & {useMarket: <T>(select: (snapshot: MarketSnapshot) => T) => T}} props */
-  function MarketTab({ useMarket, t, actions, installPublished, openPackage }) {
+  function MarketTab({ useMarket, t, actions, iconUrl, installPublished, openPackage }) {
     const state = useMarket(snapshot => snapshot)
     const [query, setQuery] = React.useState('')
     const [detailsName, setDetailsName] = React.useState(/** @type {string | undefined} */ (undefined))
@@ -604,7 +630,7 @@ function createMarketTab(React, Modal, dialogClass) {
     }, [detailsRemoved])
 
     const visible = filterCards(state.cards, query)
-    const controls = { t, state, actions, installPublished, openPackage }
+    const controls = { t, state, actions, iconUrl, installPublished, openPackage }
     const degraded = state.status === 'stale' || state.status === 'unavailable'
     return h('div', { style: styles.root },
       h('div', { style: styles.head },
@@ -696,6 +722,8 @@ function createMarket(React, Modal, dialogClass) {
       const t = ctx.locale.bind(NS)
       const source = { subscribe: market.subscribe, getSnapshot: market.getSnapshot }
       const actions = { load: market.load, setEnabled: market.setEnabled, getInstallTarget: market.getInstallTarget }
+      /** Resolved per call, so a rebuilt application base applies to the icons rendered next. */
+      const iconUrl = (name) => new URL(`api/plugin-manager/icon?${new URLSearchParams({ bundle: name })}`, document.baseURI).href
       ctx.slots.inject('plugins.tab', () => ctx.slots.register({
         name: 'plugins.tab',
         id: 'our-plugins',
@@ -703,7 +731,7 @@ function createMarket(React, Modal, dialogClass) {
         order: 10,
         label: () => t('tab'),
         locale: NS,
-        inject: () => ({ hooks: { market: source }, actions }),
+        inject: () => ({ hooks: { market: source }, actions, iconUrl }),
       }, MarketTab))
     },
   }

@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`ocean-session-title-first-prompt-llm` 作为可选的 `ctx.sessionTitle` 提供方，通过 `ctx.llm` 总结第一条符合条件的用户消息。它注册 `first-prompt` 节奏，只在全新非 fork 会话首次创建回退时自动运行，并把结果归因于该消息的确切 seq。自动失败会保留回退，之后只能通过 `ctx.sessionTitle.refresh()` 重试。它拥有自己的系统指令、JSON 封装与输出解析；只与全消息提供方共享 `dsh-session-title-llm` 的[执行模块](../session-title-llm/README.zh.md)。自动行为与配置优先；实现是建立在该执行器之上的小型提供方策略。
+`ocean-session-title-first-prompt-llm` 作为可选的 `ctx.sessionTitle` 提供方，通过 `ctx.llm` 总结第一条符合条件的用户消息。它注册 `first-prompt` 节奏，只在全新非 fork 会话首次创建回退时自动运行，并把结果归因于该消息的确切 seq。基础 bundle 会保留完整的本地短标题。用户可输入 `/regenerate-title` 请求模型生成新标题。它拥有自己的系统指令、JSON 封装与输出解析；只与全消息提供方共享 `dsh-session-title-llm` 的[执行模块](../session-title-llm/README.zh.md)。自动行为与配置优先；实现是建立在该执行器之上的小型提供方策略。
 
 ## 目录
 
@@ -29,7 +29,7 @@ kind: "package-reference"
 
 ### 标题生成时机
 
-自动生成只对无父会话、也无先前标题的全新会话运行：在其第一条符合条件用户消息之后，创建回退并发出一次辅助请求来总结该消息。后续提示词、显式用户重命名与继承的 fork 历史都不会触发再次自动调用。自动失败会保留回退；`ctx.sessionTitle.refresh()` 是显式重试。fork 会保留继承的标题，绝不会自动运行此提供方，即使其预置的首消息来自父会话。
+自动生成只对无父会话、也无先前标题的全新会话运行：服务创建回退标题，随后仅当规范化的首条合格消息超过基础 bundle 的五词或 40 个 UTF-8 字节限制时才发送一次辅助请求。自定义 profile 可在标题服务上设置 `keepCompleteFallback: false`，对每条合格的首条消息自动生成标题。后续提示词、显式用户重命名与继承的 fork 历史都不会触发再次自动调用。自动失败会保留回退；`ctx.sessionTitle.refresh()` 是显式重试。fork 会保留继承的标题，绝不会自动运行此提供方，即使其预置的首消息来自父会话。
 
 ### 配置
 

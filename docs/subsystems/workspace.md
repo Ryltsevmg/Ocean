@@ -536,6 +536,14 @@ Durable workspace registry. Startup waits for `sessionPersistence`, builds one c
 async create(path: string, title?: string): Promise<Workspace>
 
 /**
+ * Register a directory and report whether this operation created its canonical record.
+ * @param path - Fully qualified path to an existing directory.
+ * @param title - Title for a newly registered directory. Omission uses its basename.
+ * @returns The durable workspace and whether this writer created it.
+ */
+async createOrReuse(path: string, title?: string): Promise<{ workspace: Workspace; created: boolean }>
+
+/**
  * Initialize the default Workspace only while both the registry and Session
  * history are empty. Repeated requests reuse its durable identity; deleting
  * that registration permanently disables automatic creation.
@@ -557,6 +565,12 @@ initializeDefault(resolveDirectory: () => Promise<string>): Promise<Workspace | 
 get(id: WorkspaceId): Workspace | undefined
 
 /**
+ * Import the latest committed records and sets before an asynchronous lookup or feed opening.
+ * @returns Resolution after the local cache reflects one committed registry snapshot.
+ */
+refresh(): Promise<void>
+
+/**
  * Synchronous workspace projection in durable registry order. Every
  * entity's `sessionIds` getter is already filtered by the startup/live
  * canonical-cwd header index; this method performs no persistence reads.
@@ -573,6 +587,14 @@ list(): Workspace[]
  * @returns `true` when a record was deleted, `false` when it was unknown.
  */
 delete(id: WorkspaceId): Promise<boolean>
+
+/**
+ * Rename a Workspace to an unused title under the same guard as creation and record writes.
+ * @param id - Workspace to rename.
+ * @param title - Requested title.
+ * @returns The updated Workspace, or undefined if it was deleted.
+ */
+rename(id: WorkspaceId, title: string): Promise<Workspace | undefined>
 
 /**
  * Move one workspace within the durable display order, DOM-insertBefore-like.
@@ -651,6 +673,22 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 ### `workspace/*` events
 
+<a id="workspacereloaded--emit"></a>
+
+#### `workspace/reloaded` — emit
+
+The registry loaded a newer committed snapshot from another Host.
+
+```ts cordis-catalog
+/**
+ * The registry loaded a newer committed snapshot from another Host.
+ * @mode emit
+ */
+'workspace/reloaded'(): void
+```
+
+Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/workspace/src/index.ts)
+
 <a id="workspacesession-activity--waterfall"></a>
 
 #### `workspace/session-activity` — waterfall
@@ -677,14 +715,15 @@ Source: [`packages/workspace/workspace/src/index.ts`](../../packages/workspace/w
 
 #### `workspace/session-archived` — parallel
 
-Admit optional follow-up work after durable archival and any stop requests. Dispatched inside the registry's write queue: a listener registers its work and returns, and runs the work and any unbounded I/O afterwards. Listener failures are logged without undoing archival. Listeners own and drain their background work.
+Admit optional follow-up work after durable archival and any stop requests. Dispatched after the writer guard is released. A listener may write Workspace records. Archive and restore requests for this Session wait for its listeners, so a listener must defer those requests and any unbounded work until it returns. Listener failures are logged and the archive remains durable.
 
 ```ts cordis-catalog
 /**
  * Admit optional follow-up work after durable archival and any stop requests.
- * Dispatched inside the registry's write queue: a listener registers its work
- * and returns, and runs the work and any unbounded I/O afterwards. Listener
- * failures are logged without undoing archival. Listeners own and drain their background work.
+ * Dispatched after the writer guard is released. A listener may write Workspace
+ * records. Archive and restore requests for this Session wait for its listeners,
+ * so a listener must defer those requests and any unbounded work until it returns.
+ * Listener failures are logged and the archive remains durable.
  * @param request - newly archived Session; repeated archive requests do not dispatch.
  * @mode parallel
  */

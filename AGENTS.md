@@ -178,6 +178,8 @@ Comments and docs state complete contracts and context, not reasoning transcript
 
 Docs accompany every code change: update affected README and JSDoc contracts together. Routine bilingual work follows [docs/AGENTS.md](docs/AGENTS.md); only explicit user invocation may run `ocean-translate-docs`. Current-state prose, one physical line per paragraph, one home per fact, and word budgets live there.
 
+**Durable decisions:** consult and maintain [ADRs](docs/adr/README.md) when changing or retiring recorded decisions; record qualifying new decisions and update their current-state documentation in the same change.
+
 ## Editing these instructions
 
 `CLAUDE.md` symlinks `AGENTS.md` at root and `packages/`; edit the real file. Keep each rule self-contained while linking high-level docs. Condense when clarity survives; raise a `verify-doc-budgets` ceiling when the required content genuinely needs more space.

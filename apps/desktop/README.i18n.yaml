@@ -15,8 +15,8 @@
   en: 5537b5eb2aad2629
   zh: 8edc061bc75a3ce5
 /ocean-desktop/application-overview:
-  en: fc41e2b7b5755d64
-  zh: 7f04dfaeed6c0726
+  en: 2765dc5816e73cd4
+  zh: 17963e4199b5ec9f
 /ocean-desktop/terminal-command:
   en: 641c23d1a5346750
   zh: 6908767567a154b9
@@ -24,17 +24,17 @@
   en: 63835a3806c4dc0e
   zh: 7c711954a962089e
 /ocean-desktop/key-technical-decisions:
-  en: f3f08144f0aea193
-  zh: 381c1e498c709bc8
+  en: a9e551c02813937e
+  zh: 3c69aee2712f17d4
 /ocean-desktop/key-technical-decisions/bundled-workspace-dependencies:
-  en: 37bb4a26b66556cc
-  zh: 3b775f2cd0c8dfd6
+  en: a4ca1962287a367f
+  zh: 260c00ec525eecd9
 /ocean-desktop/bundled-command-runtime:
   en: 95412271501d9274
   zh: 518f45b127e58322
 /ocean-desktop/installation-ownership:
-  en: 5116d2cf7b473d74
-  zh: e3d8bcd68fa86db2
+  en: d59f0264a7ae4c71
+  zh: 141f5f2e6733915e
 /ocean-desktop/installation-ownership/runtime-and-plugin-activation:
   en: 33fa9909d3d17d3e
   zh: d6d80fa8ca73e82c

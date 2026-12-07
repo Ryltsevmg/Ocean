@@ -22,7 +22,7 @@ import type { ReplayEntry } from '@ocean/ocean-llm-replay'
 import { SessionId, type SessionEvent } from '@ocean/ocean-session'
 import { createChatScrollFixture } from './chat-scroll-fixture.ts'
 import { launchWebScaffold, parseSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold } from './scaffold.ts'
-import { newEnglishPage, openSettings } from './support.ts'
+import { newEnglishPage } from './support.ts'
 
 declare global {
   interface Window {
@@ -134,22 +134,14 @@ async function openSessionBySearch(page: Page, query: string): Promise<void> {
   await results.click()
 }
 
-async function choosePreferences(page: Page): Promise<void> {
-  await openSettings(page, 'en')
-  const dialog = page.getByRole('dialog', { name: 'Settings', exact: true })
-  const timing = dialog.getByText('When to Collapse Work Details', { exact: true }).locator('../..')
-  await timing.getByRole('button').click()
-  await page.getByRole('menuitem', { name: 'On next message', exact: true }).click()
-  const details = dialog.getByText('Work details', { exact: true }).locator('../..')
-  await details.getByRole('button').click()
-  await page.getByRole('menuitem', { name: 'Standard', exact: true }).click()
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click()
-}
-
 /** Open the latest Turn's process group and expand its reasoning until the group body caps its height. */
 async function openLatestGroup(page: Page): Promise<void> {
-  const group = page.locator(`${ROOT} [data-chat-group-key][data-chat-turn="${String(TURNS)}"]`).last()
+  const group = page.locator(
+    `${ROOT} [data-chat-group-key][data-chat-turn="${String(TURNS)}"]:not([data-group-expanded-mode])`,
+  ).last()
+  // The latest group has a visible header once Chat applies both preferences.
   const header = group.locator('button[aria-expanded]').first()
+  await header.waitFor()
   if (await header.getAttribute('aria-expanded') !== 'true') await header.click()
   const thought = group.locator('[data-variant="think"]').getByRole('button').first()
   if (await thought.getAttribute('aria-expanded') !== 'true') await thought.click()
@@ -250,11 +242,11 @@ async function sendFromOpenedGroup(browser: Browser, id: string, answerParagraph
     await page.emulateMedia({ reducedMotion: 'no-preference' })
     const session = SessionId(`open-fold-${id}`)
     const { log, search } = seededLog(id, answerParagraphs)
+    await scaffold.ctx.settings.update('ui-chat', { transcriptView: 'standard', collapseTiming: 'next-input' })
     await seedSession(scaffold, log, session)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await openSessionBySearch(page, search)
     await page.locator(ROOT).getByText('OPENFOLD_ANSWER', { exact: false }).last().waitFor({ timeout: 30_000 })
-    await choosePreferences(page)
     await toBottom(page)
     await openLatestGroup(page)
     await toBottom(page)

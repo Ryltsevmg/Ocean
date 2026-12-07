@@ -1,6 +1,7 @@
 {
   "excluded": [
     "docs/AGENTS.md",
+    "docs/adr/",
     "docs/cordis-api/inherited.md",
     "docs/i18n/style-samples.md",
     "docs/i18n/terminology.md",

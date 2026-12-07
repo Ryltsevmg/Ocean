@@ -1,3 +1,4 @@
+import type { MessageId } from '@ocean/ocean-llm/brand'
 /** Host Schedule tests use real domain storage and an explicit Session resolver. */
 import * as NativeToolExecutor from '@ocean/ocean-tool-executor-native'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
@@ -16,7 +17,7 @@ import { vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import ScheduleService, { type Config } from '../src/index.ts'
-import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from '../src/storage.ts'
+import { scheduleDomain, scheduleTaskSchema, type ScheduleAdmission, type ScheduleTask } from '../src/storage.ts'
 
 import type { ScheduleCatalogEntry, ScheduleId, ScheduleRecord, ScheduleTarget } from '../src/types.ts'
 
@@ -114,7 +115,17 @@ export async function harness(options: {
   }
   const flush = vi.fn(async () => {})
   ctx.on('session/flush', flush)
-  ctx.provide('sessionPersistence', { stat } as never)
+  ctx.provide('sessionPersistence', {
+    stat,
+    open: (id: SessionId) => {
+      const session = ctx.sessions.get(id)
+      return Promise.resolve({
+        inheritedEventCount: session?.inheritedEventCount ?? 0,
+        read: (offset: number) => Promise.resolve({ events: session?.snapshotEvents().slice(offset) ?? [] }),
+        [Symbol.asyncDispose]: () => Promise.resolve(),
+      })
+    },
+  } as never)
   await options.beforeService?.(ctx, facility)
   let fiber: Context['fiber']
   if (options.direct) {
@@ -174,7 +185,9 @@ export function agentFor(ctx: Context, id = 'original', meta?: CreateSessionOpti
   const session = ctx.sessions.create(SessionId(id), meta === undefined ? undefined : { meta })
   return {
     id: session.id, session, ctx: ctx.extend(), options: {}, status: 'idle', model: unsupportedModel(), inbox: unsupportedInbox(),
-    followup: vi.fn<(message: UserMessage) => void>(), inject: vi.fn<(message: UserMessage) => void>(),
+    followup: vi.fn((message: UserMessage) => {
+      session.append('agent/inbox/spliced', { target: 'next-turn', start: 0, removedCount: 0, inserted: [message] })
+    }), inject: vi.fn<(message: UserMessage) => void>(),
     send() {}, steer() {}, cancel() {},
     whenIdle: async () => {}, runMaintenance: operation => operation(new AbortController().signal),
   }
@@ -251,4 +264,16 @@ interface StoredScheduleUnit {
 /** Read trusted test output without running the task decoder or normalizing its raw fields. */
 export function storedUnit(text: string): StoredScheduleUnit {
   return JSON.parse(text) as StoredScheduleUnit
+}
+
+/** Create a test-owned Schedule operation table.
+ * @returns Operation rows that can live across simulated runtime restarts.
+ */
+export function memoryAdmissions() {
+  const rows = new Map<MessageId, ScheduleAdmission>()
+  return {
+    entries: () => rows.entries(),
+    put: (id: MessageId, admission: ScheduleAdmission) => { rows.set(id, admission); return Promise.resolve() },
+    delete: (id: MessageId) => Promise.resolve(rows.delete(id)),
+  }
 }

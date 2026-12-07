@@ -14,7 +14,7 @@ import { ScheduleId } from '../src/domain.ts'
 import { createRRuleScheduleRecord } from '../src/domain.ts'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from '../src/runtime.ts'
 import type { ScheduleTask } from '../src/storage.ts'
-import { agentFor, harness, seededTask, type HarnessAgent } from './harness.ts'
+import { agentFor, harness, seededTask, type HarnessAgent, memoryAdmissions } from './harness.ts'
 
 const LIMITS: ScheduleRuntimeLimits = { retention: { days: 30, records: 200 }, newSessionIntervalMs: 3_600_000 }
 const active: Awaited<ReturnType<typeof harness>>[] = []
@@ -52,7 +52,9 @@ async function setup(tasks: ScheduleTask[], limits = LIMITS, options: Parameters
     const index = tasks.findIndex(item => item.record.id === next.record.id)
     tasks[index] = next
   })
-  const runtime = new ScheduleRuntime(test.ctx, () => tasks, work => work(), commit, () => {}, limits, test.resolveAgent)
+  const runtime = new ScheduleRuntime(
+    test.ctx, () => tasks, work => work(), commit, () => {}, limits, memoryAdmissions(), test.resolveAgent,
+  )
   runtimes.push(runtime)
   return { ...test, agents, commit, runtime }
 }
@@ -373,9 +375,10 @@ it('refuses a manual execution whose target Session resolves after shutdown star
   test.resolve.mockReturnValueOnce(resolved.promise)
   const run = test.runtime.runNow(tasks[0]!.record.id)
   await vi.waitFor(() => { expect(test.resolve).toHaveBeenCalledOnce() })
-  await test.runtime.dispose()
+  const stopped = test.runtime.dispose()
   resolved.resolve({ agent })
   await expect(run).rejects.toThrow('Schedule runtime is stopping')
+  await stopped
   expect(agent.followup).not.toHaveBeenCalled()
   expect(test.commit).not.toHaveBeenCalled()
 })
@@ -483,8 +486,7 @@ it('retries a failed receipt write in the Session that the first attempt created
   expect(tasks[0]).toMatchObject({ status: 'active', target: { kind: 'new_once', sessionId: reserved } })
   test.runtime.requestDrive()
   await vi.advanceTimersByTimeAsync(1000)
-  // The reminder that preceded the failed write arrives again in the same Session.
-  expect(test.agents.get(reserved)?.followup).toHaveBeenCalledTimes(2)
+  expect(test.agents.get(reserved)?.followup).toHaveBeenCalledOnce()
   expect(test.createSession).toHaveBeenCalledOnce()
   expect(tasks[0]).toMatchObject({ status: 'ended', target: { kind: 'session', sessionId: reserved } })
 })

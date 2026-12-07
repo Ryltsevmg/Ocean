@@ -43,6 +43,13 @@ describe('registered user translations', () => {
     expect(partition).toEqual({ primary: [blocks[0], blocks[2]], derivatives: [blocks[1]] })
   })
 
+  it('treats a localized product site and Ocean Pass campaign as one target', () => {
+    const english = '[Site](https://oceanharness.com/en/plugins/) [Pass](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)\n'
+    const russian = '[Сайт](https://oceanharness.com/plugins/) [Pass](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme-ru)\n'
+    expect(userDocStructure(english)).toEqual(userDocStructure(russian))
+    expect(userDocStructure('[Models](https://oceanpass.ru/models)')).not.toEqual(userDocStructure('[Home](https://oceanpass.ru/)'))
+  })
+
   it('keeps VitePress container names while allowing translated titles', () => {
     const container = (label: string): string => '::: ' + label + '\n\nText.\n\n:::\n'
     expect(userDocStructure(container('tip Notes'))).toEqual(userDocStructure(container('tip Hinweise')))

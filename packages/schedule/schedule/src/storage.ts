@@ -5,7 +5,7 @@ import { z } from 'zod'
 import { SessionId } from '@ocean/ocean-session'
 import { MessageId } from '@ocean/ocean-llm/brand'
 import { defineDomain, domainTable } from '@ocean/ocean-storage-domain'
-import { decodeScheduleRecord } from './domain.ts'
+import { decodeScheduleRecord, ScheduleId as scheduleId } from './domain.ts'
 import type { ScheduleDeliveryRecord, ScheduleId, ScheduleRecord, ScheduleTarget } from './types.ts'
 
 const recordSchema = z.unknown().transform((value, context): ScheduleRecord => {
@@ -130,8 +130,33 @@ export const scheduleTaskSchema = z.object({
 /** Persistent task value; a delivery receipt does not record model execution completion. */
 export type ScheduleTask = z.infer<typeof scheduleTaskSchema>
 
-/** Authoritative Host tasks retain their domain, backend routing, and envelope; v2 also reads v1 without startup writes. */
+/** One reminder reserved before Session admission, including the original membership of a recurring batch. */
+const admissionSchema = z.object({
+  targetSessionId: sessionIdSchema,
+  fromSeq: z.number().int().nonnegative(),
+  text: z.string().min(1),
+  manual: z.boolean(),
+  members: z.array(z.object({
+    id: z.string().min(1).transform(scheduleId),
+    prompt: z.string(),
+    revision: instantSchema.nullable(),
+    previousMessageId: messageIdSchema.exactOptional(),
+    timingKind: z.enum(['after', 'at', 'every', 'daily', 'weekly', 'cron', 'rrule']).exactOptional(),
+    occurrenceAt: instantSchema,
+    nextScheduledAt: instantSchema.exactOptional(),
+  }).strict()).min(1),
+}).strict().refine(value => new Set(value.members.map(member => member.id)).size === value.members.length, {
+  message: 'A delivery must list each task once',
+})
+
+/** Durable Schedule operation recorded before a reminder enters the target inbox. */
+export type ScheduleAdmission = z.infer<typeof admissionSchema>
+
+/** Authoritative Host tasks and pending admissions share their routed storage unit; v3 reads untouched v1 and v2 tasks. */
 export const scheduleDomain = defineDomain({
-  name: 'schedule', version: 2, compatibleVersions: [1],
-  tables: { tasks: domainTable<ScheduleId, ScheduleTask>(scheduleTaskSchema) },
+  name: 'schedule', version: 3, compatibleVersions: [1, 2],
+  tables: {
+    tasks: domainTable<ScheduleId, ScheduleTask>(scheduleTaskSchema),
+    admissions: domainTable<MessageId, ScheduleAdmission>(admissionSchema),
+  },
 })

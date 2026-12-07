@@ -2923,6 +2923,14 @@ def normalize_snapshot_value(
                 dt = member.get("dt")
                 if isinstance(dt, list):
                     member["dt"] = [0] * len(dt)
+    if normalized.get("type") == "step/start":
+        data = normalized.get("data")
+        ids = data.get("inputMessageIds") if isinstance(data, dict) else None
+        if isinstance(ids, list):
+            data["inputMessageIds"] = [
+                message_id if message_id.startswith("{{message:") else "{{messageId}}"
+                for message_id in ids
+            ]
     if isinstance(normalized.get("id"), str) and normalized.get("role") in ("assistant", "system", "user", "tool", "developer"):
         # Replay fixtures retain deterministic repair ids with the call id and original event sequence.
         source = normalized.get("source")

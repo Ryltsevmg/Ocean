@@ -1,6 +1,6 @@
 /**
- * Global plugin management: grouped cards for official configuration and
- * optional bundles, the Installed group's cards for the profile's bundles,
+ * Global plugin management: one list of official configuration cards,
+ * optional bundles and the profile's installed bundles,
  * their row switches, the install dialog with its guide and folded pnpm
  * output, the uninstall confirmation, and the toasts an action's outcome
  * becomes. A bundle's page lists the rows it contributes as the Host runs
@@ -215,16 +215,29 @@ function itemArtwork(id: string): ReactNode {
 }
 
 /** Manifest images remain isolated from the page DOM; a failed decode keeps the position's default artwork. */
-function PackageArtwork({ src, row = false, size = row ? ROW_ARTWORK_SIZE : CARD_ARTWORK_SIZE }: {
+function PackageArtwork({ src, iconUrl, row = false, size = row ? ROW_ARTWORK_SIZE : CARD_ARTWORK_SIZE }: {
   readonly src: string | undefined
+  /** The Host URL of the bundle's package-root icon, used when the manifest carries none. */
+  readonly iconUrl?: string | undefined
   readonly row?: boolean
   readonly size?: number
 }): ReactNode {
   const [failedSource, setFailedSource] = useState<string>()
+  const [failedIcon, setFailedIcon] = useState<string>()
   const Fallback = row ? PluginArtworkSubagent : PluginArtworkDefault
-  return src === undefined || src === failedSource
+  const address = src !== undefined && src !== failedSource ? src
+    : iconUrl !== undefined && iconUrl !== failedIcon ? iconUrl : undefined
+  return address === undefined
     ? <Fallback size={size} />
-    : <img className={css.packageImage} src={src} width={size} height={size} alt="" onError={() => { setFailedSource(src) }} />
+    : (
+      <img
+        className={css.packageImage} src={address} loading="lazy" width={size} height={size} alt=""
+        onError={() => {
+          if (address === src) setFailedSource(src)
+          else setFailedIcon(iconUrl)
+        }}
+      />
+    )
 }
 
 /** A row's switch: locked, saying why, when the Host refuses to address the row through the profile patch. */
@@ -359,34 +372,36 @@ function SourceSection({ pkg, t }: { readonly pkg: PackageView; readonly t: Tran
   if (pkg.source === undefined && !pkg.installed && pkg.availability === 'installation' && !pkg.optional) return null
   return (
     <section className={css.detailSection} data-plugin-source>
-      <h4 className={css.sectionTitle}>{t('sourceTitle')}</h4>
-      <dl className={css.facts}>
-        <div>
-          <dt>{t('sourceSpec')}</dt>
-          <dd>{pkg.source !== undefined ? <code>{pkg.source}</code> : pkg.availability === 'missing'
-            ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn')}</dd>
-        </div>
-        {pkg.version === undefined
-          ? null
-          : (
-            <div>
-              <dt>{t('sourceVersion')}</dt>
-              <dd>{pkg.version}</dd>
-            </div>
+      <details>
+        <summary className={css.sectionTitle}>{t('sourceTitle')}</summary>
+        <dl className={css.facts}>
+          <div>
+            <dt>{t('sourceSpec')}</dt>
+            <dd>{pkg.source !== undefined ? <code>{pkg.source}</code> : pkg.availability === 'missing'
+              ? t(pkg.installed ? 'statusMissingFiles' : 'sourceNotInstalled') : t('sourceBuiltIn')}</dd>
+          </div>
+          {pkg.version === undefined
+            ? null
+            : (
+              <div>
+                <dt>{t('sourceVersion')}</dt>
+                <dd>{pkg.version}</dd>
+              </div>
+            )}
+          {pkg.installTarget === undefined ? null : (
+            <>
+              <div>
+                <dt>{t('sourceTargetSpec')}</dt>
+                <dd><code>{pkg.installTarget.spec}</code></dd>
+              </div>
+              <div>
+                <dt>{t('sourceTargetVersion')}</dt>
+                <dd>{pkg.installTarget.version}</dd>
+              </div>
+            </>
           )}
-        {pkg.installTarget === undefined ? null : (
-          <>
-            <div>
-              <dt>{t('sourceTargetSpec')}</dt>
-              <dd><code>{pkg.installTarget.spec}</code></dd>
-            </div>
-            <div>
-              <dt>{t('sourceTargetVersion')}</dt>
-              <dd>{pkg.installTarget.version}</dd>
-            </div>
-          </>
-        )}
-      </dl>
+        </dl>
+      </details>
     </section>
   )
 }
@@ -552,7 +567,7 @@ function updateAvailable(pkg: PackageView): boolean {
  * One package as a card that opens its page: its name, its one-liner, its tags, its bundle switch, and why the Host
  * skipped it or does not support its platform.
  */
-function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled }: {
+function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, iconUrl, onOpen, onSetEnabled }: {
   readonly pkg: PackageView
   /** The newer registry version a version check offers. */
   readonly newer: string | undefined
@@ -560,6 +575,8 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
   readonly resolveText: ResolveText
   readonly busy: boolean
   readonly highlighted: boolean
+  /** The Host URL of the bundle's package-root icon, used when the manifest's icon is absent or undecodable. */
+  readonly iconUrl?: string | undefined
   readonly onOpen: () => void
   readonly onSetEnabled: (enabled: boolean) => void
 }): ReactNode {
@@ -576,7 +593,7 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
         title={title}
         t={t}
         onOpen={onOpen}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
+        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} iconUrl={iconUrl} />}
         tags={(
           <>
             <StatusTag status={status} t={t} />
@@ -1669,6 +1686,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       busy={packageBusy(pkg)}
       highlighted={state.highlight === pkg.name}
       newer={versionUpdate(state.versions[pkg.name])}
+      iconUrl={props.bundleIcon(pkg.name)}
       onOpen={() => { setActivation(null); setView({ kind: 'package', name: pkg.name, ...showsMoreList ? { from: 'more' } : {} }) }}
       onSetEnabled={(enabled) => { setBundleEnabled(pkg.name, enabled) }}
     />
@@ -1676,20 +1694,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
   const basicCards = ledger.items.map(item => (
     <ItemCard key={`item:${item.id}`} item={item} t={t} renderSlot={renderSlot} onOpen={() => { setView({ kind: 'item', id: item.id }) }} />
   ))
-  const renderGroup = (id: 'basic' | 'extensions' | 'bundles', heading: string, cards: readonly ReactNode[]): ReactNode => {
-    if (cards.length === 0) return null
-    return (
-      <section className={css.group} data-plugin-scope="global" data-plugin-group={id}>
-        <div className={css.groupHead}>
-          <h3 className={css.groupTitle}>{heading}</h3>
-
-        </div>
-        {/* v8 ignore start -- renderGroup returns null for an empty list, so the empty arm never renders; dead-code candidate. */}
-        {cards.length > 0 ? <ul className={css.cards}>{cards}</ul> : null}
-        {/* v8 ignore stop */}
-      </section>
-    )
-  }
+  const installedPluginCards = [...basicCards, ...extensions.map(packageCard), ...mine.map(packageCard)]
 
   return (
     <section className={css.page} data-plugin-panel aria-busy={state.status === 'loading' || refreshing}>
@@ -1872,15 +1877,15 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
                   <section className={css.group} data-plugin-scope="global" data-plugin-group="more">
                     <ul className={css.cards}>{more.map(packageCard)}</ul>
                   </section>
-                ) : (
-                  <>
-                    {renderGroup('basic', t('basicTitle'), basicCards)}
-                    {renderGroup('extensions', t('extensionsTitle'), extensions.map(packageCard))}
-                    {renderGroup('bundles', t('bundlesTitle'), mine.map(packageCard))}
-                  </>
-                )}
-                {/* A failed package read trails the groups it left incomplete: right under the groups on a
-                    first-load failure, and after the kept cards when a refresh fails over stale data. */}
+                ) : installedPluginCards.length > 0 ? (
+                  <section className={css.group} data-plugin-scope="global" data-plugin-group="basic">
+                    <div className={css.groupHead}>
+                      <h3 className={css.groupTitle}>{t('title')}</h3>
+                    </div>
+                    <ul className={css.cards}>{installedPluginCards}</ul>
+                  </section>
+                ) : null}
+                {/* A package-read error follows the retained cards, if any. */}
                 {state.status === 'error' && !refreshing
                   ? (
                     <div className={css.failure}>

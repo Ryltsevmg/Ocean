@@ -226,6 +226,9 @@ export class WorkspaceController extends TypertRemoteService {
         case 'baseline':
           yield { type: 'baseline', value: filtered(frame.value) }
           break
+        case 'replace':
+          yield { type: 'replace', value: filtered(frame.value) }
+          break
         case 'upsert': {
           const workspaceId = frame.workspace.workspaceId
           if (visible(workspaceId)) {

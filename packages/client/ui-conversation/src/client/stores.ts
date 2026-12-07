@@ -56,6 +56,29 @@ export function readConversationDraft(sessionId: SessionId): DraftSnapshot {
 }
 
 /**
+ * Clear the ordinary browser copy only when it still identifies the saved Desktop draft.
+ * @param sessionId - Owning Session.
+ * @param saved - Serialized semantic document that moved to Desktop storage.
+ * @param reset - Mounted writer that clears its in-memory and browser copies together.
+ */
+export function clearMatchingConversationDraft(sessionId: SessionId, saved: string, reset?: () => void): void {
+  const key = `${CONVERSATION_STORE_KEY}.${sessionId}`
+  const raw = localStorage.getItem(key)
+  if (raw === null) return
+  let stored: unknown
+  try {
+    stored = JSON.parse(raw)
+  } catch (_error) {
+    // Malformed browser data cannot identify the submitted document.
+    return
+  }
+  if (typeof stored !== 'object' || stored === null || !('draft' in stored)) return
+  if (JSON.stringify(parseStoredDraft(stored.draft)) !== saved) return
+  if (reset === undefined) localStorage.setItem(key, JSON.stringify({ ...stored, draft: '' }))
+  else reset()
+}
+
+/**
  * Read the persisted View preference before the Slot store is materialized.
  * @param sessionId - Session-scoped persistence suffix.
  * @returns the preferred View id, or null when storage has no usable value.

@@ -42,6 +42,8 @@ Add the configuration to the inserted local plugin row in `scratch-plugin/cordis
         maxRetries: 5
 ```
 
+This example resolves `greeting` to `'Hi there'` and `maxRetries` to `5`. It omits `verbose`, so the schema supplies its declared default, `false`. Other omitted fields also use their declared schema defaults.
+
 When loading the plugin, Cordis uses the exported schema to validate configuration and fill defaults. Do not export a plain object as `Config`; it does not implement the Standard Schema interface required by Cordis.
 
 ## Schema validation

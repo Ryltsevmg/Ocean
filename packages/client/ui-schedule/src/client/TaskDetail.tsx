@@ -24,15 +24,18 @@ import { NewSessionLimit } from './NewSessionLimit.tsx'
 import { RELATIVE_CLOCK_PERIOD_MS, useRelativeClock } from './relative-clock.ts'
 import css from './TaskManagerPage.module.css'
 
+/** Recovery offered by both create and edit forms for a refused write. */
+export type TaskWriteCorrection = 'host.notFuture' | 'host.invalidRule' | 'host.storageOwned' | 'host.storageConflict'
+
 /** Localized reason the Host refused an edit, or reason the wiring could not confirm it. */
-export type HostEditFailure = 'host.saveError' | 'host.conflict' | 'host.notFuture' | 'host.invalidRule' | 'detail.missing'
+export type HostEditFailure = 'host.saveError' | 'host.conflict' | 'detail.missing' | TaskWriteCorrection
 
 /** Localized reason the Host refused a run, or reason the wiring could not confirm it. */
 export type HostRunFailure = 'host.runError' | 'host.executionPending' | 'detail.missing'
 
 /** Creation keeps a failed draft and never creates or activates its destination Session. */
 export type TaskCreateOutcome = { readonly created: ScheduleCatalogEntry }
-  | { readonly failed: 'host.createError' | 'host.notFuture' | 'host.invalidRule' }
+  | { readonly failed: 'host.createError' | TaskWriteCorrection }
 
 /** Target-based mutations supplied by the owning plugin's Remote wiring. */
 export interface HostTaskActions {

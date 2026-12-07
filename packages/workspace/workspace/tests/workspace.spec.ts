@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os'
 import { basename, join, relative } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import Storage from '@ocean/ocean-storage'
-import type { StorageBackend } from '@ocean/ocean-storage'
+import type { KvUnit, StorageBackend } from '@ocean/ocean-storage'
 import { DomainFacility } from '@ocean/ocean-storage-domain'
 import type { DomainChanged } from '@ocean/ocean-storage-domain'
 import SessionStore, { SESSION_FORMAT_VERSION, SessionId } from '@ocean/ocean-session'
@@ -1547,6 +1547,28 @@ declare module '@ocean/ocean-workspace/types' {
 }
 
 describe('archive follow-up lifecycle', () => {
+  it('admits an archive follow-up that writes to a Workspace before the same Session can be restored', async () => {
+    const dir = await makeDir('archive-follow-up-write')
+    const id = SessionId('follow-up-write')
+    const result = await harness({ sessions: [header(id, dir)] })
+    try {
+      const workspace = await result.registry.create(dir)
+      const actions: string[] = []
+      result.ctx.on('workspace/session-archived', async () => {
+        expect(storedState(result.pool).archivedSessionIds).toEqual([id])
+        await workspace.setTitle('From archive follow-up')
+        actions.push('archived')
+      })
+      result.ctx.on('workspace/session-unarchiving', () => { actions.push('unarchiving') })
+      const archive = result.registry.archiveSession(id)
+      const unarchive = result.registry.unarchiveSession(id)
+      await Promise.all([archive, unarchive])
+      expect(actions).toEqual(['archived', 'unarchiving'])
+      expect(workspace.title).toBe('From archive follow-up')
+      expect(storedState(result.pool).archivedSessionIds).toEqual([])
+    } finally { await result.ctx.fiber.dispose() }
+  })
+
   it('dispatches only after durability and waits before unarchiving', async () => {
     const result = await harness({ sessions: [header('cleanup')] })
     try {
@@ -1583,4 +1605,117 @@ describe('archive follow-up lifecycle', () => {
       expect(warning).toHaveBeenCalled()
     } finally { await result.ctx.fiber.dispose() }
   })
+})
+
+/**
+ * The memory unit behind the writer reservation a file-backed unit takes: the
+ * domain rereads the medium before every operation and reports a peer commit.
+ */
+class ReservedMemoryUnit implements KvUnit {
+  constructor(private readonly inner: KvUnit) {}
+
+  withWriterLock<T>(operation: () => Promise<T>): Promise<T> { return operation() }
+  loadAll(): Promise<{ tables: Record<string, Record<string, unknown>>; global: unknown }> { return this.inner.loadAll() }
+  putRecord(table: string, key: string, value: unknown): Promise<void> { return this.inner.putRecord(table, key, value) }
+  deleteRecord(table: string, key: string): Promise<void> { return this.inner.deleteRecord(table, key) }
+  deleteRecords(table: string, keys: readonly string[]): Promise<void> { return this.inner.deleteRecords(table, keys) }
+  setGlobal(value: unknown): Promise<void> { return this.inner.setGlobal(value) }
+  close(): Promise<void> { return this.inner.close() }
+}
+
+function reservedMemoryBackend(pool: MemoryMediaPool): StorageBackend {
+  const memory = new MemoryStorageBackend(pool)
+  return {
+    kv: { open: async descriptor => new ReservedMemoryUnit(await memory.kv.open(descriptor)) },
+    close: () => memory.close(),
+  }
+}
+
+describe('WorkspaceRegistry peer commits and shutdown', () => {
+  it('reloads the snapshot a peer Host committed before its next write and republishes the registry', async () => {
+    const pool = new MemoryMediaPool()
+    const result = await harness({ pool, backend: reservedMemoryBackend(pool) })
+    const first = await result.registry.create(await makeDir('peer-commit'))
+    const secondId = WorkspaceId('00000000-0000-4000-8000-000000000011')
+    const medium = pool.media.get('workspace')!
+    const table = medium.tables.get('workspaces')!
+    table.set(secondId, record(await makeDir('peer-commit-second'), []))
+    medium.global = { initialized: true, workspaceIds: [secondId, first.id], archivedSessionIds: [], pinnedSessionIds: [] }
+    const reloaded: number[] = []
+    result.ctx.on('workspace/reloaded', () => { reloaded.push(1) })
+
+    await result.registry.rename(first.id, 'renamed')
+    expect(result.registry.list().map(workspace => [workspace.id, workspace.title])).toEqual([[secondId, 'peer-commit-second'], [first.id, 'renamed']])
+    expect(reloaded).toHaveLength(1)
+
+    table.delete(first.id)
+    medium.global = { initialized: true, workspaceIds: [secondId], archivedSessionIds: [], pinnedSessionIds: [] }
+    await result.registry.rename(secondId, 'peer-renamed')
+    expect(result.registry.list().map(workspace => [workspace.id, workspace.title])).toEqual([[secondId, 'peer-renamed']])
+    expect(reloaded).toHaveLength(2)
+  })
+
+  it('logs a reload observer failure and still completes the operation that imported the snapshot', async () => {
+    const pool = new MemoryMediaPool()
+    const result = await harness({ pool, backend: reservedMemoryBackend(pool) })
+    const first = await result.registry.create(await makeDir('peer-observer'))
+    const warn = vi.spyOn(result.ctx.logger, 'warn').mockImplementation(() => {})
+    result.ctx.on('workspace/reloaded', () => { throw new Error('observer unavailable') })
+    const medium = pool.media.get('workspace')!
+    medium.global = { initialized: true, workspaceIds: [first.id], archivedSessionIds: [], pinnedSessionIds: [SessionId('pinned')] }
+    await result.registry.rename(first.id, 'renamed')
+    expect(result.registry.list()[0]?.title).toBe('renamed')
+    expect(warn).toHaveBeenCalledWith('workspace: committed snapshot observer failed: %s', expect.objectContaining({ message: 'observer unavailable' }))
+  })
+
+  it('validates a peer snapshot around its pending create and recovers the interrupted mutation', async () => {
+    const pool = new MemoryMediaPool()
+    const result = await harness({ pool, backend: reservedMemoryBackend(pool) })
+    const first = await result.registry.create(await makeDir('peer-pending'))
+    const pendingId = WorkspaceId('00000000-0000-4000-8000-000000000012')
+    const medium = pool.media.get('workspace')!
+    medium.tables.get('workspaces')!.set(pendingId, record(await makeDir('peer-pending-create'), []))
+    medium.global = {
+      initialized: true, workspaceIds: [first.id], archivedSessionIds: [], pinnedSessionIds: [],
+      pendingMutation: { operation: 'create', workspaceId: pendingId },
+    }
+    await result.registry.rename(first.id, 'renamed')
+    expect(result.registry.list().map(workspace => workspace.id)).toEqual([first.id])
+    expect(medium.tables.get('workspaces')!.has(pendingId)).toBe(false)
+    expect(medium.global).toEqual({ initialized: true, workspaceIds: [first.id], archivedSessionIds: [], pinnedSessionIds: [] })
+  })
+
+  it('refuses a peer snapshot whose pending workspace is still in registry order', async () => {
+    const pool = new MemoryMediaPool()
+    const result = await harness({ pool, backend: reservedMemoryBackend(pool) })
+    const first = await result.registry.create(await makeDir('peer-inconsistent'))
+    const pendingId = WorkspaceId('00000000-0000-4000-8000-000000000013')
+    const medium = pool.media.get('workspace')!
+    medium.tables.get('workspaces')!.set(pendingId, record(await makeDir('peer-inconsistent-create'), []))
+    medium.global = {
+      initialized: true, workspaceIds: [first.id, pendingId], archivedSessionIds: [], pinnedSessionIds: [],
+      pendingMutation: { operation: 'create', workspaceId: pendingId },
+    }
+    await expect(result.registry.rename(first.id, 'renamed'))
+      .rejects.toThrow(/pending workspace '.*' is still present in registry order/)
+    expect(result.registry.list().map(workspace => [workspace.id, workspace.title])).toEqual([[first.id, 'peer-inconsistent']])
+  })
+
+  it('refuses new archive transitions and writes once the registry is closing', async () => {
+    const dir = await makeDir('closing')
+    const result = await harness({ sessions: [header('busy', dir, 100), header('other', dir, 200)] })
+    await result.registry.archiveSession(SessionId('busy'))
+    const workspace = result.registry.list()[0]!
+    const closed = { code: 'closed', message: 'workspace registry is closed' }
+    const disposing = result.fiber.dispose()
+    try {
+      // A write-free rename resolves until the registry starts closing.
+      await vi.waitFor(async () => {
+        await expect(result.registry.rename(workspace.id, workspace.title)).rejects.toMatchObject(closed)
+      })
+      await expect(result.registry.unarchiveSession(SessionId('busy'))).rejects.toMatchObject(closed)
+      await expect(result.registry.rename(workspace.id, 'late')).rejects.toMatchObject(closed)
+    } finally { await disposing }
+  })
+
 })

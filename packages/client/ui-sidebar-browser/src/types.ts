@@ -4,7 +4,7 @@ import type { Branded } from '@ocean/ocean-brand'
 /** Main-issued identity of one guest reservation. */
 export type DesktopBrowserLeaseId = Branded<'DesktopBrowserLeaseId'>
 
-/** A guest's approved, process-local storage partition. */
+/** A live tab lease and its persistent Chromium storage partition. */
 export interface DesktopBrowserReservation {
   readonly lease: DesktopBrowserLeaseId
   readonly partition: string
@@ -16,8 +16,21 @@ export interface DesktopBrowserOpenRequest {
   readonly url: string
 }
 
+/** User-initiated actions on the current browser profile. Passwords never cross this bridge. */
+export type DesktopBrowserProfileRequest =
+  | { readonly action: 'clear-site-data' }
+  | { readonly action: 'list-logins' | 'save-login'; readonly origin: string }
+  | { readonly action: 'fill-login' | 'remove-login'; readonly origin: string; readonly username: string }
+
+/** The only credential metadata returned to the application window is a list of account names. */
+export type DesktopBrowserProfileResult =
+  | { readonly status: 'ok'; readonly accounts?: readonly string[] }
+  | { readonly status: 'unavailable' | 'changed' | 'form' | 'failed' }
+
 /** Origin-scoped operations; no Electron objects or arbitrary IPC cross this interface. */
 export interface DesktopBrowserBridge {
+  /** @param lease - owned reservation. @param request - action selected by the person. @returns outcome for browser chrome. */
+  runProfile(lease: DesktopBrowserLeaseId, request: DesktopBrowserProfileRequest): Promise<DesktopBrowserProfileResult>
   /** @param workspace - resolved storage account. @returns one approved guest reservation. */
   acquire(workspace: string): Promise<DesktopBrowserReservation>
   /** @param lease - the caller's reservation. @returns after its guest has been destroyed. */
@@ -41,6 +54,7 @@ export interface DesktopBrowserBridge {
   /**
    * Revoke Agent access to one guest. Idempotent.
    * @param lease - the caller's reservation.
+   * @returns after pending Agent actions settle and the handoff is cancelled.
    */
   unbindAgent(lease: DesktopBrowserLeaseId): Promise<void>
 }

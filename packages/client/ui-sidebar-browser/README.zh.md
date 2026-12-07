@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-在独立的右侧 Sidebar tab 中浏览 HTTP(S) 页面，包括 loopback 服务。Web 使用 iframe 和应用维护的 history；Desktop 使用 Electron `<webview>`、原生导航 history 和保活页面。本包不会向被访问内容注入 Electron 或 Node 能力。
+在独立的右侧 Sidebar tab 中浏览 HTTP(S) 页面，包括 loopback 服务。Web 与远程 Desktop Host 视图使用 iframe。本地 Desktop Host 使用 Electron `<webview>`，支持原生导航历史并保留打开的页面。被访问内容无法访问 Electron 或 Node。
 
 ## 目录
 
@@ -47,12 +47,21 @@ Client 插件可以调用 `ctx.sidebarRight.openTab('browser', { params: { url }
 
 `/ports` 命令列出 Desktop 转发到本机回环地址的 Host 端口，并把所选端口以 `http://localhost:<port>` 打开在 Browser tab 中。该列表来自 Desktop 载体（[`ocean-desktop`](../../../apps/desktop/README.zh.md) 转发 `OCEAN_DESKTOP_FORWARD_PORTS` 指定的端口）；在 Web 和本地 Host 下没有任何转发，命令不可用。
 
-工具栏提供后退、前进、刷新、前往和在系统浏览器中打开。Web 还提供逐 tab sandbox 开关；关闭它是临时选择，并会显示灰字、琥珀色底的警告。Desktop 显示观察到的页面标题。重启后，Browser 展示保存的标题和 URL；只有点击恢复或刷新才打开该地址。
+工具栏提供后退、前进、刷新、前往和在系统浏览器中打开。iframe tab 提供临时 sandbox 开关，关闭后显示琥珀色警告。原生 Desktop tab 显示实际页面标题。重启后，tab 展示保存的标题和 URL，点击恢复或刷新即可打开该地址。
+
+<a id="browser-menu"></a>
+### 浏览器菜单
+
+**历史记录**按从新到旧排列当前 Session 最近访问的 100 个不同地址。可以搜索列表、选择条目重新打开地址或清空历史记录。访问页面或清空列表后，打开同一 Session 的其他窗口会同步更新。已打开的标签页仍可使用后退和前进导航。条目保留 origin 和路径，省略查询字符串和片段。原生 tab 记录观察到的导航；iframe tab 可以记录经工具栏或 OCEAN 打开的地址。
+
+在私有原生 tab 中访问 HTTPS 站点时，可使用**密码和自动填充**。在只有一个可见当前密码字段的表单中输入登录信息，提交前选择**保存页面上的登录信息**。再次保存同一账号会更新登录信息。选择相同 origin 的已存账号可填充表单，然后由用户提交。用户也可删除账号。Desktop 使用操作系统的受保护存储在本地加密保存登录信息。受保护存储不可用时，Desktop 无法保存或读取登录信息。
+
+同一 Host 和工作区目录的原生 tab 共享 Cookie、站点存储和已存登录信息。未加入工作区的 Session 各有独立存储。持久 Cookie 和站点存储跨重启保留，Chromium 退出时会使会话 Cookie 失效。**清除网站数据**会清除当前工作区或未分组 Session 内所有站点的 Cookie 和站点存储。Session 所属工作区变更后，请关闭并重新打开已有 tab，再清除新配置中的网站数据。可分别通过历史记录和密码菜单删除对应数据。
 
 <a id="desktop-agent-sharing"></a>
 ### Desktop 的 Agent 共享
 
-Desktop 为每个 tab 增加 **与 Agent 共享** 控件。开启后，已挂载的 guest 会绑定到当前 Session 的 Agent；Desktop Host 通过私有 Host 到 main 通道提供 `browser_info`、`browser_snapshot`、`browser_navigate`、`browser_click`、`browser_fill`、`browser_back`、`browser_forward` 和 `browser_reload`。Agent 只会收到带元素 ref 的紧凑语义树，不会获得任意 JavaScript 或原始 HTML。每个新 tab 默认关闭共享；可随时从工具栏撤销；一个 Session 同时只能共享一个 tab。关闭 tab 或停用共享都会撤销访问，下一个 tab 仍从私有状态开始。
+本地原生 tab 默认私有。**与 Agent 共享**授予当前 Session 的 agent（智能体）访问该页面的权限，包括页面中已登录的站点账号。每个 Session 最多可共享八个 tab。取消共享会取消待处理的交接，丢弃排队中的命令和观察结果。已经开始的操作完成后，私有控件可用。关闭 tab 同样会撤销访问。agent 可以通过 [Desktop 浏览器工具](../../../docs/subsystems/browser-use.zh.md#desktop-in-app-provider)操作共享页面。管理密码需要使用私有 tab。
 
 -----
 
@@ -115,9 +124,9 @@ Desktop 主进程批准 guest 租约，并执行挂载、导航和权限策略�
 - 出于安全原因，浏览器会隐藏很多 iframe 失败：DNS、TLS、mixed-content、CSP 与 `X-Frame-Options` 失败可能触发 `load`，也可能不提供可操作 event，而不是触发 `error`。加载失败 notice 只能作为 best-effort 提示。
 - 只要 tab 仍在 Sidebar 布局中，保存的标题和 URL 就会跨刷新与插件卸载保留。关闭 tab 会删除其检查点。重启恢复不恢复页面内存、未保存的表单或 Chromium history 栈。
 - 本地文件会被拒绝，并继续由 Document Preview 负责。
-- Desktop 按规范化的工作区 CWD 共享进程内存储分区；没有解析到 Workspace 的 Session 单独隔离。Cookie 与 Web storage 不跨应用重启保留。guest 权限、下载与原生 popup 均被拒绝；通过检查的 HTTP(S) popup 请求会打开 Sidebar tab。Host 地址过滤不是通用私网或 DNS-rebinding 防火墙。
-- Agent 共享仅限 Desktop，且按 tab 显式开启。新 tab 默认私有，关闭 tab 或停用共享会撤销访问，一个 Session 同时只能共享一个 tab。绑定失败后需要用户再次操作。
-- Desktop Agent 工具只提供语义观察、单次 click 与普通文本 fill。截图、上传/下载、tab 管理、console/network、CDP、对话框以及键盘/拖拽原语仍延期。
+- 原生 guest 会拒绝权限请求和原生弹窗。通过检查的 HTTP(S) 弹窗请求会打开 Sidebar tab。Host 地址过滤覆盖 OCEAN Host 地址及其 loopback 别名，其他私有网络仍可能可达。
+- 与 agent 共享需要本地原生 tab。共享失败后需由用户重试。
+- 私有 tab 禁止下载。[Desktop 路线图](../../../docs/subsystems/browser-use.zh.md#desktop-roadmap)介绍用户下载、权限设置及其他计划中的浏览器控件。
 - 页面可以修改或伪造 `data-ocean-agent-ref`；ref 只是 best-effort 标识，不是授权。Agent 必须在导航后重新读取，重大操作仍依赖用户在场，而不是强制确认步骤。
 
 <a id="dev-note"></a>

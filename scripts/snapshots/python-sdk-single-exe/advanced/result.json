@@ -62,7 +62,10 @@
       "time": 0,
       "data": {
         "turn": 1,
-        "step": 1
+        "step": 1,
+        "inputMessageIds": [
+          "{{messageId}}"
+        ]
       }
     },
     {
@@ -1588,7 +1591,10 @@
           "time": 0,
           "data": {
             "turn": 1,
-            "step": 1
+            "step": 1,
+            "inputMessageIds": [
+              "{{messageId}}"
+            ]
           }
         }
       }
@@ -3079,7 +3085,10 @@
           "time": 0,
           "data": {
             "turn": 2,
-            "step": 1
+            "step": 1,
+            "inputMessageIds": [
+              "{{messageId}}"
+            ]
           }
         }
       }
@@ -4101,7 +4110,10 @@
           "time": 0,
           "data": {
             "turn": 2,
-            "step": 1
+            "step": 1,
+            "inputMessageIds": [
+              "{{messageId}}"
+            ]
           }
         }
       }
