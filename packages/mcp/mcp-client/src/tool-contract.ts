@@ -91,7 +91,9 @@ export class McpToolContract {
   private baseline?: readonly ContractTool[]
   private pending: PendingContractReview | undefined
 
-  /** @returns The exact review awaiting an owner decision, if a complete preview fits. */
+  /** Exact review awaiting an owner decision, when a complete preview fits.
+   *
+   * @returns The pending review, or undefined when nothing awaits review. */
   review(): McpToolContractReview | undefined {
     return this.pending?.review
   }
