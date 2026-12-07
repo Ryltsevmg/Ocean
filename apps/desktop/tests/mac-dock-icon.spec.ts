@@ -14,7 +14,7 @@ describe('macOS Dock icon', () => {
 
   it('fails before changing the Dock when the asset is missing', () => {
     const dock = { setIcon: vi.fn() }
-    expect(() => setMacDockIcon('resources', () => ({ isEmpty: () => true }), dock)).toThrow('Dock icon asset is missing')
+    expect(() => { setMacDockIcon('resources', () => ({ isEmpty: () => true }), dock) }).toThrow('Dock icon asset is missing')
     expect(dock.setIcon).not.toHaveBeenCalled()
   })
 })
