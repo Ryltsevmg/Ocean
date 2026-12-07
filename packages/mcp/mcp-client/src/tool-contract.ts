@@ -50,7 +50,7 @@ function displayJson(value: unknown): string {
   return JSON.stringify(value, undefined, 2).replace(/[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => {
     // Pretty-print separators are the only control characters produced outside strings.
     if (character === '\n') return character
-    const code = character.codePointAt(0)!
+    const code = character.codePointAt(0) ?? 0
     return code <= 0xffff
       ? `\\u${code.toString(16).padStart(4, '0')}`
       : `\\u{${code.toString(16)}}`
@@ -115,7 +115,7 @@ export class McpToolContract {
 
     // Consume every review once, even when the new listing cannot be admitted.
     this.invalidateReview()
-    const next = tools.map(tool => {
+    const next = tools.map((tool) => {
       const description = tool.description ?? ''
       if (Buffer.byteLength(description) > MAX_TOOL_DESCRIPTION_BYTES) {
         throw new McpLocalError('MCP tool description is too large')
