@@ -60,6 +60,8 @@ export function createMarket(React, Modal, dialogClass) {
       const t = ctx.locale.bind(NS)
       const source = { subscribe: market.subscribe, getSnapshot: market.getSnapshot }
       const actions = { load: market.load, setEnabled: market.setEnabled, getInstallTarget: market.getInstallTarget }
+      /** Resolved per call, so a rebuilt application base applies to the icons rendered next. */
+      const iconUrl = (name) => new URL(`api/plugin-manager/icon?${new URLSearchParams({ bundle: name })}`, document.baseURI).href
       ctx.slots.inject('plugins.tab', () => ctx.slots.register({
         name: 'plugins.tab',
         id: 'our-plugins',
@@ -67,7 +69,7 @@ export function createMarket(React, Modal, dialogClass) {
         order: 10,
         label: () => t('tab'),
         locale: NS,
-        inject: () => ({ hooks: { market: source }, actions }),
+        inject: () => ({ hooks: { market: source }, actions, iconUrl }),
       }, MarketTab))
     },
   }

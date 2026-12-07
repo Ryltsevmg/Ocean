@@ -168,6 +168,7 @@
       "@ocean/ocean-user-approval/types": ["./packages/interaction/user-approval/src/types.ts"],
       "@ocean/ocean-user-questions/types": ["./packages/interaction/user-questions/src/types.ts"],
       "@ocean/ocean-agent/types": ["./packages/core/agent/src/types.ts"],
+      "@ocean/ocean-agent/resume-pending-inbox": ["./packages/core/agent/src/resume-pending-inbox.ts"],
       "@ocean/ocean-agent/brand": ["./packages/core/agent/src/brand.ts"],
       "@ocean/ocean-headless/startup": ["./packages/bundle/headless/src/startup.ts"],
       "@ocean/ocean-web-app/startup": ["./packages/bundle/web-app/src/startup.ts"],
@@ -230,6 +231,7 @@
       "@ocean/ocean-client-connection": ["./packages/client/connection/src"],
       "@ocean/ocean-client-connection/protocol": ["./packages/client/connection/src/protocol.ts"],
       "@ocean/ocean-client-connection/device": ["./packages/client/connection/src/device.ts"],
+      "@ocean/ocean-client-connection/pairing-password": ["./packages/client/connection/src/device-pairing-password.ts"],
       "@ocean/ocean-api-gateway/device": ["./packages/api/gateway/src/device.ts"],
       "@ocean/ocean-client-file-upload/protocol": ["./packages/client/file-upload/src/protocol.ts"],
       "@ocean/ocean-client-file-upload": ["./packages/client/file-upload/src"],
@@ -327,6 +329,9 @@
       "@ocean/ocean-native-command/types": ["./packages/util/native-command/src/types.ts"],
       "@ocean/ocean-message-quotes/client": ["./packages/session/message-quotes/src/client/index.ts"],
       "@ocean/ocean-ptc-runtime-node/configuration": ["./packages/ptc-runtime/ptc-runtime-node/src/configuration.ts"],
+      // Subpath exports of generated packages above; the region below maps bare names only.
+      "@ocean/ocean-storage/unit-lock": ["./packages/storage/storage/src/unit-lock.ts"],
+      "@ocean/ocean-storage-domain/error": ["./packages/storage/storage-domain/src/error.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@ocean/ocean-acp": ["./packages/acp/acp/src"],
       "@ocean/ocean-acp-app": ["./packages/bundle/acp-app/src"],

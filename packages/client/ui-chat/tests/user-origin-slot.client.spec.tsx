@@ -6,7 +6,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { makeTranslate } from '@ocean/ocean-client-test-runtime'
 import type { PropsRenderSlots } from '@ocean/ocean-client-ui-slots'
 import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
@@ -91,6 +91,17 @@ describe('official user renderer origin seat', () => {
     expect(bubble).not.toBeNull()
     expect(row.firstElementChild).toBe(origin)
     expect(origin!.compareDocumentPosition(bubble!) & Node.DOCUMENT_POSITION_FOLLOWING).not.toBe(0)
+  })
+
+  it('places Edit beside Copy and passes the historical text to the composer', () => {
+    const editDraft = vi.fn()
+    const view = render(<UserMessageNodeView {...viewProps(userData)} {...userSlots} editDraft={editDraft} />)
+    const copy = view.getByRole('button', { name: '复制' })
+    const edit = view.getByRole('button', { name: '在输入框中编辑' })
+    expect(copy.parentElement).toBe(edit.parentElement)
+    fireEvent.click(edit)
+    expect(editDraft).toHaveBeenCalledExactlyOnceWith('hello', expect.any(String))
+    expect(view.getByText('hello')).toBeDefined()
   })
 
   it('preserves the bubble, text and actions across empty and occupied chain output', () => {

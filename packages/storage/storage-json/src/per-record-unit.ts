@@ -359,6 +359,10 @@ export class PerRecordJsonUnit implements KvUnit {
 
   /** Track one durable write so close() drains it. */
   private tracked(write: Promise<void>): Promise<void> {
+    write = write.catch((error: unknown) => {
+      if (error instanceof StorageError && error.code === 'unknown-state') this.unusable = error
+      throw error
+    })
     this.inFlight.add(write)
     // Swallow only on the tracking branch: the caller still awaits `write`
     // itself, so rejections stay observed exactly once.

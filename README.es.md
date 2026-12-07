@@ -30,7 +30,7 @@ Para preparar el repositorio y consultar los comandos para ejecutar Web y Deskto
 - [Seguridad](SAFETY.md)
 - [Guía de marca](docs/brand-guidelines.md)
 
-El flujo de verificación de [GitHub Actions](.github/workflows/) se ejecuta en las pull requests y los envíos a la rama principal una vez publicada esta configuración. El empaquetado para Linux sigue siendo manual. El proceso genera artefactos sin firmar y carece de un canal de actualización automática.
+El flujo de verificación de [GitHub Actions](.github/workflows/) se ejecuta en las pull requests y los envíos a main. Las versiones se etiquetan como `ocean-v<version>`; la versión actual es 1.1.5. El empaquetado es un paso manual que depende de la configuración de la máquina de empaquetado: los paquetes de macOS se firman con un Developer ID y se notarizan, los AppImage de Linux los genera el flujo [ocean-release-linux](.github/workflows/ocean-release-linux.yml) y el procedimiento de cada plataforma lo mantiene la [guía de empaquetado de Desktop](apps/desktop/packaging/README.md). Los paquetes solo llegan al canal de actualizaciones mediante una carga explícita, por lo que una compilación local nunca es un canal de actualizaciones.
 
 <a id="feedback"></a>
 

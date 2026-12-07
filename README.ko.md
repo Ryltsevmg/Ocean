@@ -30,7 +30,7 @@ Ocean은 활발히 개발 중입니다. API와 기능은 변경될 수 있습니
 - [안전](SAFETY.md)
 - [브랜드 가이드라인](docs/brand-guidelines.md)
 
-[GitHub Actions](.github/workflows/)의 검증 워크플로는 이 설정이 게시된 후 풀 리퀘스트와 main 푸시에 실행됩니다. Linux 패키징은 수동으로 수행합니다. 현재 패키징 결과물은 서명되지 않으며, 자동 업데이트 채널이 아닙니다.
+[GitHub Actions](.github/workflows/)의 검증 워크플로는 pull request와 main 푸시에서 실행됩니다. 릴리스에는 `ocean-v<version>` 태그가 붙으며 현재 릴리스는 1.1.5입니다. 패키징은 패키징 머신 구성에 따라 달라지는 수동 단계입니다. macOS 패키지는 Developer ID로 서명되고 공증을 거치며, Linux AppImage는 [ocean-release-linux](.github/workflows/ocean-release-linux.yml) 워크플로가 만들고, 각 플랫폼의 절차는 [Desktop 패키징 안내서](apps/desktop/packaging/README.md)가 관리합니다. 패키지는 명시적인 업로드를 통해서만 업데이트 피드에 올라가므로 로컬 빌드는 업데이트 채널이 될 수 없습니다.
 
 <a id="feedback"></a>
 

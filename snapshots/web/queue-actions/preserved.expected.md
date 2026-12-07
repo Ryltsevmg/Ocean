@@ -9,6 +9,7 @@
   - button "More conversation views"
 - text: Reply with a one-sentence description of event sourcing, then stop. {{clock}}
 - button "Copy"
+- button "Edit in composer"
 - status: Stopped
 - button "Stopped" [disabled] [expanded]
 - button "Injected context"
@@ -19,6 +20,7 @@
 - button "Bad response"
 - button "Branch into a new conversation"
 - text: {{clock}}
+- button "Resume queue"
 - button "2 queued messages" [expanded]
 - list:
   - listitem:

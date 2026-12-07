@@ -754,6 +754,10 @@ describe('Host task Remote injection', () => {
   })
 
   it.each([
+    ['another Host writing', { ok: false, error: new RemoteError('schedule/storage-contention', 'Busy', { code: 'unit-owned' }) },
+      'host.storageOwned', 'host.storageOwned'],
+    ['stale Host storage', { ok: false, error: new RemoteError('schedule/storage-contention', 'Stale', { code: 'write-conflict' }) },
+      'host.storageConflict', 'host.storageConflict'],
     ['a past start', refusal('not_future'), 'host.notFuture', 'host.notFuture'],
     ['an invalid rule', refusal('invalid_rule'), 'host.invalidRule', 'host.invalidRule'],
     ['a rule that runs too often', refusal('frequency_too_high'), 'host.invalidRule', 'host.invalidRule'],

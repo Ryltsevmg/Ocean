@@ -215,16 +215,29 @@ function itemArtwork(id: string): ReactNode {
 }
 
 /** Manifest images remain isolated from the page DOM; a failed decode keeps the position's default artwork. */
-function PackageArtwork({ src, row = false, size = row ? ROW_ARTWORK_SIZE : CARD_ARTWORK_SIZE }: {
+function PackageArtwork({ src, iconUrl, row = false, size = row ? ROW_ARTWORK_SIZE : CARD_ARTWORK_SIZE }: {
   readonly src: string | undefined
+  /** The Host URL of the bundle's package-root icon, used when the manifest carries none. */
+  readonly iconUrl?: string | undefined
   readonly row?: boolean
   readonly size?: number
 }): ReactNode {
   const [failedSource, setFailedSource] = useState<string>()
+  const [failedIcon, setFailedIcon] = useState<string>()
   const Fallback = row ? PluginArtworkSubagent : PluginArtworkDefault
-  return src === undefined || src === failedSource
+  const address = src !== undefined && src !== failedSource ? src
+    : iconUrl !== undefined && iconUrl !== failedIcon ? iconUrl : undefined
+  return address === undefined
     ? <Fallback size={size} />
-    : <img className={css.packageImage} src={src} width={size} height={size} alt="" onError={() => { setFailedSource(src) }} />
+    : (
+      <img
+        className={css.packageImage} src={address} loading="lazy" width={size} height={size} alt=""
+        onError={() => {
+          if (address === src) setFailedSource(src)
+          else setFailedIcon(iconUrl)
+        }}
+      />
+    )
 }
 
 /** A row's switch: locked, saying why, when the Host refuses to address the row through the profile patch. */
@@ -552,7 +565,7 @@ function updateAvailable(pkg: PackageView): boolean {
  * One package as a card that opens its page: its name, its one-liner, its tags, its bundle switch, and why the Host
  * skipped it or does not support its platform.
  */
-function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, onSetEnabled }: {
+function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, iconUrl, onOpen, onSetEnabled }: {
   readonly pkg: PackageView
   /** The newer registry version a version check offers. */
   readonly newer: string | undefined
@@ -560,6 +573,8 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
   readonly resolveText: ResolveText
   readonly busy: boolean
   readonly highlighted: boolean
+  /** The Host URL of the bundle's package-root icon, used when the manifest's icon is absent or undecodable. */
+  readonly iconUrl?: string | undefined
   readonly onOpen: () => void
   readonly onSetEnabled: (enabled: boolean) => void
 }): ReactNode {
@@ -576,7 +591,7 @@ function PackageCard({ pkg, t, resolveText, busy, highlighted, newer, onOpen, on
         title={title}
         t={t}
         onOpen={onOpen}
-        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} />}
+        icon={<PackageArtwork key={pkg.meta?.icon} src={pkg.meta?.icon} iconUrl={iconUrl} />}
         tags={(
           <>
             <StatusTag status={status} t={t} />
@@ -1669,6 +1684,7 @@ export function PluginManagerPage(props: PluginManagerPageProps): ReactNode {
       busy={packageBusy(pkg)}
       highlighted={state.highlight === pkg.name}
       newer={versionUpdate(state.versions[pkg.name])}
+      iconUrl={props.bundleIcon(pkg.name)}
       onOpen={() => { setActivation(null); setView({ kind: 'package', name: pkg.name, ...showsMoreList ? { from: 'more' } : {} }) }}
       onSetEnabled={(enabled) => { setBundleEnabled(pkg.name, enabled) }}
     />

@@ -298,6 +298,25 @@ describe('failure stages', () => {
 })
 
 describe('retract', () => {
+  it('never publishes a Client activation retracted during its asynchronous apply', async () => {
+    const bench = await boot()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    bench.invoke.mockImplementationOnce(() => { entered.resolve(undefined); return release.promise })
+    const published: boolean[] = []
+    bench.runner.subscribe(() => { published.push(bench.runner.isLoaded(PLUGIN)) })
+    const started = bench.runner.load(half({ code: 'return { async apply() { await host.call("ready", null) } }' }))
+    await entered.promise
+    bench.runner.retract(PLUGIN, RUN)
+    release.resolve(undefined)
+    expect(await started).toMatchObject({ ok: false })
+    await bench.settle()
+    expect(published).not.toContain(true)
+    expect(bench.removed).toEqual(['entry-1'])
+    await expect(bench.runner.load(half({ pluginRunId: runId(2) }))).resolves.toMatchObject({ ok: true })
+    expect(bench.runner.isLoaded(PLUGIN)).toBe(true)
+  })
+
   it('waits for plugin cleanup before invalidating its module factory', async () => {
     const bench = await boot()
     const started = Promise.withResolvers<undefined>()

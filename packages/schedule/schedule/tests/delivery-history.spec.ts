@@ -188,7 +188,7 @@ it.each(['flush-false', 'flush-reject', 'put'] as const)('publishes no additiona
   else if (failure === 'flush-reject') test.flush.mockRejectedValueOnce(new Error('flush failed'))
   else test.pool.failNextWrites = 1
   await vi.advanceTimersByTimeAsync(300_000)
-  expect(followup).toHaveBeenCalledTimes(2)
+  expect(followup).toHaveBeenCalledTimes(failure === 'put' ? 1 : 2)
   expect(await test.service.history({ id: record.id, limit: 100 })).toEqual(before)
   expect(await test.service.catalog())
     .toMatchObject(catalog.map(({ deliveryFloorEndsAt: _floor, executionActive: _execution, ...entry }) => entry))

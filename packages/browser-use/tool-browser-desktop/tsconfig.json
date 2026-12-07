@@ -12,6 +12,9 @@
       "path": "../../../vendor/cordis"
     },
     {
+      "path": "../../preset/agent-preset-registry"
+    },
+    {
       "path": "../../browser-use/browser-use"
     },
     {

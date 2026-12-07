@@ -18,7 +18,29 @@ import type { ToolDefinition, ToolRunContext } from '@ocean/ocean-tools'
 import type { BrowserAgentCommand } from '@ocean/ocean-client-ui-sidebar-browser/agent-protocol'
 import * as plugin from '../src/install.ts'
 import { installDesktopBrowserAgent } from '../src/install.ts'
-import { BrowserAgentRequester, type DesktopBrowserTransport } from '../src/bridge.ts'
+import { BrowserAgentRequester, processTransport, type DesktopBrowserTransport, type DesktopIpcChannel } from '../src/bridge.ts'
+
+// The default IPC transport is exercised through a fake channel. Mutating the real `process` would
+// also break the forked test worker's own IPC while the test is pending.
+const ipc = vi.hoisted(() => {
+  const listeners = new Set<(message: unknown) => void>()
+  const state = { connected: true, send: undefined as ((message: unknown, callback: (error: Error | null) => void) => void) | undefined }
+  const channel: DesktopIpcChannel = {
+    get connected() { return state.connected },
+    send: (message, callback) => {
+      if (state.send) state.send(message, callback)
+      else callback(new Error('ipc down'))
+    },
+    on: (_event, listener) => { listeners.add(listener) },
+    off: (_event, listener) => { listeners.delete(listener) },
+  }
+  const deliver = (message: unknown): void => { for (const listener of [...listeners]) listener(message) }
+  return { state, channel, deliver }
+})
+vi.mock('../src/bridge.ts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../src/bridge.ts')>()
+  return { ...actual, processTransport: (channel?: DesktopIpcChannel) => actual.processTransport(channel ?? ipc.channel) }
+})
 
 function execution(agent = true): ToolRunContext {
   return {
@@ -53,7 +75,10 @@ function fakeContext(providerName?: string, options: { attachments?: boolean; em
   const ctx = {
     get: vi.fn((name: string) => name === 'browserUse' ? browserUse : name === 'attachments' ? attachments : name === 'approval' ? approval : undefined),
     browserUse,
-    systemPrompt: { section: vi.fn(() => () => {}), getSectionOrder: vi.fn(() => 0) },
+    systemPrompt: {
+      section: vi.fn(() => () => {}), getSectionOrder: vi.fn(() => 0),
+      context: vi.fn(() => () => {}), getContextOrder: vi.fn(() => 0),
+    },
     tools: { register: vi.fn((tool: ToolDefinition) => { registered.set(tool.name, tool); return () => {} }) },
     logger: { warn: vi.fn() },
     effect: vi.fn((factory: () => Generator) => {
@@ -109,6 +134,20 @@ describe('tool bodies and presentation', () => {
     await expect(registered.get('browser_snapshot')!.execute({}, execution(false)))
       .rejects.toMatchObject({ code: 'BROWSER_SESSION_UNAVAILABLE' })
   })
+
+  it('reports a failed sharing subscription update without failing activation', async () => {
+    const { ctx, registered } = fakeContext()
+    const transport: DesktopBrowserTransport = {
+      ...channel().transport,
+      watchSharing: async () => { throw new Error('ipc closed') },
+    }
+    installDesktopBrowserAgent(ctx as never, transport, { shareFirstPresets: ['minimal'] })
+    expect(registered.size).toBeGreaterThan(0)
+    await vi.waitFor(() => {
+      expect(ctx.logger.warn).toHaveBeenCalledWith('Could not update the Desktop browser sharing subscription: %o',
+        expect.objectContaining({ message: 'ipc closed' }))
+    })
+  })
 })
 
 describe('requester edge paths', () => {
@@ -129,6 +168,20 @@ describe('requester edge paths', () => {
     }
     listener({ type: 'browser-agent-result', requestId: 1, ok: false, error: { code: 'C', message: 'm' } })
     await expect(pending).rejects.toMatchObject({ code: 'C' })
+    requester.dispose()
+  })
+
+  it('keeps the last sharing state when a sharing update is malformed', () => {
+    const { transport, listeners } = channel()
+    const requester = new BrowserAgentRequester(transport)
+    const listener = [...listeners][0]!
+    listener({ type: 'browser-agent-sharing', sessions: ['session-1'] })
+    expect(requester.hasSharedTab('session-1')).toBe(true)
+    for (const update of [{ type: 'browser-agent-sharing' }, { type: 'browser-agent-sharing', sessions: 'session-1' },
+      { type: 'browser-agent-sharing', sessions: ['session-1', 2] }]) {
+      listener(update)
+      expect(requester.hasSharedTab('session-1')).toBe(true)
+    }
     requester.dispose()
   })
 
@@ -197,13 +250,11 @@ describe('requester edge paths', () => {
 
 describe('process transport', () => {
   it('uses the shared registry and exercises the default IPC transport', async () => {
-    const originalSend = Object.getOwnPropertyDescriptor(process, 'send')?.value as typeof process.send
-    const originalConnected = process.connected
     const directory = await mkdtemp(join(tmpdir(), 'ocean-desktop-transport-'))
     const ctx = new Context()
     try {
-      Object.defineProperty(process, 'connected', { value: false, configurable: true })
-      Object.defineProperty(process, 'send', { value: undefined, configurable: true })
+      ipc.state.connected = false
+      ipc.state.send = undefined
       await ctx.plugin(Loader)
       ctx.loader.builtins.include = Include
       Object.assign(ctx.loader.builtins, {
@@ -227,17 +278,14 @@ describe('process transport', () => {
 
       const sent: unknown[] = []
       let failNext = false
-      Object.defineProperty(process, 'connected', { value: true, configurable: true })
-      Object.defineProperty(process, 'send', {
-        value: (message: unknown, callback: (error: Error | null) => void) => {
-          sent.push(message)
-          callback(failNext ? new Error('ipc down') : null)
-        },
-        configurable: true,
-      })
+      ipc.state.connected = true
+      ipc.state.send = (message, callback) => {
+        sent.push(message)
+        callback(failNext ? new Error('ipc down') : null)
+      }
       const online = call('online')
       await vi.waitFor(() => { expect(sent).toHaveLength(1) })
-      for (const listener of process.listeners('message')) listener({ type: 'browser-agent-result', requestId: 2, ok: true, text: 'via ipc' }, undefined)
+      ipc.deliver({ type: 'browser-agent-result', requestId: 2, ok: true, text: 'via ipc' })
       const settled = await online
       expect(settled.isError).toBe(false)
       expect(settled.content).toEqual([{ type: 'text', text: 'via ipc' }])
@@ -245,10 +293,27 @@ describe('process transport', () => {
       const broken = await call('broken')
       expect(broken.isError).toBe(true)
     } finally {
+      ipc.state.connected = true
+      ipc.state.send = undefined
       await ctx.fiber.dispose()
       await rm(directory, { recursive: true, force: true })
-      Object.defineProperty(process, 'send', { value: originalSend, configurable: true })
-      Object.defineProperty(process, 'connected', { value: originalConnected, configurable: true })
+    }
+  })
+  it('subscribes and unsubscribes to sharing over the same IPC channel', async () => {
+    const sent: { type: string; watcher: string; enabled: boolean }[] = []
+    ipc.state.connected = true
+    ipc.state.send = (message, callback) => {
+      sent.push(message as (typeof sent)[number])
+      callback(null)
+    }
+    try {
+      const transport = processTransport()
+      await transport.watchSharing?.(true)
+      await transport.watchSharing?.(false)
+      expect(sent.map(message => [message.type, message.enabled])).toEqual([['browser-agent-watch-sharing', true], ['browser-agent-watch-sharing', false]])
+      expect(sent[1]?.watcher).toBe(sent[0]?.watcher)
+    } finally {
+      ipc.state.send = undefined
     }
   })
 })

@@ -8,6 +8,7 @@ import type { SessionState } from '../types.ts'
 
 /** One complete state with its listener-local revision. */
 export interface StateRevision { readonly local: number; readonly pending: number }
+/** One complete state read with the revision captured before it; yielded only when no invalidation intervened. */
 export interface VersionedSessionState { state: SessionState; revision: StateRevision }
 
 /** Coalesces Session/Agent invalidations with local revisions; pending events are sampled on reads. */

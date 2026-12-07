@@ -1,0 +1,40 @@
+.panel {
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 12px;
+  min-width: 0;
+  font: var(--dsw-font-xs-13);
+}
+
+.note {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xs-13);
+  overflow-wrap: anywhere;
+}
+
+.origin {
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+}
+
+.name {
+  flex: 1 1 80px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@container (max-width: 390px) {
+  .name {
+    flex-basis: 100%;
+  }
+}

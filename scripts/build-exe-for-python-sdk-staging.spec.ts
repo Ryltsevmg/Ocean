@@ -87,7 +87,7 @@ it.each(['source', 'deployment'])('shares identical workspace packages with %s-r
     'external@1.0.0(@fixture/tools@file:packages/tools)': locations([external, externalCopy]),
   } }))
 
-  await deduplicateStagedWorkspacePackages(staging, metadataRoot)
+  await deduplicateStagedWorkspacePackages(staging, workspace)
 
   expect(existsSync(duplicate)).toBe(false)
   for (const directory of [root, differentPeers, external, externalCopy]) {
@@ -112,6 +112,7 @@ it('rejects invalid deployment metadata before removing any package', async () =
   for (const invalid of [
     {},
     { hoistedLocations: { invalid: [42] } },
+    { hoistedLocations: { ...valid, 'other@file:packages/other': ['node_modules/other'] } },
     { hoistedLocations: { ...valid, 'other@file:packages/other': [relative(workspace, outside)] } },
   ]) {
     await writeFile(join(modules, '.modules.yaml'), JSON.stringify(invalid))

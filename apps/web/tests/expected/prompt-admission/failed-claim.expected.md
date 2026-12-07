@@ -1,0 +1,2 @@
+- status: Message processing could not start.
+- button "Retry message"

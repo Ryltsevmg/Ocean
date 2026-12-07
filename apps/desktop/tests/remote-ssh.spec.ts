@@ -1,8 +1,8 @@
 /** Provisioning a remote Host: what each step asks the machine, and how failures are classified. */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterEach, expect, it, vi } from 'vitest'
+import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
 import {
   archiveName, chooseServePort, parseSshTarget, provisionRemoteHost, releaseUrls, remoteSsh, RemoteSshError,
   servePortsInUse, type RemoteSshRun,
@@ -82,7 +82,7 @@ it('prepares and starts a Host, reporting every step and returning the advertise
   expect(scripts[3]).toContain('--strip-components=1')
   expect(scripts[4]).toContain('serve --help')
   expect(scripts[7]).toContain('--tailscale-serve')
-  expect(scripts[7]).toContain('--tailscale-serve-port 443')
+  expect(scripts[7]).toContain('port=443\n')
   // The mapping runs through a wrapper that falls back to passwordless sudo, and the socket directory is private.
   expect(scripts[5]).toContain('chmod 700 "$root" "$root/run"')
   expect(scripts[5]).toContain('sudo -n /usr/bin/tailscale')
@@ -160,6 +160,26 @@ it('refuses an archive whose checksum does not match the published manifest', as
   })
 })
 
+it.skipIf(process.platform === 'win32')('a corrupt verified archive leaves the installed release intact and removes only this setup directory', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ocean-extract-'))
+  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+  const root = join(home, '.ocean-server')
+  const release = join(root, '1.0.0')
+  mkdirSync(release, { recursive: true })
+  writeFileSync(join(release, 'previous'), 'intact')
+  remoteSsh.run = async (_command, args) => {
+    let body = args.at(-1)!
+    if (body.includes('uname -s')) return LINUX
+    if (body.includes('expected=$(grep')) return { status: 0, stdout: '', stderr: '' }
+    // The preceding checksum has passed; exercise the emitted tar failure and cleanup with local files.
+    body = body.replaceAll(/^curl .*$/gmu, 'printf invalid > "$archive"').replaceAll('flock -n 8', 'true')
+    return original('/usr/bin/env', ['-i', 'HOME=' + home, 'PATH=/usr/bin:/bin', '/bin/sh', '-c', body])
+  }
+  await expect(provisionRemoteHost({ host: 'fixture', version: '1.0.0' })).rejects.toMatchObject({ code: 'DESKTOP_SSH_EXTRACT_FAILED' })
+  expect(readFileSync(join(release, 'previous'), 'utf8')).toBe('intact')
+  expect(readdirSync(root)).toEqual(['1.0.0'])
+})
+
 it('reports a failed extraction and a Host that never became ready', async () => {
   script(LINUX, {}, {}, { status: 2, stderr: 'tar: not a gzip file' })
   await expect(provisionRemoteHost({ host: 'bigpc', version: '1.0.0' })).rejects.toMatchObject({
@@ -172,6 +192,13 @@ it('reports a failed extraction and a Host that never became ready', async () =>
   expect((refused as Error).message).toContain('could not publish')
   script(LINUX, {}, {}, {}, CAPS, {}, {}, { status: null, error: new Error('connection closed') })
   await expect(provisionRemoteHost({ host: 'bigpc', version: '1.0.0' })).rejects.toMatchObject({ code: 'DESKTOP_SSH_SERVE_FAILED' })
+})
+
+it.each([
+  [40, 'DESKTOP_SSH_SWITCH_BUSY'], [41, 'DESKTOP_SSH_SWITCH_MANUAL'], [42, 'DESKTOP_SSH_SWITCH_RECOVERY'], [43, 'DESKTOP_SSH_SWITCH_VERSION'],
+])('classifies remote switch status %s without rendering its output', async (status, code) => {
+  script(LINUX, {}, {}, {}, CAPS, {}, {}, { status, stderr: 'fixture diagnostic' })
+  await expect(provisionRemoteHost({ host: 'fixture', version: '1.0.0' })).rejects.toMatchObject({ code, step: 'serve' })
 })
 
 it('refuses a ready line that is not an HTTPS address', async () => {
@@ -205,7 +232,20 @@ it('stops after a step finishes when cancellation arrives mid-run', async () => 
   }
   await expect(provisionRemoteHost({ host: 'bigpc', version: '1.0.0', signal: cancel.signal }))
     .rejects.toThrow('cancelled after inspect')
-  expect(finished).toBe(2)
+  expect(finished).toBe(3) // The last call only cleans this invocation's staging directory.
+})
+
+it.skipIf(process.platform === 'win32')('cancels a running local command and its child before the remote step can finish', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'ocean-cancel-'))
+  onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+  const ready = join(dir, 'ready')
+  const cancel = new AbortController()
+  const result = original('/bin/sh', ['-c', 'sleep 20 & echo started > "$1"; wait', 'sh', ready], cancel.signal)
+  await expect.poll(() => existsSync(ready)).toBe(true)
+  const start = performance.now()
+  cancel.abort()
+  expect((await result).status).toBe(null)
+  expect(performance.now() - start).toBeLessThan(1_000)
 })
 
 it('runs the real ssh binary through the production hook and reports a missing one', async () => {
@@ -272,16 +312,8 @@ it('publishes on a free port when another site already holds 443', async () => {
   const status = { status: 0, stdout: JSON.stringify({ Web: { 'bigpc.tail71ee4f.ts.net': { Handlers: {} } } }), stderr: '' }
   script(LINUX, {}, {}, {}, CAPS, {}, status, { ...READY, stdout: 'ocean serve: https://bigpc.tail71ee4f.ts.net:8443/\n' }, PAIRED)
   const result = await provisionRemoteHost({ host: 'bigpc', version: '1.0.0' })
-  expect(scripts[7]).toContain('--tailscale-serve-port 8443')
+  expect(scripts[7]).toContain('port=8443\n')
   expect(result.address).toBe('https://bigpc.tail71ee4f.ts.net:8443/')
-})
-
-it('stops the Host an earlier run started, which still owns the administrator socket', async () => {
-  script(LINUX, {}, {}, {}, CAPS, {}, {}, READY, PAIRED)
-  await provisionRemoteHost({ host: 'bigpc', version: '1.0.0' })
-  // The Host refuses to share an existing socket, so the previous process and its socket go first.
-  expect(scripts[7]).toContain('kill "$previous"')
-  expect(scripts[7]).toContain('rm -f "$root/run/admin.sock"')
 })
 
 it('stops waiting as soon as the Host process dies, instead of the whole two minutes', async () => {
@@ -293,13 +325,13 @@ it('stops waiting as soon as the Host process dies, instead of the whole two min
   const refused = await provisionRemoteHost({ host: 'bigpc', version: '1.0.0' }).catch((error: unknown) => error)
   expect(refused).toMatchObject({ code: 'DESKTOP_SSH_SERVE_FAILED', step: 'serve' })
   // The start script no longer sleeps the full budget when the process is gone.
-  expect(scripts[7]).toContain('kill -0')
+  expect(scripts[7]).toContain('while alive "$candidate"')
 })
 
 it('publishes on the Tailscale port it was given, so an occupied 443 is not replaced', async () => {
   script(LINUX, {}, {}, {}, CAPS, {}, {}, READY, PAIRED)
   await provisionRemoteHost({ host: 'bigpc', version: '1.0.0', servePort: 8444 })
-  expect(scripts[7]).toContain('--tailscale-serve-port 8444')
+  expect(scripts[7]).toContain('port=8444\n')
 })
 
 it('refuses an archive older than this app, instead of reporting an unknown option', async () => {

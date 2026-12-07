@@ -1,0 +1,7 @@
+version: 1
+scenario: session-title-short
+profile: sdk
+composition: session-title
+recording: authored
+header:
+  class: session-title

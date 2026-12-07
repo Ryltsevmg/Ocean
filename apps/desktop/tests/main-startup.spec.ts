@@ -7,6 +7,7 @@ import type { IpcMainInvokeEvent } from 'electron'
 import { join } from 'node:path'
 import { connect as netConnect, createServer as createNetServer } from 'node:net'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import * as files from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import type { MenuItemConstructorOptions, MessageBoxOptions } from 'electron'
 import { DESKTOP_IPC, type DesktopUpdateState } from '../src/ipc.ts'
@@ -16,6 +17,7 @@ import { en, zh } from '../src/locale.ts'
 import { DesktopUpdatePreparationError } from '../src/update-error.ts'
 import { writeCrashReport } from '../src/crash-report.ts'
 import { RemoteConnectionStore } from '../src/remote-connection-store.ts'
+import { DesktopPendingPrompts } from '../src/pending-prompts.ts'
 import { runOperationReportJob } from '../src/operation-report-job.ts'
 import type { DiscoveryRun } from '../src/remote-discovery.ts'
 
@@ -467,7 +469,7 @@ vi.mock('../src/welcome-backend.ts', () => ({
     return {
       analyticsEnabled: async () => harness.analyticsEnabled,
       report: harness.analytics,
-      readLocalePreference: async () => null,
+      readAppearance: async (): Promise<unknown> => (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>,
       read: async (): Promise<unknown> => (await harness.hosts.at(-1)!.fetch()).json() as Promise<unknown>,
       save: async () => ({ ok: true }),
       account: { watch: harness.watchAccount, state: async () => ({ status: 'signed-out', attempt: null }) },
@@ -581,6 +583,28 @@ describe('desktop main startup', () => {
         : 'test-pnpm',
       nodeBin: packaged ? join('desktop-test-resources', 'runtime', 'bin') : join('desktop-test-app', 'scripts', 'node-bin'),
     })
+  })
+
+  it('replaces a browser-sharing watcher on reload and ignores its late unsubscribe', async () => {
+    await readyForUpdate()
+    const { DesktopBrowserGuests } = await import('../src/browser-guests.ts')
+    const stopFirst = vi.fn()
+    const stopSecond = vi.fn()
+    const observe = vi.spyOn(DesktopBrowserGuests.prototype, 'observeSharing')
+      .mockImplementationOnce((listener) => { listener(['session']); return stopFirst })
+      .mockReturnValueOnce(stopSecond)
+    try {
+      const host = harness.hosts[0]!
+      const watch = (watcher: string, enabled: boolean) => host.emit({ type: 'browser-agent-watch-sharing', watcher, enabled })
+      expect(watch('one', true)).toBe(true)
+      expect(host.send).toHaveBeenCalledWith({ type: 'browser-agent-sharing', sessions: ['session'] })
+      watch('two', true)
+      expect(stopFirst).toHaveBeenCalledOnce()
+      watch('one', false)
+      expect(stopSecond).not.toHaveBeenCalled()
+      watch('two', false)
+      expect(stopSecond).toHaveBeenCalledOnce()
+    } finally { observe.mockRestore() }
   })
 
   it('answers Agent browser commands over the private Host channel', async () => {
@@ -1764,6 +1788,13 @@ describe('desktop main startup', () => {
       })
     }
     const [first, second] = [views[0]!, views[1]!]
+    const prompt = { requestId: 'same-request-id', mode: 'queue', draft: '{"text":"original","references":[]}',
+      content: [{ type: 'text', text: 'original' }] }
+    await harness.handlers.get(DESKTOP_IPC.pendingPromptPut)!(event(first), sessionId, prompt)
+    const pending = harness.handlers.get(DESKTOP_IPC.pendingPromptList)!
+    expect(await pending(event(first), sessionId)).toEqual([prompt])
+    expect(await pending(event(second), sessionId)).toEqual([])
+    expect(() => pending({ sender: second.webContents, senderFrame: first.webContents.mainFrame }, sessionId)).toThrow('unowned renderer')
     expect(first.isDestroyed()).toBe(false)
     expect(second.isVisible()).toBe(true)
     runMenu(en.remoteLocalMenu, second)
@@ -2284,6 +2315,177 @@ describe('desktop main startup', () => {
     expect(await loopbackAccepts(port)).toBe(false)
     const published = [...sentForwardedPorts(harness.windows[0]!), ...sentForwardedPorts(second)]
     expect(published.at(-1)).toEqual([])
+  })
+
+  describe('forgetting saved routes from successive connection windows', () => {
+    const first = 'https://first.example/'
+    const second = 'https://second.example/'
+    const hostId = 'fixture-machine'
+    const namespace = `remote:${hostId}`
+    const sessionId = 'fixture-session'
+    const draft = { value: 'a newer draft', revision: '81d2ffae-5cbd-41bf-bf15-0746c8b4ce33' }
+    const prompt = { requestId: 'fixture-request', mode: 'queue', draft: 'the first draft',
+      content: [{ type: 'text', text: 'the first draft' }] }
+    const eventOf = (window: (typeof harness.windows)[number]) => ({
+      sender: window.webContents, senderFrame: window.webContents.mainFrame,
+    })
+
+    async function setup() {
+      vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const userData = harness.app.getPath('userData')
+      const store = new RemoteConnectionStore(userData, harness.safeStorage)
+      const prompts = new DesktopPendingPrompts(userData, harness.safeStorage, () => true)
+      await prompts.put(namespace, sessionId, prompt)
+      await prompts.writeDraft(namespace, sessionId, draft.value, { revision: draft.revision })
+      const open = async (view?: (typeof harness.views)[number]) => {
+        ;(applicationMenuItems(view).find(item => item.label === en.remoteConnectMenu) as { click: () => void }).click()
+        const window = harness.windows.at(-1)!
+        await window.shown.promise
+        return window
+      }
+      const close = (window: (typeof harness.windows)[number]) => harness.handlers.get(DESKTOP_IPC.remoteClose)!(eventOf(window))
+      const forget = (window: (typeof harness.windows)[number], address: string) =>
+        harness.handlers.get(DESKTOP_IPC.remoteForget)!(eventOf(window), address)
+      const connect = (window: (typeof harness.windows)[number], address: string) =>
+        harness.handlers.get(DESKTOP_IPC.remoteConnect)!(eventOf(window), address, 'fixture-token', true)
+      return { store, prompts, open, close, forget, connect }
+    }
+
+    it('clears recovery data when two windows forget the last two routes', async () => {
+      const { store, prompts, open, close, forget } = await setup()
+      await store.save({ address: first, hostId, token: 'fixture-token' })
+      await store.save({ address: second, hostId, token: 'fixture-token' })
+      const firstWindow = await open()
+      const forgettingFirst = forget(firstWindow, first)
+      close(firstWindow)
+      const secondWindow = await open()
+      expect(secondWindow).not.toBe(firstWindow)
+      const forgettingSecond = forget(secondWindow, second)
+
+      expect(await Promise.all([forgettingFirst, forgettingSecond])).toEqual([
+        { kind: 'forgotten', logout: 'confirmed' }, { kind: 'forgotten', logout: 'confirmed' },
+      ])
+      expect(await store.addresses()).toEqual([])
+      expect(await prompts.list(namespace, sessionId)).toEqual([])
+      expect(await prompts.readDraft(namespace, sessionId)).toBeNull()
+    })
+
+    it('keeps recovery data when the second window saves a new route during logout', async () => {
+      const { store, prompts, open, close, forget, connect } = await setup()
+      const logoutStarted = Promise.withResolvers<undefined>()
+      const releaseLogout = Promise.withResolvers<undefined>()
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+        const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+        if (url.pathname !== '/connect') {
+          return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+        }
+        if (options?.method === 'DELETE') {
+          if (url.hostname === 'first.example') { logoutStarted.resolve(undefined); await releaseLogout.promise }
+          return new Response(null, { status: 204 })
+        }
+        return new Response(null, { status: 204, headers: {
+          'ocean-device-protocol': '1', 'ocean-device-host': hostId, 'ocean-device-epoch': 'launch',
+          'set-cookie': '__Host-ocean-device=fixture-login; Secure; HttpOnly',
+        } })
+      }))
+      await expect(Promise.resolve(connect(await open(), first))).resolves.toEqual({ kind: 'connected', persistence: 'saved' })
+      const firstWindow = await open(harness.views.at(-1))
+      const forgetting = forget(firstWindow, first)
+      try {
+        await logoutStarted.promise
+        expect(await store.addresses()).toEqual([])
+        close(firstWindow)
+        const secondWindow = await open()
+        expect(secondWindow).not.toBe(firstWindow)
+        expect(await connect(secondWindow, second)).toEqual({ kind: 'connected', persistence: 'saved' })
+        expect(await store.addresses()).toEqual([second])
+      } finally {
+        releaseLogout.resolve(undefined)
+      }
+
+      expect(await forgetting).toEqual({ kind: 'forgotten', logout: 'confirmed' })
+      expect(await prompts.list(namespace, sessionId)).toEqual([prompt])
+      expect(await prompts.readDraft(namespace, sessionId)).toEqual(draft)
+    })
+
+    it('keeps the re-added route connected when Forget resolves after the new login', async () => {
+      const { store, prompts, open, close, forget, connect } = await setup()
+      let logins = 0
+      const secondBootstrap = Promise.withResolvers<undefined>()
+      const loggedOut: (string | null)[] = []
+      vi.stubGlobal('fetch', vi.fn<typeof fetch>(async (input, options) => {
+        const url = input instanceof URL ? input : new URL(typeof input === 'string' ? input : input.url)
+        if (url.pathname !== '/connect') {
+          if (logins === 2) secondBootstrap.resolve(undefined)
+          return Response.json([{ kind: 'global', name: '__OCEAN_BOOT__', value: { release: { version: '1.2.3' } } }])
+        }
+        if (options?.method === 'DELETE') {
+          loggedOut.push(new Headers(options.headers).get('cookie'))
+          return new Response(null, { status: 204 })
+        }
+        return new Response(null, { status: 204, headers: {
+          'ocean-device-protocol': '1', 'ocean-device-host': hostId, 'ocean-device-epoch': 'launch',
+          'set-cookie': `__Host-ocean-device=fixture-login-${String(++logins)}; Secure; HttpOnly`,
+        } })
+      }))
+      expect(await connect(await open(), first)).toEqual({ kind: 'connected', persistence: 'saved' })
+      const oldView = harness.views.at(-1)!
+      const firstWindow = await open(oldView)
+      const removing = Promise.withResolvers<undefined>()
+      const release = Promise.withResolvers<undefined>()
+      const remove = files.rm
+      const path = join(harness.app.getPath('userData'), 'desktop', 'remote-connection.enc')
+      vi.spyOn(files, 'rm').mockImplementation(async (file, options) => {
+        if (file === path) {
+          removing.resolve(undefined)
+          await release.promise
+        }
+        return remove(file, options)
+      })
+      const forgetting = forget(firstWindow, first)
+      let adding: Promise<unknown> | undefined
+      try {
+        await removing.promise
+        close(firstWindow)
+        const secondWindow = await open(oldView)
+        expect(secondWindow).not.toBe(firstWindow)
+        adding = Promise.resolve(connect(secondWindow, first))
+        await secondBootstrap.promise
+        await vi.advanceTimersByTimeAsync(0)
+      } finally {
+        release.resolve(undefined)
+      }
+      expect(await forgetting).toEqual({ kind: 'forgotten', logout: 'confirmed' })
+      expect(await adding).toEqual({ kind: 'connected', persistence: 'saved' })
+      expect(await store.addresses()).toEqual([first])
+      expect(await prompts.readDraft(namespace, sessionId)).toEqual(draft)
+      expect(oldView.isDestroyed()).toBe(true)
+      expect(harness.views.at(-1)?.isVisible()).toBe(true)
+      expect(loggedOut).toEqual(['__Host-ocean-device=fixture-login-1'])
+    })
+
+    it('retries failed recovery cleanup after the route removal has committed', async () => {
+      const { store, prompts, open, forget } = await setup()
+      await store.save({ address: first, hostId, token: 'fixture-token' })
+      const window = await open()
+      const remove = files.rm
+      const failure = vi.spyOn(files, 'rm').mockImplementation(async (path, options) => {
+        if (options?.recursive) throw new Error('temporary recovery cleanup failure')
+        return remove(path, options)
+      })
+      expect(await forget(window, first)).toEqual({
+        kind: 'failed', code: 'DESKTOP_REMOTE_STORAGE_REMOVE', message: en.remoteStorageFailed,
+      })
+      expect(await store.addresses()).toEqual([])
+      expect(await prompts.list(namespace, sessionId)).toEqual([prompt])
+      failure.mockRestore()
+
+      expect(await forget(window, first)).toEqual({ kind: 'forgotten', logout: 'confirmed' })
+      expect(await prompts.list(namespace, sessionId)).toEqual([])
+      expect(await prompts.readDraft(namespace, sessionId)).toBeNull()
+    })
   })
 
   it('keeps a connection live when encrypted token saving fails', async () => {

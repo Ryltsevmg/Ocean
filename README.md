@@ -26,7 +26,7 @@ For source setup and local Web/Desktop commands, follow the [development guide](
 - [Safety](SAFETY.md)
 - [Brand guidelines](docs/brand-guidelines.md)
 
-The verification workflow in [GitHub Actions](.github/workflows/) runs on pull requests and pushes to main after this configuration is published. Linux packaging remains manual. Packaging currently produces unsigned artifacts; this is not an automatic update channel.
+The verification workflow in [GitHub Actions](.github/workflows/) runs on pull requests and pushes to main. Releases are tagged `ocean-v<version>`; the current release is 1.1.5. Packaging is a manual step that depends on the packaging machine's configuration: macOS packages are signed with a Developer ID and notarized, Linux AppImages come from the [ocean-release-linux](.github/workflows/ocean-release-linux.yml) workflow, and the procedure for every platform belongs to the [Desktop packaging guide](apps/desktop/packaging/README.md). Packages reach the update feed only through an explicit upload, so a local build is never an update channel.
 
 ## Feedback
 

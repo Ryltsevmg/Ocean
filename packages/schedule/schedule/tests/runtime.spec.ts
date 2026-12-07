@@ -10,7 +10,7 @@ import {
 import type { ScheduleRecord } from '../src/types.ts'
 import type { ScheduleTask } from '../src/storage.ts'
 import type { ScheduleDeliveryReceipt } from '../src/types.ts'
-import { agentFor, boundTask, harness } from './harness.ts'
+import { agentFor, boundTask, harness, memoryAdmissions } from './harness.ts'
 
 const tests: Awaited<ReturnType<typeof harness>>[] = []
 const runtimes: ScheduleRuntime[] = []
@@ -31,7 +31,7 @@ async function setup(tasks: ScheduleTask[], options: Parameters<typeof harness>[
     tasks[index] = task
   })
   const changed = vi.fn<() => void>()
-  const runtime = new ScheduleRuntime(test.ctx, () => tasks, work => work(), commit, changed, LIMITS, test.resolveAgent)
+  const runtime = new ScheduleRuntime(test.ctx, () => tasks, work => work(), commit, changed, LIMITS, memoryAdmissions(), test.resolveAgent)
   runtimes.push(runtime)
   return { ...test, agent, followup: agent.followup, runtime, commit, changed }
 }
@@ -192,14 +192,12 @@ describe('Host Schedule timer', () => {
     })
     test.runtime.requestDrive()
     await vi.advanceTimersByTimeAsync(0)
-    // The batch's idle boundary requests the next drive, which sends the unpersisted member alone.
-    expect(test.followup).toHaveBeenCalledTimes(2)
-    expect(JSON.stringify(test.followup.mock.calls[1]![0].content)).not.toContain('Regular check')
+    expect(test.followup).toHaveBeenCalledOnce()
     expect(tasks[0]?.record.scheduledAt).toBe('2026-09-16T00:05:00.000Z')
     expect(tasks[1]).toEqual(task(daily))
     expect(vi.getTimerCount()).toBe(1)
     await vi.advanceTimersByTimeAsync(300_000)
-    expect(test.followup).toHaveBeenCalledTimes(4)
+    expect(test.followup).toHaveBeenCalledTimes(2)
     expect(tasks[0]?.record.scheduledAt).toBe('2026-09-16T00:10:00.000Z')
     expect(tasks[1]).toEqual(task(daily))
   })
@@ -658,7 +656,9 @@ describe('Schedule dispatch failures and concurrent changes', () => {
     const failed = Promise.withResolvers<never>()
     const serial = { transact: <T>(work: () => Promise<T>) => work() }
     const transaction = vi.spyOn(serial, 'transact').mockReturnValueOnce(failed.promise)
-    const runtime = new ScheduleRuntime(test.ctx, () => [], serial.transact, async () => {}, () => {}, LIMITS, test.resolveAgent)
+    const runtime = new ScheduleRuntime(
+      test.ctx, () => [], serial.transact, async () => {}, () => {}, LIMITS, memoryAdmissions(), test.resolveAgent,
+    )
     runtimes.push(runtime)
     const warning = vi.spyOn(test.ctx.logger, 'warn').mockImplementationOnce(() => { runtime.requestDrive() })
     runtime.requestDrive()
@@ -683,7 +683,9 @@ describe('Schedule dispatch failures and concurrent changes', () => {
       },
     }
     const transaction = vi.spyOn(serial, 'transact')
-    const runtime = new ScheduleRuntime(test.ctx, () => records, serial.transact, async () => {}, () => {}, LIMITS, test.resolveAgent)
+    const runtime = new ScheduleRuntime(
+      test.ctx, () => records, serial.transact, async () => {}, () => {}, LIMITS, memoryAdmissions(), test.resolveAgent,
+    )
     runtimes.push(runtime)
     test.ctx.effect(() => () => runtime.dispose())
     const stop = vi.spyOn(runtime, 'dispose')
@@ -727,7 +729,9 @@ describe('Schedule dispatch failures and concurrent changes', () => {
   it('drains a rejected serialization promise during disposal', async () => {
     const test = await setup([])
     const transaction = Promise.withResolvers<never>()
-    const runtime = new ScheduleRuntime(test.ctx, () => [], () => transaction.promise, async () => {}, () => {}, LIMITS, test.resolveAgent)
+    const runtime = new ScheduleRuntime(
+      test.ctx, () => [], () => transaction.promise, async () => {}, () => {}, LIMITS, memoryAdmissions(), test.resolveAgent,
+    )
     runtimes.push(runtime)
     runtime.requestDrive()
     const stopped = runtime.dispose()

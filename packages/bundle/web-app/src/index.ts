@@ -225,7 +225,8 @@ export function apply(ctx: Context, config: Config): void {
     }
     const command = config.tailscaleCommand ?? 'tailscale'
     ctx.effect(() => {
-      const remove = startTailscaleServe(command, tailscalePort, localPort)
+      const dnsName = publicUrl === undefined ? undefined : new URL(publicUrl).hostname
+      const remove = startTailscaleServe(command, tailscalePort, localPort, dnsName)
       return () => {
         const failure = remove()
         if (failure !== undefined) console.error(`ocean serve: ${failure}`)
