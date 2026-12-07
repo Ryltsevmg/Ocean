@@ -10734,6 +10734,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      '@ocean/ocean-home-paths':
+        specifier: workspace:*
+        version: link:../../util/home-paths
       '@ocean/ocean-sandbox-windows-acl':
         specifier: workspace:*
         version: link:../sandbox-windows-acl
