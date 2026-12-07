@@ -13,6 +13,12 @@ import {
 import { RemoteError } from '@ocean/ocean-typert-protocol'
 import type { BundleDetail, BundleInfo } from './types.ts'
 
+/** The icon file a bundle ships at its package root. */
+const ICON_PATH = 'icon.svg'
+
+/** The media type of a package-root icon file. */
+const ICON_MEDIA_TYPE = 'image/svg+xml'
+
 /** Limits and sources of bundle detail reads. */
 export interface BundleDetailOptions {
   readonly profile: ProfileContext
@@ -101,4 +107,23 @@ export async function readBundleImage(
   if (image === undefined || files === undefined) return undefined
   const bytes = await files.read(image.path, options.maxImageBytes, options.lifetime).catch(remoteFailure)
   return bytes === undefined ? undefined : { bytes, mediaType: image.mediaType }
+}
+
+/**
+ * Read the icon a bundle ships at its package root, `icon.svg`. An installed bundle is read from its directory without
+ * network access; an official bundle the installation offers before it is installed is read from the npm file CDNs at
+ * its offered version. Nothing is cached.
+ * @param bundle - the bundle as `listBundles()` reports it.
+ * @param preferred - npm file CDNs to ask first for an offered version; see `npmFileSourceOrder`.
+ * @param options - profile, sources, and limits.
+ * @returns the bytes and media type, or undefined when the bundle ships no icon file.
+ * @throws {RemoteError} `plugin-manager/unknown-bundle` or `plugin-manager/detail-unavailable`.
+ */
+export async function readBundleIcon(
+  bundle: BundleInfo, preferred: readonly string[], options: BundleDetailOptions,
+): Promise<{ bytes: Uint8Array; mediaType: string } | undefined> {
+  const files = filesOf(bundle, preferred, options)
+  if (files === undefined) return undefined
+  const bytes = await files.read(ICON_PATH, options.maxImageBytes, options.lifetime).catch(remoteFailure)
+  return bytes === undefined ? undefined : { bytes, mediaType: ICON_MEDIA_TYPE }
 }

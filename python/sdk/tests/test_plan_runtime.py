@@ -115,7 +115,12 @@ def test_plan_body_steers_the_next_step_of_a_running_turn(tmp_path: Path) -> Non
         _assert_request_permission(b, "workspace-write", "ask")
     events = _read_events(runtime.logs)
     _command_pair(events, execution, "plan")
-    assert [e["data"] for e in _of_type(events, "step/start")] == [{"turn": 1, "step": 1}, {"turn": 1, "step": 2}]
+    first_input, steering_input = [e["data"]["id"] for e in _of_type(events, "user/message")
+                                   if e["data"]["source"]["kind"] == "user"]
+    assert [e["data"] for e in _of_type(events, "step/start")] == [
+        {"turn": 1, "step": 1, "inputMessageIds": [first_input]},
+        {"turn": 1, "step": 2, "inputMessageIds": [steering_input]},
+    ]
     assert len(_of_type(events, "turn/start")) == 1
 
 

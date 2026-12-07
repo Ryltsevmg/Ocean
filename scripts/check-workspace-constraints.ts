@@ -212,8 +212,9 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
     'lib/output.js',
     'scripts/ensure-spawn-helper.mjs',
   ],
-  // Startup and runtime share the advertised URL parser.
-  '@ocean/ocean-web-app': ['lib/public-url-*.js'],
+  // Startup and runtime share the advertised URL parser and the Tailscale HTTPS
+  // setup through one hashed chunk that tsdown names after either module.
+  '@ocean/ocean-web-app': ['lib/public-url-*.js', 'lib/tailscale-*.js'],
   // The headless entry and its startup row share the JSON projection code
   // through a hashed tsdown chunk; both import it by relative path.
   '@ocean/ocean-headless': ['lib/json-stream-*.js'],

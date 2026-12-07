@@ -42,6 +42,18 @@ export function registerChatNodeRenderers(
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({
     name: 'conversation.chat.node', key: 'user', locale: NS,
     children: { 'conversation.chat.user.before': { kind: 'chain', scope: 'session' } },
+    inject: sessionId => ({
+      editDraft: (text: string, unavailable: string) => {
+        const binding = ctx.sessions.binding(sessionId)
+        if (binding === undefined) return
+        const input = ctx.conversation.input.for(binding.ctx)
+        if (ctx.conversation.input.requestDraftInitialization(binding, { prompt: text }) !== 'applied') {
+          input.notify('error', unavailable)
+          return
+        }
+        input.focus()
+      },
+    }),
   }, UserMessageNodeView))
   // Steering rows share the renderer without owning the message-source seat.
   ctx.slots.inject('conversation.chat.node', () => ctx.slots.register({

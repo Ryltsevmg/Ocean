@@ -196,6 +196,32 @@ describe('agent/pre-step', () => {
     expect(JSON.stringify(adapter.requests[0]!.messages)).not.toContain('original')
   })
 
+  it.each([false, true])('records selected human input before request preparation (omitted=%s)', async (omitted) => {
+    const adapter = new MockAdapter([textResponse('ok')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('step-input-identity'), { provider: 'mock', model: 'mock' })
+    const input = createUserMessage({ content: [{ type: 'text', text: 'original' }], source: { kind: 'user' } })
+    const added = createUserMessage({ content: [{ type: 'text', text: 'added' }], source: { kind: 'user' } })
+    const beforePreparation = Promise.withResolvers<readonly SessionEvent[]>()
+    ctx.on('agent/pre-step', async (_payload, next) => {
+      const decision = await next()
+      if (decision.kind === 'reject') return decision
+      return { ...decision, messages: omitted ? [added] : [...decision.messages, added] }
+    })
+    ctx.on('agent/request', (_payload, next) => {
+      beforePreparation.resolve(events(agent))
+      return next()
+    })
+
+    agent.followup(input)
+    const log = await beforePreparation.promise
+    await agent.whenIdle()
+
+    expect(log.some(event => event.type === 'user/message')).toBe(false)
+    expect(log.find(event => event.type === 'step/start')?.data)
+      .toMatchObject({ inputMessageIds: omitted ? [] : [input.id] })
+  })
+
   it('enter with additional messages records separately sourced context in the turn', async () => {
     const adapter = new MockAdapter([textResponse('ok')])
     const ctx = await harness(adapter)

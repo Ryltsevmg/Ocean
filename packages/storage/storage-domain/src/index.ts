@@ -9,7 +9,7 @@
 
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { storageBackendServiceKey } from '@ocean/ocean-storage'
+import { storageBackendServiceKey, type KvUnit } from '@ocean/ocean-storage'
 import { DomainError } from './error.ts'
 import { descriptorOf } from './spec.ts'
 import type { DomainSpec } from './spec.ts'
@@ -70,6 +70,8 @@ export class DomainFacility {
   private readonly domains = new Map<string, DomainImpl>()
   /** Names reserved by an in-flight or completed open, so concurrent opens of one name fail loud. */
   private readonly reserved = new Set<string>()
+  private readonly opening = new Set<Promise<unknown>>()
+  private draining: Promise<void> | undefined
 
   /**
    * @param ctx - Context of the domain plugin; open-domain effects and change
@@ -100,7 +102,28 @@ export class DomainFacility {
    * @param spec - The domain declaration, typically from `defineDomain`.
    * @returns the opened domain handle, typed by the spec.
    */
-  async open<S extends DomainSpec>(spec: S): Promise<Domain<S>> {
+  open<S extends DomainSpec>(spec: S): Promise<Domain<S>> {
+    return this.openDomain(spec, false)
+  }
+
+  /**
+   * Hold cross-process ownership from before validation until all writes drain.
+   * A backend without ownership support rejects with `facet-unsupported`.
+   * @param spec - Domain shared by cooperating executors.
+   * @returns the owned domain, or a `unit-owned` rejection for a competing owner.
+   */
+  openExclusive<S extends DomainSpec>(spec: S): Promise<Domain<S>> {
+    return this.openDomain(spec, true)
+  }
+
+  private openDomain<S extends DomainSpec>(spec: S, exclusive: boolean): Promise<Domain<S>> {
+    if (this.draining) return Promise.reject(new DomainError('closed', 'domain facility is draining'))
+    const opening = this.materialize(spec, exclusive)
+    this.opening.add(opening)
+    return opening.finally(() => this.opening.delete(opening))
+  }
+
+  private async materialize<S extends DomainSpec>(spec: S, exclusive: boolean): Promise<Domain<S>> {
     if (this.reserved.has(spec.name)) {
       throw new DomainError('already-open', `domain '${spec.name}' is already open`)
     }
@@ -114,45 +137,20 @@ export class DomainFacility {
           `backend '${backendName}' routed for domain '${spec.name}' has no kv facet`,
         )
       }
-      const unit = await backend.kv.open(descriptorOf(spec))
+      const descriptor = descriptorOf(spec)
+      const opening = exclusive ? backend.kv.openExclusive?.(descriptor) : backend.kv.open(descriptor)
+      if (!opening) {
+        throw new DomainError('facet-unsupported', `backend '${backendName}' cannot own domain '${spec.name}' exclusively`)
+      }
+      const unit = await opening
       try {
-        const snapshot = await unit.loadAll()
-        const tables = new Map<string, Map<string, unknown>>()
-        for (const [table, tableSpec] of Object.entries(spec.tables)) {
-          const records = new Map<string, unknown>()
-          for (const [key, raw] of Object.entries(snapshot.tables[table] ?? {})) {
-            let parsed: unknown
-            try {
-              parsed = parseRecord(spec.name, table, key, () => tableSpec.valueSchema.parse(raw))
-            } catch (error) {
-              // Backup-and-skip policy (disposable derived data): move the record's
-              // document aside, log the concrete failure, and open without the
-              // record. Backends that cannot move a document keep the loud path.
-              if (spec.invalidRecords !== 'backup-and-skip' || unit.backupRecord === undefined) throw error
-              const moved = await unit.backupRecord(table, key)
-              // parseRecord always wraps the zod failure as the cause.
-              this.ctx.logger.error(
-                `domain '${spec.name}': stored record '${key}' in table '${table}' failed schema validation; `
-                + `moved to '${moved}' and treated as absent. Cause: ${String((error as DomainError).cause)}`,
-              )
-              continue
-            }
-            records.set(key, parsed)
-          }
-          tables.set(table, records)
-        }
-        // A null stored global means "never written": serve `initial` without
-        // materializing it — the first `set` writes.
-        const globalSpec = spec.global
-        const globalValue = globalSpec === undefined
-          ? undefined
-          : snapshot.global === null
-            ? globalSpec.initial
-            : parseRecord(spec.name, '', '', () => globalSpec.schema.parse(snapshot.global))
+        const load = (backupInvalid = false) => loadSnapshot(this.ctx, spec, unit, backupInvalid)
+        const { tables, globalValue } = await load(true)
         // The onClosed hook runs strictly after teardown completes: writes
         // landing during the drain still emit domain/changed, and the name
         // frees up for reopening only once the domain is fully closed.
-        const domain: DomainImpl = new DomainImpl(this.ctx, spec, unit, tables, globalValue, () => {
+        if (this.draining) throw new DomainError('closed', `domain '${spec.name}' closed during open`)
+        const domain: DomainImpl = new DomainImpl(this.ctx, spec, unit, tables, globalValue, load, () => {
           this.domains.delete(spec.name)
           this.reserved.delete(spec.name)
         })
@@ -185,16 +183,59 @@ export class DomainFacility {
 
   /**
    * Close every domain still open on this facility. The unmount path for
-   * consumers that never called `Domain.close()` themselves; closing is
+   * consumers that never called `Domain.close()` themselves. Pending opens release
+   * their units before teardown completes. Closing is
    * idempotent, so double-closing an already-closed domain is harmless.
    * @returns resolution after every unit is released.
    */
-  async closeAll(): Promise<void> {
+  closeAll(): Promise<void> {
+    return this.draining ??= this.drain().finally(() => { this.draining = undefined })
+  }
+
+  private async drain(): Promise<void> {
+    await Promise.allSettled(this.opening)
     await Promise.all([...this.domains.values()].map(domain => domain.close()))
   }
 }
 
 /** Run one zod parse, translating failure to `invalid-record` with its location. */
+async function loadSnapshot(ctx: Context, spec: DomainSpec, unit: KvUnit, backupInvalid: boolean) {
+  const snapshot = await unit.loadAll()
+  const tables = new Map<string, Map<string, unknown>>()
+  for (const [table, tableSpec] of Object.entries(spec.tables)) {
+    const records = new Map<string, unknown>()
+    for (const [key, raw] of Object.entries(snapshot.tables[table] ?? {})) {
+      let parsed: unknown
+      try {
+        parsed = parseRecord(spec.name, table, key, () => tableSpec.valueSchema.parse(raw))
+      } catch (error) {
+        // Backup-and-skip policy (disposable derived data): move the record's
+        // document aside, log the concrete failure, and open without the
+        // record. Backends that cannot move a document keep the loud path.
+        if (!backupInvalid || spec.invalidRecords !== 'backup-and-skip' || unit.backupRecord === undefined) throw error
+        const moved = await unit.backupRecord(table, key)
+        // parseRecord always wraps the zod failure as the cause.
+        ctx.logger.error(
+          `domain '${spec.name}': stored record '${key}' in table '${table}' failed schema validation; `
+          + `moved to '${moved}' and treated as absent. Cause: ${String((error as DomainError).cause)}`,
+        )
+        continue
+      }
+      records.set(key, parsed)
+    }
+    tables.set(table, records)
+  }
+  // A null stored global means "never written": serve `initial` without
+  // materializing it — the first `set` writes.
+  const globalSpec = spec.global
+  const globalValue = globalSpec === undefined
+    ? undefined
+    : snapshot.global === null
+      ? globalSpec.initial
+      : parseRecord(spec.name, '', '', () => globalSpec.schema.parse(snapshot.global))
+  return { tables, globalValue }
+}
+
 function parseRecord<T>(domain: string, table: string, key: string, parse: () => T): T {
   try {
     return parse()

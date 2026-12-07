@@ -27,7 +27,8 @@
     "src/archived-session-gate.ts",
     "src/skill-catalog.ts",
     "src/pending-interactions.ts",
-    "src/continuation.ts"
+    "src/continuation.ts",
+    "src/failed-prompt-claims.ts"
   ],
   "references": [
     {

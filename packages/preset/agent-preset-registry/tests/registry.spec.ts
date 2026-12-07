@@ -23,6 +23,8 @@ describe('declarative preset revisions', () => {
     const second = await agentOn(ctx, 'second', 'minimal')
     const third = await agentOn(ctx, 'third')
     expect(ctx.agentPresets.inspectCompositions(ctx)).toEqual([])
+    expect(ctx.agentPresets.activeModules(ctx)).toEqual([])
+    expect(ctx.agentPresets.activeModules(first.ctx)).toEqual(ctx.agentPresets.inspectCompositions(first.ctx)[0]?.modules)
     expect(ctx.agentPresets.inspectCompositions(first.ctx).map(row => row.id)).toEqual(['standard'])
     expect(ctx.agentPresets.inspectCompositions(second.ctx).map(row => row.id)).toEqual(['minimal'])
     expect(ctx.tools.schemas(first).map(row => row.name)).toEqual(['standard'])

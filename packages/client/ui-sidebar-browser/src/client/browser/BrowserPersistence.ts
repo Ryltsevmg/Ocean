@@ -1,6 +1,9 @@
 /** Existing browser-local navigation records, independent from live frame state. */
 import type { BrowserAddressFailure, BrowserTarget } from './url.ts'
 
+/** Maximum addresses per browser-local history list. */
+export const MAX_BROWSER_HISTORY = 100
+
 /** One retained address. */
 export type BrowserHistoryEntry = BrowserTarget
 

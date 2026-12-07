@@ -40,9 +40,11 @@ async function mounted(live: Readonly<Record<string, readonly DeviceScope[]>> = 
   await ctx.plugin(RemoteAccessService)
   await ctx.plugin(TypertGatewayService)
   if (Object.keys(live).length > 0) {
+    // The Gateway reads a remote-device Peer's scopes from that Peer's lease, not from its device id.
     ctx.provide('connection', {
       rpc: { intercept: () => () => Promise.resolve() },
-      deviceScopes: (deviceId: string) => live[deviceId],
+      devicePeerScopes: (peer: PeerScope): readonly DeviceScope[] | undefined =>
+        peer.principal.kind === 'remote-device' ? live[peer.principal.deviceId] : undefined,
     } as never)
   }
   await ctx.plugin(PortForwardController)

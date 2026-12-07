@@ -15,4 +15,5 @@
 - textbox "Enter an HTTP(S) address"
 - button "Open in system browser" [disabled]
 - button "Disable sandbox restrictions"
+- button "Browser menu"
 - text: Enter an HTTP(S) address to start browsing

@@ -95,15 +95,8 @@ export function tailscaleOrigin(dnsName: string, httpsPort: number): string {
   return `https://${dnsName}${httpsPort === 443 ? '' : `:${String(httpsPort)}`}/`
 }
 
-/**
- * Refuse a port that another Tailscale mapping already uses, so publishing never replaces an existing site or forward.
- * A mapping that already forwards `/` to this listener is the same publication and is accepted.
- * @param command - Tailscale executable.
- * @param httpsPort - Tailscale HTTPS port about to be claimed.
- * @param target - Loopback URL this Host forwards to.
- * @throws {TailscaleServeError} When the port is taken, or the current serve configuration cannot be read.
- */
-function assertPortAvailable(command: string, httpsPort: number, target: string): void {
+/** A port-wide change affects every path and handler on that port. */
+function servePortState(command: string, dnsName: string, httpsPort: number, target: string): 'free' | 'owned' | 'occupied' {
   const run = tailscale.run(command, ['serve', 'status', '--json'])
   if (run.error !== undefined || run.status !== 0) {
     const reason = firstLine(run.stderr) || run.error?.message || `exit ${String(run.status)}`
@@ -115,17 +108,22 @@ function assertPortAvailable(command: string, httpsPort: number, target: string)
       '--tailscale-serve could not read the existing serve configuration: the command did not return JSON', { cause })
   }
   const config = asRecord(parsed)
-  const web = asRecord(config.Web)
-  const sites = Object.entries(web)
-    .filter(([authority]) => authority.endsWith(`:${String(httpsPort)}`))
-    .map(([, site]) => asRecord(asRecord(site).Handlers))
-  const forwarded = Object.hasOwn(asRecord(config.TCP), String(httpsPort))
-  const [only] = sites
-  const ours = sites.length === 1 && only !== undefined && Object.keys(only).length === 1 && asRecord(only['/']).Proxy === target
-  if ((sites.length > 0 || forwarded) && !ours) {
-    throw new TailscaleServeError(`--tailscale-serve found port ${String(httpsPort)} already used by another Tailscale mapping; `
-      + `choose a free port with --tailscale-serve-port, or free it with \`tailscale serve --https=${String(httpsPort)} off\``)
-  }
+  const onPort = (authority: string): boolean => authority.includes(':')
+    ? authority.endsWith(`:${String(httpsPort)}`) : httpsPort === 443
+  const sites = Object.entries(asRecord(config.Web)).filter(([authority]) => onPort(authority))
+  const tcp = asRecord(config.TCP)[String(httpsPort)]
+  const funnel = Object.entries(asRecord(config.AllowFunnel)).some(([authority, enabled]) => onPort(authority) && enabled === true)
+  if (sites.length === 0 && tcp === undefined && !funnel) return 'free'
+  const [site] = sites
+  if (sites.length !== 1 || !site || funnel) return 'occupied'
+  const [authority, web] = site
+  if (authority !== `${dnsName}:${String(httpsPort)}` && authority !== dnsName) return 'occupied'
+  const handlers = asRecord(asRecord(web).Handlers)
+  const root = asRecord(handlers['/'])
+  const forwarding = asRecord(tcp)
+  return Object.keys(asRecord(web)).length === 1 && Object.keys(handlers).length === 1
+    && Object.keys(root).length === 1 && root.Proxy === target
+    && Object.keys(forwarding).length === 1 && forwarding.HTTPS === true ? 'owned' : 'occupied'
 }
 
 /**
@@ -133,19 +131,33 @@ function assertPortAvailable(command: string, httpsPort: number, target: string)
  * @param command - Tailscale executable.
  * @param httpsPort - Tailscale HTTPS port to claim.
  * @param localPort - Port of the loopback listener that receives the forwarded requests.
- * @returns A function that removes the mapping; it reports a failure instead of throwing, since shutdown cannot recover.
+ * @param dnsName - MagicDNS hostname used for this publication. Resolved from Tailscale when omitted.
+ * @returns Cleanup that removes a verified mapping and reports unreadable or changed routing.
  * @throws {TailscaleServeError} When the port already serves something else, or Tailscale refuses the mapping,
  *   for example without permission to configure serve.
  */
-export function startTailscaleServe(command: string, httpsPort: number, localPort: number): () => string | undefined {
+export function startTailscaleServe(
+  command: string, httpsPort: number, localPort: number, dnsName = resolveTailscaleHost(command),
+): () => string | undefined {
   const target = `http://127.0.0.1:${String(localPort)}`
-  assertPortAvailable(command, httpsPort, target)
+  if (servePortState(command, dnsName, httpsPort, target) === 'occupied') {
+    throw new TailscaleServeError(`--tailscale-serve found port ${String(httpsPort)} already used by another Tailscale mapping; `
+      + 'choose a free port with --tailscale-serve-port')
+  }
   const run = tailscale.run(command, ['serve', '--bg', `--https=${String(httpsPort)}`, target])
   if (run.error !== undefined || run.status !== 0) {
     const reason = firstLine(run.stderr) || run.error?.message || `exit ${String(run.status)}`
     throw new TailscaleServeError(`--tailscale-serve could not publish port ${String(httpsPort)}: ${reason}`)
   }
   return () => {
+    try {
+      const current = servePortState(command, dnsName, httpsPort, target)
+      if (current === 'free') return undefined
+      if (current === 'occupied') return `Tailscale routing on port ${String(httpsPort)} changed; inspect it with tailscale serve status`
+    } catch (error) {
+      if (!(error instanceof TailscaleServeError)) throw error
+      return `could not verify Tailscale routing on port ${String(httpsPort)} before removal: ${error.message}`
+    }
     const removal = tailscale.run(command, ['serve', `--https=${String(httpsPort)}`, 'off'])
     if (removal.error === undefined && removal.status === 0) return undefined
     return `could not remove the Tailscale serve mapping on port ${String(httpsPort)}; run \`tailscale serve --https=${String(httpsPort)} off\``

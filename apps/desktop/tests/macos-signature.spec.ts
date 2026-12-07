@@ -59,7 +59,9 @@ describe('desktop macOS release signature', () => {
       'com.apple.security.cs.disable-library-validation', 'com.apple.security.device.audio-input']) {
       expect(entitlements).toContain(`<key>${key}</key>\n    <true/>`)
     }
-    expect(config.extraResources).toHaveLength(2)
+    expect(config.extraResources.map(resource => resource.to)).toEqual(['runtime', 'icon.png', 'dock-dark.png'])
+    expect(config.extraResources.find(resource => resource.to === 'dock-dark.png')?.from).toBe(config.mac.icon)
+    expect(portablePath(config.mac.icon)).toMatch(/\/resources\/dock-dark\.png$/)
     expect(config.extraResources[0]?.to).toBe('runtime')
     expect(portablePath(config.extraResources[0]?.from ?? '')).toContain('/.desktop-build/targets/mac-arm64/runtime')
     const [oceanFiles, oceanNodeModules] = config.files.slice(-2)

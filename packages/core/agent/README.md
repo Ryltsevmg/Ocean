@@ -118,6 +118,7 @@ The package is built on one separation: the public `Agent` surface and registry 
 | [`src/model-selection.ts`](src/model-selection.ts) | `AgentModel`, its durable projection, and `installModelSelection` switch notices |
 | [`src/consumed-work.ts`](src/consumed-work.ts) | `foldConsumedWork(events)`: what the log's consumed work became |
 | [`src/archive-admission.ts`](src/archive-admission.ts) | The `turn` family of the Workspace registry's archive admission: a running turn and its user-cause cancel |
+| [`src/resume-pending-inbox.ts`](src/resume-pending-inbox.ts) | `resumePendingInbox` from `@ocean/ocean-agent/resume-pending-inbox`: the driver capability an explicit Host request uses to resume an existing inbox |
 
 ### Registry and lifecycle
 

@@ -157,11 +157,11 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 /**
- * Reject noncanonical request-header fields, developer roles/content, and contradictory tool failure metadata.
+ * Validate payload fields used by request, surface, and input recovery consumers.
  * This does not validate complete event payloads or embedded provider streams.
  * @param event - event whose locally related payload fields are inspected.
  * @param subject - event location to include in validation errors.
- * @throws when request-header fields, developer roles/content, or tool failure metadata are invalid.
+ * @throws when a checked payload field is invalid.
  */
 export function validateSessionEventData(
   event: Pick<SessionEvent, 'type' | 'data'>,
@@ -197,7 +197,15 @@ export function validateSessionEventData(
       }
     }
   }
-  if (event.type === 'request/header') {
+  if (event.type === 'step/start') {
+    if (!isRecord(data)) throw new Error(`${subject} data must be an object`)
+    if (Object.hasOwn(data, 'inputMessageIds')) {
+      const ids = data['inputMessageIds']
+      if (!Array.isArray(ids) || ids.some((id: unknown) => typeof id !== 'string' || id === '')) {
+        throw new Error(`${subject} inputMessageIds must contain only nonempty strings`)
+      }
+    }
+  } else if (event.type === 'request/header') {
     if (!isRecord(data)) throw new Error(`${subject} data must be an object`)
     const header = data['header']
     if (!isRecord(header)) throw new Error(`${subject} header must be an object`)

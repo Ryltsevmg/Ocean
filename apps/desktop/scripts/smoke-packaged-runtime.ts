@@ -1,5 +1,7 @@
-import { desktopPackagedPaths } from './desktop-executable-paths.ts'
 /** Validate the assembled application, including native Office conversion outside ASAR. */
+
+import { promptRecoveryCuts, verifyPromptRecovery } from '../../web/tests/fixtures/prompt-recovery.ts'
+import { desktopPackagedPaths } from './desktop-executable-paths.ts'
 import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { desktopArtifactOutput, resolveDesktopBuildTarget, resolveDesktopTargetBuildPaths } from './desktop-build-paths.mjs'
@@ -20,4 +22,10 @@ if (windows && !values.unsigned) await verifyWindowsCode(application)
 const linux = target.startsWith('linux-')
 const root = linux ? join(resources, 'ocean') : join(resources, 'app.asar', 'ocean')
 if (linux) await verifyDesktopRuntime(root, descriptor.release.version, resolveDesktopPackageTarget(target))
-await smokePreparedRuntime(root, linux ? join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node') : executable, join(resources, 'runtime'), descriptor)
+const node = linux ? join(resources, 'runtime', 'primary-runtime', 'dependencies', 'node', 'bin', 'node') : executable
+await smokePreparedRuntime(root, node, join(resources, 'runtime'), descriptor)
+const carrier = { executable: node, args: ['--expose-internals', join(root, 'node_modules', '@ocean', 'ocean-desktop-host', 'lib', 'cli.js')] }
+for (const cut of promptRecoveryCuts) {
+  await verifyPromptRecovery(cut, carrier)
+  console.log('packaged Host prompt recovery passed: ' + cut)
+}

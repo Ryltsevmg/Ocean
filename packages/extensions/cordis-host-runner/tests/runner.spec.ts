@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { ApprovalRequestId } from '../src/index.ts'
 import type {
   ApprovalRequestId as ApprovalRequestIdType, CordisDynamicPluginId,
@@ -284,6 +284,44 @@ describe('dynamic runner dispatch', () => {
     expect(second).toEqual({
       ok: true, pluginId, packageId, pluginRunId: 'run-1', waitingFor: [], startedHere: false,
     })
+  })
+
+  it.each([
+    ['undefine', false], ['undefine', true], ['stop', false], ['stop', true],
+  ] as const)('drains the exact pending Host activation on %s with apply rejection %s', async (operation, reject) => {
+    const { ctx, runner, gateway } = await setup()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const observed = vi.fn()
+    ctx.reflect.provide('activationFixture', {
+      wait: () => { entered.resolve(undefined); return release.promise },
+      observed,
+    })
+    const host = `return { inject: ['activationFixture'], async apply(ctx) {
+      await ctx.activationFixture.wait()
+      ctx.on('cordis/request-run-resolved', () => ctx.activationFixture.observed())
+      ${reject ? 'throw new Error("fixture apply failed")' : ''}
+    } }`
+    const old = define(runner, { sessionId: AGENT_A.id, name: 'listener', purpose: 'old', host })
+    const starting = runner.run(AGENT_A, old.pluginId, old.packageId, 'run')
+    await entered.promise
+    let acknowledged = false
+    const stopping = runner[operation](AGENT_A, old.pluginId).then((result) => { acknowledged = true; return result })
+    const replacement = define(runner, { sessionId: AGENT_A.id, name: 'listener', purpose: 'new', host: HOST_CODE })
+    try {
+      await expect(runner.run(AGENT_A, replacement.pluginId, replacement.packageId, 'run')).resolves.toMatchObject({ ok: true })
+      expect(acknowledged).toBe(false)
+    } finally {
+      release.resolve(undefined)
+    }
+    await expect(stopping).resolves.toMatchObject({ ok: true })
+    await expect(starting).resolves.toMatchObject({ ok: false, reason: 'cancelled' })
+    expect(gateway.events.filter(([name]) => name === 'cordis/dynamic-package').map(([, data]) => data))
+      .toMatchObject([{ pluginId: replacement.pluginId }])
+    ctx.emit('cordis/request-run-resolved', { requestId: ApprovalRequestId('fixture'), outcome: 'completed' })
+    expect(observed).not.toHaveBeenCalled()
+    expect(runner.inventory().find(row => row.pluginId === replacement.pluginId)?.activeRun?.packageId).toBe(replacement.packageId)
+    await ctx.fiber.dispose()
   })
 
   it('shares one activation when two pages start the same Package concurrently', async () => {

@@ -29,6 +29,10 @@ function toolEvent(data: unknown): SessionEvent {
   return { type: 'tool/result', seq: SessionSeq(0), time: 1, data, surfaceOp: 'append' } as SessionEvent
 }
 
+function stepEvent(data: unknown): SessionEvent {
+  return { type: 'step/start', seq: SessionSeq(0), time: 1, data } as SessionEvent
+}
+
 function toolData(isError: boolean) {
   return {
     turn: 1, step: 1,
@@ -65,6 +69,12 @@ const invalidData = [
     { name: 'tool data is not an object', event: toolEvent(data), rule: /data must be an object/ },
   ]),
   { name: 'missing request header', event: requestEvent({ reason: 'initial' }), rule: /header must be an object/ },
+  ...[null, 'message', [1], ['']].map(inputMessageIds => ({
+    name: 'malformed step input message IDs',
+    event: stepEvent({ turn: 1, step: 1, inputMessageIds }),
+    rule: /inputMessageIds must contain only nonempty strings/,
+  })),
+  { name: 'step data is not an object', event: stepEvent(null), rule: /data must be an object/ },
   ...[{ tools: [] }, { adapterDefaults: {} }].map(optional => ({
     name: 'empty optional request field',
     event: requestEvent({ header: { config, ...optional }, reason: 'initial' }),
@@ -114,6 +124,9 @@ describe('canonical event payload acceptance', () => {
 
       it('accepts absent optional fields, nonempty fields, and optional failure identity', () => {
         const events = [
+          stepEvent({ turn: 1, step: 1 }),
+          stepEvent({ turn: 1, step: 1, inputMessageIds: [] }),
+          stepEvent({ turn: 1, step: 1, inputMessageIds: ['message'] }),
           requestEvent({ header: { config }, reason: 'initial' }),
           requestEvent({ header: { config, extension: { nested: true }, tools: [{ name: 'tool', description: '', parameters: {} }], adapterDefaults: { maxTokens: true } }, reason: 'initial' }),
           toolEvent(toolData(false)),

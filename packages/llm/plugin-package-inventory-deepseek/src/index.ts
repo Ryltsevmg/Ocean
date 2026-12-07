@@ -163,11 +163,8 @@ function collectActivePluginPackages(
   if (sessionId !== undefined && presets !== undefined) {
     const agent = ctx.agents.get(brandString<SessionId>(sessionId))
     if (agent !== undefined) {
-      for (const composition of presets.inspectCompositions(agent.ctx)) {
-        entries.push(...composition.modules.map(({ useHostBase, ...entry }) => ({
-          ...entry,
-          ...useHostBase ? { bareBaseUrl: hostBaseUrl } : {},
-        })))
+      for (const { useHostBase, ...entry } of presets.activeModules(agent.ctx)) {
+        entries.push(useHostBase ? { ...entry, bareBaseUrl: hostBaseUrl } : entry)
       }
     }
   }

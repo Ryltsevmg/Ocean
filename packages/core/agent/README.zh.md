@@ -118,6 +118,7 @@ await handle.agent.whenIdle()
 | [`src/model-selection.ts`](src/model-selection.ts) | `AgentModel`、持久投影与 `installModelSelection` 切换提示 |
 | [`src/consumed-work.ts`](src/consumed-work.ts) | `foldConsumedWork(events)`：日志消费掉的工作最终怎样了 |
 | [`src/archive-admission.ts`](src/archive-admission.ts) | Workspace 注册表归档准入中的 `turn` 族：运行中的回合及其用户原因取消 |
+| [`src/resume-pending-inbox.ts`](src/resume-pending-inbox.ts) | `@ocean/ocean-agent/resume-pending-inbox` 的 `resumePendingInbox`：Host 显式请求恢复现有 inbox 时使用的驱动器能力 |
 
 ### 注册表与生命周期
 

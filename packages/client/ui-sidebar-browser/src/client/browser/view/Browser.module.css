@@ -1,4 +1,5 @@
 .root {
+  container-type: inline-size;
   display: flex;
   flex: 1 1 auto;
   flex-direction: column;
@@ -17,6 +18,23 @@
   height: 48px;
   padding: 0 12px;
   border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+@container (max-width: 390px) {
+  .toolbar {
+    flex-wrap: wrap;
+    height: auto;
+    gap: 4px;
+    padding-block: 4px;
+  }
+
+  .toolbar .addressBox {
+    flex-basis: calc(100% - 96px);
+  }
+
+  .externalAction {
+    margin-inline-start: auto;
+  }
 }
 
 .tool {
@@ -256,6 +274,80 @@
 .agentOn {
   color: var(--dsw-alias-state-business-primary);
   background: color-mix(in srgb, var(--dsw-alias-state-business-primary) 10%, transparent);
+}
+
+.panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  box-sizing: border-box;
+  max-height: 60%;
+  padding: 8px 12px 12px;
+  overflow: auto;
+  border-bottom: 0.5px solid var(--dsw-alias-border-l3);
+}
+
+.panelHeading,
+.historyControls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.panelHeading {
+  justify-content: space-between;
+}
+
+.panelHeading h3 {
+  margin: 0;
+  font: var(--dsw-font-xs-13);
+  font-weight: 500;
+}
+
+.historySearch {
+  flex: 1 1 140px;
+  min-width: 0;
+}
+
+.historySearch input::placeholder {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.historyList {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.visit {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  width: 100%;
+  padding: 6px 8px;
+  color: inherit;
+  font: var(--dsw-font-xs-13);
+  text-align: start;
+  overflow-wrap: anywhere;
+  background: transparent;
+  border: none;
+  border-radius: var(--dsw-radius-sm);
+  cursor: pointer;
+}
+
+@media (hover: hover) {
+  .visit:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+  }
+}
+
+.visit time,
+.historyMessage {
+  margin: 0;
+  color: var(--dsw-alias-label-secondary);
+  font: var(--dsw-font-xxs-12);
 }
 
 .agentNotice {

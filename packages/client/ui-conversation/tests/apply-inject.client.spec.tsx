@@ -187,6 +187,45 @@ describe('Conversation inject API', () => {
     expect(composer.keyboard!.snapshot.draft).toBe('')
   })
 
+  it('retries a failed prompt claim by identity while leaving the current draft alone', async () => {
+    const b = await bench()
+    onTestFinished(() => b.runtime.dispose())
+    const first = 'first' as SessionRequestId
+    const second = 'second' as SessionRequestId
+    await b.runtime.sessions.setProjection(ROOT, 'failedPromptClaims', [first, second])
+    const composer = b.composerApi(ROOT)
+    const input = b.inputApi(ROOT)
+    input.actions.setDraft('Keep my next message')
+
+    await composer.retryClaim!(second)
+    await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => { state.running = true })
+    await composer.retryClaim!(first)
+    expect(b.sessionFake.prompt).not.toHaveBeenCalled()
+    await b.runtime.sessions.updateSessionSnapshot(ROOT, (state) => { state.running = false })
+
+    const pending = Promise.withResolvers<Awaited<ReturnType<ISession['prompt']>>>()
+    b.sessionFake.prompt.mockImplementationOnce(() => pending.promise)
+    const retry = composer.retryClaim!(first)
+    await composer.retryClaim!(first)
+    expect(b.sessionFake.prompt).toHaveBeenCalledExactlyOnceWith([], 'queue', undefined, first)
+    pending.resolve({ ok: true, value: { accepted: true } })
+    await retry
+    expect(input.state.getSnapshot().draft).toBe('Keep my next message')
+  })
+
+  it('keeps a failed prompt claim retryable after a rejected submission promise', async () => {
+    const b = await bench()
+    onTestFinished(() => b.runtime.dispose())
+    const request = 'admitted' as SessionRequestId
+    await b.runtime.sessions.setProjection(ROOT, 'failedPromptClaims', [request])
+    const composer = b.composerApi(ROOT)
+    b.sessionFake.prompt.mockRejectedValueOnce(new Error('connection lost'))
+    await composer.retryClaim!(request)
+    expect(composer.hooks.notices.getSnapshot()).toMatchObject({ level: 'error', text: 'connection lost' })
+    await composer.retryClaim!(request)
+    expect(b.sessionFake.prompt).toHaveBeenCalledTimes(2)
+  })
+
   it('rechecks the addressed failure, draft, and live activity before continuing', async () => {
     const b = await bench()
     onTestFinished(() => b.runtime.dispose())

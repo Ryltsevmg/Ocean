@@ -73,9 +73,9 @@ const archive = 'artifacts/bundle.tgz'
 const sha256 = '1'.repeat(64)
 const approved = { ...entry, archive, sha256 }
 
-function expectFailure(inventory: string, code: 'INVALID_ARCHIVE' | 'INVALID_INVENTORY', message: RegExp): void {
+async function expectFailure(inventory: string, code: 'INVALID_ARCHIVE' | 'INVALID_INVENTORY', message: RegExp): Promise<void> {
   try {
-    generatePluginCatalog(inventory)
+    await generatePluginCatalog(inventory)
   } catch (error) {
     if (!(error instanceof HarnessError)) throw error
     expect(error.code).toBe(`PLUGIN_CATALOG_${code}`)
@@ -89,7 +89,7 @@ describe('plugin catalog dry run', () => {
   it('refuses an identity that profile startup would remove from the user’s selection', async () => {
     const test = await fixture()
     await test.writeInventory([{ ...approved, name: '@ocean/ocean-cua-bundle', version: '1.0.1' }])
-    expectFailure(test.inventory, 'INVALID_INVENTORY', /is retired and cannot be selected/u)
+    await expectFailure(test.inventory, 'INVALID_INVENTORY', /is retired and cannot be selected/u)
   })
 
   it('emits only approved archives with canonical URLs and stable ordering', async () => {
@@ -105,14 +105,14 @@ describe('plugin catalog dry run', () => {
     const alpha = { ...entry, archive, sha256: alphaDigest, platforms: ['darwin', 'linux'] }
     const beta = { ...entry, name: betaName, archive: betaPath, sha256: betaDigest }
     await test.writeInventory([beta, alpha])
-    const output = generatePluginCatalog(test.inventory)
+    const output = await generatePluginCatalog(test.inventory)
     expect(output.endsWith('\n')).toBe(true)
     expect(JSON.parse(output)).toEqual({ schemaVersion: 1, plugins: [
       { ...alpha, archive: `https://github.com/Ryltsevmg/Ocean/releases/download/plugin-${alphaDigest}/plugin.tgz` },
       { ...beta, archive: `https://github.com/Ryltsevmg/Ocean/releases/download/plugin-${betaDigest}/plugin.tgz` },
     ] })
     await test.writeInventory([{ ...alpha, platforms }, beta])
-    expect(generatePluginCatalog(test.inventory)).toBe(output)
+    await expect(generatePluginCatalog(test.inventory)).resolves.toBe(output)
   })
 
   it('carries localized display text through unchanged and still accepts plain strings', async () => {
@@ -120,9 +120,9 @@ describe('plugin catalog dry run', () => {
     const packedDigest = await test.pack()
     const emitted = { ...approved, sha256: packedDigest, archive: `https://github.com/Ryltsevmg/Ocean/releases/download/plugin-${packedDigest}/plugin.tgz` }
     await test.writeInventory([{ ...approved, sha256: packedDigest }])
-    expect(JSON.parse(generatePluginCatalog(test.inventory))).toEqual({ schemaVersion: 1, plugins: [emitted] })
+    expect(JSON.parse(await generatePluginCatalog(test.inventory))).toEqual({ schemaVersion: 1, plugins: [emitted] })
     await test.writeInventory([{ ...approved, sha256: packedDigest, title: 'Alpha', description: 'Fixture bundle' }])
-    expect(JSON.parse(generatePluginCatalog(test.inventory))).toEqual({ schemaVersion: 1, plugins: [{ ...emitted, title: 'Alpha', description: 'Fixture bundle' }] })
+    expect(JSON.parse(await generatePluginCatalog(test.inventory))).toEqual({ schemaVersion: 1, plugins: [{ ...emitted, title: 'Alpha', description: 'Fixture bundle' }] })
   })
 
   it('requires an explicit inventory and accepts an explicit empty list through the CLI', async () => {
@@ -175,26 +175,26 @@ describe('plugin catalog dry run', () => {
     const test = await fixture()
     if (change === undefined) await writeFile(test.inventory, '{"schemaVersion":1}')
     else await test.writeInventory([{ ...approved, ...change }])
-    expectFailure(test.inventory, 'INVALID_INVENTORY', message)
+    await expectFailure(test.inventory, 'INVALID_INVENTORY', message)
   })
 
   it('rejects duplicate names and limits inventory entries and bytes', async () => {
     const test = await fixture()
     await test.writeInventory([approved, { ...approved, version: '3.0.0' }])
-    expectFailure(test.inventory, 'INVALID_INVENTORY', /duplicate approved plugin name/u)
+    await expectFailure(test.inventory, 'INVALID_INVENTORY', /duplicate approved plugin name/u)
     await test.writeInventory(Array.from({ length: 129 }, (_, i) => ({ ...approved, name: `fixture-${i}` })))
-    expectFailure(test.inventory, 'INVALID_INVENTORY', /128/u)
+    await expectFailure(test.inventory, 'INVALID_INVENTORY', /128/u)
     await truncate(test.inventory, 512 * 1024 + 1)
-    expectFailure(test.inventory, 'INVALID_INVENTORY', /524288 bytes/u)
+    await expectFailure(test.inventory, 'INVALID_INVENTORY', /524288 bytes/u)
   })
 
   it('checks the approved digest and refuses an archive over the compressed byte limit', async () => {
     const test = await fixture()
     await test.pack()
     await test.writeInventory([approved])
-    expectFailure(test.inventory, 'INVALID_ARCHIVE', /does not match the approved sha256/u)
+    await expectFailure(test.inventory, 'INVALID_ARCHIVE', /does not match the approved sha256/u)
     await truncate(test.archive, 64 * 1024 * 1024 + 1)
-    expectFailure(test.inventory, 'INVALID_ARCHIVE', /67108864 bytes/u)
+    await expectFailure(test.inventory, 'INVALID_ARCHIVE', /67108864 bytes/u)
   })
 
   it.each([
@@ -214,7 +214,7 @@ describe('plugin catalog dry run', () => {
     const test = await fixture()
     const packedDigest = await test.pack({ ...manifest, ...change }, [...files])
     await test.writeInventory([{ ...approved, ...row, sha256: packedDigest }])
-    expectFailure(test.inventory, 'INVALID_ARCHIVE', message)
+    await expectFailure(test.inventory, 'INVALID_ARCHIVE', message)
   })
 
   it.each([
@@ -244,6 +244,6 @@ describe('plugin catalog dry run', () => {
     const test = await fixture()
     await writeFile(test.archive, bytes)
     await test.writeInventory([{ ...approved, sha256: digest(bytes) }])
-    expectFailure(test.inventory, 'INVALID_ARCHIVE', message)
+    await expectFailure(test.inventory, 'INVALID_ARCHIVE', message)
   })
 })

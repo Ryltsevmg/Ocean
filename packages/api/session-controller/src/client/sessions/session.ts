@@ -154,6 +154,10 @@ export class Session implements SessionFace {
     }
     /** Durable admission may precede the Inbox projection acknowledging its claim. */
     admitted?: readonly (ImageAttachmentRef | FileAttachmentRef)[]
+    /** Attachment references from a replacement window received before confirmation. */
+    baselineObserved?: readonly (ImageAttachmentRef | FileAttachmentRef)[]
+    /** The Host removed this input before recording its message. */
+    withdrawn?: true
     /** Whether the Host accepted the prompt; the echo is published only from then on. */
     accepted: boolean
     readonly onAccept?: (() => void) | undefined
@@ -235,8 +239,8 @@ export class Session implements SessionFace {
   /**
    * Register one local submission echo (see the ISession declaration). The
    * echo reconciles against Host events from now on, but it enters the
-   * snapshot only once the prompt receipt or an Inbox row carrying its
-   * request id shows that the Host accepted it.
+   * snapshot only after the Host confirms the prompt. Subagent continuations
+   * also accept an Inbox row carrying their request id.
    * @param input - echo content and the optional settlement callback.
    * @returns the minted identity for {@link prompt} plus the pre-prompt abandon path.
    */
@@ -260,11 +264,11 @@ export class Session implements SessionFace {
    * Send (queue/steer passed through 1:1); failures land in the snapshot's
    * promptError. The Host can hold the prompt at its admission stage, so the
    * call can stay open; the echo appears and the blank → engaging edge flips
-   * only once the Host accepts the prompt.
+   * on confirmation.
    * @param content - text, browser-owned temporary image uploads, and staged-file receipts.
    * @param mode - queue appends after the current turn; steer interrupts it.
    * @param signal - optional caller cancellation for the complete admission round-trip.
-   * @param requestId - identity from {@link beginSubmission}; a failed identified prompt retires its echo.
+   * @param requestId - identity from {@link beginSubmission}; an identified refusal retires its echo.
    * @returns the prompt result (also mirrored into promptError on failure).
    */
   async prompt(
@@ -313,7 +317,7 @@ export class Session implements SessionFace {
     if (!result.ok) {
       // Rejection must leave a first prompt blank and eligible for workspace reuse.
       if (firstPrompt) this.firstPromptPendingTurn = false
-      if (requestId !== undefined) this.retireFailedSubmission(requestId)
+      if (requestId !== undefined && !this.isPromptOutcomeUnknown(result.error)) this.retireFailedSubmission(requestId)
       this.promptError = { op: 'send', error: result.error }
       this.notifier.markDirty()
       return result
@@ -322,12 +326,16 @@ export class Session implements SessionFace {
     return result
   }
 
+  private isPromptOutcomeUnknown(error: RemoteFailure): boolean {
+    return this.address === undefined && (error.code === 'session/prompt-checkpoint-failed'
+      || error.code === 'gateway/internal' || error.code === 'gateway/cancelled')
+  }
+
   /**
    * Apply the Host's acceptance of one prompt: publish its echo, move a blank
-   * Session to engaging, and tell the submitter. The prompt receipt and an
-   * Inbox row carrying the prompt's request id both prove acceptance.
-   * Whichever arrives first publishes the echo; a later proof for an echo
-   * still pending changes nothing.
+   * Session to engaging, and tell the submitter. The ordinary Session
+   * requires its prompt receipt. A subagent continuation accepts either
+   * its receipt or a matching Inbox row.
    * @param requestId - identity from {@link beginSubmission}; absent for a prompt sent without an echo.
    */
   private acceptPrompt(requestId: SessionRequestId | undefined): void {
@@ -342,6 +350,14 @@ export class Session implements SessionFace {
     this.notifier.markDirty()
     this.options.onEngaged?.(this)
     settlement?.onAccept?.()
+    if (requestId !== undefined && settlement !== undefined) {
+      if (settlement.withdrawn === true && settlement.admitted === undefined) this.retireFailedSubmission(requestId)
+      else if (settlement.baselineObserved !== undefined) this.scheduleObservedRetirement(requestId, settlement.baselineObserved)
+      else {
+        this.retireAdmittedSubmission(requestId)
+        if (settlement.placement === 'queued') this.observeSubmissionInbox()
+      }
+    }
   }
 
   /**
@@ -784,10 +800,11 @@ export class Session implements SessionFace {
     // A new follow baseline replaces confirmed optimistic inputs with Host-owned rows.
     // Receipt-backed inputs are accepted, not failed, even if their history is outside this window.
     if (projections !== undefined) {
-      for (const [requestId, { receipt }] of this.submissionSettlements) {
-        if (receipt !== undefined && receipt.seq <= projections.asOfSeq) {
-          this.scheduleObservedRetirement(requestId, receipt.attachments)
-        }
+      for (const [requestId, settlement] of this.submissionSettlements) {
+        const { receipt } = settlement
+        if (receipt === undefined || receipt.seq > projections.asOfSeq) continue
+        if (settlement.accepted) this.scheduleObservedRetirement(requestId, receipt.attachments)
+        else settlement.baselineObserved = receipt.attachments
       }
     }
     for (const entry of visible) this.observeSubmissionEvent(entry.event)
@@ -866,7 +883,7 @@ export class Session implements SessionFace {
         const receipt = settlement.receipt
         if (receipt?.target !== target || receipt.index === null || receipt.seq >= event.seq) continue
         const removed = receipt.index >= start && receipt.index < start + removedCount
-        if (removed && outcome === 'canceled') this.retireFailedSubmission(requestId)
+        if (removed && outcome === 'canceled') this.observeSubmissionWithdrawal(requestId, settlement)
         else settlement.receipt = {
           ...receipt,
           seq: event.seq,
@@ -883,7 +900,7 @@ export class Session implements SessionFace {
     if (event.type === 'request/context' || event.type === 'turn/end') {
       for (const [requestId, settlement] of this.submissionSettlements) {
         if (settlement.admitted === undefined && settlement.receipt?.index === null
-          && settlement.receipt.seq < event.seq) this.retireFailedSubmission(requestId)
+          && settlement.receipt.seq < event.seq) this.observeSubmissionWithdrawal(requestId, settlement)
       }
       return
     }
@@ -896,11 +913,10 @@ export class Session implements SessionFace {
       if (source.kind !== 'user' || !('rpcId' in source)) continue
       const settlement = this.submissionSettlements.get(source.rpcId)
       if (settlement === undefined || settlement.retiring || (settlement.receipt?.seq ?? -1) > seq) continue
-      // Either proof accepts a prompt; an Inbox row can reach the Client before the prompt receipt. Later splices
-      // move the recorded position, so a canceled splice that removes the row retires its echo, queued ones
-      // included; a queued echo otherwise leaves once the queue dock renders its row or its message is admitted.
+      // Keep the Inbox position for display handoff even if this arrives before
+      // the ordinary prompt receipt. Later splices move the recorded position.
       settlement.receipt = { target, seq, index: start + index, attachments: attachmentRefsIn(message.content) }
-      this.acceptPrompt(source.rpcId)
+      if (this.address !== undefined) this.acceptPrompt(source.rpcId)
     }
   }
 
@@ -910,7 +926,7 @@ export class Session implements SessionFace {
     const settlement = this.submissionSettlements.get(source.rpcId)
     if (settlement === undefined || settlement.retiring) return
     if (!admitted) {
-      if (settlement.placement === 'queued' && retireQueued) {
+      if (settlement.accepted && settlement.placement === 'queued' && retireQueued) {
         this.scheduleObservedRetirement(source.rpcId, attachmentRefsIn(message.content))
       }
       return
@@ -922,7 +938,7 @@ export class Session implements SessionFace {
   /** Retire admitted Chat identities only after stale Inbox rows can no longer reappear. */
   private retireAdmittedSubmission(requestId: SessionRequestId): void {
     const settlement = this.submissionSettlements.get(requestId)
-    if (settlement?.admitted === undefined) return
+    if (settlement?.accepted !== true || settlement.admitted === undefined) return
     const receipt = settlement.receipt
     if (receipt?.index === null
       && (this.projections.seqOf('inbox') ?? -1) < receipt.seq) return
@@ -958,10 +974,16 @@ export class Session implements SessionFace {
     scheduleFrame(() => { this.finishSubmission(requestId, { reason: 'observed', attachments }) })
   }
 
+  /** Keep an early withdrawal until the matching request settles. */
+  private observeSubmissionWithdrawal(requestId: SessionRequestId, settlement: { accepted: boolean; withdrawn?: true }): void {
+    if (settlement.accepted) this.retireFailedSubmission(requestId)
+    else settlement.withdrawn = true
+  }
+
   /** Remove one unsettled echo immediately (prompt rejection, abort, or disposal). */
   private retireFailedSubmission(requestId: SessionRequestId): void {
     const settlement = this.submissionSettlements.get(requestId)
-    if (settlement === undefined || settlement.retiring || settlement.admitted !== undefined) return
+    if (settlement === undefined || settlement.retiring || (settlement.accepted && settlement.admitted !== undefined)) return
     settlement.retiring = true
     this.finishSubmission(requestId, { reason: 'failed' })
   }

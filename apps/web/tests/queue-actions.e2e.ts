@@ -91,7 +91,7 @@ describe('web e2e: queue row actions', () => {
       { kind: 'hang', readyFile },
       recorded[0]!,
       recorded[0]!,
-      recorded[0]!,
+      ...(method === 'keyboard' ? [recorded[0]!] : []),
     ]
     await writeFile(overridePath, JSON.stringify(replay))
 
@@ -313,13 +313,17 @@ describe('web e2e: queue row actions', () => {
 
     const settled = scaffold.whenTurnSettled()
     await input.fill(WAKE)
-    await input.press('Enter')
+    const resumed = method === 'button'
+    if (resumed) await page.getByRole('button', { name: 'Resume queue', exact: true }).click()
+    else await input.press('Enter')
     await settled
     await expect.poll(() => turnEndReasons(sessionEvents), { timeout: 15_000 })
-      .toEqual(['aborted', 'completed', 'completed', 'completed'])
-    expect(sessionEvents.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'user'
+      .toEqual(resumed ? ['aborted', 'completed', 'completed'] : ['aborted', 'completed', 'completed', 'completed'])
+    const messages = sessionEvents.flatMap(event => event.type === 'user/message' && event.data.source.kind === 'user'
       ? event.data.content.flatMap(block => block.type === 'text' ? [block.text] : [])
-      : [])).toEqual([ACTIVE_PROMPT, EDITED_CONTENT, TAIL, WAKE])
+      : [])
+    expect(messages).toEqual(resumed ? [ACTIVE_PROMPT, EDITED_CONTENT, TAIL] : [ACTIVE_PROMPT, EDITED_CONTENT, TAIL, WAKE])
+    if (resumed) expect(await input.textContent()).toBe(WAKE)
     await expect.poll(() => page.locator('[data-queue-dock]').count()).toBe(0)
     expect(tripwire.pageErrors).toEqual([])
     expect(tripwire.warnings).toEqual([])

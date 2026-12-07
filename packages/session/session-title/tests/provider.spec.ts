@@ -52,6 +52,35 @@ function appendRoute(session: ReturnType<Context['sessions']['create']>, reason:
 }
 
 describe('SessionTitleService Provider lifecycle', () => {
+  it('keeps a complete first prompt as a fallback until explicit regeneration', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.plugin(AgentRegistry)
+    await ctx.plugin(SessionTitleService, { ...CONFIG, keepCompleteFallback: true })
+    const generate = vi.fn(async (request: SessionTitleProviderRequest) => ({
+      title: 'Generated title', messageSeqs: [request.messages[0]!.seq],
+    }))
+    ctx.sessionTitle.register({ id: SessionTitleProviderId('first'), automatic: 'first-prompt', generate })
+    const short = ctx.sessions.create(SessionId('short'))
+    appendHumanPrompt(short, '  привет!  ')
+    appendRoute(short)
+    await settle()
+    expect(ctx.sessionTitle.get(short)).toMatchObject({ title: 'привет!', source: { kind: 'fallback' } })
+    expect(generate).not.toHaveBeenCalled()
+    await ctx.sessionTitle.refresh(short)
+    expect(generate).toHaveBeenCalledOnce()
+    expect(ctx.sessionTitle.get(short)).toMatchObject({ title: 'Generated title', source: { kind: 'provider' } })
+    for (const [id, text] of [['words', 'a b c d e f'], ['bytes', '一'.repeat(CONFIG.fallbackMaxBytes)]] as const) {
+      const long = ctx.sessions.create(SessionId(id))
+      appendHumanPrompt(long, text)
+      appendRoute(long)
+      await settle()
+      expect(ctx.sessionTitle.get(long)?.source.kind).toBe('provider')
+    }
+  })
+
   it.each(['fork', 'subagent'] as const)('does not schedule first-prompt generation for an empty %s', async (kind) => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())

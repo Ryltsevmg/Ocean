@@ -78,20 +78,26 @@ async function boot(platform: ShortcutPlatform = 'macos', runtime: 'desktop' | '
 }
 
 describe('ui-sidebar-browser apply', () => {
-  it.each([0, 1])('binds and rebinds session controllers under desktop protocol %s', async (protocolVersion) => {
+  it.each([
+    { protocolVersion: 0, hasBridge: true },
+    { protocolVersion: 1, hasBridge: true },
+    { protocolVersion: 1, hasBridge: false },
+  ])('binds a session controller under Desktop protocol $protocolVersion with native guests $hasBridge', async ({ protocolVersion, hasBridge }) => {
     const acquire = vi.fn(async () => ({ lease: 'test-lease' as DesktopBrowserLeaseId, partition: 'test-partition' }))
     const bridge: DesktopBrowserBridge = {
       acquire,
       release: vi.fn(async () => {}),
       onOpenRequested: vi.fn(() => () => {}),
+      runProfile: vi.fn<DesktopBrowserBridge['runProfile']>(),
       bindAgent: vi.fn(async () => {}),
       unbindAgent: vi.fn(async () => {}),
       onHandoff: vi.fn(() => () => {}),
       resumeAgent: vi.fn(async () => {}),
     }
-    vi.stubGlobal('oceanDesktop', { protocolVersion, browser: bridge })
+    vi.stubGlobal('oceanDesktop', { protocolVersion, ...(hasBridge ? { browser: bridge } : {}) })
+    const native = hasBridge && protocolVersion === 1
     const h = await boot()
-    expect(h.tabs.get(BROWSER_KIND)?.keepMounted).toBe(protocolVersion === 1)
+    expect(h.tabs.get(BROWSER_KIND)?.keepMounted).toBe(native)
     const injectFace = h.registered.find(entry => entry.name === 'sidebar.right.pane.tab')!.inject as
       (sessionId: string, actions: Parameters<BrowserInjected['rebind']>[0]) => BrowserInjected
     const firstStore = createBrowserStore().create(`apply-first-${protocolVersion}`)
@@ -108,7 +114,7 @@ describe('ui-sidebar-browser apply', () => {
         initial: undefined, initialUrl: 'https://example.test/', openTab: vi.fn() })
       expect(replacementStore.getSnapshot().byTab[tabId]).toBeDefined()
       expect(firstStore.getSnapshot().byTab[tabId]).toBeUndefined()
-      if (protocolVersion === 1) await vi.waitFor(() => { expect(acquire).toHaveBeenCalledWith('session:session') })
+      if (native) await vi.waitFor(() => { expect(acquire).toHaveBeenCalledWith('session:session') })
       else expect(host.querySelector('iframe')).not.toBeNull()
       h.openTabs.set([{ sessionId: 'other', tabId }, { sessionId: 'session', tabId: 'other-tab' as TabId }])
       signal.abort()

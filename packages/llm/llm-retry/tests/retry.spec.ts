@@ -218,7 +218,8 @@ describe('provider-routed retry policy', () => {
     })
     const scheduled = waitForRetry(context, agent, 1)
 
-    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    const input = createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } })
+    agent.followup(input)
     const event = await scheduled
 
     expect(event.data.retryId).toEqual(expect.any(String))
@@ -244,7 +245,7 @@ describe('provider-routed retry policy', () => {
 
     expect(adapter.requests).toHaveLength(2)
     expect(agent.session.snapshotEvents().filter(item => item.type === 'step/start').map(item => item.data))
-      .toEqual([{ turn: 1, step: 1 }])
+      .toEqual([{ turn: 1, step: 1, inputMessageIds: [input.id] }])
     expect(agent.session.deriveMessages().at(-1)).toEqual({
       id: expect.any(String) as unknown,
       role: 'assistant',

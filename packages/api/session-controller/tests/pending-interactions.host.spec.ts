@@ -1,13 +1,19 @@
 import { Context } from '@deepseek-ai/cordis'
 import { Peer } from '@ocean/ocean-client-connection'
-import TypertGatewayService, { type TypertRemoteEventDispatch, type TypertRemoteEventInvocation, type TypertRemoteEventOutcome } from '@ocean/ocean-api-gateway'
-import RemoteAccessService from '@ocean/ocean-api-remote-access'
+import TypertGatewayService, {
+  type PendingInteractionInfo,
+  type TypertRemoteEventDispatch,
+  type TypertRemoteEventInvocation,
+  type TypertRemoteEventOutcome,
+} from '@ocean/ocean-api-gateway'
+import RemoteAccessService, { type RemoteAccessCondition } from '@ocean/ocean-api-remote-access'
 import { brandString } from '@ocean/ocean-brand'
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { PeerScope, Principal } from '@ocean/ocean-typert-protocol'
+import type { PeerScope, Principal, RemoteInvocation } from '@ocean/ocean-typert-protocol'
 import TypertRegistry from '@ocean/ocean-typert-registry'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { PendingInteractionsService } from '../src/pending-interactions.ts'
+import type { PendingInteractionFrame } from '../src/types.ts'
 
 declare module '@ocean/ocean-typert-protocol' {
   interface PrincipalMap {
@@ -306,4 +312,400 @@ describe('pending interactions', () => {
     } finally { abort.abort(); await iterator.return?.() }
   })
 
+})
+
+const GENERATION: Principal = { kind: 'test-pending', name: 'generation' }
+const NEVER = new AbortController().signal
+type Observe = AsyncIterator<PendingInteractionFrame>
+
+/** Allow the observe action on every fixture session; `condition` decides per session. */
+function allowSessions(ctx: Context, condition?: RemoteAccessCondition<'session'>): void {
+  ctx.remoteAccess.registerPolicy('test-pending', { bindings: () => [
+    { role: { name: 'observe', resource: 'global', actions: ['pendingInteractions/observe'] }, resource: { kind: 'global' } },
+    ...['s1', 's2', 's3'].map(id => ({
+      role: { name: 'observe-session', resource: 'session' as const, actions: ['pendingInteractions/observe'] as const },
+      resource: { kind: 'session' as const, id: brandString<SessionId>(id) }, ...(condition === undefined ? {} : { condition }),
+    })),
+  ] })
+}
+
+interface Fixture {
+  readonly ctx: Context
+  /** Queue one approval for `id`; aborting the result settles the interaction. */
+  readonly push: (id: string) => AbortController
+  readonly observe: (signal?: AbortSignal) => Observe
+  /** Wait until the Host reports exactly `count` pending interactions. */
+  readonly ready: (count: number) => Promise<void>
+  readonly close: () => Promise<void>
+}
+
+async function generationFixture(): Promise<Fixture> {
+  const { ctx } = await setup(false)
+  const source = new RemoteEventSourceProbe()
+  const unregister = ctx.typertGateway.registerRemoteEvents(source.source, REMOTE_HOST)
+  const pending = new Map<AbortController, Promise<unknown>>()
+  const real = ctx.typertGateway.getPendingInteractions.bind(ctx.typertGateway)
+  return {
+    ctx,
+    push(id) {
+      const abort = new AbortController()
+      const item = pendingInvocation(ctx.extend(), abort.signal, 'private', agentId(id))
+      pending.set(abort, item.outcome.catch(() => undefined))
+      source.push({ ...item.dispatch, event: 'approval/request' })
+      return abort
+    },
+    observe(signal = NEVER) {
+      const invocation: RemoteInvocation = {
+        request: { namespace: 'pendingInteractions', method: 'observe', args: {} },
+        service: 'pendingInteractions', peer: peerFor(ctx, GENERATION), signal,
+        uplink: <In>(): AsyncIterable<In> => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }) }),
+      }
+      return ctx.extend({ invocation }).pendingInteractions.observe(signal)[Symbol.asyncIterator]()
+    },
+    ready: count => vi.waitFor(() => { expect(real()).toHaveLength(count) }),
+    close: async () => {
+      for (const abort of pending.keys()) abort.abort()
+      await unregister()
+      await Promise.all(pending.values())
+    },
+  }
+}
+
+const added = (sessionId: string) => ({ done: false, value: { type: 'added', entry: { sessionId, kind: 'approval' } } })
+const ENDED = { done: true, value: undefined }
+
+/** Count decideForPeer calls per session; `onDecision` runs before a session's Nth decision. */
+function decisionsBySession(
+  ctx: Context, onDecision: (session: string, count: number) => void,
+): { readonly denied: Set<string>; restore: () => void } {
+  const decide = ctx.remoteAccess.decideForPeer.bind(ctx.remoteAccess)
+  const counts = new Map<string, number>()
+  const denied = new Set<string>()
+  const spy = vi.spyOn(ctx.remoteAccess, 'decideForPeer').mockImplementation((peer, request) => {
+    const resource = request.resources[0]
+    const session = resource?.kind === 'session' ? String(resource.id) : ''
+    const count = (counts.get(session) ?? 0) + 1
+    counts.set(session, count)
+    onDecision(session, count)
+    return denied.has(session) ? { kind: 'deny', reason: 'withdrawn' } : decide(peer, request)
+  })
+  return { denied, restore: () => { spy.mockRestore() } }
+}
+
+describe('pending interaction generations', () => {
+  it('refuses a stream opened outside a Remote invocation', async () => {
+    const { ctx } = await setup(false)
+    await expect(ctx.pendingInteractions.observe(NEVER)[Symbol.asyncIterator]().next())
+      .rejects.toThrow('pending interactions require an invocation Peer')
+  })
+
+  it('ends without a baseline for a Peer disposed before the stream opened', async () => {
+    const f = await generationFixture()
+    try {
+      const peer = peerFor(f.ctx, GENERATION)
+      await peer.dispose()
+      const invocation: RemoteInvocation = {
+        request: { namespace: 'pendingInteractions', method: 'observe', args: {} },
+        service: 'pendingInteractions', peer, signal: NEVER,
+        uplink: <In>(): AsyncIterable<In> => ({ [Symbol.asyncIterator]: () => ({ next: async () => ({ done: true, value: undefined }) }) }),
+      }
+      expect(await f.ctx.extend({ invocation }).pendingInteractions.observe(NEVER)[Symbol.asyncIterator]().next()).toEqual(ENDED)
+    } finally { await f.close() }
+  })
+
+  it('ends after a change once the generation is cancelled while the changed inventory is read', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const control = new AbortController()
+    const original = f.ctx.typertGateway.getPendingInteractions.bind(f.ctx.typertGateway)
+    let cancelOnRead = false
+    const inventory = vi.spyOn(f.ctx.typertGateway, 'getPendingInteractions').mockImplementation(() => {
+      if (cancelOnRead) control.abort()
+      return original()
+    })
+    f.push('s1')
+    const stream = f.observe(control.signal)
+    try {
+      await f.ready(1)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [{ sessionId: 's1' }] })
+      cancelOnRead = true
+      f.push('s2')
+      expect(await stream.next()).toEqual(ENDED)
+    } finally { inventory.mockRestore(); control.abort(); await stream.return?.(); await f.close() }
+  })
+
+  it('ends without a baseline once the generation is cancelled while the current identities are read', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const control = new AbortController()
+    const original = f.ctx.typertGateway.getPendingInteractions.bind(f.ctx.typertGateway)
+    let reads = 0
+    const inventory = vi.spyOn(f.ctx.typertGateway, 'getPendingInteractions').mockImplementation(() => {
+      if (++reads === 2) control.abort()
+      return original()
+    })
+    f.push('s1')
+    const stream = f.observe(control.signal)
+    try {
+      await f.ready(1)
+      expect(await stream.next()).toEqual(ENDED)
+    } finally { inventory.mockRestore(); control.abort(); await stream.return?.(); await f.close() }
+  })
+
+  it('ends without a baseline once the generation is cancelled while its grants are rechecked', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const control = new AbortController()
+    const { restore } = decisionsBySession(f.ctx, (_session, count) => { if (count === 2) control.abort() })
+    f.push('s1')
+    const stream = f.observe(control.signal)
+    try {
+      await f.ready(1)
+      expect(await stream.next()).toEqual(ENDED)
+    } finally { restore(); control.abort(); await stream.return?.(); await f.close() }
+  })
+
+  it('omits an interaction that settles while the current identities are confirmed', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const original = f.ctx.typertGateway.getPendingInteractions.bind(f.ctx.typertGateway)
+    let reads = 0
+    f.push('s1')
+    const second = f.push('s2')
+    const inventory = vi.spyOn(f.ctx.typertGateway, 'getPendingInteractions').mockImplementation(() => {
+      if (++reads === 2) second.abort()
+      return original()
+    })
+    const stream = f.observe()
+    try {
+      await f.ready(2)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [{ sessionId: 's1' }] })
+    } finally { inventory.mockRestore(); await stream.return?.(); await f.close() }
+  })
+
+  it('ignores pending interactions of other event kinds', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const original = f.ctx.typertGateway.getPendingInteractions.bind(f.ctx.typertGateway)
+    // A Host plugin may forward an interactive event kind this service does not project.
+    const inventory = vi.spyOn(f.ctx.typertGateway, 'getPendingInteractions').mockImplementation(() => {
+      const items = original()
+      return items.length === 0 ? items : [...items, { ...items[0]!, event: 'fixture/other' } satisfies PendingInteractionInfo]
+    })
+    f.push('s1')
+    const stream = f.observe()
+    try {
+      await f.ready(1)
+      expect((await stream.next()).value).toEqual({ type: 'baseline', entries: [expect.objectContaining({ sessionId: 's1', kind: 'approval' })] })
+    } finally { inventory.mockRestore(); await stream.return?.(); await f.close() }
+  })
+
+  it('ends between added frames once the generation is cancelled', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const control = new AbortController()
+    f.push('s1')
+    f.push('s2')
+    const stream = f.observe(control.signal)
+    try {
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+      await f.ready(2)
+      expect(await stream.next()).toMatchObject(added('s1'))
+      control.abort()
+      expect(await stream.next()).toEqual(ENDED)
+    } finally { control.abort(); await stream.return?.(); await f.close() }
+  })
+
+  it('ends between removed frames once the generation is cancelled', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const control = new AbortController()
+    const first = f.push('s1')
+    const second = f.push('s2')
+    const stream = f.observe(control.signal)
+    try {
+      await f.ready(2)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [{ sessionId: 's1' }, { sessionId: 's2' }] })
+      first.abort()
+      second.abort()
+      expect((await stream.next()).value).toMatchObject({ type: 'removed' })
+      control.abort()
+      expect(await stream.next()).toEqual(ENDED)
+    } finally { control.abort(); await stream.return?.(); await f.close() }
+  })
+
+  it('rereads after another interaction settles while an added frame is in flight, keeping the frames already sent', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    f.push('s1')
+    const second = f.push('s2')
+    const stream = f.observe()
+    try {
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+      await f.ready(2)
+      expect(await stream.next()).toMatchObject(added('s1'))
+      second.abort()
+      const pending = stream.next()
+      f.push('s3')
+      await expect(pending).resolves.toMatchObject(added('s3'))
+    } finally { await stream.return?.(); await f.close() }
+  })
+
+  it.each([['re-authorized', 3], ['confirmed', 4], ['rechecked', 5]] as const)(
+    'rereads after another interaction settles while an added entry is %s', async (_step, decision) => {
+      const f = await generationFixture()
+      allowSessions(f.ctx)
+      const first = f.push('s1')
+      f.push('s2')
+      const { restore } = decisionsBySession(f.ctx, (session, count) => { if (session === 's2' && count === decision) first.abort() })
+      const stream = f.observe()
+      try {
+        expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+        await f.ready(2)
+        expect(await stream.next()).toMatchObject(added('s1'))
+        expect(await stream.next()).toMatchObject(added('s2'))
+        expect((await stream.next()).value).toMatchObject({ type: 'removed' })
+        const pending = stream.next()
+        f.push('s3')
+        await expect(pending).resolves.toMatchObject(added('s3'))
+      } finally { restore(); await stream.return?.(); await f.close() }
+    })
+
+  it('skips an added entry whose grant a policy callback revoked while an added frame was in flight', async () => {
+    const f = await generationFixture()
+    const revoked = new Set<string>()
+    allowSessions(f.ctx, request => revoked.has(String(request.resource.id)) ? { kind: 'deny', reason: 'no-allow' } : { kind: 'allow' })
+    f.push('s1')
+    f.push('s2')
+    const stream = f.observe()
+    try {
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+      await f.ready(2)
+      expect(await stream.next()).toMatchObject(added('s1'))
+      revoked.add('s2')
+      f.push('s2')
+      const skipped = stream.next()
+      f.push('s3')
+      await expect(skipped).resolves.toMatchObject(added('s3'))
+    } finally { await stream.return?.(); await f.close() }
+  })
+
+  it('skips an added entry whose grant the check after its presence read withdraws', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const { denied, restore } = decisionsBySession(f.ctx, (session, count) => { if (session === 's2' && count === 5) denied.add(session) })
+    f.push('s1')
+    f.push('s2')
+    const stream = f.observe()
+    try {
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+      await f.ready(2)
+      expect(await stream.next()).toMatchObject(added('s1'))
+      const skipped = stream.next()
+      f.push('s3')
+      await expect(skipped).resolves.toMatchObject(added('s3'))
+    } finally { restore(); await stream.return?.(); await f.close() }
+  })
+
+  it('skips an added entry whose grant the second check withdraws', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const { denied, restore } = decisionsBySession(f.ctx, (session, count) => { if (session === 's2' && count === 4) denied.add(session) })
+    // The fourth decision of s2 is its second check in the added loop.
+    f.push('s1')
+    const stream = f.observe()
+    try {
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+      expect(await stream.next()).toMatchObject(added('s1'))
+      f.push('s2')
+      const skipped = stream.next()
+      f.push('s3')
+      await expect(skipped).resolves.toMatchObject(added('s3'))
+    } finally { restore(); await stream.return?.(); await f.close() }
+  })
+
+  it.each([
+    { change: 'gone', step: 'confirmed', read: 3 },
+    { change: 'gone', step: 'rechecked', read: 4 },
+    { change: 'settled', step: 'confirmed', read: 3 },
+    { change: 'settled', step: 'rechecked', read: 4 },
+  ] as const)('rereads after the added entry is $change while its presence is $step', async ({ change, read }) => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const original = f.ctx.typertGateway.getPendingInteractions.bind(f.ctx.typertGateway)
+    let reads = 0
+    let armed = false
+    let second: AbortController | undefined
+    const inventory = vi.spyOn(f.ctx.typertGateway, 'getPendingInteractions').mockImplementation(() => {
+      const items = original()
+      if (!armed || second === undefined) return items
+      if (++reads === read && change === 'settled') { second.abort(); return items }
+      return change === 'gone' && reads >= read ? items.filter(item => item.sessionId !== 's2') : items
+    })
+    f.push('s1')
+    const stream = f.observe()
+    try {
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [] })
+      expect(await stream.next()).toMatchObject(added('s1'))
+      armed = true
+      second = f.push('s2')
+      const skipped = stream.next()
+      f.push('s3')
+      await expect(skipped).resolves.toMatchObject(added('s3'))
+    } finally { inventory.mockRestore(); await stream.return?.(); await f.close() }
+  })
+
+  it('rereads after another interaction settles while a removed frame is in flight', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const first = f.push('s1')
+    const second = f.push('s2')
+    const stream = f.observe()
+    try {
+      await f.ready(2)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [{ sessionId: 's1' }, { sessionId: 's2' }] })
+      first.abort()
+      expect((await stream.next()).value).toMatchObject({ type: 'removed' })
+      second.abort()
+      expect((await stream.next()).value).toMatchObject({ type: 'removed' })
+      f.push('s3')
+      expect(await stream.next()).toMatchObject(added('s3'))
+    } finally { await stream.return?.(); await f.close() }
+  })
+
+  it('rereads after another interaction settles while a removed entry is re-authorized', async () => {
+    const f = await generationFixture()
+    allowSessions(f.ctx)
+    const first = f.push('s1')
+    const second = f.push('s2')
+    const { restore } = decisionsBySession(f.ctx, (session, count) => { if (session === 's1' && count === 3) second.abort() })
+    const stream = f.observe()
+    try {
+      await f.ready(2)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [{ sessionId: 's1' }, { sessionId: 's2' }] })
+      first.abort()
+      expect((await stream.next()).value).toMatchObject({ type: 'removed' })
+      expect((await stream.next()).value).toMatchObject({ type: 'removed' })
+      f.push('s3')
+      expect(await stream.next()).toMatchObject(added('s3'))
+    } finally { restore(); await stream.return?.(); await f.close() }
+  })
+
+  it('suppresses the removal of an entry whose grant was revoked before it settled', async () => {
+    const f = await generationFixture()
+    const revoked = new Set<string>()
+    allowSessions(f.ctx, request => revoked.has(String(request.resource.id)) ? { kind: 'deny', reason: 'no-allow' } : { kind: 'allow' })
+    const first = f.push('s1')
+    f.push('s2')
+    const stream = f.observe()
+    try {
+      await f.ready(2)
+      expect((await stream.next()).value).toMatchObject({ type: 'baseline', entries: [{ sessionId: 's1' }, { sessionId: 's2' }] })
+      revoked.add('s1')
+      first.abort()
+      const pending = stream.next()
+      f.push('s3')
+      await expect(pending).resolves.toMatchObject(added('s3'))
+    } finally { await stream.return?.(); await f.close() }
+  })
 })

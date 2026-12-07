@@ -128,6 +128,7 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     inputActions: { setDraft: () => {}, submit: () => {} } as never,
     session: snapshot,
     input: INPUT_STATE,
+    sending: createSnapshotStore<readonly never[]>([]),
     updateQueue: vi.fn(() => Promise.resolve()),
     notify: vi.fn(),
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
@@ -150,6 +151,39 @@ function imageRow(id: string, refId: string, text = ''): UserMessage {
 }
 
 describe('QueueDock', () => {
+  it('resumes a retained queue only on user action, using the original first message ID', async () => {
+    const first: UserMessage = { ...row('first', 'one'), source: { kind: 'user', rpcId: 'request-one' as never } }
+    const second: UserMessage = { ...row('second', 'two'), source: { kind: 'user', rpcId: 'request-two' as never } }
+    const snapshot = { ...snapshotWith([first, second]), running: false }
+    const source = liveSession(snapshot)
+    const props = kitFor(snapshot)
+    const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
+    const action = view.getByRole('button', { name: '继续处理队列' })
+    expect(props.updateQueue).not.toHaveBeenCalled()
+    fireEvent.click(action)
+    await waitFor(() => { expect(props.updateQueue).toHaveBeenCalledExactlyOnceWith(first.id, { kind: 'resume' }) })
+    act(() => { source.push({ ...snapshot, running: true }) })
+    expect(view.queryByRole('button', { name: '继续处理队列' })).toBeNull()
+  })
+
+  it('keeps an in-flight transcript submission out of the queue until its send settles', () => {
+    const requestId = 'request-one' as SessionSnapshot['pendingSubmissions'][number]['requestId']
+    const first: UserMessage = { ...row('first', 'sending'), source: { kind: 'user', rpcId: requestId } }
+    const other: UserMessage = { ...row('other', 'retained'), source: { kind: 'user', rpcId: 'request-two' as never } }
+    const snapshot = { ...snapshotWith([first, other]), running: false }
+    const source = liveSession(snapshot)
+    const sending: QueueDockInjected['sending'] = createSnapshotStore([{ requestId, transcript: true }])
+    const props = kitFor(snapshot, { sending })
+    const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
+    expect(view.queryByText('sending')).toBeNull()
+    expect(view.getByText('retained')).toBeTruthy()
+    fireEvent.click(view.getByRole('button', { name: '继续处理队列' }))
+    expect(props.updateQueue).toHaveBeenCalledExactlyOnceWith(other.id, { kind: 'resume' })
+    act(() => { sending.set([]) })
+    fireEvent.click(view.getByRole('button', { name: /2/ }))
+    expect(view.getByText('sending')).toBeTruthy()
+  })
+
   it('keeps the same quote preview when a queued echo hands off to Host content', () => {
     const requestId = 'quote-handoff' as SessionSnapshot['pendingSubmissions'][number]['requestId']
     const content = [{ type: 'text' as const, text: '> @literal /review' }]
@@ -788,7 +822,7 @@ describe('QueueDock', () => {
     expect(queueDockEntry.inject).toEqual(['slots', 'conversation', 'sessions', 'uiConversation'])
     const register = vi.fn(() => () => undefined)
     const inject = vi.fn((_name: string, callback: () => () => void) => callback())
-    queueDockEntry.apply({ slots: { inject, register } } as never)
+    queueDockEntry.apply({ slots: { inject, register } } as never, { pendingFor: vi.fn() })
     expect(inject).toHaveBeenCalledWith('conversation.input.dock', expect.any(Function))
     expect(register).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'conversation.input.dock', id: 'queue', order: 20 }),

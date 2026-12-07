@@ -129,6 +129,15 @@ interface Domain<S extends DomainSpec> {
   table<N extends keyof S['tables'] & string>(name: N): KvTable<TableKeyOf<S, N>, TableValueOf<S, N>>
 
   /**
+   * Reload committed state under the backend writer reservation. Schedule this call
+   * alongside other domain operations and wait for it before closing the domain.
+   * An unsupported backend retains process-local ordering and the current snapshot.
+   * @param operation - Operation told whether the committed snapshot changed.
+   * @returns The result after the writer reservation is released.
+   */
+  withWriterLock<T>(operation: (changed: boolean) => Promise<T>): Promise<T>
+
+  /**
    * Close this domain: reject new writes immediately, drain already-queued
    * writes (their events still emit), release the backend unit, then free
    * the domain name for a later open. Idempotent — repeated calls share one
@@ -145,6 +154,8 @@ interface Domain<S extends DomainSpec> {
 ## 领域 facility：`ctx.storageDomain`
 
 `DomainFacility`（[签名](#ctxstoragedomain--domainfacility)）在经过路由的后端之上打开已声明的领域。路由是领域插件的配置，绝不属于枢纽：`backend` 指定必填的默认路由，`routes` 按领域名逐个覆盖。`open(spec)` 按严格顺序执行，每一步失败都使整个调用失败：拒绝已打开或仍在关闭中的名称（`already-open`），解析路由（`backend-not-found`），要求后端具备 `kv` facet（`facet-unsupported`），打开 unit（后端的 `version-mismatch`/`malformed-medium` 原样透传），并按 spec 的 zod schema 校验每条已存储记录和 global（`invalid-record`，附带出错的表与键）。调用方拥有返回的句柄，并用 `Domain.close()` 释放它；插件卸载时仍处于打开状态的领域由 facility 负责关闭，已关闭领域的名称只有在拆除完全结束后才释放出来供重新打开。`get(name)` 是无类型的诊断查找，命中的是每个类型化句柄背后包内私有的 `DomainImpl` 运行时；`closeAll()` 是卸载路径。
+
+执行副作用的各个进程应调用 `openExclusive(spec)`，在恢复前取得跨进程所有权并一直持有至关闭。竞争失败发生在执行器读取待办工作之前。参见[领域的打开与失败](../../packages/storage/storage-domain/README.zh.md)。
 
 ## 变更事件：`domain/changed`
 
@@ -229,7 +240,15 @@ The mounted domain facility. Opens declared domains over routed backends; one fa
  * @param spec - The domain declaration, typically from `defineDomain`.
  * @returns the opened domain handle, typed by the spec.
  */
-async open<S extends DomainSpec>(spec: S): Promise<Domain<S>>
+open<S extends DomainSpec>(spec: S): Promise<Domain<S>>
+
+/**
+ * Hold cross-process ownership from before validation until all writes drain.
+ * A backend without ownership support rejects with `facet-unsupported`.
+ * @param spec - Domain shared by cooperating executors.
+ * @returns the owned domain, or a `unit-owned` rejection for a competing owner.
+ */
+openExclusive<S extends DomainSpec>(spec: S): Promise<Domain<S>>
 
 /**
  * Look up an open domain by name, untyped. Diagnostic surface; typed
@@ -241,11 +260,12 @@ get(name: string): DomainImpl | undefined
 
 /**
  * Close every domain still open on this facility. The unmount path for
- * consumers that never called `Domain.close()` themselves; closing is
+ * consumers that never called `Domain.close()` themselves. Pending opens release
+ * their units before teardown completes. Closing is
  * idempotent, so double-closing an already-closed domain is harmless.
  * @returns resolution after every unit is released.
  */
-async closeAll(): Promise<void>
+closeAll(): Promise<void>
 ```
 
 Source: [`packages/storage/storage-domain/src/index.ts`](../../packages/storage/storage-domain/src/index.ts)

@@ -812,6 +812,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
           const pending = this.pendingRemoteEvents.get(entry.frame.eventId)
           if (pending === undefined || pending.frame !== entry.frame || client.reservations.get(pending.id) !== pending) {
             const stale = client.reservations.get(entry.frame.eventId)
+            /* v8 ignore next -- finishing an event drops every reservation before this loop resumes, so a stale waterfall has none left. */
             if (stale !== undefined && stale.frame === entry.frame) this.removeRemoteEventReservation(stale, client)
             continue
           }
@@ -1028,6 +1029,7 @@ export class TypertGatewayService extends Service implements TypertGateway {
   }
 
   private finishRemoteEvent(pending: PendingRemoteEvent): void {
+    /* v8 ignore next -- every finisher settles or cancels the event it still holds in pendingRemoteEvents, so the delete never misses. */
     if (this.pendingRemoteEvents.delete(pending.id)) this.invalidatePendingRemoteEvents(pending.frame.agentId)
     pending.releaseSignal()
     pending.releaseContext()

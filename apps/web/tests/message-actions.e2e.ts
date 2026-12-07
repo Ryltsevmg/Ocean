@@ -15,7 +15,7 @@ import {
   acknowledgeReloadConnectionLoss, assertFixtureInventory, captureStableAria, compareOrRefreshGolden, fixtureUserPrompts,
   launchWebScaffold, parseSeedFixture, realizeSeedFixture, renderSeedFixture, seedSession, watchConsole, webSnapshotMode, type WebScaffold,
 } from './scaffold.ts'
-import { openSettings, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME } from './support.ts'
+import { openSettings, newEnglishPage, pinBrowserClock, pinHostClock, saveFailureShot, WEB_FIXTURE_TIME, writeComposerDraft } from './support.ts'
 
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/message-actions', import.meta.url))
 // Borrowed read-only: this scenario needs any settled user+assistant pair, not
@@ -262,7 +262,7 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     await page.keyboard.press('Tab')
     await expect.poll(() => page.getByRole('tooltip').allTextContents(), { timeout: 5_000 })
       .toEqual(['Available only on the last message of a completed turn'])
-    await expect.poll(() => page.getByRole('button', { name: 'Edit' }).count(), { timeout: 5_000 }).toBe(0)
+    await expect.poll(() => page.getByRole('button', { name: 'Edit in composer' }).count(), { timeout: 5_000 }).toBe(3)
   }, 60_000)
 
   it.skipIf(MODE === 'record')('keeps an action tooltip above the sticky composer', async () => {
@@ -336,6 +336,22 @@ describe('web e2e: message IconActions and clocks on settled history', () => {
     const snapshot = (await captureStableAria(page, '[class*="centerCol"]', scaffold.workspaceCwd))
       .split(SEED_ID).join('{{seededId}}')
     await compareOrRefreshGolden(UI_EXPECTED, snapshot, MODE)
+  })
+
+  it.skipIf(MODE === 'record')('edits history in an empty composer and keeps an existing draft', async () => {
+    const composer = page.getByRole('textbox', { name: /^Message or run a task/ })
+    const edit = page.getByRole('button', { name: 'Edit in composer' }).last()
+    const before = scaffold.ctx.agents.get(SessionId(SEED_ID))?.session.snapshotEvents().length
+    await composer.fill('Draft in progress')
+    await edit.click()
+    expect(await composer.textContent()).toBe('Draft in progress')
+    // A batched `fill('')` can land on the editor's previous caret and keep the draft.
+    await writeComposerDraft(page, composer, '')
+    await edit.click()
+    await expect.poll(() => composer.textContent()).toBe(NEXT_PROMPT)
+    expect(await composer.evaluate(element => element === document.activeElement)).toBe(true)
+    expect(scaffold.ctx.agents.get(SessionId(SEED_ID))?.session.snapshotEvents().length).toBe(before)
+    await composer.fill('')
   })
 
   it.skipIf(MODE === 'record')('persists performance detail and hides statistics in Compact', async () => {

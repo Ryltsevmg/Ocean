@@ -1,6 +1,6 @@
 /** Electron navigation and guest lifetime, independent from DOM placement. */
 import { createSnapshotStore, type SnapshotStore } from '@ocean/ocean-client-store'
-import type { DesktopBrowserBridge, DesktopBrowserLeaseId } from '../../../types.ts'
+import type { DesktopBrowserBridge, DesktopBrowserLeaseId, DesktopBrowserProfileRequest, DesktopBrowserProfileResult } from '../../../types.ts'
 import type { ElectronWebviewPresentation, WebviewElement } from './ElectronWebviewPresentation.ts'
 import { emptyBrowserFrame, type BrowserAgentControl, type BrowserFrame, type BrowserFrameState, type BrowserLoadError } from '../BrowserFrame.ts'
 import type { BrowserPageOptions } from '../BrowserPage.ts'
@@ -8,6 +8,7 @@ import { browserAddressCheckpoint, currentBrowserTarget } from '../BrowserPersis
 import { parseBrowserAddress, type BrowserTarget } from '../url.ts'
 
 interface NavigationEvent extends Event { readonly isMainFrame: boolean }
+type Observation = 'status' | 'document' | 'visit'
 interface LoadFailureEvent extends NavigationEvent {
   readonly errorCode: number
   readonly errorDescription: string
@@ -38,7 +39,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
   /**
    * @param options - saved address, persistence and source-tab opening callback.
    * @param bridge - main-process guest operations.
-   * @param workspace - resolves the storage account once for this frame lifetime.
+   * @param workspace - resolves the Session's current storage account.
    * @param presentation - tag and Sidebar placement adapter.
    */
   constructor(private readonly options: BrowserPageOptions, private readonly bridge: DesktopBrowserBridge,
@@ -93,6 +94,28 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.persist(target)
     if (this.ready) this.loadPending()
     else this.initialize()
+  }
+
+  /** @param request - action from the browser menu. @returns the result, or `changed` if site data belongs to an earlier Workspace. */
+  async runProfile(request: DesktopBrowserProfileRequest): Promise<DesktopBrowserProfileResult> {
+    if (!this.alive()) return { status: 'changed' }
+    const lease = this.lease
+    try {
+      if (request.action !== 'clear-site-data') {
+        return lease === undefined ? { status: 'changed' } : await this.bridge.runProfile(lease, request)
+      }
+      const workspace = await this.workspace(this.lifetime.signal)
+      if (!this.alive() || this.lease !== lease) return { status: 'changed' }
+      if (lease !== undefined) {
+        return workspace !== this.workspaceKey ? { status: 'changed' } : await this.bridge.runProfile(lease, request)
+      }
+      const reserved = await this.bridge.acquire(workspace)
+      try {
+        const currentWorkspace = await this.workspace(this.lifetime.signal)
+        return this.alive() && currentWorkspace === workspace
+          ? await this.bridge.runProfile(reserved.lease, request) : { status: 'changed' }
+      } finally { await this.bridge.release(reserved.lease) }
+    } catch { return { status: this.alive() ? 'failed' : 'changed' } }
   }
 
   /** Move backward through Chromium history. */
@@ -151,14 +174,22 @@ export class ElectronWebViewImpl implements BrowserFrame {
     }
     this.agentDesired = enabled
     if (!enabled) {
-      this.agentEnabled = false
       const lease = this.lease
-      this.publishAgent({ agentEnabled: false, agentBusy: lease !== undefined, agentFailure: undefined })
+      this.publishAgent({ agentBusy: lease !== undefined, agentFailure: undefined, handoffActive: false, handoffMessage: undefined })
       if (lease !== undefined) {
         try { await this.bridge.unbindAgent(lease) }
-        catch { if (this.alive()) this.publishAgent({ agentBusy: false, agentFailure: 'bind' }); return }
+        catch {
+          if (this.lease === lease && this.alive()) {
+            this.agentDesired = this.agentEnabled
+            this.publishAgent({ agentBusy: false, agentFailure: 'bind' })
+          }
+          return
+        }
       }
-      if (this.alive()) this.publishAgent({ agentBusy: false, agentFailure: undefined })
+      if (this.lease === lease && this.alive()) {
+        this.agentEnabled = false
+        this.publishAgent({ agentEnabled: false, agentBusy: false, agentFailure: undefined })
+      }
       return
     }
     if (this.agentEnabled) return
@@ -204,7 +235,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     if (lease === undefined || !this.store.getSnapshot().handoffActive) return
     this.publishAgent({ handoffActive: false, handoffMessage: undefined })
     try { await this.bridge.resumeAgent(lease) }
-    catch { if (this.alive()) this.publishAgent({ handoffActive: true, handoffMessage: this.store.getSnapshot().handoffMessage }) }
+    catch { if (this.alive() && this.lease === lease && this.agentDesired) this.publishAgent({ handoffActive: true }) }
   }
 
   /** Publish one partial Agent state without disturbing navigation state. */
@@ -227,15 +258,16 @@ export class ElectronWebViewImpl implements BrowserFrame {
   }
 
   private async createGuest(attachmentSignal: AbortSignal): Promise<void> {
-    this.workspaceKey ??= await this.workspace(attachmentSignal)
+    const workspace = await this.workspace(attachmentSignal)
     if (attachmentSignal.aborted) return
-    const reservation = await this.bridge.acquire(this.workspaceKey)
+    const reservation = await this.bridge.acquire(workspace)
     // oxlint-disable-next-line typescript/no-unnecessary-condition -- The signal can abort while acquire is pending.
     if (attachmentSignal.aborted) { await this.release(reservation.lease); return }
     this.lease = reservation.lease
+    this.workspaceKey = workspace
     if (this.handoffOff === undefined) {
       this.handoffOff = this.bridge.onHandoff((lease, message) => {
-        if (this.lifetime.signal.aborted || lease !== this.lease) return
+        if (this.lifetime.signal.aborted || lease !== this.lease || !this.agentDesired) return
         this.publishAgent({ handoffActive: true, handoffMessage: message })
       })
     }
@@ -250,12 +282,12 @@ export class ElectronWebViewImpl implements BrowserFrame {
     signal.addEventListener('abort', unsubscribeOpen, { once: true })
     element.addEventListener('dom-ready', () => {
       this.ready = true
-      this.observe(this.store.getSnapshot().address !== 'requested')
+      this.observe(this.store.getSnapshot().address === 'requested' ? 'status' : 'document')
       this.loadPending()
     }, { signal })
-    element.addEventListener('did-navigate', () => { this.observe(true) }, { signal })
+    element.addEventListener('did-navigate', () => { this.observe('visit') }, { signal })
     element.addEventListener('did-navigate-in-page', (event) => {
-      if ((event as NavigationEvent).isMainFrame) this.observe(true)
+      if ((event as NavigationEvent).isMainFrame) this.observe('visit')
     }, { signal })
     element.addEventListener('did-start-navigation', (event) => {
       if ((event as NavigationEvent).isMainFrame) {
@@ -264,7 +296,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     }, { signal })
     for (const name of ['did-start-loading', 'did-stop-loading', 'page-title-updated']) {
       element.addEventListener(name, () => {
-        this.observe(name === 'page-title-updated' && this.store.getSnapshot().address === 'observed')
+        this.observe(name === 'page-title-updated' && this.store.getSnapshot().address === 'observed' ? 'document' : 'status')
       }, { signal })
     }
     element.addEventListener('did-fail-load', (event) => {
@@ -292,15 +324,15 @@ export class ElectronWebViewImpl implements BrowserFrame {
     })
   }
 
-  private observe(committed: boolean): void {
+  private observe(observation: Observation): void {
     if (!this.ready || this.element === undefined || this.lifetime.signal.aborted) return
-    try { this.observeReady(this.element, committed) }
+    try { this.observeReady(this.element, observation) }
     catch (error) { this.commandFailed(error) }
   }
 
-  private observeReady(element: WebviewElement, committed: boolean): void {
+  private observeReady(element: WebviewElement, observation: Observation): void {
     const current = this.store.getSnapshot()
-    const parsed = committed ? parseBrowserAddress(element.getURL()) : undefined
+    const parsed = observation === 'status' ? undefined : parseBrowserAddress(element.getURL())
     if (parsed?.ok && this.firstDocument) {
       // The lease-bearing bootstrap document is not a user history entry.
       element.clearHistory()
@@ -312,6 +344,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
       target = { ...parsed.target, title: element.getTitle() || parsed.target.title }
       address = 'observed'
       this.presentation.show(target.title)
+      if (observation === 'visit') this.options.visited(target.url)
     }
     const loading = current.error === undefined && element.isLoading()
     const canGoBack = element.canGoBack()
@@ -346,7 +379,8 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.agentDesired = false
     this.handoffOff?.()
     this.handoffOff = undefined
-    this.publishAgent({ agentEnabled: this.agent === undefined ? undefined : false, agentBusy: false, agentFailure: undefined })
+    this.publishAgent({ agentEnabled: this.agent === undefined ? undefined : false, agentBusy: false, agentFailure: undefined,
+      handoffActive: false, handoffMessage: undefined })
     this.guestLifetime?.abort()
     this.guestLifetime = undefined
     this.presentation.clear()
@@ -355,6 +389,7 @@ export class ElectronWebViewImpl implements BrowserFrame {
     this.firstDocument = true
     const lease = this.lease
     this.lease = undefined
+    this.workspaceKey = undefined
     return lease === undefined ? Promise.resolve() : this.release(lease)
   }
 

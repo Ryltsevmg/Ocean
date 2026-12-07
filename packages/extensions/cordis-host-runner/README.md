@@ -51,7 +51,7 @@ Client queries accept the first valid page response within `clientInspectTimeout
 
 ### What a run does
 
-Programmatic callers use `define`, `run`, `stop`, and `undefine`; the browser panel operates existing definitions. Host-only packages activate in this process. A package with a browser half waits for approval or cancellation, then loads Host before Client. `mode: "run"` starts the current version; `mode: "update"` replaces it. Stop disposes the live effects and retains the definition; undefine also forgets it.
+Programmatic callers use `define`, `run`, `stop`, and `undefine`; the browser panel operates existing definitions. Host-only packages activate in this process. A package with a browser half waits for approval or cancellation, then loads Host before Client. `mode: "run"` starts the current version; `mode: "update"` replaces it. Stop disposes the live effects and retains the definition; undefine also forgets it. During Host startup, both operations cancel the pending run and wait for its effects to be disposed before acknowledging. Other Plugins can start while cleanup is pending.
 
 ### What happens to definitions
 

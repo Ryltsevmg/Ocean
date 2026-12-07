@@ -292,6 +292,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Lists the Session composition\'s user-invocable skills without activating a cold Agent.',
   },
   {
+    key: 'pendingInteractions',
+    pkg: 'api-session-controller',
+    title: 'Per-Peer pending interaction Remote stream',
+    mode: 'core',
+    note: 'Streams the pending approval and question identities a Peer may see over the generated Remote namespace without participating in the forwarded interactions.',
+  },
+  {
     key: 'jobController',
     pkg: 'api-job-controller',
     title: 'Host job Remote controller',

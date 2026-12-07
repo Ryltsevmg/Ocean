@@ -697,4 +697,6 @@
 - insert:
     - id: browser-use-desktop
       name: '@ocean/ocean-tool-browser-desktop'
+      config:
+        shareFirstPresets: [minimal]
       disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
