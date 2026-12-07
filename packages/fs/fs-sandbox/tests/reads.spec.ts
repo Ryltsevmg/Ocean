@@ -81,3 +81,71 @@ describe('credential store reads', () => {
     expect(await fs.readText(await fs.resolve(notes))).toBe('ok')
   })
 })
+
+describe('public reads through every entry point', () => {
+  it('streams, reads bytes, and reads a window of a public file', async () => {
+    const notes = join(workspace, 'notes.txt')
+    await writeFile(notes, 'alpha-beta')
+    const target = await fs.resolve(notes)
+    const chunks: string[] = []
+    for await (const chunk of await fs.streamText(target)) chunks.push(chunk)
+    expect(chunks.join('')).toBe('alpha-beta')
+    expect(new TextDecoder().decode(await fs.readBytes(target, undefined, 1024))).toBe('alpha-beta')
+    expect(new TextDecoder().decode(await fs.readByteRange(target, { offset: 6, length: 4 }))).toBe('beta')
+  })
+})
+
+describe('harness home resolution', () => {
+  it('falls back to DSH_HOME when OCEAN_HOME is unset', async () => {
+    const dshHome = join(base, 'dsh-home')
+    await mkdir(dshHome, { recursive: true })
+    await writeFile(join(dshHome, '.credentials.yaml'), 'deepseek: sk-test\n')
+    delete process.env['OCEAN_HOME']
+    const previousDsh = process.env['DSH_HOME']
+    process.env['DSH_HOME'] = dshHome
+    try {
+      const ctx2 = new Context()
+      await ctx2.plugin(SessionProjectionRegistry)
+      await ctx2.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+      const fiber2 = await ctx2.plugin(SandboxedFileSystem, { cwd: workspace })
+      try {
+        const inner = ctx2.fs as SandboxedFileSystem
+        const target = await inner.resolve(join(dshHome, '.credentials.yaml'))
+        await expect(inner.readText(target)).rejects.toMatchObject({ code: 'FS_SANDBOX_DENIED' })
+      }
+      finally {
+        await fiber2.dispose()
+        await ctx2.fiber.dispose()
+      }
+    }
+    finally {
+      if (previousDsh === undefined) delete process.env['DSH_HOME']
+      else process.env['DSH_HOME'] = previousDsh
+    }
+  })
+
+  it('falls back to the default home when neither variable is set', async () => {
+    delete process.env['OCEAN_HOME']
+    const previousDsh = process.env['DSH_HOME']
+    delete process.env['DSH_HOME']
+    try {
+      const ctx2 = new Context()
+      await ctx2.plugin(SessionProjectionRegistry)
+      await ctx2.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+      const fiber2 = await ctx2.plugin(SandboxedFileSystem, { cwd: workspace })
+      try {
+        const inner = ctx2.fs as SandboxedFileSystem
+        const target = await inner.resolve(join(workspace, 'notes.txt'))
+        await writeFile(join(workspace, 'notes.txt'), 'ok')
+        expect(await inner.readText(target)).toBe('ok')
+      }
+      finally {
+        await fiber2.dispose()
+        await ctx2.fiber.dispose()
+      }
+    }
+    finally {
+      if (previousDsh !== undefined) process.env['DSH_HOME'] = previousDsh
+    }
+  })
+})
