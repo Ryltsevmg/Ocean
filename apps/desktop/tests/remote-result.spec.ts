@@ -64,6 +64,10 @@ it.each([
   ['verify', 'DESKTOP_SSH_CHECKSUM_FAILED', 'remoteSshChecksumFailed'],
   ['extract', 'DESKTOP_SSH_EXTRACT_FAILED', 'remoteSshExtractFailed'],
   ['serve', 'DESKTOP_SSH_SERVE_FAILED', 'remoteSshServeFailed'],
+  ['serve', 'DESKTOP_SSH_SWITCH_BUSY', 'remoteSshSwitchBusy'],
+  ['serve', 'DESKTOP_SSH_SWITCH_MANUAL', 'remoteSshSwitchManual'],
+  ['serve', 'DESKTOP_SSH_SWITCH_RECOVERY', 'remoteSshSwitchRecovery'],
+  ['serve', 'DESKTOP_SSH_SWITCH_VERSION', 'remoteSshSwitchVersion'],
   ['pair', 'DESKTOP_SSH_PAIR_FAILED', 'remoteSshPairFailed'],
 ] as [RemoteSshStep, RemoteSshErrorCode, keyof typeof messages][])(
   'names the machine-preparation step that failed: %s %s',

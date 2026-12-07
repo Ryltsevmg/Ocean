@@ -54,6 +54,8 @@ export { fallbackSessionTitle, normalizeSessionTitle, truncateTitleUtf8 } from '
 
 /** Required deterministic fallback and accepted-title limits. */
 export interface Config {
+  /** Keep a complete short fallback instead of scheduling the automatic first-prompt provider. */
+  readonly keepCompleteFallback?: boolean
   /** Maximum whitespace-delimited words in the built-in fallback. */
   readonly fallbackMaxWords: number
   /** Maximum UTF-8 bytes in the built-in fallback. */
@@ -161,6 +163,7 @@ function copySessionTitleSource(source: SessionTitleSource): SessionTitleSource 
 
 /** Service-owned resolved limits. */
 interface ResolvedConfig {
+  readonly keepCompleteFallback?: boolean
   readonly fallbackMaxWords: number
   readonly fallbackMaxBytes: number
   readonly maxTitleBytes: number
@@ -301,6 +304,7 @@ export function foldSessionTitle(events: readonly SessionEvent[]): SessionTitleS
 export class SessionTitleService extends Service {
   static inject = ['sessions', 'sessionProjections', 'agents']
   static Config: z<Config> = z.object({
+    keepCompleteFallback: z.boolean().default(false),
     fallbackMaxWords: z.number().step(1).min(1).required(),
     fallbackMaxBytes: z.number().step(1).min(1).required(),
     maxTitleBytes: z.number().step(1).min(1).required(),
@@ -508,7 +512,8 @@ export class SessionTitleService extends Service {
 
   /** Schedule current-provider work; activation-time messages only request the fallback. */
   private async onUserMessage(session: Session, event: Extract<SessionEvent, { type: 'user/message' }>): Promise<void> {
-    if (event.data.source.kind !== 'user' || sessionTitleUserMessageOf(event) === undefined) return
+    const message = sessionTitleUserMessageOf(event)
+    if (message === undefined) return
     if (this.ownerFiber.state === FiberState.LOADING) {
       await this.ownerFiber.await()
       if (this.serviceActive() && this.ctx.sessions.get(session.id) === session) await this.ensureFallback(session)
@@ -521,7 +526,8 @@ export class SessionTitleService extends Service {
     if (registration !== undefined && !registration.closing) {
       const count = this.titleInputOf(session).count
       const shouldSchedule = registration.provider.automatic === 'all-prompts'
-        || (!session.header.isSeeded && session.header.origin !== 'subagent' && count === 1 && this.get(session) === undefined)
+        || (!session.header.isSeeded && session.header.origin !== 'subagent' && count === 1 && this.get(session) === undefined
+          && !this.keepFirstPrompt(message.text))
       if (shouldSchedule) {
         const state = this.stateFor(session)
         const revision = this.supersede(state, 'newer user message superseded title generation')
@@ -536,6 +542,14 @@ export class SessionTitleService extends Service {
         this.ctx.logger.warn(`session "${session.id}": fallback title update failed: ${String(error)}`)
       }
     })
+  }
+
+  /** Whether the normalized first message already fits the configured fallback. */
+  private keepFirstPrompt(text: string): boolean {
+    if (!this.config.keepCompleteFallback) return false
+    const normalized = normalizeSessionTitle(text, Number.MAX_SAFE_INTEGER)
+    return Buffer.byteLength(normalized, 'utf8') <= this.config.fallbackMaxBytes
+      && normalized.split(' ').length <= this.config.fallbackMaxWords
   }
 
   /** Start pending automatic work only after its exact main-request route is logged. */

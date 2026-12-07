@@ -30,7 +30,7 @@ Der [Entwicklungsleitfaden](docs/development.md) erklärt die Einrichtung aus de
 - [Sicherheit](SAFETY.md)
 - [Gestaltungsrichtlinien](docs/brand-guidelines.md)
 
-Nach Veröffentlichung dieser Konfiguration startet der Prüfworkflow in [GitHub Actions](.github/workflows/) bei Pull Requests und Pushes auf main. Linux-Pakete werden weiterhin manuell erstellt. Die erzeugten Pakete sind derzeit unsigniert und bilden keinen Kanal für automatische Updates.
+Der Prüfworkflow in [GitHub Actions](.github/workflows/) läuft bei Pull Requests und Pushes nach main. Releases erhalten das Tag `ocean-v<version>`; das aktuelle Release ist 1.1.5. Das Packaging ist ein manueller Schritt, der von der Konfiguration der Packaging-Maschine abhängt: macOS-Pakete werden mit einer Developer ID signiert und notarisiert, Linux-AppImages erzeugt der Workflow [ocean-release-linux](.github/workflows/ocean-release-linux.yml), und das Vorgehen für jede Plattform gehört zum [Desktop-Packaging-Leitfaden](apps/desktop/packaging/README.md). Pakete gelangen nur durch einen expliziten Upload in den Update-Feed; ein lokaler Build ist daher nie ein Update-Kanal.
 
 <a id="feedback"></a>
 

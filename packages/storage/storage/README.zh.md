@@ -56,6 +56,7 @@ kind: "package-reference"
 - `backend-not-found`——领域数据形式路由到未挂载的后端；请添加后端包。数据形式会等待所有已配置后端注册，因此行序不会造成失败。
 - `form-not-mounted`——消费方在 `ocean-storage-domain` 加载前读取 `ctx.storage.domain`；请把领域行放在消费方之前。
 - `duplicate-backend`／`duplicate-mount`——同一名称或形式注册了两次；这是组合错误，会明确报错。
+- `write-conflict` 要求重新打开过期领域。`unit-owned` 表示跨进程预留已被占用。
 
 -----
 
@@ -76,7 +77,7 @@ kind: "package-reference"
 
 ### 后端约定
 
-[`src/backend.ts`](src/backend.ts) 是后端实现者的规范性约定；`tests/contract.ts` 中的共享一致性套件检查两个已交付后端的整单元行为。一个后端只拥有一种介质，并暴露可选的数据形状分面；`kv` 是唯一的分面。打开单元即可获得一个把 JSON 视为不透明值的句柄，其原子性与持久性按所选布局界定。单元名与表名必须匹配 `UNIT_NAME_RE`。整单元布局的键保持不透明；JSON 逐记录布局的键会成为路径安全的文件路径片段。调用方负责安排并发写入的顺序。读取接受当前版本或已声明的 `compatibleVersions`；不支持的单元版本戳以 `version-mismatch` 拒绝，不支持的 JSON 逐记录文档则读作不存在。修改将当前版本戳与数据原子提交；删除不存在的键不会重新盖戳。领域负责值转换，后端实现者必须保持这些语义；混合值、失败恢复与升级参阅[领域版本](../../../docs/subsystems/storage.zh.md#domain-versioning)。
+[`src/backend.ts`](src/backend.ts) 是后端实现者的规范性约定；`tests/contract.ts` 中的共享一致性套件检查两个已交付后端的整单元行为。一个后端只拥有一种介质，并暴露可选的数据形状分面；`kv` 是唯一的分面。打开单元即可获得一个把 JSON 视为不透明值的句柄，其原子性与持久性按所选布局界定。单元名与表名必须匹配 `UNIT_NAME_RE`。整单元布局的键保持不透明；JSON 逐记录布局的键会成为路径安全的文件路径片段。调用方负责安排并发写入的顺序。可选的 `withWriterLock` 在合作的 Host 之间为完整操作保留独占写入权；持有单元锁附属文件的后端从 `@ocean/ocean-storage/unit-lock` 导入 `acquireUnitLock` 与 `waitForUnitLock`。调用服务负责本地排序，并在关闭前等待操作结束。读取接受当前版本或已声明的 `compatibleVersions`；不支持的单元版本戳以 `version-mismatch` 拒绝，不支持的 JSON 逐记录文档则读作不存在。修改将当前版本戳与数据原子提交；删除不存在的键不会重新盖戳。领域负责值转换，后端实现者必须保持这些语义；混合值、失败恢复与升级参阅[领域版本](../../../docs/subsystems/storage.zh.md#domain-versioning)。
 
 ### 源码地图
 

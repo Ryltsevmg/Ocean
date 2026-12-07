@@ -465,7 +465,7 @@ export class SessionController extends TypertRemoteService {
    * Admit one prompt after explicitly resuming its Session.
    * @param request - Session identity, prompt content, source metadata, and delivery mode.
    * @param signal - caller cancellation before prompt admission begins.
-   * @returns acknowledgement that the Agent accepted the prompt.
+   * @returns acknowledgement after admission and the Session persistence checkpoint, including for repeated request ids.
    */
   @Remote('prompt')
   async prompt(request: SessionPromptRequest, signal: AbortSignal): Promise<SessionPromptValue> {

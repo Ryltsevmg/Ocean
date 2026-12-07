@@ -802,6 +802,7 @@ describe('Session control projection frames', () => {
       },
       {
         type: 'projection', sessionId: session.id, seq: 1, changes: [
+          { key: 'failedPromptClaims', val: [] },
           { key: 'sessionListMetadata', val: { blank: false, lastPromptAt: 100 } },
         ],
       },

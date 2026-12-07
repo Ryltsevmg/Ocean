@@ -24,7 +24,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Desktop bundle 仅为 `desktop` profile 挂载本行。每个浏览器 tab 默认不共享；用户在 tab 工具栏开启 **与 Agent 共享**。一个 Session 最多可同时共享八个 tab；最新共享的 tab 为活动 tab，`browser_tab_select` 负责切换，其余工具作用于活动 tab。关闭 tab 或停用共享即撤销访问。
+Desktop bundle 仅为 `desktop` profile 挂载本行。每个浏览器 tab 默认不共享；用户在 tab 工具栏开启 **与 Agent 共享**。一个 Session 最多可同时共享八个 tab；最新共享的 tab 为活动 tab，`browser_tab_select` 负责切换，其余工具作用于活动 tab。关闭 tab 或停用共享即撤销访问。 随附的 `minimal` 预设最初仅向模型说明如何请求共享标签页。共享第一个标签页后的下一步会声明浏览器工具并给出完整操作说明；取消最后一个标签页的共享后，下一步会移除这些声明。`shareFirstPresets` 列表指定采用此行为的预设。
 
 工具：`browser_info`、`browser_snapshot`、`browser_navigate`、`browser_click`、`browser_fill`、`browser_back`、`browser_forward`、`browser_reload`、`browser_screenshot`、`browser_press_key`、`browser_scroll`、`browser_select`、`browser_check`、`browser_dialog`、`browser_tabs`、`browser_tab_select`、`browser_downloads`、`browser_upload`、`browser_console`、`browser_network`、`browser_handoff`。`browser_snapshot` 返回带元素 ref 的紧凑语义树；操作接受最新 snapshot 的 ref 并返回结果树。`browser_fill` 拒绝 password、one-time-code 与卡片字段；`browser_navigate` 只接受不含凭据的 HTTP(S) 地址，包括 loopback。`browser_screenshot` 将视口捕获为一张有界 PNG，按 `screenshotMaxWidth`（默认 1280）缩放，超过 `screenshotMaxBytes`（默认 4000000）即拒绝；Host 通过 attachment 服务存储并返回持久 image 引用，Session log 中不出现 base64。`browser_press_key` 按下受限按键集中的一个键并可带修饰键；`browser_scroll` 以截断后的增量滚动视口或某个元素；`browser_select` 与 `browser_check` 驱动 select/checkbox/radio 控件；`browser_dialog` 读取、接受或关闭通过共享 guest 的受限 debugger 附加观察到的待处理 JavaScript 对话框，对话框打开期间其他操作拒绝执行。`browser_upload` 只为真实存在、且 realpath 严格位于某个 `uploadAllowedRoots` 条目内的普通文件应答文件选择器；该列表默认为空，因此在部署配置之前上传一律被拒绝。`confirmActions: true` 时每个变更操作先经 approval seam 询问用户，未获授权即 fail closed；随发布的 desktop profile 未挂载 approval provider，开启该开关需要在 profile 中补充其行。
 

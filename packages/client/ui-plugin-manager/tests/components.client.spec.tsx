@@ -152,6 +152,7 @@ function renderTab(
     retryDetail: vi.fn(),
     detailImage: vi.fn((name: string, document: string, destination: string, _fromNpm: boolean) =>
       `https://ocean.example/api/plugin-manager/detail-file?bundle=${name}&document=${document}&path=${destination}`),
+    bundleIcon: vi.fn((name: string) => `https://ocean.example/api/plugin-manager/icon?bundle=${name}`),
   }
   const unusedStandardHook = (): never => { throw new Error('Plugin manager fixture does not provide global state') }
   const standard = {
@@ -1066,6 +1067,9 @@ describe('PluginManagerPage', () => {
     expect(image().getAttribute('src')).toBe(icon)
     expect(image().getAttribute('alt')).toBe('')
     expect(image().width).toBe(36)
+    // A manifest icon that fails to decode falls back to the Host-served package-root icon, then to the artwork.
+    fireEvent.error(image())
+    expect(image().getAttribute('src')).toBe('https://ocean.example/api/plugin-manager/icon?bundle=ocean-better-sidebar')
     fireEvent.error(image())
     expect(document.querySelector('[data-plugin-package] img')).toBeNull()
     expect(document.querySelector('[data-plugin-package] svg')).not.toBeNull()
@@ -1087,6 +1091,23 @@ describe('PluginManagerPage', () => {
     const detailImage = document.querySelector<HTMLImageElement>('[data-plugin-row-detail] img')!
     expect(detailImage.getAttribute('src')).toBe(icon)
     expect(detailImage.width).toBe(36)
+  })
+
+  it('loads a bundle icon from the Host when the manifest carries none, and keeps the fallback on failure', () => {
+    const bundle = pkg({})
+    const { set, actions } = renderTab({ packages: [bundle] })
+    const image = () => document.querySelector<HTMLImageElement>('[data-plugin-package] img')!
+    expect(image().getAttribute('src')).toBe(`https://ocean.example/api/plugin-manager/icon?bundle=${bundle.name}`)
+    expect(image().getAttribute('loading')).toBe('lazy')
+    expect(image().getAttribute('alt')).toBe('')
+    expect(actions.bundleIcon).toHaveBeenCalledWith(bundle.name)
+    fireEvent.error(image())
+    expect(document.querySelector('[data-plugin-package] img')).toBeNull()
+    expect(document.querySelector('[data-plugin-package] svg')).not.toBeNull()
+    // A manifest icon takes precedence over the package-root icon the Host serves.
+    const icon = 'data:image/svg+xml;base64,PHN2Zy8+'
+    set({ packages: [{ ...bundle, meta: { icon } }] })
+    expect(image().getAttribute('src')).toBe(icon)
   })
 
   it('shows metadata diagnostics without blocking management or displaying legacy descriptions', () => {

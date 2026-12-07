@@ -14,7 +14,7 @@ import {
   webSnapshotMode,
   type WebScaffold,
 } from './scaffold.ts'
-import { connectFreshWorkspace, newEnglishPage, saveFailureShot } from './support.ts'
+import { connectFreshWorkspace, saveFailureShot } from './support.ts'
 
 const FIXTURE = fileURLToPath(new URL('../../../snapshots/web/lifecycle-chrome/session.v3.jsonl', import.meta.url))
 const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/sidebar-browser', import.meta.url))
@@ -35,8 +35,9 @@ describe.skipIf(MODE === 'record')('web e2e: Sidebar Browser', () => {
       extraOverlayPath: fileURLToPath(new URL('./sidebar-browser.overlay.yml', import.meta.url)),
     })
     browser = await chromium.launch()
-    page = await newEnglishPage(browser)
-    await page.route('https://browser.test/**', async (route) => {
+    const context = await browser.newContext({ viewport: { width: 1680, height: 1000 }, locale: 'en-US', timezoneId: 'Asia/Shanghai' })
+    page = await context.newPage()
+    await context.route('https://browser.test/**', async (route) => {
       const name = new URL(route.request().url()).pathname.slice(1) || 'one'
       await route.fulfill({
         contentType: 'text/html',
@@ -97,6 +98,47 @@ describe.skipIf(MODE === 'record')('web e2e: Sidebar Browser', () => {
     await column.getByRole('button', { name: 'Forward', exact: true }).click()
     await page.frameLocator('[data-sidebar-browser-frame]').getByRole('heading', { name: 'two' }).waitFor()
 
+    const openHistory = async (owner: Page) => {
+      await owner.getByRole('button', { name: 'Browser menu' }).click()
+      await owner.getByRole('menuitem', { name: 'History', exact: true }).click()
+      return owner.getByRole('region', { name: 'History', exact: true })
+    }
+    const history = await openHistory(page)
+    const search = history.getByRole('searchbox', { name: 'Search history' })
+    await search.fill('/one')
+    const match = history.getByRole('button', { name: /https:\/\/browser\.test\/one/ })
+    await match.click()
+    await page.frameLocator('[data-sidebar-browser-frame]').getByRole('heading', { name: 'one' }).waitFor()
+    await openHistory(page)
+    expect(await history.getByRole('listitem').count()).toBe(2)
+    const second = await page.context().newPage()
+    const secondErrors = watchConsole(second)
+    await second.goto(page.url(), { waitUntil: 'load' })
+    await second.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+    const secondHistory = await openHistory(second)
+    await secondHistory.getByText('https://browser.test/two', { exact: true }).waitFor()
+    await history.getByRole('button', { name: 'Clear history' }).click()
+    await history.getByRole('button', { name: 'Delete', exact: true }).click()
+    await history.getByText('No browsing history yet', { exact: true }).waitFor()
+    await secondHistory.getByText('No browsing history yet', { exact: true }).waitFor()
+    await secondHistory.getByRole('button', { name: 'Close', exact: true }).click()
+    const secondAddress = second.getByRole('textbox', { name: 'Enter an HTTP(S) address' })
+    await secondAddress.fill('https://browser.test/three')
+    await secondAddress.press('Enter')
+    await second.frameLocator('[data-sidebar-browser-frame]').getByRole('heading', { name: 'three' }).waitFor()
+    await history.getByText('https://browser.test/three', { exact: true }).waitFor()
+    expect(await history.getByRole('listitem').count()).toBe(1)
+    await page.reload({ waitUntil: 'load' })
+    await page.getByText('LIGHTHOUSE', { exact: true }).waitFor()
+    await openHistory(page)
+    await history.getByText('https://browser.test/three', { exact: true }).waitFor()
+    const restoredVisits = await history.getByRole('listitem').locator('button > span').allTextContents()
+    expect(restoredVisits).toEqual(['https://browser.test/three'])
+    expect(secondErrors.pageErrors).toEqual([])
+    expect(secondErrors.warnings).toEqual([])
+    await second.close()
+    await history.getByRole('button', { name: 'Close', exact: true }).click()
+
     await input.fill('http://127.0.0.1:3080/preview')
     await input.press('Enter')
     await page.frameLocator('[data-sidebar-browser-frame]').getByRole('heading', { name: 'loopback' }).waitFor()
@@ -116,6 +158,8 @@ describe.skipIf(MODE === 'record')('web e2e: Sidebar Browser', () => {
       '- Sandbox toggle: per-tab and temporary',
       '- Unknown navigation: marker shown; Back, Forward, and external-open disabled',
       '- HTTPS history: one -> two -> one -> two',
+      '- Browser menu: search History, reopen a page, confirm deletion and see the empty history',
+      `- Shared history after clearing in one window, visiting in the other, and reloading: ${restoredVisits.join(', ')}`,
       '- Loopback HTTP: loaded under the default sandbox',
       `- Invalid protocol: ${blocked}`,
     ].join('\n'), MODE)

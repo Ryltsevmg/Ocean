@@ -118,14 +118,17 @@ export function apply(ctx: Context, config: Config): void {
     diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
   }
   ctx.provide('workspaceChanges', service)
+  // Taken while the context is active: the cached git runner promise can settle after the plugin's disposal.
+  const logger = ctx.logger
+  const subprocess = ctx.subprocess
   let runner: Promise<GitRunner | null> | undefined
   const gitRunner = (): Promise<GitRunner | null> => {
     runner ??= resolveGit(ctx, lifetime.signal).then((executable) => {
       if (executable === null) {
-        ctx.logger.info('workspace-changes: git is unavailable; only file-tool edits are summarized')
+        logger.info('workspace-changes: git is unavailable; only file-tool edits are summarized')
         return null
       }
-      return new GitRunner(ctx.subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes })
+      return new GitRunner(subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes })
     })
     return runner
   }

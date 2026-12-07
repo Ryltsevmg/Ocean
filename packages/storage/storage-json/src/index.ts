@@ -11,6 +11,9 @@ import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { StorageError, UNIT_NAME_RE, storageBackendServiceKey } from '@ocean/ocean-storage'
 import type { KvFacet, KvUnit, KvUnitDescriptor, StorageBackend } from '@ocean/ocean-storage'
+import { acquireUnitLock } from '@ocean/ocean-storage/unit-lock'
+import { join } from 'node:path'
+import { assertCacheLayout, openOwnedRecords } from './owned-records.ts'
 import { openSingleUnit } from './single-unit.ts'
 import { openPerRecordUnit } from './per-record-unit.ts'
 
@@ -46,29 +49,44 @@ export class JsonStorageBackend implements StorageBackend {
   constructor(private readonly root: string) {}
 
   readonly kv: KvFacet = {
-    // The body up to the first await runs synchronously, so the opening-slot
-    // reservation below still excludes a concurrent open of the same unit.
-    open: async (descriptor: KvUnitDescriptor): Promise<KvUnit> => {
-      if (this.closed) throw new StorageError('closed', 'json backend is closed')
-      validateDescriptor(descriptor)
-      if (this.open.has(descriptor.name) || this.opening.has(descriptor.name)) {
-        // Double-open is a caller bug, not a medium condition.
-        throw new Error(`unit '${descriptor.name}' is already open; a unit has exactly one live handle`)
-      }
-      const opening = this.openUnit(descriptor)
-      this.opening.set(descriptor.name, opening)
-      return opening.finally(() => this.opening.delete(descriptor.name))
-    },
+    open: descriptor => this.reserve(descriptor, false),
+    openExclusive: descriptor => this.reserve(descriptor, true),
   }
 
-  private async openUnit(descriptor: KvUnitDescriptor): Promise<KvUnit> {
+  private async reserve(descriptor: KvUnitDescriptor, exclusive: boolean): Promise<KvUnit> {
+    if (this.closed) throw new StorageError('closed', 'json backend is closed')
+    validateDescriptor(descriptor)
+    if (this.open.has(descriptor.name) || this.opening.has(descriptor.name)) {
+      throw new Error(`unit '${descriptor.name}' is already open; a unit has exactly one live handle`)
+    }
+    const opening = this.openUnit(descriptor, exclusive)
+    this.opening.set(descriptor.name, opening)
+    return opening.finally(() => this.opening.delete(descriptor.name))
+  }
+
+  private async openUnit(descriptor: KvUnitDescriptor, exclusive: boolean): Promise<KvUnit> {
     await mkdir(this.root, { recursive: true, mode: 0o700 })
-    // The two layouts differ in medium shape only; each opener owns its own
-    // path convention under the shared root.
-    const onClose = () => this.open.delete(descriptor.name)
-    const unit = descriptor.layout === 'per-record'
-      ? await openPerRecordUnit(descriptor, this.root, onClose)
-      : await openSingleUnit(descriptor, this.root, onClose)
+    const lock = join(this.root, `${descriptor.name}.json.lock`)
+    const release = exclusive || descriptor.layout === 'per-record'
+      ? await acquireUnitLock(lock, exclusive ? 'exclusive' : 'shared')
+      : undefined
+    const onClose = () => {
+      release?.()
+      this.open.delete(descriptor.name)
+    }
+    let unit: KvUnit
+    try {
+      if (descriptor.layout === 'per-record') {
+        if (!exclusive) await assertCacheLayout(descriptor, this.root)
+        const open = exclusive ? openOwnedRecords : openPerRecordUnit
+        unit = await open(descriptor, this.root, onClose)
+      } else {
+        unit = await openSingleUnit(descriptor, this.root, onClose, exclusive)
+      }
+    } catch (error) {
+      release?.()
+      throw error
+    }
     if (this.closed) {
       // The backend closed while this open was in flight: do not hand out a
       // live unit past close().

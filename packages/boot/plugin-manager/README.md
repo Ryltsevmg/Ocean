@@ -113,7 +113,9 @@ An installed bundle is read from its directory, without network access. An offic
 
 `GET /api/plugin-manager/detail-file?bundle=<name>&document=<path>&path=<destination>`, with `&sources=<cdn>,...` to ask those CDNs first, serves an image beside a bundle's document to authenticated owner connections and authenticated devices. The destination is relative to the document, or to the package root when it starts with `/`. Only PNG, JPEG, GIF, WebP, AVIF, and SVG files inside the package are served, with `Content-Security-Policy: sandbox`, `X-Content-Type-Options: nosniff`, and `Cache-Control: no-store`; another path or an unlisted bundle answers 404.
 
-Failures: `plugin-manager/unknown-bundle` for a bundle `listBundles()` does not list or whose directory cannot be resolved, `plugin-manager/invalid-language`, and `plugin-manager/detail-unavailable` with `reason` `too-large`, `network`, or `invalid` for a malformed locale file or `meta.detail`, or a named file that does not exist. The image route answers them with 404, 413, 502, and 400.
+`readBundleIcon(name, { npmFileSources? })` and `GET /api/plugin-manager/icon?bundle=<name>`, with the same `sources` question, read the `icon.svg` a bundle ships at its package root from the same files as the document and its images: an installed bundle's directory without network access, or an offered official bundle's version on the npm file CDNs. A bundle without the file answers `{ status: 'none' }` and the route answers 404; the size cap is the detail image one, `detailImageMaxBytes`, and a read that exceeds it or cannot reach a CDN fails with `plugin-manager/detail-unavailable`, which the route answers with 413 and 502.
+
+Failures: `plugin-manager/unknown-bundle` for a bundle `listBundles()` does not list or whose directory cannot be resolved, `plugin-manager/invalid-language`, and `plugin-manager/detail-unavailable` with `reason` `too-large`, `network`, or `invalid` for a malformed locale file or `meta.detail`, or a named file that does not exist. The image routes answer them with 404, 413, 502, and 400.
 
 -----
 

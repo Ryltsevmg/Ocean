@@ -19,7 +19,8 @@ import type {
   RequestErrorAction,
 } from '@ocean/ocean-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@ocean/ocean-agent'
-import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@ocean/ocean-llm'
+import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
+import type { GenerateOptions, LlmCallConfig, Message, MessageId, PreparedLlmCall } from '@ocean/ocean-llm'
 import {
   LlmError,
   createAssistantMessage,
@@ -67,6 +68,7 @@ type PreparedStep =
   | {
     kind: 'enter'
     messages: UserMessage[]
+    inputMessageIds?: readonly MessageId[]
     startsRequestSeries?: true
     assembly: PromptAssembly
     selection: Readonly<ModelSelection>
@@ -175,6 +177,13 @@ export class ReactLoopAgent implements Agent {
     const resolvedTarget = wakingAfterAbort ? 'next-turn' : target
     this.inbox.splice(resolvedTarget, Infinity, 0, [message])
     if (wakeup) this.wakeDriver(wakingAfterAbort)
+  }
+
+  /** Wake an idle driver without admitting input or changing its FIFO. */
+  [resumePendingInbox](): boolean {
+    if (this.phase.kind !== 'idle' || this.lifetimeSignal.aborted || !this.inbox.hasPending) return false
+    this.wakeDriver()
+    return true
   }
 
   followup(input: UserMessage): void {
@@ -291,6 +300,7 @@ export class ReactLoopAgent implements Agent {
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": pre-step outside running phase`)
     const signal = this.phase.abort.signal
     const claimed = this.inbox.claim(target, position.turn)
+    const claimedHumanIds = claimed.filter(message => message.source.kind === 'user').map(message => message.id)
     const selection = this.model.current()
     if (selection === undefined) {
       throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`)
@@ -315,7 +325,9 @@ export class ReactLoopAgent implements Agent {
         toolSet.dispose()
         return decision
       }
-      return { ...decision, assembly, selection, toolSet }
+      if (claimedHumanIds.length === 0) return { ...decision, assembly, selection, toolSet }
+      const enteredIds = new Set(decision.messages.filter(message => message.source.kind === 'user').map(message => message.id))
+      return { ...decision, assembly, selection, toolSet, inputMessageIds: claimedHumanIds.filter(id => enteredIds.has(id)) }
     } catch (error: unknown) {
       toolSet.dispose()
       throw error
@@ -364,7 +376,8 @@ export class ReactLoopAgent implements Agent {
             return false
           }
           signal.throwIfAborted()
-          this.session.append('step/start', { turn, step })
+          const { inputMessageIds } = decision
+          this.session.append('step/start', { turn, step, ...inputMessageIds === undefined ? {} : { inputMessageIds } })
           phase.step = step
           const toolRecovery = new ToolCallRecovery()
           const stopRecovery = this.ctx.on('session/event', (session, event) => {
@@ -450,7 +463,7 @@ export class ReactLoopAgent implements Agent {
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
       const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
-        ...assembleContextFor(this, signal), modelSelection: decision.selection,
+        ...assembleContextFor(this, signal), modelSelection: decision.selection, toolSet: decision.toolSet,
       })
       const sections = renderContextSections(currentContext)
       const context = this.runtimeContext.project(sections)

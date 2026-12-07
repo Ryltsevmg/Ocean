@@ -474,14 +474,14 @@ describe('retained Schedule delivery', () => {
     if (failure === 'flush') test.flush.mockRejectedValueOnce(new Error('flush failed'))
     else test.pool.failNextWrites = 1
     await vi.advanceTimersByTimeAsync(1000)
-    expect(followup).toHaveBeenCalledTimes(1)
-    expect(test.flush).toHaveBeenCalledTimes(1)
+    expect(followup).toHaveBeenCalledTimes(failure === 'flush' ? 1 : 0)
+    expect(test.flush).toHaveBeenCalledTimes(failure === 'flush' ? 1 : 0)
     expect(changed).not.toHaveBeenCalled()
     expect(await test.service.catalog()).toEqual([record])
     expect((await test.service.list({ active: true })).items).toEqual([record])
     expect(storedValue(test.pool, record.id)).toEqual(createdValue(sessionId, record))
     await vi.advanceTimersByTimeAsync(86_400_000)
-    expect(followup).toHaveBeenCalledTimes(1)
+    expect(followup).toHaveBeenCalledTimes(failure === 'flush' ? 1 : 0)
   })
 })
 

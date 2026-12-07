@@ -36,12 +36,19 @@ describe('Electron Agent sharing', () => {
       expect(h.bridge.bindAgent).toHaveBeenCalledWith(h.reservation.lease, 'session-1')
       expect(h.frame.getSnapshot()).toMatchObject({ agentEnabled: true, agentBusy: false, agentFailure: undefined })
     })
+    const handoff = h.bridge.onHandoff.mock.calls[0]![0]
+    handoff(h.reservation.lease, 'Please sign in')
+    expect(h.frame.getSnapshot().handoffActive).toBe(true)
     h.frame.agent?.setEnabled(false)
-    expect(h.frame.getSnapshot()).toMatchObject({ agentEnabled: false, agentBusy: true })
+    expect(h.frame.getSnapshot()).toMatchObject({ agentEnabled: true, agentBusy: true, handoffActive: false })
     await vi.waitFor(() => {
       expect(h.bridge.unbindAgent).toHaveBeenCalledWith(h.reservation.lease)
       expect(h.frame.getSnapshot()).toMatchObject({ agentEnabled: false, agentBusy: false })
     })
+    handoff(h.reservation.lease, 'Late notification')
+    expect(h.frame.getSnapshot().handoffActive).toBe(false)
+    h.frame.agent?.resume()
+    expect(h.bridge.resumeAgent).not.toHaveBeenCalled()
   })
 
   it('keeps the toggle usable when the guest cannot mount yet', () => {

@@ -15,7 +15,7 @@ import { detailImageResponse, NPM_FILE_SOURCES } from '@ocean/ocean-plugin-detai
 import type { NpmFileSource } from '@ocean/ocean-plugin-detail/types'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
 import type {} from '@ocean/ocean-client-connection'
-import { readBundleDocument, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
+import { readBundleDocument, readBundleIcon, readBundleImage, type BundleDetailOptions } from './bundle-detail.ts'
 import { pluginEntryId, readPluginInventory } from '@ocean/ocean-host-plugin-inventory'
 import {
   readPluginMeta, readProfileManifest, resolveBundleDir, loadOverlayPatches, composeEntries,
@@ -41,10 +41,10 @@ import { checkGitConnection, checkGithubConnection, type GithubConnectionFailure
 import { chooseGitTransport, sshGitSpec } from './git-transport.ts'
 import { newerVersions, VERSION_FIELDS, VERSION_LIST_FIELDS, versionFacts } from './versions.ts'
 import type {
-  BundleDetail, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions, ManagementError,
-  PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress, PluginInstallRequestId,
-  PluginRegistries, PluginSpecInspection, PluginUpdateResult, PluginUpdateStep, PluginVersion, PluginVersionList, Registry,
-  RegistryAttempt, UpdateBundleOptions,
+  BundleDetail, BundleIcon, BundleInfo, BundleRowInfo, ChangeResult, InspectOptions, InstallBundleOptions, ListVersionsOptions,
+  ManagementError, PackageResult, PluginChange, PluginEntryId, PluginInfo, PluginInstallCancellation, PluginInstallProgress,
+  PluginInstallRequestId, PluginRegistries, PluginSpecInspection, PluginUpdateResult, PluginUpdateStep, PluginVersion,
+  PluginVersionList, Registry, RegistryAttempt, UpdateBundleOptions,
   PluginOperation, PluginOperationId, PublishedCatalog, PublishedPluginInstallOptions, PublishedPluginTarget,
 } from './types.ts'
 export type * from './types.ts'
@@ -95,6 +95,9 @@ export interface Config {
 
 /** The Fetch route serving images beside bundle detail documents. */
 const DETAIL_FILE_PATH = '/api/plugin-manager/detail-file'
+
+/** The Fetch route serving the icon a bundle ships at its package root. */
+const ICON_PATH = '/api/plugin-manager/icon'
 
 /** An http(s) URL, as pnpm's `--registry` takes it. */
 const REGISTRY_URL = /^https?:\/\/\S+$/
@@ -413,6 +416,10 @@ export class PluginManager extends TypertRemoteService {
         path: DETAIL_FILE_PATH, methods: ['GET'], requestBody: 'buffered', allowRemoteDevice: true,
         fetch: request => this.serveDetailFile(request),
       }), `plugin-manager: ${DETAIL_FILE_PATH}`)
+      scope.effect(() => scope.connection.fetch.register({
+        path: ICON_PATH, methods: ['GET'], requestBody: 'buffered', allowRemoteDevice: true,
+        fetch: request => this.serveIcon(request),
+      }), `plugin-manager: ${ICON_PATH}`)
     })
   }
 
@@ -431,6 +438,22 @@ export class PluginManager extends TypertRemoteService {
   @Remote
   async readBundleDetail(name: string, language: string, options?: { npmFileSources?: NpmFileSource[] }): Promise<BundleDetail> {
     return await readBundleDocument(await this.listedBundle(name), language, options?.npmFileSources ?? [], this.detail)
+  }
+
+  /**
+   * Read a bundle's package icon: the `icon.svg` at its package root. An installed bundle is read from its directory
+   * without network access; an official bundle the installation offers before it is installed is read from the npm file
+   * CDNs at its offered version. Nothing is cached.
+   * @param name - the bundle's package name, as `listBundles()` lists it.
+   * @param options - `npmFileSources` names npm file CDNs to ask first for an offered bundle, in order, as
+   *   `readBundleDetail` takes them; configured CDNs it omits follow, and CDNs that are not configured are not asked.
+   * @returns the icon bytes with their media type, or `none` when the bundle ships no icon file.
+   * @throws {RemoteError} `plugin-manager/unknown-bundle` or `plugin-manager/detail-unavailable`.
+   */
+  @Remote
+  async readBundleIcon(name: string, options?: { npmFileSources?: NpmFileSource[] }): Promise<BundleIcon> {
+    const icon = await readBundleIcon(await this.listedBundle(name), options?.npmFileSources ?? [], this.detail)
+    return icon === undefined ? { status: 'none' } : { status: 'found', ...icon }
   }
 
   private async listedBundle(name: string): Promise<BundleInfo> {
@@ -452,6 +475,26 @@ export class PluginManager extends TypertRemoteService {
     try {
       const image = await readBundleImage(await this.listedBundle(bundle), document, path, params.get('sources')?.split(',') ?? [], this.detail)
       return detailImageResponse(image, cache)
+    } catch (error) {
+      const failure = remoteErrorOf(error)
+      if (failure?.code === 'plugin-manager/unknown-bundle') return detailImageResponse(undefined, cache)
+      if (failure?.code === 'plugin-manager/detail-unavailable') return detailImageResponse(failure.details.reason, cache)
+      throw error
+    }
+  }
+
+  /**
+   * Answer `GET ${ICON_PATH}?bundle=<name>[&sources=<cdn>,...]` with the icon the bundle ships at its package root;
+   * `sources` names npm file CDNs to ask first for an offered bundle, as `readBundleDetail` does.
+   */
+  private async serveIcon(request: Request): Promise<Response> {
+    const params = new URL(request.url).searchParams
+    const name = params.get('bundle')
+    const cache = 'no-store'
+    if (name === null) return detailImageResponse('invalid', cache)
+    try {
+      const icon = await readBundleIcon(await this.listedBundle(name), params.get('sources')?.split(',') ?? [], this.detail)
+      return detailImageResponse(icon, cache)
     } catch (error) {
       const failure = remoteErrorOf(error)
       if (failure?.code === 'plugin-manager/unknown-bundle') return detailImageResponse(undefined, cache)

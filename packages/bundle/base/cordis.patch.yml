@@ -60,6 +60,7 @@
     - id: session-title
       name: '@ocean/ocean-session-title'
       config:
+        keepCompleteFallback: true
         fallbackMaxWords: 5
         fallbackMaxBytes: 40
         maxTitleBytes: 80

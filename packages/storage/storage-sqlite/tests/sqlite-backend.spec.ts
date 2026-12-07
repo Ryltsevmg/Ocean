@@ -55,12 +55,39 @@ function mutateUnit(unit: KvUnit, operation: 'putRecord' | 'deleteRecords'): Pro
 }
 
 describe('sqlite backend specifics', () => {
+  it('allows shared handles and excludes them from a unit owned by a worker', async () => {
+    const path = await freshDbPath()
+    const a = backendAt(path)
+    const first = await a.kv.open(DESCRIPTOR)
+    const b = backendAt(path)
+    const second = await b.kv.open(DESCRIPTOR)
+    await second.close()
+    await expect(b.kv.openExclusive!(DESCRIPTOR)).rejects.toMatchObject({ code: 'unit-owned' })
+    await first.close()
+    const owner = await b.kv.openExclusive!(DESCRIPTOR)
+    await expect(a.kv.open(DESCRIPTOR)).rejects.toMatchObject({ code: 'unit-owned' })
+    await expect(a.kv.open({ ...DESCRIPTOR, name: 'independent' })).resolves.toBeDefined()
+    await owner.close()
+    await expect(a.kv.open(DESCRIPTOR)).resolves.toBeDefined()
+  })
+
   it('opens an in-memory database', async () => {
     const backend = backendAt(':memory:')
     const unit = await backend.kv.open(DESCRIPTOR)
     await unit.putRecord('records', 'k', { n: 1 })
     expect((await unit.loadAll()).tables['records']).toEqual({ k: { n: 1 } })
     await backend.close()
+  })
+
+  it('runs a writer operation on an exclusively owned unit without a shared writer reservation', async () => {
+    const backend = backendAt(await freshDbPath())
+    const owner = await backend.kv.openExclusive!(DESCRIPTOR)
+    if (owner.withWriterLock === undefined) throw new Error('Expected a writer reservation seam')
+    await expect(owner.withWriterLock(async () => {
+      await owner.putRecord('records', 'k', { n: 1 })
+      return 'done'
+    })).resolves.toBe('done')
+    expect((await owner.loadAll()).tables['records']).toEqual({ k: { n: 1 } })
   })
 
   it.each(['ABORT', 'ROLLBACK'])('restores a batch delete after SQLite %s', async (action) => {

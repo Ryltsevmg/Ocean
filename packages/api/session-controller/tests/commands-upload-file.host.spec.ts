@@ -141,9 +141,11 @@ async function uploadHarness(
   vi.spyOn(agents, 'resolveAgent').mockResolvedValue({ agent })
   const uploads = new FileUploads(ctx)
   if (uploadRoute === undefined) throw new Error('file upload route was not registered')
+  const controller = new SessionCommandController(ctx, agents, '/workspace')
+  await controller.initialize()
   return {
     ctx,
-    controller: new SessionCommandController(ctx, agents, '/workspace'),
+    controller,
     uploads,
     agent,
     followup,

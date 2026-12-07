@@ -1,10 +1,12 @@
 /** Carrier-independent tab commands and renderer-facing state. */
+import type { DesktopBrowserProfileRequest, DesktopBrowserProfileResult } from '../../types.ts'
 import { createSnapshotStore, type BoundActions, type SnapshotStore } from '@ocean/ocean-client-store'
 import type { TabId } from '@ocean/ocean-client-ui-dockkit'
 import type { HostObservable } from '@ocean/ocean-client-ui-slots'
 import type { BrowserFrameState } from './BrowserFrame.ts'
 import type { BrowserPage, BrowserPageFactory } from './BrowserPage.ts'
 import { currentBrowserTarget, type BrowserTabState } from './BrowserPersistence.ts'
+import { createBrowserVisitHistory, type BrowserVisits } from './BrowserVisitHistory.ts'
 import type { BrowserStore } from './store.ts'
 import { parseBrowserAddress, type BrowserAddressFailure, type BrowserTarget } from './url.ts'
 
@@ -24,6 +26,7 @@ export interface BrowserControllerOptions {
   readonly sessionId?: string | undefined
   readonly applicationOrigin: string
   readonly initial: BrowserTabState | undefined
+  readonly recordVisit: (target: BrowserTarget) => void
   readonly actions: BoundActions<BrowserStore>
   readonly createPage: BrowserPageFactory
   readonly openTab: (url: string) => void
@@ -48,6 +51,11 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     this.page = options.createPage({
       sessionId: options.sessionId,
       initial: options.initial,
+      visited: (url) => {
+        if (this.disposed) return
+        const parsed = parseBrowserAddress(url, options.applicationOrigin)
+        if (parsed.ok) options.recordVisit(parsed.target)
+      },
       persist: (state) => {
         if (this.disposed) return
         this.checkpoint = state
@@ -135,6 +143,15 @@ export class BrowserController implements HostObservable<BrowserControllerState>
     if (sandbox !== undefined) this.command(() => { sandbox.setEnabled(enabled) })
   }
 
+  /**
+   * Run a profile action on this tab.
+   * @param request - action selected from the browser menu.
+   * @returns the action outcome from the carrier.
+   */
+  async runProfile(request: DesktopBrowserProfileRequest): Promise<DesktopBrowserProfileResult> {
+    return await this.page.frame.runProfile?.(request) ?? { status: 'unavailable' }
+  }
+
   /** Forward the sharing toggle to the carrier's Agent control, when it has one.
    * @param enabled - whether the Session's Agent may read and act on this tab.
    */
@@ -198,6 +215,9 @@ export interface BrowserMountRequest {
 
 /** Plain Slot callbacks and a framework-bound state source, not a desktop protocol. */
 export interface BrowserInjected {
+  readonly hooks: { readonly browserVisits: HostObservable<BrowserVisits> }
+  /** Clear all visits recorded for this Session in the current browser profile. */
+  clearVisits(): void
   readonly keyedHooks: {
     readonly browserState: (key: string) => HostObservable<BrowserControllerState> | undefined
   }
@@ -219,6 +239,13 @@ export interface BrowserInjected {
   reload(tabId: TabId): void
   /** @param tabId - owning tab. @param enabled - provider's optional sandbox control. */
   setSandbox(tabId: TabId, enabled: boolean): void
+  /**
+   * Run a browser profile action.
+   * @param tabId - owning tab.
+   * @param request - action selected by the person.
+   * @returns the local carrier outcome.
+   */
+  runProfile(tabId: TabId, request: DesktopBrowserProfileRequest): Promise<DesktopBrowserProfileResult>
   /** @param tabId - owning tab. @param enabled - Agent access to that tab. */
   setAgentEnabled(tabId: TabId, enabled: boolean): void
   /** @param tabId - the tab whose pending handoff the person releases. */
@@ -227,13 +254,15 @@ export interface BrowserInjected {
 
 /**
  * Own tab-occurrence controllers behind Session-scoped callbacks.
+ * @param sessionId - Session whose browsing history is shared among its windows.
  * @param actions - persisted view-state writer.
  * @param createPage - composition-selected provider.
  * @param isTabOpen - authoritative layout membership, independent of mounted bodies and plugin lifetime.
  * @returns tab callbacks.
  */
-export function createBrowserControllers(actions: BoundActions<BrowserStore>, createPage: BrowserPageFactory,
+export function createBrowserControllers(sessionId: string, actions: BoundActions<BrowserStore>, createPage: BrowserPageFactory,
   isTabOpen: (tabId: TabId) => boolean): BrowserInjected {
+  const history = createBrowserVisitHistory(sessionId)
   let currentActions = actions
   const controllers = new Map<TabId, {
     readonly signal: AbortSignal
@@ -242,6 +271,8 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
   }>()
   const controller = (id: TabId): BrowserController | undefined => controllers.get(id)?.controller
   return {
+    hooks: { browserVisits: history.source },
+    clearVisits: () => { void history.clear() },
     keyedHooks: { browserState: key => controller(key as TabId) },
     mount(request) {
       const { tabId, signal } = request
@@ -252,7 +283,10 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
           held.signal.removeEventListener('abort', held.forget)
           void held.controller.dispose()
         }
-        const created = new BrowserController({ ...request, actions: currentActions, createPage })
+        const created = new BrowserController({
+          ...request, actions: currentActions, createPage,
+          recordVisit: (target) => { void history.visit(target) },
+        })
         const forget = (): void => {
           controllers.delete(tabId)
           // Plugin unload also aborts occurrences; only layout removal deletes saved navigation.
@@ -272,7 +306,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
         return controller.dispose()
       })
       controllers.clear()
-      await Promise.all(pending)
+      await Promise.all([...pending, history.dispose()])
     },
     rebind: (actions) => {
       currentActions = actions
@@ -284,6 +318,7 @@ export function createBrowserControllers(actions: BoundActions<BrowserStore>, cr
     goForward: (id) => { controller(id)?.goForward() },
     reload: (id) => { controller(id)?.reload() },
     setSandbox: (id, enabled) => { controller(id)?.setSandbox(enabled) },
+    runProfile: async (id, request) => await controller(id)?.runProfile(request) ?? { status: 'changed' },
     setAgentEnabled: (id, enabled) => { controller(id)?.setAgentEnabled(enabled) },
     resumeAgent: (id) => { controller(id)?.resumeAgent() },
   }

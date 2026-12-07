@@ -49,6 +49,7 @@ kind: "package-reference"
 | `fallbackMaxWords` | 必填 | 确定性回退中以空白分隔的最大词数 |
 | `fallbackMaxBytes` | 必填 | 回退允许的最大 UTF-8 字节数；不得超过 `maxTitleBytes` |
 | `maxTitleBytes` | 必填 | 接受任何来源标题的最大 UTF-8 字节数 |
+| `keepCompleteFallback` | `false` | 当规范化的首条消息符合两项回退限制时，保留本地标题。基础 bundle 为首条消息提供方启用此选项。 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#oceanocean-session-title)是每个受支持字段及其 JSDoc 的穷尽式真源。
 

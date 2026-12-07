@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.4/minimal-browser-and-short-titles/guide.md
+/:
+  en: 4645e69395d8a289
+  zh: fff65791381b13c7
+/browser-sharing-in-minimal-and-short-session-titles:
+  en: 7a821d119577052f
+  zh: 5dfd20820d084a8c
+/browser-sharing-in-minimal-and-short-session-titles/change:
+  en: d84170163621476f
+  zh: 52f4b24c4447f791
+/browser-sharing-in-minimal-and-short-session-titles/migration:
+  en: d4836056219c74d7
+  zh: d13aa3bbaca03f0a

@@ -4,6 +4,7 @@
  * tests import this module directly.
  * @module
  */
+import { randomUUID } from 'node:crypto'
 import { HarnessError } from '@ocean/ocean-error'
 import type {
   BrowserAgentCommand,
@@ -15,6 +16,7 @@ import type {
 /** Host-side transport to the Electron main process; injectable for tests. */
 export interface DesktopBrowserTransport {
   send(command: BrowserAgentCommand): Promise<void>
+  watchSharing?(enabled: boolean): Promise<void>
   subscribe(listener: (message: unknown) => void): () => void
 }
 
@@ -45,12 +47,19 @@ export class BrowserAgentRequester {
     readonly abort: () => void
     readonly signal: AbortSignal
   }>()
+  private shared = new Set<string>()
   private next = 1
   private readonly stop: () => void
 
   /** @param transport - private Host-to-main channel. */
   constructor(private readonly transport: DesktopBrowserTransport) {
     this.stop = transport.subscribe((message) => {
+      if (typeof message === 'object' && message !== null && 'type' in message && message.type === 'browser-agent-sharing') {
+        if ('sessions' in message && Array.isArray(message.sessions) && message.sessions.every((id: unknown) => typeof id === 'string')) {
+          this.shared = new Set<string>(message.sessions)
+        }
+        return
+      }
       if (!isResult(message)) return
       const entry = this.pending.get(message.requestId)
       if (entry === undefined) return
@@ -59,6 +68,12 @@ export class BrowserAgentRequester {
       else entry.reject(new HarnessError(message.error.message, message.error.code))
     })
   }
+
+  /** Read the last sharing state the Desktop shell published for one Session.
+   * @param session - Session preparing a step.
+   * @returns whether Electron has published a shared tab for this Session.
+   */
+  hasSharedTab(session: string): boolean { return this.shared.has(session) }
 
   /**
    * Send one command and await its answer.
@@ -121,21 +136,35 @@ export class BrowserAgentRequester {
   }
 }
 
+/** The part of Node's child-process IPC channel the desktop bridge uses.
+ * The default is the `process` object of the Desktop Host; tests pass a fake channel instead of
+ * mutating that process, which also carries the test runner's own IPC in a forked worker.
+ */
+export interface DesktopIpcChannel {
+  readonly connected: boolean
+  send?(message: unknown, callback: (error: Error | null) => void): void
+  on(event: 'message', listener: (message: unknown) => void): unknown
+  off(event: 'message', listener: (message: unknown) => void): unknown
+}
+
 /** Private IPC transport used by the real Desktop Host process.
+ * @param channel - IPC channel; defaults to the current process.
  * @returns transport over Node's child-process IPC channel.
  */
-export function processTransport(): DesktopBrowserTransport {
-  return {
-    send: command => new Promise<void>((resolve, reject) => {
-      if (!process.connected || process.send === undefined) {
+export function processTransport(channel: DesktopIpcChannel = process): DesktopBrowserTransport {
+  const watcher = randomUUID()
+  const send = (message: BrowserAgentCommand | { type: 'browser-agent-watch-sharing'; watcher: string; enabled: boolean }): Promise<void> =>
+    new Promise<void>((resolve, reject) => {
+      if (!channel.connected || channel.send === undefined) {
         reject(new Error('The desktop browser bridge is unavailable outside the desktop application.'))
         return
       }
-      process.send(command, (error) => { if (error === null) resolve(); else reject(error) })
-    }),
+      channel.send(message, (error) => { if (error === null) resolve(); else reject(error) })
+    })
+  return { send, watchSharing: enabled => send({ type: 'browser-agent-watch-sharing', watcher, enabled }),
     subscribe: (listener) => {
-      process.on('message', listener)
-      return () => { process.off('message', listener) }
+      channel.on('message', listener)
+      return () => { channel.off('message', listener) }
     },
   }
 }

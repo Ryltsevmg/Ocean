@@ -1,0 +1,16 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:step/start","kind":"event","event":"step/start","surface":false,"digest":"3bb0fbe78ac7953d9f92db5c1d5750d808ae97ba77eb28314975bb6b40f4a22c"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "2c64d4bc7264fd3f": {"kind":"literal","value":"step/start"},
+    "3bb0fbe78ac7953d": {"kind":"object","properties":[{"name":"data","type":"3ebb923a0e103845","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"2c64d4bc7264fd3f","optional":false}],"indices":[]},
+    "3ebb923a0e103845": {"kind":"object","properties":[{"name":"inputMessageIds","type":"93c33d9687613293","optional":true},{"name":"step","type":"0657d3ca5ac4e7bf","optional":false},{"name":"turn","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true}
+  }
+}

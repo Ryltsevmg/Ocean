@@ -111,7 +111,10 @@ export function remoteErrorResult(error: unknown, messages: DesktopMessages): De
     return { kind: 'failed', code: error.code, message: unreadable ? messages.remoteSavedUnreadable : messages.remoteStorageFailed }
   }
   if (error instanceof RemoteSshError) {
-    // The step names where the machine preparation stopped, which the copy turns into an action.
+    const specific: Partial<Record<RemoteSshErrorCode, string>> = {
+      DESKTOP_SSH_SWITCH_BUSY: messages.remoteSshSwitchBusy, DESKTOP_SSH_SWITCH_MANUAL: messages.remoteSshSwitchManual,
+      DESKTOP_SSH_SWITCH_RECOVERY: messages.remoteSshSwitchRecovery, DESKTOP_SSH_SWITCH_VERSION: messages.remoteSshSwitchVersion,
+    }
     const copy: Record<RemoteSshStep, string> = {
       inspect: messages.remoteSshInspectFailed,
       download: error.code === 'DESKTOP_SSH_RELEASE_MISSING' ? messages.remoteSshReleaseMissing : messages.remoteSshDownloadFailed,
@@ -120,7 +123,7 @@ export function remoteErrorResult(error: unknown, messages: DesktopMessages): De
       serve: messages.remoteSshServeFailed,
       pair: messages.remoteSshPairFailed,
     }
-    return { kind: 'failed', code: error.code, message: copy[error.step] }
+    return { kind: 'failed', code: error.code, message: specific[error.code] ?? copy[error.step] }
   }
   if (error instanceof DOMException && error.name === 'TimeoutError') return remoteFailure('timeout', messages)
   if (error instanceof DOMException && error.name === 'AbortError') return remoteFailure('cancelled', messages)

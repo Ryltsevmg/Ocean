@@ -10,6 +10,11 @@ import type { DesktopFileDrag } from '@ocean/ocean-util-file-drag'
 
 /** IPC channel names kept private to the desktop application bundle. */
 export const DESKTOP_IPC = {
+  pendingPromptDraftRead: 'ocean-desktop:pending-prompt-draft-read',
+  pendingPromptDraftWrite: 'ocean-desktop:pending-prompt-draft-write',
+  pendingPromptList: 'ocean-desktop:pending-prompt-list',
+  pendingPromptPut: 'ocean-desktop:pending-prompt-put',
+  pendingPromptRemove: 'ocean-desktop:pending-prompt-remove',
   fileSave: 'ocean-desktop:file-save',
   clipboardImageRead: 'ocean-desktop:clipboard-image-read',
   shortcutsInput: 'ocean-desktop:shortcuts-input',
@@ -42,6 +47,7 @@ export const DESKTOP_IPC = {
   connectionLost: 'ocean-desktop:connection-lost',
   routeChanged: 'ocean-desktop:route-changed',
   forwardedPorts: 'ocean-desktop:forwarded-ports',
+  browserProfile: 'ocean-desktop:browser-profile',
   browserAcquire: 'ocean-desktop:browser-acquire',
   browserRelease: 'ocean-desktop:browser-release',
   browserAgentBind: 'ocean-desktop:browser-agent-bind',
@@ -114,9 +120,17 @@ export interface DesktopUpdatePresentation {
 
 /** Product documents cannot supply update versions, package URLs, or installation authorization. */
 export interface OceanDesktopProductApi {
+  readonly pendingPrompts: {
+    readDraft(sessionId: string): Promise<{ value: string; revision: string | null } | null>
+    writeDraft(sessionId: string, draft: string | null, guard: { revision: string; expected?: string | null }): Promise<void>
+    list(sessionId: string): Promise<readonly unknown[]>
+    put(sessionId: string, prompt: unknown): Promise<void>
+    remove(sessionId: string, requestId: string): Promise<void>
+  }
   readonly fileActions: DesktopFileActions
   readonly protocolVersion: 1
-  readonly browser: DesktopBrowserBridge
+  /** Available in the local application window, which supports native browser guests. */
+  readonly browser?: DesktopBrowserBridge
   readonly fileDrag: DesktopFileDrag
   readonly keyboard: DesktopKeyboardApi
   readonly shortcuts: DesktopShortcutsApi

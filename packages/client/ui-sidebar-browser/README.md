@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Browse HTTP(S) pages, including loopback services, inside independent right-Sidebar tabs. Web uses an iframe with application-managed history; Desktop uses Electron `<webview>` with native navigation history and retained pages. The package never injects Electron or Node access into visited content.
+Browse HTTP(S) pages, including loopback services, inside independent right-Sidebar tabs. Web and remote Desktop Host views use an iframe. The local Desktop Host uses Electron `<webview>` with native navigation history and retained pages. Visited content runs without Electron or Node access.
 
 ## Table of Contents
 
@@ -47,12 +47,21 @@ The `browser.new` command opens a separate Browser page in the focused dock pane
 
 The `/ports` command lists the Host ports Desktop forwards to this computer's loopback and opens the chosen one in a Browser tab as `http://localhost:<port>`. The list comes from the Desktop carrier ([`ocean-desktop`](../../../apps/desktop/README.md) forwards the ports named by `OCEAN_DESKTOP_FORWARD_PORTS`); the command is unavailable in Web and for a local Host, where nothing is forwarded.
 
-The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Web also offers a per-tab sandbox toggle; disabling it is temporary and displays an amber warning with neutral text. Desktop shows the observed page title. After a restart, Browser shows the saved title and URL; Restore or Reload opens that address only when requested.
+The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Iframe tabs offer a temporary sandbox toggle with an amber warning when disabled. Native Desktop tabs show the observed page title. After a restart, the tab shows its saved title and URL. Restore or Reload opens that address.
+
+<a id="browser-menu"></a>
+### Browser menu
+
+**History** lists the 100 most recently visited distinct addresses in the current Session, newest first. Search the list, select an entry to open it, or clear the history. Other windows displaying the same Session update when you visit a page or clear the list. Open tabs retain their Back and Forward navigation. Entries keep the origin and path and omit the query string and fragment. Native tabs record observed navigations. Iframe tabs can record addresses opened through the toolbar or by OCEAN.
+
+**Passwords and autofill** is available in a private native tab on an HTTPS site. Enter the login in a form with one visible current-password field and choose **Save login from page** before submitting. Saving the same login updates it. Select a saved account for that exact origin to fill the form, then submit it yourself. You can also delete the account. Desktop uses the operating system's protected storage to encrypt saved logins locally. When protected storage is unavailable, Desktop cannot save or retrieve them.
+
+Native tabs share cookies, site storage and saved logins within the same Host and workspace directory. Sessions outside a workspace each have their own storage. Persistent cookies and site storage survive restart. Chromium expires session cookies when it exits. **Clear site data** clears cookies and site storage for all sites in the current workspace or ungrouped Session. After the Session's workspace changes, close and reopen an existing tab to clear site data for its new profile. History and saved logins have their own removal actions.
 
 <a id="desktop-agent-sharing"></a>
 ### Desktop Agent sharing
 
-Desktop adds a per-tab **Share with agent** control. Sharing binds the mounted guest to the current Session's Agent; the Desktop Host then exposes `browser_info`, `browser_snapshot`, `browser_navigate`, `browser_click`, `browser_fill`, `browser_back`, `browser_forward`, and `browser_reload` over a private Host-to-main channel. The Agent receives a compact semantic tree with element refs, never arbitrary JavaScript or raw HTML. Sharing starts off for every tab, can be revoked from the toolbar at any time, and is limited to one shared tab per Session. Closing the tab or disabling sharing revokes access; the next tab starts private.
+Local native tabs start private. **Share with agent** gives the current Session's Agent access to the page, including any site account already signed in there. A Session can share up to eight tabs. Switching off sharing cancels a pending handoff and discards queued commands and observations. The private controls become available once already-started actions finish. Closing the tab also revokes access. The Agent can operate shared pages through the [Desktop browser tools](../../../docs/subsystems/browser-use.md#desktop-in-app-provider). Password management requires a private tab.
 
 -----
 
@@ -115,9 +124,9 @@ The isolation policy deliberately gives up some browser compatibility:
 - Browsers conceal many iframe failures for security: DNS, TLS, mixed-content, CSP, and `X-Frame-Options` failures may emit `load` or no actionable event instead of `error`. The load-failure notice is best-effort.
 - Saved title and URL survive reloads and plugin unload while the tab remains in Sidebar's layout. Closing the tab removes its checkpoint. Restart restoration does not recover page memory, unsaved forms or Chromium's history stack.
 - Local files are rejected and remain owned by Document Preview.
-- Desktop shares process-local storage partitions by canonical workspace CWD; Sessions without a resolved Workspace are isolated separately. Cookies and Web storage do not survive application restart. Guest permissions, downloads and native popups are denied; approved HTTP(S) popup requests open Sidebar tabs. Host-address filtering is not a general private-network or DNS-rebinding firewall.
-- Agent sharing is Desktop-only and explicit per tab. A new tab starts private, closing the tab or disabling sharing revokes access, and a Session can share only one tab at a time. The first share attempt after a bind failure requires another user action.
-- Desktop Agent tools expose semantic observations plus a single click and ordinary text fill. Screenshots, uploads and downloads, tab management, console/network inspection, CDP, dialogs, and keyboard or drag primitives remain deferred.
+- Native guest permissions and native popups are denied. Approved HTTP(S) popup requests open Sidebar tabs. Host-address filtering covers the OCEAN Host address and its loopback aliases. Other private networks can remain reachable.
+- Agent sharing requires a local native tab. Retry a failed share request explicitly.
+- Private tabs block downloads. The [Desktop roadmap](../../../docs/subsystems/browser-use.md#desktop-roadmap) covers user downloads, permission settings and other planned browser controls.
 - A page can change or spoof `data-ocean-agent-ref`; refs are best-effort identifiers, not authorization. The Agent must re-read after navigation, and consequential actions still rely on the person's awareness rather than an enforced confirmation step.
 
 <a id="dev-note"></a>

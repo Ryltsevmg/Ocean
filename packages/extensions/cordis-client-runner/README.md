@@ -37,7 +37,7 @@ A run surface can answer a pending host request — approving it, optionally cov
 
 ### Lifecycle boundaries
 
-Loading is idempotent: asking to load a revision this page already runs changes nothing, a newer revision replaces the loaded one, and the same revision after a retract loads afresh. Operations on a definition serialize. A refresh starts clean by design — the host still holds the definition, this page does not run it until asked again.
+Loading is idempotent: asking to load a revision this page already runs changes nothing, a newer revision replaces the loaded one, and the same revision after a retract loads afresh. Operations on a definition serialize. If the Host retracts an activation during source retrieval or loading, the page discards that activation and releases any effects created by its unfinished load. A refresh starts clean by design — the host still holds the definition, this page does not run it until asked again.
 
 -----
 

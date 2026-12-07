@@ -1,17 +1,19 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { useEffect, useId, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@ocean/ocean-attachment'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { SessionId } from '@ocean/ocean-session/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
-  FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
+  Button, FileTypeIcon, fileSizeText, IconEditOutlineRegular, InlineEditor, IconQueueOutlineRegular, IconSendOutlineRegular,
   IconTrashOutlineRegular, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InboxState } from '@ocean/ocean-agent/types'
 import type { QueueAction } from '@ocean/ocean-api-session-controller/types'
 import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { UserTextFacts } from '../index.ts'
+import type { InputHub } from '../input/hub.ts'
+import type { PendingPrompts } from '../pending-prompts.ts'
 import { NS } from '../locales.ts'
 import css from './QueueDock.module.css'
 
@@ -28,6 +30,8 @@ function textOf(content: InboxState['next-turn'][number]['content']): string | n
 
 /** Queue operations injected by the session-scoped registration. */
 export interface QueueDockInjected {
+  /** In-flight local prompt identities and their intended placement. */
+  sending: PendingPrompts['sending']
   updateQueue: (itemId: MessageId, action: QueueAction) => Promise<void>
   notify: (level: 'info' | 'error', text: string) => void
   /** Resolve one durable queued image into a session-scoped browser URL. */
@@ -102,16 +106,20 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * collapsible count header; an empty queue renders nothing. Local queued submissions
  * show sending status and disabled actions until their Host queue rows arrive.
  */
-export function QueueDock({ useSession, useProjection, updateQueue, notify, loadImage, renderFactorySlot, t }: QueueDockProps) {
+export function QueueDock({
+  useSession, useProjection, useAccess, updateQueue, notify, loadImage, renderFactorySlot, sending, t,
+}: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
+  const localSends = useSyncExternalStore(callback => sending.subscribe(callback), () => sending.getSnapshot())
   const queue = useMemo(() => {
     const rows = inbox?.['next-turn'] ?? EMPTY_QUEUE
     const inChat = new Set(pendingSubmissions.filter(item => item.placement === 'transcript').map(item => item.requestId))
+    for (const send of localSends) if (send.transcript) inChat.add(send.requestId)
     return inChat.size === 0 ? rows : rows.filter(({ source }) => (
       source.kind !== 'user' || !('rpcId' in source) || !inChat.has(source.rpcId)
     ))
-  }, [inbox, pendingSubmissions])
+  }, [inbox, pendingSubmissions, localSends])
   const pendingQueue = useMemo(() => {
     const admitted = new Set(queue.flatMap(({ source }) => (
       source.kind === 'user' && 'rpcId' in source ? [source.rpcId] : []
@@ -123,6 +131,10 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   const rowCount = queue.length + pendingQueue.length
   const running = useSession(s => s.running)
   const queueMutable = useSession(s => s.subagent === null || s.subagent.address.mode === 'continuable')
+  const ordinary = useSession(s => s.subagent === null && !s.removed)
+  const mayResume = useAccess('session/updateQueue')
+  const resumeItem = ordinary && !running && mayResume
+    ? queue.find(({ source }) => source.kind === 'user' && 'rpcId' in source) : undefined
   const [editing, setEditing] = useState<{ id: MessageId; text: string } | null>(null)
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
@@ -168,6 +180,13 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
   return (
     <div className={css.dock} data-queue-dock="">
       <div className={css.panel}>
+        {resumeItem !== undefined && (
+          <div className={css.resume}>
+            <Button size="sm" disabled={interactionActive}
+              onClick={() => { void applyAction(resumeItem.id, { kind: 'resume' }, t('queue.resumeFailed')) }}
+            >{t('queue.resume')}</Button>
+          </div>
+        )}
         {rowCount > 1 && (
           <button
             type="button"
@@ -393,18 +412,20 @@ export function QueueDock({ useSession, useProjection, updateQueue, notify, load
 export const queueDockEntry = {
   name: 'conversation-queue-dock',
   inject: ['slots', 'conversation', 'sessions', 'uiConversation'],
-  apply(ctx: Context): void {
+  apply(ctx: Context, config: Pick<InputHub, 'pendingFor'>): void {
     ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
       name: 'conversation.input.dock',
       id: 'queue',
       order: 20,
       locale: NS,
       inject: (sessionId: SessionId): QueueDockInjected => {
-        const actx = ctx.sessions.scope(sessionId)
-        if (actx === undefined) throw new Error(`queue dock: session "${sessionId}" resolved no scope`)
+        const binding = ctx.sessions.binding(sessionId)
+        if (binding === undefined) throw new Error(`queue dock: session "${sessionId}" resolved no binding`)
+        const actx = binding.ctx
         const conversation = actx.get('conversation')
         if (conversation === undefined) throw new Error('queue dock: conversation service unavailable')
         return {
+          sending: config.pendingFor(binding).sending,
           updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
           notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),

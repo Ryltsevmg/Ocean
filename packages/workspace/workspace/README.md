@@ -25,6 +25,8 @@ Use this package to keep an ordered, persistent list of project directories and 
 <a id="use-this-package"></a>
 ## Use this package
 
+The registry holds the backend writer guard across complete mutations and imports committed peer state before inspecting it. This serializes canonical registration, archive and pin membership, order changes, and record edits across Hosts using the same guarded medium. Existing record handles receive the imported snapshot. Synchronous reads use the last imported state, and asynchronous lookup and feed opening refresh it. Runtime activity and the providers that stop it remain local to the Host performing the archive. [ADR-0001](../../../docs/adr/0001-workspace-shared-writer.md)
+
 Use this package to give the product a project list: named directories the user works in, the sessions that ran in each, a stable order, and a way to hide sessions without losing them or bring them back. The API contracts behind each action live in the implementation section.
 
 ### When to use it
@@ -102,7 +104,7 @@ The API has two owners: `WorkspaceRegistry` creates, orders, and deletes project
 
 Archive admission is a capability seam over two Host events this package declares and dispatches: `workspace/session-activity` (waterfall) asks the composed providers what still runs for a Session, and `workspace/session-stop` (parallel) asks them to stop it. `archiveSession(sessionId)` asks the activity waterfall once and rejects a non-empty answer with `WorkspaceActiveSessionError`, whose `activity` lists each family with its items — the keys are the providers' own, merged into `SessionActivityKindMap`, which this package leaves empty; `archiveSession(sessionId, { stopActivity: true })` skips the activity check, writes the archive, and then dispatches the stop event, so the durable archive set already gates every wake the stops induce; a rejecting provider is logged and the archive stays. The call resolves after stop requests and archive follow-up admission; the stopped work settles independently. Both questions come after the existence check and never for an already archived id. The shipped providers are the Agent registry (the running turn), the job registry seam (owned jobs), the Subagent runtime (running descendants), and the Schedule plugin (active reminders); a composition without providers archives freely.
 
-`workspace/session-archived` admits optional follow-up work after the durable archive and stop requests. It dispatches inside the registry's write queue, so a listener registers its work and returns; the work itself, and any unbounded I/O it needs, runs afterwards. Providers own cancellation, failure reporting, and disposal of that work; an admission failure is logged without undoing archival. `workspace/session-unarchiving` lets those providers cancel or settle follow-up work before the archive flag is removed. The registry carries no Git cleanup policy.
+`workspace/session-archived` admits optional follow-up after the durable archive and stop requests. Listeners can write Workspace records after the writer guard is released. Defer further archive or restore requests for this Session and unbounded work until the listener returns. On the same Host, restore waits for admission to finish. `workspace/session-unarchiving` lets providers cancel or settle follow-up before removing the archive flag. Providers own cancellation and failure reporting. The registry logs admission failures and keeps the archive durable.
 
 ### Source map
 
