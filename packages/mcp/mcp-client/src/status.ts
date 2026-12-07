@@ -49,12 +49,17 @@ export class McpStatusCell implements McpConnectionStatusHandle {
   private value: McpConnectionStatus = { state: 'connecting', attempt: 0 }
   private closeResult: McpCloseResult = { closeConfirmed: true }
   private reviewer: McpContractReviewer | undefined
+  /** Contract pinned for this supervisor, shared with the review capability. */
   readonly toolContract = new McpToolContract()
 
-  /** @returns The current supervisor's management capability. */
+  /** Current supervisor's management capability.
+   *
+   * @returns The capability, or undefined before one is set. */
   contractReviewer(): McpContractReviewer | undefined { return this.reviewer }
 
-  /** @param reviewer - Capability for the live supervisor, or undefined on disposal. */
+  /** Install the capability that answers review requests.
+   *
+   * @param reviewer - Capability for the live supervisor, or undefined on disposal. */
   setContractReviewer(reviewer: McpContractReviewer | undefined): void { this.reviewer = reviewer }
 
   closure(): McpCloseResult { return this.closeResult }
