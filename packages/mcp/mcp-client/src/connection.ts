@@ -275,7 +275,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     if (connectedAt !== undefined && Date.now() - connectedAt >= policy.maxDelayMs) failedAttempts = 0
     failedAttempts++
     if (failedAttempts > policy.maxAttempts) {
-      syncChain = syncChain.then(() => clearTools())
+      syncChain = syncChain.then(() =>{  clearTools() })
       status.update({ state: 'failed', reason: 'gave-up', lastError: error })
       ctx.logger.error(`${label}: giving up after ${policy.maxAttempts} consecutive failed reconnect attempts — tools unregistered; reload the plugin or restart the Host to reconnect`)
       return
@@ -375,7 +375,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       ctx.logger.info(`${label}: tool list changed, verifying contract`)
       try {
         await enqueueSync(record)
-        if (isCurrent(record) && record.connectedAt !== undefined && record.verifiedRevision === revision && record.syncRevision === revision) {
+        if (isCurrent(record) && record.verifiedRevision === revision && record.syncRevision === revision) {
           serverInstructions = record.instructions ?? ''
           status.update({ state: 'connected', toolCount: disposers.size, connectedAt: record.connectedAt })
         }
