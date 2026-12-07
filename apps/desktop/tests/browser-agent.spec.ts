@@ -239,6 +239,25 @@ describe('dialog watch', () => {
     await expect(watch.answer('accept')).rejects.toMatchObject({ code: 'BROWSER_DIALOG_UNAVAILABLE' })
     watch.dispose()
   })
+
+  it('disposes without reading the debugger of a destroyed guest', () => {
+    let destroyed = false
+    const cdp = {
+      attach: vi.fn(), isAttached: () => true, detach: vi.fn(),
+      on: vi.fn(), removeListener: vi.fn(), sendCommand: vi.fn(async () => {}),
+    }
+    const contents = fakeGuest({ isDestroyed: () => destroyed })
+    Object.defineProperty(contents, 'debugger', {
+      get: () => {
+        if (destroyed) throw new TypeError('Object has been destroyed')
+        return cdp
+      },
+    })
+    const watch = watchDialogs(contents)
+    destroyed = true
+    expect(() => { watch.dispose() }).not.toThrow()
+    expect(cdp.removeListener).not.toHaveBeenCalled()
+  })
 })
 
 describe('dev watch console and network', () => {
