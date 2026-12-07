@@ -1,5 +1,9 @@
 /** Provision and launch an Ocean Host on a remote Linux machine over SSH. */
 
+import { randomUUID } from 'node:crypto'
+import { gte, valid } from 'semver'
+import { LINUX_PROCESS_IDENTITY, REMOTE_SWITCH } from './remote-switch.ts'
+
 /** One command run on the remote machine, with its exit status and captured output. */
 export interface RemoteSshRun {
   readonly status: number | null
@@ -34,6 +38,7 @@ export type RemoteSshErrorCode = 'DESKTOP_SSH_HOST_INVALID' | 'DESKTOP_SSH_UNREA
   | 'DESKTOP_SSH_TOOLS_MISSING' | 'DESKTOP_SSH_DOWNLOAD_FAILED' | 'DESKTOP_SSH_CHECKSUM_FAILED'
   | 'DESKTOP_SSH_EXTRACT_FAILED' | 'DESKTOP_SSH_SERVE_FAILED' | 'DESKTOP_SSH_RELEASE_MISSING'
   | 'DESKTOP_SSH_PAIR_FAILED' | 'DESKTOP_SSH_ARCHIVE_OLD'
+  | 'DESKTOP_SSH_SWITCH_BUSY' | 'DESKTOP_SSH_SWITCH_MANUAL' | 'DESKTOP_SSH_SWITCH_RECOVERY' | 'DESKTOP_SSH_SWITCH_VERSION'
 
 /** A provisioning failure carrying a classification and the step that produced it. */
 export class RemoteSshError extends Error {
@@ -55,19 +60,32 @@ export class RemoteSshError extends Error {
 }
 
 /** Test hook for the executables Desktop runs by name, `ssh` and `tailscale`; production runs the one found on `PATH`. */
-export const remoteSsh: { run: (command: string, args: readonly string[]) => Promise<RemoteSshRun> } = {
-  async run(command, args) {
+export const remoteSsh: { run: (command: string, args: readonly string[], signal?: AbortSignal) => Promise<RemoteSshRun> } = {
+  async run(command, args, signal) {
     const { spawn } = await import('node:child_process')
     return await new Promise<RemoteSshRun>((resolvePromise) => {
-      const child = spawn(command, [...args], { stdio: ['ignore', 'pipe', 'pipe'] })
+      signal?.throwIfAborted()
+      const grouped = signal !== undefined && process.platform !== 'win32'
+      const child = spawn(command, [...args], { stdio: ['ignore', 'pipe', 'pipe'], detached: grouped })
+      const stop = (): void => {
+        if (grouped && child.pid !== undefined) {
+          try { process.kill(-child.pid, 'SIGKILL') }
+          catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ESRCH') child.kill('SIGKILL') }
+        } else child.kill('SIGKILL')
+      }
+      signal?.addEventListener('abort', stop, { once: true })
+      let failure: Error | undefined
       let stdout = ''
       let stderr = ''
       child.stdout.setEncoding('utf8')
       child.stderr.setEncoding('utf8')
       child.stdout.on('data', (chunk: string) => { stdout += chunk })
       child.stderr.on('data', (chunk: string) => { stderr += chunk })
-      child.on('error', (error) => { resolvePromise({ status: null, stdout, stderr, error }) })
-      child.on('close', (status) => { resolvePromise({ status, stdout, stderr }) })
+      child.on('error', (error) => { failure = error })
+      child.on('close', (status) => {
+        signal?.removeEventListener('abort', stop)
+        resolvePromise(failure === undefined ? { status, stdout, stderr } : { status: null, stdout, stderr, error: failure })
+      })
     })
   },
 }
@@ -79,7 +97,7 @@ export const SSH_DESTINATION = /^[A-Za-z0-9][A-Za-z0-9_.@-]*$/u
 const ARCHITECTURES: Readonly<Record<string, 'x64' | 'arm64'>> = { x86_64: 'x64', amd64: 'x64', aarch64: 'arm64', arm64: 'arm64' }
 
 /** Commands a provisioning run needs on the remote machine, and the probe for each. */
-const TOOLS = ['curl', 'wget', 'tar', 'sha256sum'] as const
+const TOOLS = ['curl', 'wget', 'tar', 'sha256sum', 'flock', 'setsid'] as const
 
 /** Where a prepared Host lives on the remote machine, relative to its home directory. */
 const INSTALL_ROOT = '.ocean-server'
@@ -183,7 +201,7 @@ export interface RemoteSshRequest {
   readonly version: string
   /** Called when a step starts and again when it finishes. */
   readonly onProgress?: (progress: RemoteSshProgress) => void
-  /** Cancels the run; a cancelled run stops at the next step boundary. */
+  /** Cancels the active SSH child and prevents later steps. A remote switch may have completed before disconnection. */
   readonly signal?: AbortSignal
   /** Test hook: the executable that runs the command, `ssh` by default. */
   readonly command?: string
@@ -231,18 +249,24 @@ function requireSuccess(run: RemoteSshRun, code: RemoteSshErrorCode, step: Remot
  */
 export async function provisionRemoteHost(request: RemoteSshRequest): Promise<RemoteSshResult> {
   const host = parseSshTarget(request.host)
+  if (!/^[0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.-]+)*$/u.test(request.version) || valid(request.version) === null) {
+    throw new RemoteSshError('DESKTOP_SSH_UNSUPPORTED', 'inspect', 'Ocean remote SSH: invalid release version')
+  }
+  if (request.servePort !== undefined && (!Number.isInteger(request.servePort) || request.servePort < 1 || request.servePort > 65535)) {
+    throw new RemoteSshError('DESKTOP_SSH_UNSUPPORTED', 'inspect', 'Ocean remote SSH: invalid HTTPS port')
+  }
   const command = request.command ?? 'ssh'
   const run = async (step: RemoteSshStep, script: string, report = true): Promise<RemoteSshRun> => {
     if (report) request.onProgress?.({ step, done: false })
     request.signal?.throwIfAborted()
     // One argument after `--`: OpenSSH hands it to the remote shell verbatim, so its quoting survives.
-    const result = await remoteSsh.run(command, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', host, '--', script])
+    const result = await remoteSsh.run(command, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new', host, '--', script], request.signal)
     request.signal?.throwIfAborted()
     return result
   }
 
   // One probe answers both questions the first step needs, so a slow link pays for it once.
-  const inspected = await run('inspect', 'uname -s; uname -m; for tool in curl wget tar sha256sum; do command -v "$tool" || echo "missing:$tool"; done')
+  const inspected = await run('inspect', 'uname -s; uname -m; for tool in curl wget tar sha256sum flock setsid; do command -v "$tool" || echo "missing:$tool"; done')
   requireSuccess(inspected, 'DESKTOP_SSH_UNREACHABLE', 'inspect', 'connecting to the remote machine')
   const lines = inspected.stdout.trim().split(/\r?\n/u).map(line => line.trim())
   /* v8 ignore next -- split always yields a first element, so this arm cannot run. */
@@ -268,140 +292,133 @@ export async function provisionRemoteHost(request: RemoteSshRequest): Promise<Re
 
   const urls = releaseUrls(request.version, arch)
   const directory = `${INSTALL_ROOT}/${request.version}`
-  const downloader = missing.includes('curl')
-    ? `wget -q -O "$archive" ${JSON.stringify(urls.archive)}`
-    : `curl -fsSL -o "$archive" ${JSON.stringify(urls.archive)}`
-  const fetch = await run('download', [
-    'set -e',
-    `mkdir -p "$HOME/${directory}"`,
-    'archive="$HOME/.ocean-server/download.tar.gz"',
-    'sums="$HOME/.ocean-server/SHA256SUMS"',
-    downloader,
-    missing.includes('curl') ? `wget -q -O "$sums" ${JSON.stringify(urls.sums)}` : `curl -fsSL -o "$sums" ${JSON.stringify(urls.sums)}`,
-  ].join('\n'))
-  if (fetch.error !== undefined || fetch.status !== 0) {
-    // A missing release asset is the common cause, so it is reported apart from a network failure.
-    const missingRelease = /404|not found|ERROR 404/iu.test(fetch.stderr)
-    throw new RemoteSshError(missingRelease ? 'DESKTOP_SSH_RELEASE_MISSING' : 'DESKTOP_SSH_DOWNLOAD_FAILED', 'download',
-      `Ocean remote SSH: downloading ${archiveName(request.version, arch)} failed with status ${String(fetch.status)}`)
-  }
-  request.onProgress?.({ step: 'download', done: true })
-
-  const verified = await run('verify', [
-    'set -e',
-    'cd "$HOME/.ocean-server"',
-    `expected=$(grep ${JSON.stringify(` ${archiveName(request.version, arch)}`)} SHA256SUMS | cut -d" " -f1)`,
-    'test -n "$expected"',
-    'actual=$(sha256sum download.tar.gz | cut -d" " -f1)',
-    'test "$expected" = "$actual"',
-  ].join('\n'))
-  requireSuccess(verified, 'DESKTOP_SSH_CHECKSUM_FAILED', 'verify', 'verifying the downloaded archive')
-  request.onProgress?.({ step: 'verify', done: true })
-
-  const extracted = await run('extract', [
-    'set -e',
-    `rm -rf "$HOME/${directory}"`,
-    `mkdir -p "$HOME/${directory}"`,
-    `tar -xzf "$HOME/.ocean-server/download.tar.gz" -C "$HOME/${directory}" --strip-components=1`,
-    `test -x "$HOME/${directory}/resources/runtime/cli/bin/ocean"`,
-  ].join('\n'))
-  requireSuccess(extracted, 'DESKTOP_SSH_EXTRACT_FAILED', 'extract', 'unpacking the archive')
-
-  // A published archive older than this app lacks the flags used below; naming that is more useful
-  // than an unknown-option line from the Host's log.
-  // Part of the extraction step: it reads what the archive can do, so it reports no step of its own.
-  const capabilities = await run('extract', `"$HOME/${directory}/resources/runtime/cli/bin/ocean" serve --help`, false)
-  requireSuccess(capabilities, 'DESKTOP_SSH_EXTRACT_FAILED', 'extract', 'reading the archive\'s serve options')
-  if (!capabilities.stdout.includes('--tailscale-serve')) {
-    throw new RemoteSshError('DESKTOP_SSH_ARCHIVE_OLD', 'extract',
-      `Ocean remote SSH: the ${request.version} archive predates --tailscale-serve`)
-  }
-  request.onProgress?.({ step: 'extract', done: true })
-
-  // The Host is started detached from this connection: a dropped SSH session must not stop it.
-  // `tailscale serve` needs root unless the account is an operator, and a node that already serves a
-  // path allows only root to change that configuration, so the mapping goes through a wrapper that
-  // falls back to passwordless sudo. The administrator socket directory must be private to this user.
-  const prepared = await run('serve', [
-    'set -e',
-    'cd "$HOME"',
-    'root="$HOME/.ocean-server"',
-    'mkdir -p "$root/run"',
-    'chmod 700 "$root" "$root/run"',
-    'wrapper="$root/run/tailscale-ocean"',
-    'printf "%s\\n" "#!/bin/sh" "if tailscale \\"\\$@\\" 2>/dev/null; then exit 0; fi"'
-      + ' "exec sudo -n /usr/bin/tailscale \\"\\$@\\"" > "$wrapper"',
-    'chmod 700 "$wrapper"',
-  ].join('\n'), false)
-  requireSuccess(prepared, 'DESKTOP_SSH_SERVE_FAILED', 'serve', 'preparing the Tailscale command')
-
-  // Another site may already hold 443; the Host refuses to replace it, so the port is chosen here.
-  const status = await run('serve', '"$HOME/.ocean-server/run/tailscale-ocean" serve status --json', false)
-  const httpsPort = chooseServePort(request.servePort, servePortsInUse(status.stdout))
-
-  const started = await run('serve', [
-    'set -e',
-    'cd "$HOME"',
-    'root="$HOME/.ocean-server"',
-    'log="$root/serve.log"',
-    ': > "$log"',
-    'wrapper="$root/run/tailscale-ocean"',
-    // A Host this provisioner started earlier still owns the administrator socket and refuses to share it.
-    'if [ -f "$root/serve.pid" ]; then',
-    '  previous=$(cat "$root/serve.pid")',
-    '  if kill -0 "$previous" 2>/dev/null; then',
-    '    kill "$previous" 2>/dev/null || true',
-    '    i=0',
-    '    while kill -0 "$previous" 2>/dev/null && [ $i -lt 20 ]; do sleep 1; i=$((i + 1)); done',
-    '  fi',
-    '  rm -f "$root/serve.pid"',
-    'fi',
-    'rm -f "$root/run/admin.sock"',
-    `setsid nohup "$HOME/${directory}/resources/runtime/cli/bin/ocean" serve --tailscale-serve`
-      + ` --tailscale-serve-port ${String(httpsPort)} --tailscale-command "$wrapper" --port 0`
-      + ' --device-admin-socket "$root/run/admin.sock" > "$log" 2>&1 < /dev/null &',
-    'echo $! > "$root/serve.pid"',
-    'i=0',
-    'while [ $i -lt 120 ]; do',
-    '  sleep 1',
-    '  if grep -q "ocean serve:" "$log"; then grep "ocean serve:" "$log" | tail -1; exit 0; fi',
-    '  if ! kill -0 "$(cat "$root/serve.pid")" 2>/dev/null; then tail -20 "$log" >&2; exit 1; fi',
-    '  i=$((i + 1))',
-    'done',
-    'tail -20 "$log" >&2',
-    'exit 1',
-  ].join('\n'))
-  if (started.error !== undefined || started.status !== 0) {
-    // The Host's own last lines say why, and the wrapper keeps them free of credentials.
-    const diagnostic = lastLine(started.stderr)
-    throw new RemoteSshError('DESKTOP_SSH_SERVE_FAILED', 'serve',
-      `Ocean remote SSH: the Host did not report a ready address${diagnostic === '' ? '' : `: ${diagnostic}`}`)
-  }
-  const address = lastLine(started.stdout).replace(/^ocean serve:\s*/u, '').trim()
-  if (!address.startsWith('https://')) {
-    throw new RemoteSshError('DESKTOP_SSH_SERVE_FAILED', 'serve', `Ocean remote SSH: the Host reported ${JSON.stringify(address)}, not an HTTPS address`)
-  }
-  request.onProgress?.({ step: 'serve', done: true })
-
-  // A new device is minted here rather than typed: the Host's own administrator socket is local to it,
-  // so SSH is the only way to ask without a token that does not exist yet.
-  const paired = await run('pair', [
-    'set -e',
-    `"$HOME/${directory}/resources/runtime/cli/bin/ocean" remote-device`
-      + ' --socket "$HOME/.ocean-server/run/admin.sock" pair desktop --ttl 600',
-  ].join('\n'))
-  if (paired.error !== undefined || paired.status !== 0) {
-    throw new RemoteSshError('DESKTOP_SSH_PAIR_FAILED', 'pair', 'Ocean remote SSH: the Host did not mint a pairing link')
-  }
-  let issued: { link?: unknown; expiresAt?: unknown }
+  const roots = `set -eu\numask 077\nroot="$HOME/${INSTALL_ROOT}"\nstage="$root/.prepare-${randomUUID()}"\ntarget="$HOME/${directory}"\ntest ! -L "$root" && test ! -L "$root/run" && test ! -L "$target" || exit 1`
+  const staged = `${roots}\nexec 8>"$stage/operation.lock"\nflock -n 8`
   try {
-    issued = JSON.parse(lastLine(paired.stdout)) as { link?: unknown; expiresAt?: unknown }
-  } catch (cause) {
-    throw new RemoteSshError('DESKTOP_SSH_PAIR_FAILED', 'pair', 'Ocean remote SSH: the pairing reply is not JSON', { cause })
+    const downloader = missing.includes('curl')
+      ? `wget -q -O "$archive" ${JSON.stringify(urls.archive)}`
+      : `curl -fsSL -o "$archive" ${JSON.stringify(urls.archive)}`
+    const fetch = await run('download', [
+      roots,
+      'mkdir -p "$root" && mkdir "$stage"',
+      'exec 8>"$stage/operation.lock" && flock -n 8',
+      'archive="$stage/download.tar.gz"',
+      'sums="$stage/SHA256SUMS"',
+      downloader,
+      missing.includes('curl') ? `wget -q -O "$sums" ${JSON.stringify(urls.sums)}` : `curl -fsSL -o "$sums" ${JSON.stringify(urls.sums)}`,
+    ].join('\n'))
+    if (fetch.error !== undefined || fetch.status !== 0) {
+      // A missing release asset is the common cause, so it is reported apart from a network failure.
+      const missingRelease = /404|not found|ERROR 404/iu.test(fetch.stderr)
+      throw new RemoteSshError(missingRelease ? 'DESKTOP_SSH_RELEASE_MISSING' : 'DESKTOP_SSH_DOWNLOAD_FAILED', 'download',
+        `Ocean remote SSH: downloading ${archiveName(request.version, arch)} failed with status ${String(fetch.status)}`)
+    }
+    request.onProgress?.({ step: 'download', done: true })
+
+    const verified = await run('verify', [
+      staged,
+      'cd "$stage"',
+      `expected=$(grep ${JSON.stringify(` ${archiveName(request.version, arch)}`)} SHA256SUMS | cut -d" " -f1)`,
+      'test -n "$expected"',
+      'actual=$(sha256sum download.tar.gz | cut -d" " -f1)',
+      'test "$expected" = "$actual"',
+    ].join('\n'))
+    requireSuccess(verified, 'DESKTOP_SSH_CHECKSUM_FAILED', 'verify', 'verifying the downloaded archive')
+    request.onProgress?.({ step: 'verify', done: true })
+
+    const extracted = await run('extract', [
+      staged,
+      'mkdir "$stage/runtime"',
+      'tar -xzf "$stage/download.tar.gz" -C "$stage/runtime" --strip-components=1',
+      'test -x "$stage/runtime/resources/runtime/cli/bin/ocean"',
+    ].join('\n'))
+    requireSuccess(extracted, 'DESKTOP_SSH_EXTRACT_FAILED', 'extract', 'unpacking the archive')
+
+    // A published archive older than this app lacks the flags used below; naming that is more useful
+    // than an unknown-option line from the Host's log.
+    // Part of the extraction step: it reads what the archive can do, so it reports no step of its own.
+    const capabilities = await run('extract', `${staged}\n"$stage/runtime/resources/runtime/cli/bin/ocean" serve --help`, false)
+    requireSuccess(capabilities, 'DESKTOP_SSH_EXTRACT_FAILED', 'extract', 'reading the archive\'s serve options')
+    if (!capabilities.stdout.includes('--tailscale-serve')) {
+      throw new RemoteSshError('DESKTOP_SSH_ARCHIVE_OLD', 'extract',
+        `Ocean remote SSH: the ${request.version} archive predates --tailscale-serve`)
+    }
+    request.onProgress?.({ step: 'extract', done: true })
+
+    // The Host is started detached from this connection: a dropped SSH session must not stop it.
+    // `tailscale serve` needs root unless the account is an operator, and a node that already serves a
+    // path allows only root to change that configuration, so the mapping goes through a wrapper that
+    // falls back to passwordless sudo. The administrator socket directory must be private to this user.
+    const prepared = await run('serve', [
+      staged,
+      'mkdir -p "$root/run"',
+      'chmod 700 "$root" "$root/run"',
+      'wrapper="$root/run/tailscale-ocean"',
+      'printf "%s\\n" "#!/bin/sh" "if tailscale \\"\\$@\\" 2>/dev/null; then exit 0; fi"'
+        + ' "exec sudo -n /usr/bin/tailscale \\"\\$@\\"" > "$stage/wrapper"',
+      'chmod 700 "$stage/wrapper" && mv -f "$stage/wrapper" "$wrapper"',
+    ].join('\n'), false)
+    requireSuccess(prepared, 'DESKTOP_SSH_SERVE_FAILED', 'serve', 'preparing the Tailscale command')
+
+    // Another site may already hold 443; the Host refuses to replace it, so the port is chosen here.
+    const status = await run('serve', [staged,
+      'for installed in "$root"/*; do test ! -x "$installed/resources/runtime/cli/bin/ocean" || printf "ocean-release %s\\n" "${installed##*/}"; done',
+      '"$root/run/tailscale-ocean" serve status --json',
+    ].join('\n'), false)
+    const lines = status.stdout.split(/\r?\n/u)
+    const releases = lines.filter(line => line.startsWith('ocean-release ')).map(line => line.slice('ocean-release '.length))
+    const eligible = releases.filter(version => /^[0-9][0-9A-Za-z.+-]*$/u.test(version)
+      && valid(version) !== null && gte(request.version, version))
+    const httpsPort = chooseServePort(request.servePort, servePortsInUse(lines.filter(line => !line.startsWith('ocean-release ')).join('\n')))
+
+    const started = await run('serve', [staged, `port=${String(httpsPort)}`,
+      `eligible=" ${[request.version, ...eligible].join(' ')} "`, `pinned=${request.servePort === undefined ? '' : 'yes'}`, REMOTE_SWITCH].join('\n'))
+    if (started.error !== undefined || started.status !== 0) {
+      // The Host's own last lines say why, and the wrapper keeps them free of credentials.
+      const diagnostic = lastLine(started.stderr)
+      const switchError: Readonly<Record<number, RemoteSshErrorCode>> = {
+        40: 'DESKTOP_SSH_SWITCH_BUSY', 41: 'DESKTOP_SSH_SWITCH_MANUAL', 42: 'DESKTOP_SSH_SWITCH_RECOVERY', 43: 'DESKTOP_SSH_SWITCH_VERSION',
+      }
+      const code = switchError[started.status ?? -1] ?? 'DESKTOP_SSH_SERVE_FAILED'
+      throw new RemoteSshError(code, 'serve',
+        `Ocean remote SSH: the Host did not report a ready address${diagnostic === '' ? '' : `: ${diagnostic}`}`)
+    }
+    const address = lastLine(started.stdout).replace(/^ocean serve:\s*/u, '').trim()
+    if (!address.startsWith('https://')) {
+      throw new RemoteSshError('DESKTOP_SSH_SERVE_FAILED', 'serve', `Ocean remote SSH: the Host reported ${JSON.stringify(address)}, not an HTTPS address`)
+    }
+    request.onProgress?.({ step: 'serve', done: true })
+
+    // A new device is minted here rather than typed: the Host's own administrator socket is local to it,
+    // so SSH is the only way to ask without a token that does not exist yet.
+    const paired = await run('pair', [
+      staged,
+      'exec 9>"$root/run/provision.lock" && flock -n 9',
+      'test "$(cat "$root/run/active-release")" = "$target"',
+      'test "$(cat "$root/run/owner")" = "$(cat "$stage/served-owner")"',
+      LINUX_PROCESS_IDENTITY, 'read -r pid expected port < "$stage/served-owner"', 'socket="$root/run/admin.sock"',
+      'test "$(birth "$pid")" = "$expected" && owns_socket "$pid" || exit 1',
+      '"$target/resources/runtime/cli/bin/ocean" remote-device --socket "$root/run/admin.sock" pair desktop --ttl 600',
+    ].join('\n'))
+    if (paired.error !== undefined || paired.status !== 0) {
+      throw new RemoteSshError('DESKTOP_SSH_PAIR_FAILED', 'pair', 'Ocean remote SSH: the Host did not mint a pairing link')
+    }
+    let issued: { link?: unknown; expiresAt?: unknown }
+    try {
+      issued = JSON.parse(lastLine(paired.stdout)) as { link?: unknown; expiresAt?: unknown }
+    } catch (cause) {
+      throw new RemoteSshError('DESKTOP_SSH_PAIR_FAILED', 'pair', 'Ocean remote SSH: the pairing reply is not JSON', { cause })
+    }
+    if (typeof issued.link !== 'string' || typeof issued.expiresAt !== 'string') {
+      throw new RemoteSshError('DESKTOP_SSH_PAIR_FAILED', 'pair', 'Ocean remote SSH: the pairing reply has no link')
+    }
+    request.onProgress?.({ step: 'pair', done: true })
+    return { address, directory, link: issued.link, expiresAt: issued.expiresAt }
+  } finally {
+    // A disconnected switch keeps its own lock and recovery files until its outcome is known.
+    const cleanup = `${roots}\ntest -d "$stage" || exit 0\nexec 8>"$stage/operation.lock"\nflock -n 8 || exit 0\ntest ! -e "$stage/recover" || exit 0\nrm -rf "$stage"`
+    const cleaning = remoteSsh.run(command, ['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new',
+      host, '--', cleanup], AbortSignal.timeout(2_000)).catch(() => undefined)
+    if (!request.signal?.aborted) await cleaning
   }
-  if (typeof issued.link !== 'string' || typeof issued.expiresAt !== 'string') {
-    throw new RemoteSshError('DESKTOP_SSH_PAIR_FAILED', 'pair', 'Ocean remote SSH: the pairing reply has no link')
-  }
-  request.onProgress?.({ step: 'pair', done: true })
-  return { address, directory, link: issued.link, expiresAt: issued.expiresAt }
 }

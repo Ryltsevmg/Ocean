@@ -9,6 +9,8 @@ export interface BrowserPageOptions {
   readonly sessionId?: string | undefined
   readonly initial: BrowserTabState | undefined
   readonly persist: (state: BrowserTabState) => void
+  /** A main-frame address committed by Desktop or loaded by an explicit Web request. */
+  readonly visited: (url: string) => void
   readonly openRequested: (url: string) => void
 }
 

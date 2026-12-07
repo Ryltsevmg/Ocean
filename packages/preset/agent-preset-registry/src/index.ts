@@ -187,6 +187,15 @@ export class AgentPresetRegistry extends TypertRemoteService {
     }))
   }
 
+  /** Read the active module declarations of the preset retained by one Agent.
+   * @param ctx - Agent context bound to a preset revision.
+   * @returns detached active modules, or an empty list for an unbound context.
+   */
+  activeModules(ctx: Context): AgentPresetInspection['modules'] {
+    const generation = this.generationFor(ctx)
+    return generation === undefined ? [] : activeCompositionModules(generation.mount.tree)
+  }
+
   /** Read every declared preset, including activation failures.
    * @returns Display metadata and loading diagnostics.
    */

@@ -3,10 +3,8 @@
  *
  * Publish protocol: write a same-directory temp file, fsync it, then
  * `rename()` over the target. Rename is an atomic replace on POSIX and on
- * Windows (libuv maps it to `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)`),
- * and replacement is the intended semantic here — unlike the session-log
- * backend's link()+unlink() no-clobber protocol, a unit file has exactly one
- * writer per process and last-write-wins is correct. After the rename the
+ * Windows (libuv maps it to `MoveFileExW(..., MOVEFILE_REPLACE_EXISTING)`).
+ * Callers own write ordering and snapshot conflict detection. After the rename the
  * parent directory is fsynced on POSIX so the new entry is crash-durable.
  * @module @ocean/ocean-storage-json/src/atomic
  */
@@ -14,6 +12,7 @@
 import { open, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { randomUUID } from 'node:crypto'
+import { StorageError } from '@ocean/ocean-storage'
 
 /**
  * Durably replace `path` with `data`.
@@ -32,10 +31,14 @@ export async function writeAtomic(path: string, data: string): Promise<void> {
       await handle.close()
     }
     await rename(tmp, path)
-    await fsyncDirectory(dirname(path))
   } catch (error) {
     await rm(tmp, { force: true })
     throw error
+  }
+  try {
+    await fsyncDirectory(dirname(path))
+  } catch (error) {
+    throw new StorageError('unknown-state', `published '${path}' but could not confirm directory durability; reopen the unit`, { cause: error })
   }
 }
 

@@ -139,9 +139,11 @@ vi.mock('../src/host-process.ts', () => ({
 vi.mock('../src/welcome-backend.ts', () => ({
   connectDesktopWelcome: () => ({
     analyticsEnabled: async () => false,
-    readLocalePreference: async () => state.preference,
-    read: async () => {
+    readAppearance: async () => {
       await state.beforeRead()
+      return { localePreference: state.preference, themePreference: state.themePreference }
+    },
+    read: async () => {
       return { loggedIn: false, hasApiKey: state.hasApiKey, writable: true,
         localePreference: state.preference, themePreference: state.themePreference }
     },

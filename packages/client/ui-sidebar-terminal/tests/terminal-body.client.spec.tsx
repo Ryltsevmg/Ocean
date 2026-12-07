@@ -92,7 +92,7 @@ function mount(initial: TerminalViewState | undefined = idle, dictionary = en) {
     useTerminal: (_key: string, select?: (value: TerminalViewState | undefined) => unknown) => select === undefined ? state : select(state),
     useTheme: (select: (value: ThemeSnapshot) => unknown) => select(theme),
     useTabInfo: tab, t: makeTranslate(dictionary, dictionary === zh ? commonZh : commonEn),
-  } as unknown as TerminalBodyProps
+  } as TerminalBodyProps
   const view = render(<TerminalBody {...props} />)
   return {
     view, props, model, detach, openTab,

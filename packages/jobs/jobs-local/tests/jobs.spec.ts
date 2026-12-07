@@ -1,6 +1,6 @@
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import { randomUUID } from 'node:crypto'
-import { afterEach, beforeEach, describe, expect, expectTypeOf, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { Session, SessionId } from '@ocean/ocean-session'
 import { ToolCallId } from '@ocean/ocean-llm/brand'
@@ -435,6 +435,25 @@ describe('LocalJobRegistry reads and settlement', () => {
 
     expect(seen).toMatchObject([{ type: 'settled', cause: 'producer', job: { id, status: 'completed', detail: 'exit code: 0' } }])
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('listener boom'))
+  })
+
+  it('releases producer cancellation after settlement while keeping the recorded output', async () => {
+    const ctx = await harness()
+    const p = producer()
+    onTestFinished(async () => {
+      p.settle({ status: 'completed' })
+      await ctx.fiber.dispose()
+    })
+    const id = ctx.jobs.start(p.spec)
+    const record = (ctx.jobs as LocalJobRegistry)['store'].get(id)
+    expect(record?.cancel).toBeTypeOf('function')
+    p.job().append('last output')
+    p.settle({ status: 'completed', result: 'finished' })
+
+    expect(await ctx.jobs.wait(id, 1_000)).toMatchObject({ status: 'completed' })
+    expect(record?.cancel).toBeUndefined()
+    expect(ctx.jobs.kill(id)).toBe('already-finished')
+    expect(ctx.jobs.read(id)).toMatchObject({ chunks: [{ text: 'last output' }], result: 'finished' })
   })
 
   it("contains rejection from the producer's done promise as a failed outcome (producer contract violation)", async () => {

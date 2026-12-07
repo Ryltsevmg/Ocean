@@ -193,7 +193,8 @@ devicePeerScopes?(peer: PeerScope): readonly DeviceScope[] | undefined
 /**
  * Read the rights of the device behind a live login.
  * @param deviceId - Device the Peer's principal names.
- * @returns Its scopes, every scope for a device created before scopes, or undefined during revocation or rotation or without a live, unexpired transport Peer.
+ * @returns Its scopes, every scope for a device created before scopes, or undefined during revocation or
+ * rotation or without a live, unexpired transport Peer.
  */
 deviceScopes?(deviceId: string): readonly DeviceScope[] | undefined
 

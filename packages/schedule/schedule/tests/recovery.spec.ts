@@ -66,7 +66,7 @@ const repairedTask = {
 
 it.each([
   ['{broken json', 'malformed-medium'],
-  [encoded({ 'a-good': oldTask, 'z-broken': repairedTask }, 3), 'version-mismatch'],
+  [encoded({ 'a-good': oldTask, 'z-broken': repairedTask }, 4), 'version-mismatch'],
   [encoded({ 'a-good': oldTask, 'z-broken': { invalid: true } }), 'invalid-record'],
 ])('rejects startup on an invalid store without writes and reads it after repair %#', async (broken, code) => {
   const { root, path } = await rootWith({}, broken)
@@ -112,7 +112,7 @@ it.each([
 
 it.each([
   ['{broken json', 'malformed-medium'],
-  [3, 'version-mismatch'],
+  [4, 'version-mismatch'],
   [{ status: 'inactive' }, 'invalid-record'],
 ] as const)('rejects startup on an invalid task file without rewriting it and starts after repair %#', async (
   broken,
@@ -249,6 +249,7 @@ it('logs startup dispatch admission failure without rejecting initialized storag
   await test.service.create({ prompt: 'Explicit later wake', title: 'Explicit later wake', timing: { kind: 'after', after_seconds: 60 }, target: { kind: 'session', sessionId: SessionId('original') } }, SessionId('original'))
   await vi.advanceTimersByTimeAsync(0)
   expect(admission).toHaveBeenCalledTimes(2)
+  await admission?.mock.results[1]?.value
   expect(vi.getTimerCount()).toBe(1)
   await test.ctx.fiber.dispose()
   expect(facility?.get(scheduleDomain.name)).toBeUndefined()

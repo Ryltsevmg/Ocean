@@ -120,6 +120,8 @@ async function bench(snapshot: ChatSnapshot) {
     groups: { register: () => () => {} },
     binding: () => ({ target: () => chat, snapshot: conversation }),
   } as never)
+  // The Chat target requires the input service for user-row draft edits, which no tool row exercises.
+  ctx.provide('conversation', {} as never)
   ctx.uiSession.provide({
     hooks: ['conversation'],
     resolve: () => ({ hooks: { conversation } }),

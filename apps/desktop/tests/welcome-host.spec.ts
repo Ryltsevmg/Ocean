@@ -76,13 +76,16 @@ describe('desktop welcome Web operations', () => {
     expect(host.send.mock.calls.every(([, init]) => !(init?.body as string | undefined)?.includes('credentials/set'))).toBe(true)
   })
 
-  it('reads language without querying account or model providers', async () => {
+  it('opens the workspace with its language and theme when provider configuration is unavailable', async () => {
     const host = transport('zh')
     const backend = connectDesktopWelcome(url, cookie, host.send)
     host.send.mockClear()
-    expect(await backend.readLocalePreference()).toBe('zh')
+    host.namespaces.push({ ns: 'ui-theme', value: { preference: 'dark' } })
+    delete host.namespaces[0]!.value.apiKeyEnv
+    expect(await backend.readAppearance()).toEqual({ localePreference: 'zh', themePreference: 'dark' })
     expect(host.send).toHaveBeenCalledOnce()
     expect(host.send.mock.calls[0]![0]).toContain('/api/settings/describe')
+    await expect(backend.read()).rejects.toThrow('missing official DeepSeek credential reference')
   })
 
   it('allows profiles without the official provider and retains custom key detection', async () => {

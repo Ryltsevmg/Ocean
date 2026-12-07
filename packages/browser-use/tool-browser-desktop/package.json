@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-tool-browser-desktop",
   "description": "Desktop-only Agent browser tools over the Session-shared Sidebar webview",
-  "version": "1.1.4",
+  "version": "1.1.6",
   "publishConfig": {
     "access": "public"
   },
@@ -33,6 +33,7 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
+    "@ocean/ocean-agent-preset-registry": "workspace:*",
     "@ocean/ocean-browser-use": "workspace:*",
     "@ocean/ocean-error": "workspace:*",
     "@ocean/ocean-system-prompt": "workspace:*",
@@ -44,6 +45,7 @@
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
     "@ocean/ocean-agent": "workspace:*",
+    "@ocean/ocean-agent-preset-registry": "workspace:*",
     "@ocean/ocean-browser-use": "workspace:*",
     "@ocean/ocean-client-ui-sidebar-browser": "workspace:*",
     "@ocean/ocean-error": "workspace:*",

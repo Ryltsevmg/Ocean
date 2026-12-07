@@ -49,6 +49,7 @@ All limits are required; the library supplies no defaults. Mount the service wit
 | `fallbackMaxWords` | required | Maximum whitespace-delimited words in the deterministic fallback |
 | `fallbackMaxBytes` | required | Maximum UTF-8 bytes in the fallback; must not exceed `maxTitleBytes` |
 | `maxTitleBytes` | required | Maximum UTF-8 bytes accepted from any source |
+| `keepCompleteFallback` | `false` | Keep the local title when the normalized first message fits both fallback limits. The base bundle enables this for first-prompt providers. |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#oceanocean-session-title) is the exhaustive source for every accepted field and its JSDoc.
 

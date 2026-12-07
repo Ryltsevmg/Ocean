@@ -13,11 +13,12 @@
  * trigger instead of a parallel tree.
  */
 
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ChangeEvent, KeyboardEvent, MouseEvent } from 'react'
 import clsx from 'clsx'
 import {
-  focusWithoutRing, IconPlusOutlineMedium, IconTriangleRightFillRegular, IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
+  Button, focusWithoutRing, IconPlusOutlineMedium, IconRefreshOutlineRegular, IconTriangleRightFillRegular,
+  IconWarningOutlineRegular, isMobileDevice, Toast, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
 // Type-only: the `plan` projection key merge (the TodoDock posture — the
 // composer reads a host-computed value; the domain owns the key).
@@ -29,6 +30,7 @@ import type {} from '@ocean/ocean-goal/client'
 // api-remotes import already places it in every client program.
 import type { Translate } from '@ocean/ocean-client-ui-slots'
 import type { ComposerBarProps } from '../../contract/slots.ts'
+import type { PendingPrompts, SavedPrompt } from '../../pending-prompts.ts'
 import { DraftEditor } from '../editor/DraftEditor.tsx'
 import {
   focusDraftEditor, installDraftFilePicker, installDraftKeyboardDismissal, installDraftKeymap, installDraftWheel,
@@ -41,12 +43,43 @@ import { ContextMeter } from './ContextMeter.tsx'
 import { observeControlRow } from './control-row-layout.ts'
 import css from './InputBar.module.css'
 
-export type InputBarProps = ComposerBarProps
+/** Saved submissions of this composer, including those detached from the current draft. */
+export interface PendingPromptActions {
+  store: PendingPrompts
+  retry(prompt: SavedPrompt): Promise<void>
+}
+
+export type InputBarProps = ComposerBarProps & { pendingPrompts?: PendingPromptActions }
+
+function SavedPrompts({ actions, disabled, editorRetry, t, report }: {
+  actions: PendingPromptActions
+  editorRetry: boolean
+  disabled: boolean
+  t: InputBarProps['t']
+  report: (message: string) => void
+}) {
+  const entries = useSyncExternalStore(callback => actions.store.entries.subscribe(callback), () => actions.store.entries.getSnapshot())
+  const sending = useSyncExternalStore(callback => actions.store.sending.subscribe(callback), () => actions.store.sending.getSnapshot())
+  const [working, setWorking] = useState(false)
+  const run = (operation: Promise<void>) => {
+    setWorking(true)
+    void operation.catch((error: unknown) => { report(error instanceof Error ? error.message : String(error)) })
+      .finally(() => { setWorking(false) })
+  }
+  return entries.filter(prompt => (!editorRetry || prompt.requestId !== actions.store.editorRequest)
+    && !sending.some(entry => entry.requestId === prompt.requestId)).map(prompt => (
+    <div className={clsx(css.notice, css.retryNotice)} key={prompt.requestId}>
+      <span className={css.savedPromptText}>{t('input.savedPrompt')} {prompt.content.find(p => p.type === 'text')?.text}</span>
+      <Button size="sm" disabled={disabled || working} onClick={() => { run(actions.retry(prompt)) }}>{t('input.retrySend')}</Button>
+      <Button size="sm" disabled={disabled || working} onClick={() => { run(actions.store.remove(prompt.requestId)) }}>{t('input.forgetPrompt')}</Button>
+    </div>
+  ))
+}
 
 export const InputBar = memo(function InputBar({
   useSession, useInput, inputActions, keyboard, addFiles, removeAttachment, resolveDraftAttachments,
   retryFileUpload, registerFileIntake,
-  toggleCommandMenu, stop, retry, t,
+  toggleCommandMenu, stop, retry, retryClaim, pendingPrompts, t,
   renderSlot, useBusyEnter, useFileUploads, useNotices, useLexicon, useMenuLauncher, useStopShortcut,
   useAccess,
   useProjection, sessionId, variant, occurrence, disabled: inert = false, blocked,
@@ -69,8 +102,12 @@ export const InputBar = memo(function InputBar({
   const [activity, setActivity] = useState(false)
   useEffect(() => { setActivity(false) }, [sessionId])
   const promptError = useSession(s => s.promptError) ?? null
+  const unknownRequestId = promptError?.error.code === 'session/prompt-outcome-unknown'
+    ? promptError.error.details.requestId : undefined
   const running = useSession(s => s.running) ?? false
   const retryableFailure = useProjection('conversationContinuation') ?? undefined
+  const failedClaim = useProjection('failedPromptClaims', claims => claims?.[0])
+  const [retryingClaim, setRetryingClaim] = useState(false)
   const pendingHumanInput = useProjection('inbox', inbox =>
     inbox?.['next-step'].some(message =>
       typeof message === 'object' && message !== null && 'source' in message
@@ -120,17 +157,13 @@ export const InputBar = memo(function InputBar({
   const uploadsHeldText = failedUpload?.status !== 'error'
     ? t('file.stillUploading')
     : failedUpload.reason === undefined ? t('file.uploadFailed') : attachmentErrorText(t, failedUpload.reason, imageLimits)
-  // Prompt failures are ordinary failures (no create/attach transaction exists
-  // anymore): the toast announces promptError, the draft stays in the machine,
-  // and the user resubmits. A remount over a session whose machine still holds
-  // an unresolved promptError deliberately re-announces it once — the failure
-  // is still pending, and a transient banner is its only surface. Attachment
-  // rejections show product copy keyed by the wire reason — whichever domain
-  // refused them. Writer contention has localized recovery guidance; other
-  // failures retain the diagnostic message and code.
+  // Missing prompt confirmation has a persistent notice beside the retained draft.
+  // Stop and prompt refusals retain the existing toast and diagnostic copy.
   useEffect(() => {
-    if (promptError === null) return
+    if (promptError === null || unknownRequestId !== undefined) return
     const { error } = promptError
+    if (promptError.op === 'send' && subagent === null && (error.code === 'session/prompt-checkpoint-failed'
+      || error.code === 'gateway/internal' || error.code === 'gateway/cancelled') && input?.unconfirmed) return
     if (error.code === 'session/writer-held') {
       showToast(t('error.sessionInUse'))
       return
@@ -138,7 +171,7 @@ export const InputBar = memo(function InputBar({
     showToast(error.code === 'session/attachment-invalid' || error.code === 'subagent/attachment-invalid'
       ? attachmentErrorText(t, error.details.reason, imageLimits)
       : `${error.message} (${error.code})`)
-  }, [promptError, showToast, t, imageLimits])
+  }, [promptError, unknownRequestId, showToast, t, imageLimits, subagent, input?.unconfirmed])
   useEffect(() => {
     if (notice?.level === 'error') showToast(notice.text)
   }, [notice, showToast])
@@ -387,11 +420,13 @@ export const InputBar = memo(function InputBar({
     ? t('input.stop')
     : sending
       ? t('input.sending')
-      : primaryRetries
-        ? t('input.continue')
-        : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
-          ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
-          : t('input.send')
+      : input?.unconfirmed
+        ? t('input.retrySend')
+        : primaryRetries
+          ? t('input.continue')
+          : running && steeringAvailable && !disabled && !uploadsPending && plainMessageDraft
+            ? t(primarySubmitMode === 'steer' ? 'input.send.steer' : 'input.send.queue')
+            : t('input.send')
   const onPrimary = (): void => {
     if (primaryStops) {
       stopAction?.()
@@ -444,6 +479,36 @@ export const InputBar = memo(function InputBar({
           anchor={cardRef.current}
           onDone={dismissToast}
         />
+      )}
+      {(unknownRequestId !== undefined || input?.unconfirmed) && !sending && (
+        <div className={css.notice} role="status">{t(unknownRequestId !== undefined ? 'input.promptOutcomeUnknown' : 'input.sendUnconfirmed')}</div>
+      )}
+      {pendingPrompts !== undefined && !sending
+        && subagent === null && historyOpen && !removed && !promptDenied && (
+        <SavedPrompts
+          actions={pendingPrompts}
+          editorRetry={input?.unconfirmed === true && !empty}
+          disabled={disabled || machineBusy}
+          t={t}
+          report={showToast}
+        />
+      )}
+      {failedClaim !== undefined && failedClaim !== unknownRequestId && subagent === null && historyOpen && !removed
+        && !promptDenied && retryClaim !== undefined && (
+        <div className={clsx(css.notice, css.retryNotice)}>
+          <span role="status">{t('input.claimFailed')}</span>
+          <Button
+            size="sm"
+            aria-busy={retryingClaim}
+            disabled={disabled || running || submissionPending || retryingClaim || input.phase !== 'plain'}
+            onClick={() => {
+              setRetryingClaim(true)
+              void retryClaim(failedClaim).finally(() => { setRetryingClaim(false) })
+            }}
+          >
+            {t('input.retryClaim')}
+          </Button>
+        </div>
       )}
       {notice?.level === 'info' && (
         <div className={css.notice} role="status">
@@ -580,6 +645,8 @@ export const InputBar = memo(function InputBar({
                       <circle cx="8" cy="8" r="6" fill="none" stroke="currentColor" strokeOpacity="0.35" strokeWidth="2" />
                       <path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
                     </svg>
+                  ) : input?.unconfirmed ? (
+                    <IconRefreshOutlineRegular size={16} />
                   ) : primaryRetries ? (
                     <IconTriangleRightFillRegular size={16} className={css.continueIcon} />
                   ) : (

@@ -1,0 +1,3 @@
+- text: Unconfirmed message Message held until the Host accepts it
+- button "Retry sending"
+- button "Dismiss retry"

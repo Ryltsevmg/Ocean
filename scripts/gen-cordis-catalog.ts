@@ -324,6 +324,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   PluginInfo: 'boot.md',
   BundleInfo: 'boot.md',
   BundleDetail: 'boot.md',
+  BundleIcon: 'boot.md',
   PublishedCatalog: 'boot.md',
   PublishedPluginInstallOptions: 'boot.md',
   PublishedPluginTarget: 'boot.md',

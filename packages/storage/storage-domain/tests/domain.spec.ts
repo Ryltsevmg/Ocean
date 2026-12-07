@@ -4,6 +4,7 @@ import { z } from 'zod'
 import Storage, { StorageError, storageBackendServiceKey } from '@ocean/ocean-storage'
 import type { KvUnit, StorageBackend } from '@ocean/ocean-storage'
 import { apply, defineDomain, descriptorOf, DomainFacility, domainTable } from '../src/index.ts'
+import { storageContentionRecovery } from '../src/error.ts'
 import type { Config } from '../src/index.ts'
 import type { DomainChanged } from '../src/events.ts'
 import { MemoryMediaPool, MemoryStorageBackend } from './helpers/memory-backend.ts'
@@ -38,6 +39,26 @@ async function harness(options?: { pool?: MemoryMediaPool; config?: Partial<Conf
   ctx.on('domain/changed', (change) => { changes.push(change) })
   return { ctx, backend, facility, changes }
 }
+
+it('offers recovery only for known storage contention, including a failed Workspace rollback', () => {
+  const stale = new StorageError('write-conflict', 'private path')
+  const locked = new StorageError('unit-owned', 'private path')
+  const damaged = new StorageError('unknown-state', 'private path')
+  expect(storageContentionRecovery(new AggregateError([stale, locked]))).toEqual(storageContentionRecovery(stale))
+  expect(storageContentionRecovery(new AggregateError([locked, locked]))).toMatchObject({ code: 'unit-owned', message: expect.stringMatching(/Wait for it to finish/) as string })
+  for (const failure of [damaged, {}, new AggregateError([]), new AggregateError([stale, damaged])]) {
+    expect(storageContentionRecovery(failure)).toBeUndefined()
+  }
+  // The built `@ocean/ocean-storage/unit-lock` entry throws a second copy of the class.
+  class ForeignStorageError extends Error {
+    override readonly name = 'StorageError'
+    constructor(readonly code: 'unit-owned' | 'unknown-state', message: string) { super(message) }
+  }
+  const foreign = new ForeignStorageError('unit-owned', 'private path')
+  expect(foreign).not.toBeInstanceOf(StorageError)
+  expect(storageContentionRecovery(foreign)).toMatchObject({ code: 'unit-owned' })
+  expect(storageContentionRecovery(new ForeignStorageError('unknown-state', 'private path'))).toBeUndefined()
+})
 
 describe('defineDomain', () => {
   it('rejects invalid names and versions loudly', () => {
@@ -95,6 +116,39 @@ describe('DomainFacility.open', () => {
     await domain.table('items').put('a', { label: 'first', count: 1 })
     await expect(facility.open(spec)).rejects.toMatchObject({ name: 'DomainError', code: 'already-open' })
     expect(domain.table('items').get('a')).toEqual({ label: 'first', count: 1 })
+  })
+
+  it('drains a pending exclusive open before teardown returns', async () => {
+    const memory = new MemoryStorageBackend()
+    const ready = Promise.withResolvers<undefined>()
+    const close = vi.fn()
+    const { facility } = await harness({ backend: {
+      kv: {
+        open: descriptor => memory.kv.open(descriptor),
+        async openExclusive(descriptor) {
+          const unit = await memory.kv.open(descriptor)
+          await ready.promise
+          const release = unit.close.bind(unit)
+          unit.close = async () => { close(); await release() }
+          return unit
+        },
+      },
+      close: () => memory.close(),
+    } })
+    const opening = facility.openExclusive(spec)
+    const closing = facility.closeAll()
+    ready.resolve(undefined)
+    await expect(opening).rejects.toMatchObject({ code: 'closed' })
+    await closing
+    expect(close).toHaveBeenCalledOnce()
+    await expect(facility.open(spec)).resolves.toHaveProperty('name', spec.name)
+    await facility.closeAll()
+  })
+
+  it('requires explicit backend support for exclusive workers', async () => {
+    const { facility } = await harness()
+    await expect(facility.openExclusive(spec)).rejects.toMatchObject({ code: 'facet-unsupported' })
+    await expect(facility.open(spec)).resolves.toHaveProperty('name', spec.name)
   })
 
   it('routes per domain name and fails loud on an unregistered route target', async () => {
@@ -177,6 +231,57 @@ describe('DomainFacility.open', () => {
       code: 'invalid-record',
       detail: { table: 'items', key: 'bad' },
     })
+  })
+
+  it('moves an invalid record aside, logs it, and opens without it under backup-and-skip', async () => {
+    const salvageSpec = defineDomain({
+      name: 'salvage',
+      version: 1,
+      invalidRecords: 'backup-and-skip',
+      tables: { items: domainTable<string, Item>(itemSchema) },
+    })
+    const pool = new MemoryMediaPool()
+    {
+      const { facility } = await harness({ pool })
+      const seeded = (await facility.open(salvageSpec)).table('items')
+      await seeded.put('bad', { label: 'x', count: 2 })
+      await seeded.put('good', { label: 'y', count: 3 })
+    }
+    pool.media.get('salvage')!.tables.get('items')!.set('bad', { label: 'x', count: 'NaN' })
+    // A backend that can move a document aside, like the per-record JSON layout.
+    const inner = new MemoryStorageBackend(pool)
+    const salvaging: StorageBackend = {
+      close: () => inner.close(),
+      kv: {
+        open: async (descriptor) => {
+          const kv = inner.kv
+          if (kv === undefined) throw new Error('memory backend is missing its kv facet')
+          const unit: KvUnit = await kv.open(descriptor)
+          return {
+            loadAll: () => unit.loadAll(),
+            putRecord: (table, key, value) => unit.putRecord(table, key, value),
+            deleteRecord: (table, key) => unit.deleteRecord(table, key),
+            deleteRecords: (table, keys) => unit.deleteRecords(table, keys),
+            setGlobal: value => unit.setGlobal(value),
+            backupRecord: async (table, key) => {
+              const records = pool.media.get(descriptor.name)!.tables.get(table)!
+              records.set(`backup-${key}`, records.get(key))
+              records.delete(key)
+              return `backup/${table}/${key}.json`
+            },
+            close: () => unit.close(),
+          }
+        },
+      },
+    }
+    const { ctx, facility } = await harness({ backend: salvaging })
+    const errors = vi.spyOn(ctx.logger, 'error')
+    const domain = await facility.open(salvageSpec)
+    const table = domain.table('items')
+    expect([...table.keys()]).toEqual(['good'])
+    expect([...pool.media.get('salvage')!.tables.get('items')!.keys()].sort()).toEqual(['backup-bad', 'good'])
+    expect(errors).toHaveBeenCalledTimes(1)
+    expect(String(errors.mock.calls[0]?.[0])).toContain("stored record 'bad' in table 'items' failed schema validation; moved to 'backup/items/bad.json'")
   })
 
   it('rejects a stored global that fails its schema with the global marker', async () => {
@@ -411,7 +516,8 @@ describe('durability failure', () => {
     expect(table.get('c')).toEqual({ label: 'z', count: 3 })
   })
 
-  it('quarantines the domain after a batch reports unknown-state', async () => {
+  // `write-conflict` is the other medium outcome that makes in-memory state unverifiable.
+  it.each(['unknown-state', 'write-conflict'] as const)('quarantines the domain after a batch reports %s', async (code) => {
     const inner = new MemoryStorageBackend()
     const poisoned: StorageBackend = {
       close: () => inner.close(),
@@ -424,7 +530,7 @@ describe('durability failure', () => {
             loadAll: () => unit.loadAll(),
             putRecord: (table, key, value) => unit.putRecord(table, key, value),
             deleteRecord: (table, key) => unit.deleteRecord(table, key),
-            deleteRecords: () => Promise.reject(new StorageError('unknown-state', 'unknown-state injected by the test')),
+            deleteRecords: () => Promise.reject(new StorageError(code, `${code} injected by the test`)),
             setGlobal: value => unit.setGlobal(value),
             close: () => unit.close(),
           }
@@ -439,16 +545,16 @@ describe('durability failure', () => {
     // A later job queued before the failure surfaces is rejected too.
     const failing = table.deleteMany(['a'])
     const queued = table.put('b', { label: 'y', count: 2 })
-    await expect(failing).rejects.toMatchObject({ code: 'unknown-state' })
-    await expect(queued).rejects.toMatchObject({ code: 'unknown-state' })
+    await expect(failing).rejects.toMatchObject({ code })
+    await expect(queued).rejects.toMatchObject({ code })
     // Synchronous reads and later chain jobs see the quarantined domain.
-    expect(() => table.get('a')).toThrow(/unknown-state/)
-    expect(() => [...table.keys()]).toThrow(/unknown-state/)
-    expect(() => table.size).toThrow(/unknown-state/)
-    await expect(table.deleteMany(['missing'])).rejects.toMatchObject({ code: 'unknown-state' })
-    await expect(table.put('c', { label: 'z', count: 3 })).rejects.toMatchObject({ code: 'unknown-state' })
-    await expect(domain.global.set({ theme: 'dark' })).rejects.toMatchObject({ code: 'unknown-state' })
-    expect(() => domain.global.get()).toThrow(/unknown-state/)
+    expect(() => table.get('a')).toThrow(code)
+    expect(() => [...table.keys()]).toThrow(code)
+    expect(() => table.size).toThrow(code)
+    await expect(table.deleteMany(['missing'])).rejects.toMatchObject({ code })
+    await expect(table.put('c', { label: 'z', count: 3 })).rejects.toMatchObject({ code })
+    await expect(domain.global.set({ theme: 'dark' })).rejects.toMatchObject({ code })
+    expect(() => domain.global.get()).toThrow(code)
     // Releasing the domain stays possible.
     await expect(domain.close()).resolves.toBeUndefined()
   })
@@ -505,6 +611,48 @@ describe('close and lifecycle', () => {
     // The name is free again: reopening sees the drained state.
     const reopened = await facility.open(spec)
     expect([...reopened.table('items').keys()].sort()).toEqual(['a', 'b'])
+  })
+
+  it('rejects open while closeAll is still draining a pending write', async () => {
+    const inner = new MemoryStorageBackend()
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const held: StorageBackend = {
+      close: () => inner.close(),
+      kv: {
+        open: async (descriptor) => {
+          const kv = inner.kv
+          if (kv === undefined) throw new Error('memory backend is missing its kv facet')
+          const unit: KvUnit = await kv.open(descriptor)
+          return {
+            loadAll: () => unit.loadAll(),
+            putRecord: async (table, key, value) => {
+              entered.resolve(undefined)
+              await release.promise
+              return unit.putRecord(table, key, value)
+            },
+            deleteRecord: (table, key) => unit.deleteRecord(table, key),
+            deleteRecords: (table, keys) => unit.deleteRecords(table, keys),
+            setGlobal: value => unit.setGlobal(value),
+            close: () => unit.close(),
+          }
+        },
+      },
+    }
+    const { facility } = await harness({ backend: held })
+    const domain = await facility.open(spec)
+    const write = domain.table('items').put('a', { label: 'x', count: 1 })
+    await entered.promise
+    const draining = facility.closeAll()
+    await expect(facility.open(spec)).rejects.toMatchObject({
+      code: 'closed',
+      message: expect.stringMatching(/domain facility is draining/) as string,
+    })
+    release.resolve(undefined)
+    await Promise.all([write, draining])
+    // The drained write landed and the facility accepts domains again.
+    const reopened = await facility.open(spec)
+    expect(reopened.table('items').get('a')).toEqual({ label: 'x', count: 1 })
   })
 
   it('facility unmount closes domains the consumer never closed', async () => {

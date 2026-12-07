@@ -102,6 +102,14 @@ The first use initializes the profile (with `@ocean/ocean-base` as its first bun
 }
 ```
 
+To test the built bundle instead of linking a checkout, run `pnpm pack` in the bundle directory. In a separate or clean `demo` profile, install the resulting archive, replacing this example path with its absolute path:
+
+```sh
+ocean plugin --profile demo add /absolute/path/to/ocean-hello-plugin-0.1.0.tgz
+```
+
+The archive contains a snapshot of the packaged files. Edits to the checkout do not affect that installation until you pack and install a new archive; the linked checkout above follows local files.
+
 A linked checkout keeps its own `node_modules`. Declare ocean packages whose instances the plugin must share with the host under both `peerDependencies` and `devDependencies`, as the harness packages do. At that manifest's lookup position, peers present in the running ocean's runtime resolution use the installation's copy; the devDependency copy serves your type checker and standalone tests. Keep independently versioned third-party dependencies and stateless ocean utilities under `dependencies`.
 
 Ordinary linked imports follow Node's ancestor order and check each directory's current peer declarations. A nearer physical package wins before a higher peer declaration. A link target can lack `package.json`; ancestor peers still apply, even without a physical `node_modules` beside that manifest. Explicit `require.resolve(..., { paths })` is always native, including paths inside a profile. These rules are shared by npm, Desktop, and source launches; they apply to package-name and scoped queries, do not invalidate loaded modules, and do not validate peer version ranges.

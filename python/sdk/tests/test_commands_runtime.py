@@ -649,8 +649,10 @@ def test_running_permission_change_keeps_the_native_extra_step_and_notifications
     for text in _text_blocks(notice):
         assert text not in _request_texts(requests[0])
         assert text in _request_texts(requests[1])
+    [first_input] = [event["data"]["id"] for event in _of_type(events, "user/message")
+                     if event["data"]["source"]["kind"] == "user"]
     assert [event["data"] for event in _of_type(events, "step/start")] == [
-        {"turn": 1, "step": 1}, {"turn": 1, "step": 2},
+        {"turn": 1, "step": 1, "inputMessageIds": [first_input]}, {"turn": 1, "step": 2},
     ]
     assert len(_of_type(events, "turn/start")) == len(_of_type(events, "turn/end")) == 1
 

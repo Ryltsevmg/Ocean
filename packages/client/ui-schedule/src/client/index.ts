@@ -57,7 +57,7 @@ import { SessionScheduleMark } from './SessionScheduleMark.tsx'
 import { TaskTabBindings } from './task-tab-bindings.ts'
 import { createEditorStore } from './editor-store.ts'
 import { TaskManagerPage, type TaskManagerInjected } from './TaskManagerPage.tsx'
-import type { TaskDetailInjected } from './TaskDetail.tsx'
+import type { TaskDetailInjected, TaskWriteCorrection } from './TaskDetail.tsx'
 import { TaskManagerIcon } from './TaskManagerIcon.tsx'
 import { sessionLinkState } from './session-link.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type ScheduleCatalogKey } from './locales.ts'
@@ -89,7 +89,13 @@ async function settle<T>(call: () => Promise<RemoteResult<T>>): Promise<RemoteRe
   }
 }
 
-function inputCorrection(error: RemoteFailure): 'host.notFuture' | 'host.invalidRule' | undefined {
+function writeCorrection(error: RemoteFailure): TaskWriteCorrection | undefined {
+  if (error.code === 'schedule/storage-contention') {
+    switch (error.details.code) {
+      case 'unit-owned': return 'host.storageOwned'
+      case 'write-conflict': return 'host.storageConflict'
+    }
+  }
   if (error.code !== 'schedule/input-invalid') return undefined
   const { code } = error.details
   if (code === 'not_future') return 'host.notFuture'
@@ -177,7 +183,7 @@ export function apply(ctx: ClientContext): void {
         edit: async (request) => {
           const result = await settle(() => ctx.remote.schedule.edit(request))
           if (result === undefined) return { failed: 'host.saveError' }
-          if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.saveError' }
+          if (!result.ok) return { failed: writeCorrection(result.error) ?? 'host.saveError' }
           await refresh()
           if (!('code' in result.value)) return 'saved'
           return { failed: result.value.code === 'schedule_conflict' ? 'host.conflict' : 'detail.missing' }
@@ -230,7 +236,7 @@ export function apply(ctx: ClientContext): void {
         onCreateTask: async (request) => {
           const result = await settle(() => ctx.remote.schedule.create(request))
           if (result === undefined) return { failed: 'host.createError' }
-          if (!result.ok) return { failed: inputCorrection(result.error) ?? 'host.createError' }
+          if (!result.ok) return { failed: writeCorrection(result.error) ?? 'host.createError' }
           manager.retainCreated(result.value)
           await refresh()
           return { created: result.value }

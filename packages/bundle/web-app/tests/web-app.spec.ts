@@ -131,7 +131,33 @@ describe('web-app runtime glue', () => {
 
     it('publishes the loopback listener on activation and removes the mapping on disposal', async () => {
       stageDist()
-      const calls = scriptTailscale([{ stdout: '{}' }])
+      const mapping = { stdout: JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: {
+        'localhost.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4567' } } },
+      } }) }
+      const calls = scriptTailscale([{ stdout: '{}' }, {}, mapping])
+      const ctx = new Context()
+      ctx.provide('webServer', fakeHttpServer().server)
+      provideConnection(ctx)
+      vi.spyOn(console, 'log').mockImplementation(() => {})
+      const fiber = ctx.plugin({ apply }, {
+        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443, publicUrl: 'https://localhost.ts.net/',
+      })
+      await fiber.await()
+      expect(calls).toEqual([['serve', 'status', '--json'], ['serve', '--bg', '--https=443', 'http://127.0.0.1:4567']])
+      await fiber.dispose()
+      expect(calls.at(-1)).toEqual(['serve', '--https=443', 'off'])
+      expect(calls).toHaveLength(4)
+    })
+
+    it('publishes under the node\'s own tailnet name when no publicUrl is set', async () => {
+      stageDist()
+      const mapping = { stdout: JSON.stringify({ TCP: { 443: { HTTPS: true } }, Web: {
+        'localhost.ts.net:443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4567' } } },
+      } }) }
+      const calls = scriptTailscale([
+        { stdout: JSON.stringify({ BackendState: 'Running', Self: { DNSName: 'localhost.ts.net.' }, CertDomains: ['localhost.ts.net'] }) },
+        { stdout: '{}' }, {}, mapping,
+      ])
       const ctx = new Context()
       ctx.provide('webServer', fakeHttpServer().server)
       provideConnection(ctx)
@@ -140,22 +166,24 @@ describe('web-app runtime glue', () => {
         openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443,
       })
       await fiber.await()
-      expect(calls).toEqual([['serve', 'status', '--json'], ['serve', '--bg', '--https=443', 'http://127.0.0.1:4567']])
+      expect(calls).toEqual([['status', '--json'], ['serve', 'status', '--json'], ['serve', '--bg', '--https=443', 'http://127.0.0.1:4567']])
       await fiber.dispose()
       expect(calls.at(-1)).toEqual(['serve', '--https=443', 'off'])
-      expect(calls).toHaveLength(3)
     })
 
     it('reports a mapping it cannot remove without failing shutdown', async () => {
       stageDist()
-      scriptTailscale([{ stdout: '{}' }, {}, { status: 1, stderr: 'busy' }])
+      const mapping = { stdout: JSON.stringify({ TCP: { 8443: { HTTPS: true } }, Web: {
+        'localhost.ts.net:8443': { Handlers: { '/': { Proxy: 'http://127.0.0.1:4567' } } },
+      } }) }
+      scriptTailscale([{ stdout: '{}' }, {}, mapping, { status: 1, stderr: 'busy' }])
       const ctx = new Context()
       ctx.provide('webServer', fakeHttpServer().server)
       provideConnection(ctx)
       vi.spyOn(console, 'log').mockImplementation(() => {})
       const error = vi.spyOn(console, 'error').mockImplementation(() => {})
       const fiber = ctx.plugin({ apply }, {
-        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 8443,
+        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 8443, publicUrl: 'https://localhost.ts.net/',
       })
       await fiber.await()
       await fiber.dispose()
@@ -169,7 +197,7 @@ describe('web-app runtime glue', () => {
       ctx.provide('webServer', fakeHttpServer().server)
       provideConnection(ctx)
       const fiber = ctx.plugin({ apply }, {
-        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443,
+        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443, publicUrl: 'https://localhost.ts.net/',
       })
       await expect(fiber.await()).rejects.toThrow('could not publish port 443: Access denied')
     })
@@ -183,7 +211,7 @@ describe('web-app runtime glue', () => {
       ctx.provide('webServer', listener)
       provideConnection(ctx)
       const fiber = ctx.plugin({ apply }, {
-        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443,
+        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443, publicUrl: 'https://localhost.ts.net/',
       })
       await expect(fiber.await()).rejects.toThrow('tailscaleServePort needs a plain HTTP listener on loopback')
       expect(calls).toEqual([])
@@ -198,7 +226,7 @@ describe('web-app runtime glue', () => {
       ctx.provide('webServer', listener)
       provideConnection(ctx)
       const fiber = ctx.plugin({ apply }, {
-        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443,
+        openBrowser: false, printUrl: false, surfaceContext: false, serverMode: true, tailscaleServePort: 443, publicUrl: 'https://localhost.ts.net/',
       })
       await expect(fiber.await()).rejects.toThrow('tailscaleServePort needs a plain HTTP listener on loopback')
       expect(calls).toEqual([])

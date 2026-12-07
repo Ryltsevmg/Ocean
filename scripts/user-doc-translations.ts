@@ -61,7 +61,12 @@ export function userDocStructure(content: string): string[] {
   const source = withoutUserDocNavigation(content)
   const tree = fromMarkdown(source, { extensions: [gfm()], mdastExtensions: [gfmFromMarkdown()] })
   const tokens: string[] = []
-  const normalizedTarget = (url: string): string => url.replace(/\.(?:ru|ja|es|fr|de|pt|ko)\.md(?=[?#]|$)/g, '.md')
+  // Product READMEs link to the reader's oceanharness.com locale and may change
+  // only the Ocean Pass campaign query. Both still name the same page.
+  const normalizedTarget = (url: string): string => url
+    .replace(/\.(?:ru|ja|es|fr|de|pt|ko)\.md(?=[?#]|$)/g, '.md')
+    .replace(/^https:\/\/oceanharness\.com\/(?:en|zh|ja|es|fr|de|pt|ko|ru)(?=\/)/, 'https://oceanharness.com')
+    .replace(/^https:\/\/oceanpass\.ru\/\?[^#]*/, 'https://oceanpass.ru/')
   const codeLines = new Set<number>()
   const visit = (node: Nodes, inline = tokens): void => {
     switch (node.type) {

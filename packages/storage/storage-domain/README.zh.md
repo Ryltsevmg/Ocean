@@ -70,9 +70,13 @@ domain.table('workspaces').update(id, (r) => ({ ...r, path: newPath }))
 
 ### 可观察行为与失败
 
-每次写入都要等后端确认已持久化后才完成，并按写入顺序各发出一次 `domain/changed` 事件。失败携带稳定的 `DomainError` 代码：`already-open`（名称已打开或仍在关闭）、`facet-unsupported`（已路由后端不提供 `kv` 分面）、`invalid-record`（已存记录或全局不符合其 schema，并指明表与键）、`missing-key`（对不存在的记录执行 `update`）与 `closed`（关闭后的任何使用）。`version-mismatch` 等后端失败会原样透传。
+`openExclusive(spec)` 在读取物理单元前取得所有权，直到关闭时才释放。所有恢复或执行领域副作用的工作进程都应使用此方法。竞争失败返回 `unit-owned`，后端缺少此能力则返回 `facet-unsupported`。遇到 `write-conflict` 后，过期领域拒绝继续读写，调用方须关闭并重新打开。
+
+每次写入都要等后端确认已持久化后才完成，并按写入顺序各发出一次 `domain/changed` 事件。失败携带稳定的 `DomainError` 代码：`already-open`（名称已打开或仍在关闭）、`facet-unsupported`（已路由后端不提供 `kv` 分面）、`invalid-record`（已存记录或全局不符合其 schema，并指明表与键）、`missing-key`（对不存在的记录执行 `update`）与 `closed`（关闭后的任何使用）。`version-mismatch` 等后端失败会原样透传。使用 `@ocean/ocean-storage-domain/error` 的 `storageContentionRecovery(error)` 可为 `unit-owned` 和 `write-conflict` 读取错误码和恢复提示，并隐去存储路径。
 
 -----
+
+服务通过 `domain.withWriterLock` 在回调执行前取得刷新并校验后的快照。现有表句柄会更新为新内容。
 
 <a id="understand-the-implementation"></a>
 ## 理解实现

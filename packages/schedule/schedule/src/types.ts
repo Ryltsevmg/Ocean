@@ -598,6 +598,8 @@ declare module '@ocean/ocean-typert-protocol' {
   interface RemoteErrorDetailsMap {
     /** The Schedule request failed validation before it was stored. */
     'schedule/input-invalid': { readonly code: ScheduleInputErrorCode }
+    /** Another Host owns the write or has committed a newer storage revision. */
+    'schedule/storage-contention': { readonly code: 'unit-owned' | 'write-conflict' }
     /** A delivery or run reached a `session` target that the Workspace registry lists as archived. */
     'schedule/target-archived': { readonly sessionId: SessionId }
   }

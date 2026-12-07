@@ -435,6 +435,20 @@ export type BundleDetail =
   }
   | { readonly status: 'none' }
 
+/**
+ * A bundle's package icon, or `none` when the bundle ships no `icon.svg` at its package root. The same bytes resolve
+ * for an image element through `GET /api/plugin-manager/icon?bundle=<name>`.
+ */
+export type BundleIcon =
+  | {
+    readonly status: 'found'
+    /** SVG bytes of the package-root `icon.svg`. */
+    readonly bytes: Uint8Array
+    /** The icon file's media type. */
+    readonly mediaType: string
+  }
+  | { readonly status: 'none' }
+
 /** What changed in the profile, for consumers that show it. */
 export interface PluginChange {
   /** The operation that changed it. */

@@ -59,13 +59,15 @@ async function fixture(t, { response = { status: 'ready', plugins: [plugin] }, b
     ...market,
     load() { return latestLoad = market.load() },
   }
+  const iconUrls = []
+  const iconUrl = name => (iconUrls.push(name), `https://ocean.test/icon?bundle=${encodeURIComponent(name)}`)
   function useMarket(select) { return select(React.useSyncExternalStore(market.subscribe, market.getSnapshot)) }
   const translate = (key, params) => {
     assert.ok(Object.hasOwn(dictionary, key), key)
     return dictionary[key].replace(/\{(\w+)\}/gu, (_, key) => params[key])
   }
   await React.act(async () => {
-    ui = render(h(MarketTab, { useMarket, t: translate, actions, installPublished: target => installed.push(target), openPackage: name => opened.push(name) }))
+    ui = render(h(MarketTab, { useMarket, t: translate, actions, iconUrl, installPublished: target => installed.push(target), openPackage: name => opened.push(name) }))
   })
   const panel = ui.container
   async function refresh() {
@@ -74,7 +76,7 @@ async function fixture(t, { response = { status: 'ready', plugins: [plugin] }, b
       await latestLoad
     })
   }
-  return { api, market, panel, window, installed, opened, refresh }
+  return { api, market, panel, window, installed, opened, iconUrls, refresh }
 }
 
 test('a fresh compatible card and its details invoke only the owner callback with the exact publication', async t => {
@@ -152,3 +154,19 @@ for (const dictionary of [en, ru, zh]) {
     assert.equal(within(panel).queryByText(dictionary.empty), null)
   })
 }
+
+test('a card loads its package icon lazily and keeps the title glyph when it fails', async t => {
+  const { panel, iconUrls } = await fixture(t)
+  const card = within(getByRole(panel, 'article'))
+  const image = panel.querySelector('article img')
+  assert.ok(image, 'the card renders the Host icon image')
+  assert.equal(image.getAttribute('loading'), 'lazy')
+  assert.equal(image.getAttribute('alt'), '')
+  assert.equal(image.getAttribute('src'), `https://ocean.test/icon?bundle=${encodeURIComponent(name)}`)
+  assert.deepEqual(iconUrls, [name])
+  // The placeholder glyph stays behind the image until it loads, then survives a failure.
+  assert.equal(card.getByText(title.charAt(0)).textContent, title.charAt(0))
+  fireEvent.error(image)
+  assert.equal(panel.querySelector('article img'), null)
+  assert.ok(card.getByText(title.charAt(0)))
+})

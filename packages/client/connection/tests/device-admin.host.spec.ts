@@ -1,16 +1,31 @@
 /** The local administration listener uses filesystem permissions and bounded commands. */
-import { chmod, mkdtemp, rm } from 'node:fs/promises'
-import { once } from 'node:events'
+import { execFile, spawn } from 'node:child_process'
+import { existsSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { EventEmitter, once } from 'node:events'
+import { chmod, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises'
 import { request, type Server } from 'node:http'
-import { connect as netConnect, type Socket } from 'node:net'
+import { connect as netConnect, createServer as createNetServer, type Socket } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { promisify } from 'node:util'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { listenDeviceAdmin } from '../src/device-admin.ts'
 import { DeviceAdministrationError } from '../src/rpc-host.ts'
 
 /** Administration listeners created through the observing node:http factory. */
 const capturedServers = vi.hoisted(() => [] as Server[])
+
+/** How the identity probe answers for one socket path; an unset path runs the real connector. */
+const probePlan = vi.hoisted(() => ({
+  path: undefined as string | undefined,
+  /** Runs before the probe answers, such as replacing the socket inode it examined. */
+  before: undefined as (() => void) | undefined,
+  /** Error the probe reports; unset leaves the probe unanswered until its budget expires. */
+  error: undefined as NodeJS.ErrnoException | undefined,
+}))
+
+/** Error code the sidecar lock reports instead of acquiring; unset runs the real flock. */
+const lockFailure = vi.hoisted(() => ({ code: undefined as string | undefined }))
 
 vi.mock('node:http', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:http')>()
@@ -23,6 +38,44 @@ vi.mock('node:http', async (importOriginal) => {
     }) as typeof actual.createServer,
   }
 })
+
+vi.mock('node:net', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:net')>()
+  return {
+    ...actual,
+    createConnection: ((...args: Parameters<typeof actual.createConnection>) => args[0] === probePlan.path
+      ? new StalledProbe() as Socket
+      : actual.createConnection(...args)) as typeof actual.createConnection,
+  }
+})
+
+vi.mock('@deepseek-ai/node-addon-system/flock', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@deepseek-ai/node-addon-system/flock')>()
+  return {
+    ...actual,
+    tryLockExclusive: (fd: number): Promise<void> => lockFailure.code === undefined
+      ? actual.tryLockExclusive(fd)
+      : Promise.reject(Object.assign(new Error(`${lockFailure.code}: flock failed`), { code: lockFailure.code, errno: 11, syscall: 'flock' })),
+  }
+})
+
+/** A probe socket that never reaches the kernel; the listener under test drives its budget. */
+class StalledProbe extends EventEmitter {
+  setTimeout(_msecs: number, onTimeout: () => void): this {
+    queueMicrotask(() => {
+      probePlan.before?.()
+      if (probePlan.error !== undefined) this.emit('error', probePlan.error)
+      else onTimeout()
+    })
+    return this
+  }
+  destroy(error?: Error): this {
+    if (error !== undefined) queueMicrotask(() => { this.emit('error', error) })
+    return this
+  }
+}
+
+const execFileAsync = promisify(execFile)
 
 function post(socketPath: string, data: unknown, origin?: string): Promise<number | undefined> {
   return new Promise((resolve, reject) => {
@@ -71,6 +124,49 @@ async function adminDir(): Promise<string> {
   return dir
 }
 
+/** A socket inode its owner abandoned without closing, as a crash leaves behind.
+ * Readiness travels through a file: an IPC channel reports ECONNRESET on Linux once the child is killed. */
+async function deadSocket(path: string): Promise<void> {
+  const ready = `${path}.ready`
+  const child = spawn(process.execPath, ['-e',
+    "require('node:net').createServer().listen(process.argv[1], () => require('node:fs').writeFileSync(process.argv[2], ''))", path, ready],
+  { stdio: ['ignore', 'ignore', 'ignore'] })
+  const exited = once(child, 'exit')
+  try {
+    await vi.waitFor(() => { expect(existsSync(ready)).toBe(true) }, { timeout: 10_000, interval: 20 })
+  } finally {
+    child.kill('SIGKILL')
+    await exited
+    rmSync(ready, { force: true })
+  }
+}
+
+it.skipIf(process.platform === 'win32')('recovers a dead socket once across concurrent starts', async () => {
+  const path = join(await adminDir(), 'admin.sock')
+  await deadSocket(path)
+  const starts = await Promise.allSettled([listenDeviceAdmin(path, async () => []), listenDeviceAdmin(path, async () => [])])
+  const owners = starts.filter(result => result.status === 'fulfilled')
+  try {
+    expect(owners).toHaveLength(1)
+    expect(starts.find(result => result.status === 'rejected')?.reason).toMatchObject({ code: 'EADDRINUSE' })
+    expect(await post(path, { action: 'list' })).toBe(200)
+  } finally {
+    await Promise.all(owners.map(owner => owner.value()))
+  }
+})
+
+it.skipIf(process.platform === 'win32')('preserves files and symlinks at the socket path', async () => {
+  const dir = await adminDir()
+  const path = join(dir, 'owned-file')
+  const link = join(dir, 'admin.sock')
+  await writeFile(path, 'preserve')
+  await symlink(path, link)
+  for (const occupied of [path, link]) {
+    await expect(listenDeviceAdmin(occupied, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(await readFile(occupied, 'utf8')).toBe('preserve')
+  }
+})
+
 it.skipIf(process.platform === 'win32')('accepts valid local requests only from an owner-only socket directory', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'ocean-device-'))
   onTestFinished(() => rm(dir, { recursive: true, force: true }))
@@ -95,6 +191,25 @@ it.skipIf(process.platform === 'win32')('accepts valid local requests only from 
     if (!(error instanceof Error) || !('code' in error)) throw error
     expect(['ENOENT', 'EPIPE']).toContain(error.code)
   })
+})
+
+it.skipIf(process.platform === 'win32')('preserves a live Unix listener belonging to a version without the sidecar lock', async () => {
+  const path = join(await adminDir(), 'legacy.sock')
+  const legacy = createNetServer((socket) => {
+    // The client resets its side after reading the reply; Linux reports that reset on this socket.
+    socket.on('error', () => {})
+    socket.end('original')
+  })
+  legacy.listen(path)
+  await once(legacy, 'listening')
+  try {
+    await expect(listenDeviceAdmin(path, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    const client = netConnect(path).setEncoding('utf8')
+    expect(await once(client, 'data')).toEqual(['original'])
+    client.destroy()
+  } finally {
+    await new Promise<void>((resolve) => { legacy.close(() => { resolve() }) })
+  }
 })
 
 it.skipIf(process.platform === 'win32')('dispatches the pairing password command and refuses a password outside the rule', async () => {
@@ -195,6 +310,57 @@ it.skipIf(process.platform === 'win32')('rejects a directory this user does not 
       .rejects.toThrow('owned by this user')
   } finally {
     ownership.mockRestore()
+  }
+})
+
+it.skipIf(process.platform === 'win32')('refuses a lock path that is not a regular file', async () => {
+  const path = join(await adminDir(), 'admin.sock')
+  await execFileAsync('mkfifo', [`${path}.lock`])
+  await expect(listenDeviceAdmin(path, async () => [])).rejects.toThrow('owner-held lock file')
+})
+
+it.skipIf(process.platform === 'win32')('reports either contention spelling as in use and releases the lock after another flock failure', async () => {
+  const path = join(await adminDir(), 'admin.sock')
+  try {
+    lockFailure.code = 'EWOULDBLOCK'
+    await expect(listenDeviceAdmin(path, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    lockFailure.code = 'EIO'
+    await expect(listenDeviceAdmin(path, async () => [])).rejects.toMatchObject({ code: 'EIO', syscall: 'flock' })
+  } finally {
+    lockFailure.code = undefined
+  }
+  const close = await listenDeviceAdmin(path, async () => [])
+  await close()
+})
+
+it.skipIf(process.platform === 'win32')('fails startup when a leftover socket owner never answers its probe', async () => {
+  const path = join(await adminDir(), 'admin.sock')
+  await deadSocket(path)
+  probePlan.path = path
+  try {
+    await expect(listenDeviceAdmin(path, async () => [])).rejects.toThrow('owner did not answer')
+  } finally {
+    probePlan.path = undefined
+  }
+  const close = await listenDeviceAdmin(path, async () => [])
+  await close()
+})
+
+it.skipIf(process.platform === 'win32')('keeps a socket path whose inode changed while the probe ran', async () => {
+  const path = join(await adminDir(), 'admin.sock')
+  await deadSocket(path)
+  probePlan.path = path
+  probePlan.error = Object.assign(new Error('connection refused'), { code: 'ECONNREFUSED' })
+  // The replacement is renamed over the socket so its inode differs from the socket's on every
+  // platform: unlinking first lets Linux filesystems hand the freed inode number to the new file.
+  probePlan.before = () => { writeFileSync(`${path}.replacement`, 'replacement'); renameSync(`${path}.replacement`, path) }
+  try {
+    await expect(listenDeviceAdmin(path, async () => [])).rejects.toMatchObject({ code: 'EADDRINUSE' })
+    expect(await readFile(path, 'utf8')).toBe('replacement')
+  } finally {
+    probePlan.path = undefined
+    probePlan.error = undefined
+    probePlan.before = undefined
   }
 })
 
@@ -374,6 +540,8 @@ it.skipIf(process.platform === 'win32')('surfaces a listener that stopped before
     if (server === undefined) throw new Error('administration listener was not captured')
     await new Promise<void>((resolve) => { server.close(() => { resolve() }) })
     await expect(close()).rejects.toMatchObject({ code: 'ERR_SERVER_NOT_RUNNING' })
+    const replacement = await listenDeviceAdmin(path, async () => [])
+    await replacement()
   } finally {
     await close().catch(() => {})
   }

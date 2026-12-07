@@ -449,6 +449,8 @@ export interface PluginManagerFace {
   retryDetail: BundleDetailController['retry']
   /** The URL of an image beside a bundle's detail document, or undefined for a destination the page loads as written. */
   detailImage: BundleDetailController['image']
+  /** The URL of the icon a bundle ships at its package root. */
+  bundleIcon: BundleDetailController['icon']
   /** Read the Host once the tab first renders. */
   ensure: () => void
   /** Read the Host again, then check every registry package for newer versions. */
@@ -781,6 +783,7 @@ export class PluginManagerController {
       loadDetail: (name, version, language, fromNpm) => { details.load(name, version, language, fromNpm) },
       retryDetail: (name, version, language, fromNpm) => { details.retry(name, version, language, fromNpm) },
       detailImage: (name, document, destination, fromNpm) => details.image(name, document, destination, fromNpm),
+      bundleIcon: name => details.icon(name),
       configForm: id => this.ctx.configForms.get(id),
       ensure: () => { if (this.getSnapshot().status === 'idle') void this.load() },
       refresh: () => { void this.refresh() },
