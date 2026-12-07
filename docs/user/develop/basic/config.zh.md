@@ -42,6 +42,8 @@ export function apply(ctx: Context, config: Config) {
         maxRetries: 5
 ```
 
+本示例中，`greeting` 的值为 `'Hi there'`，`maxRetries` 的值为 `5`。示例未设置 `verbose`，因此 schema 会使用为它声明的默认值 `false`。其他未设置的字段也使用 schema 中各自声明的默认值。
+
 插件加载时，Cordis 会通过导出的 schema 校验配置，并填充未提供字段的默认值。不要导出普通对象作为 `Config`，因为它不满足 Cordis 要求的 Standard Schema 接口。
 
 ## Schema 校验
