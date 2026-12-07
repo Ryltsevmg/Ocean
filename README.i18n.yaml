@@ -2,18 +2,30 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
+/:
+  en: 90aa320066c8ef7e
+  zh: f0454ee6788dfb3d
 /ocean:
-  en: a30073e091943401
-  zh: 5e81a8cc26287eac
-/ocean/developer-preview:
-  en: 84d884b61da92df4
-  zh: be05246af8348cab
-/ocean/get-started:
-  en: 0cba94bc4464d600
-  zh: 67d28def24d84f0e
+  en: 5695abf7407b3b81
+  zh: 3af6ecfc28a7d96f
+/ocean/what-ocean-does:
+  en: 9367ded09cafa931
+  zh: e07383663952c3cf
+/ocean/install:
+  en: 0c080b9b3cf2d8b0
+  zh: 0c101fbf5403f55e
+/ocean/first-run:
+  en: 4e98eaeaa94e186e
+  zh: 9c9b46bacdd46214
+/ocean/ocean-pass:
+  en: 39a37688673b1d2f
+  zh: 387f034f4aefa358
+/ocean/where-ocean-comes-from:
+  en: 07a93efb9cf18d07
+  zh: d0107447202bf49c
 /ocean/documentation:
-  en: 441e538c0b0f97d8
-  zh: a8062ff801192d92
+  en: b8405ef9c9f689c0
+  zh: ba2bec3294ec67bd
 /ocean/feedback:
   en: a3ce16c3b53bfbe0
   zh: 0e8268ce03b299f0
