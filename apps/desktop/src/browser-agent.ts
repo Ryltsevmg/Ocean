@@ -694,8 +694,10 @@ export function watchDialogs(guest: GuestLike): DialogWatch {
       pending = undefined
       consoleLines.length = 0
       requests.clear()
-      if (attached) guest.debugger.removeListener('message', onMessage)
+      // Accessing `guest.debugger` throws once the guest is destroyed, which is
+      // exactly when the guest's own `destroyed` listener calls dispose.
       if (attached && !guest.isDestroyed()) {
+        guest.debugger.removeListener('message', onMessage)
         if (active) {
           for (const domain of ['Page', 'Runtime', 'Network']) {
             void guest.debugger.sendCommand(`${domain}.disable`).catch(() => {})
