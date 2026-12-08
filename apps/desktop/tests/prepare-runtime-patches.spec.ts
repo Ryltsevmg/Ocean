@@ -53,11 +53,11 @@ it('classifies the current workspace and shares only runtime patch bytes', () =>
     patchedDependencies: Object.fromEntries(plan.patches.map(entry => [entry.spec, entry.hash])),
     packages: {
       ...Object.fromEntries(plan.patches.map(entry => [entry.spec, {}])),
-      'lexical@0.49.0': {},
+      'lexical@0.53.0': {},
     },
   }))
   expect(() => { verifyRuntimePatches(project, plan) })
-    .toThrow('workspace-only dependency entered the runtime: lexical@0.49.0')
+    .toThrow('workspace-only dependency entered the runtime: lexical@0.53.0')
 })
 
 it('does not infer version overrides from selected patches', () => {
