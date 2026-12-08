@@ -349,6 +349,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.'],
       },
       {
+        signature: 'async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>',
+        description: 'Create a task on behalf of a protected tool invocation.',
+        parameters: [{ name: 'caller', description: 'exact live Team member.' }, { name: 'request', description: 'task fields.' }, { name: 'signal', description: 'invocation cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the revision-one task view.',
+      },
+      {
         signature: 'getTask(caller: Agent, id: TeamTaskId): TeamTaskView',
         description: 'Return one task, including a deleted tombstone.',
         parameters: [{ name: 'caller', description: 'exact live Team member reading the task.' }, { name: 'id', description: 'Team-local task identity.' }],
@@ -366,6 +372,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'caller', description: 'exact live Team member authorizing the mutation.' }, { name: 'request', description: 'task identity, expected revision, action, and action fields.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
         returns: 'the committed next task revision.',
         throws: ['TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.'],
+      },
+      {
+        signature: 'async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>',
+        description: 'Update a task on behalf of a protected tool invocation.',
+        parameters: [{ name: 'caller', description: 'exact live Team member.' }, { name: 'request', description: 'task transition and expected revision.' }, { name: 'signal', description: 'invocation cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the updated task view.',
       },
     ],
   },
@@ -2543,6 +2555,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{SessionAlreadyExistsError} when the id already exists.'],
       },
       {
+        signature: 'bindFreshWriter?(session: Session, handle: SessionHandle, lifetime: AbortSignal): void',
+        description: 'Activate strict checkpoints after announcement. Only the same provider may bind its fresh create handle and the Session it was given at creation. Ordinary persistence requires no binding; reopening or replacing a writer cannot bind it.',
+        parameters: [{ name: 'session', description: 'the exact, now announced Session.' }, { name: 'handle', description: 'the original owned create handle.' }, { name: 'lifetime', description: 'owner retirement; the provider must not confirm after abort.' }],
+      },
+      {
+        signature: 'checkpointWriter(_session: Session): Promise<SessionWriterCheckpointResult>',
+        description: 'Capture the live Session\'s exclusive offset before yielding and confirm it only after that writer\'s routed prefix is durable. An unknown outcome on the writer stays unconfirmed; neither a later flush nor readback establishes confirmation.',
+        parameters: [{ name: '_session', description: 'exact announced Session, not an id or a restored copy.' }],
+        returns: 'confirmation for the captured offset, or an explicit non-confirmation.',
+      },
+      {
         signature: 'abstract open(id: SessionId, access: SessionAccess, options?: SessionPersistenceOpenOptions): Promise<SessionHandle>',
         description: 'Open an existing stored session.\n\n`read` never takes ownership and works while another handle (or process) holds write ownership. `write` atomically claims single-writer ownership; an existing active owner rejects.',
         parameters: [{ name: 'id', description: 'the stored session to open.' }, { name: 'access', description: '`read` or `write`.' }, { name: 'options', description: 'optional cancellation.' }],
@@ -2857,6 +2880,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'session', description: 'the session whose buffered events must reach durable storage.' }],
         returns: 'whether at least one durability listener participated, after every listener has settled successfully.',
         throws: ['the first registered listener failure after every listener settles.'],
+      },
+      {
+        signature: 'membershipOf(session: Session): symbol | undefined',
+        description: 'Observe an announced entry outside append dispatch. Leaving and re-entering, even with the same object, produces a different identity. The token grants no storage authority.',
+        parameters: [{ name: 'session', description: 'Session whose current membership the caller wants to compare.' }],
+        returns: 'the identity of this exact live entry, or undefined while unavailable.',
       },
       {
         signature: 'get(id: SessionId): Session | undefined',
@@ -7386,7 +7415,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'Session',
-    declaration: 'export class Session {\n    get surface(): SessionSurface;\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    get id(): SessionId;\n    readonly firstLiveSeq: SessionLogOffset;\n    readonly firstLifecycleSeq: SessionLogOffset;\n    static create(id: SessionId, seed?: readonly SessionEvent[], header?: SessionHeader, inheritedEventCount?: SessionLogOffset, projections?: readonly SessionMessageProjection[]): Session;\n    static fromRestore(id: SessionId, seed: readonly SessionEvent[], header: SessionHeader, inheritedEventCount: SessionLogOffset, eventState: SessionSeedEventState, projections?: readonly SessionMessageProjection[]): Session;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq: SessionLogOffset = SessionLogOffset(0), toSeqExclusive: SessionLogOffset = this.seq): readonly SessionEvent[];\n    ownEvents(): readonly SessionEvent[];\n    isOwnSeq(seq: SessionSeq): boolean;\n    get seq(): SessionLogOffset;\n    get currentBatchPublication(): SessionEvent | undefined;\n    append(inputs: readonly SessionEventInput[]): readonly SessionEvent[];\n    append<T extends SessionEventType>(type: T, data: SessionEventMap[T], ...opts: T extends SurfaceEventType ? [\n        opts: SurfaceIntent<T>\n    ] : [\n    ]): SessionEvent<T>;\n    requestHeader(): EpochHeader | undefined;\n    requestContext(): RequestContext | undefined;\n    toolHistory(): ToolHistory;\n    deriveMessages(): Message[];\n    deriveEventMessage(event:  /* …truncated — full shape in source */',
+    declaration: 'export class Session {\n    get surface(): SessionSurface;\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffset;\n    get id(): SessionId;\n    readonly firstLiveSeq: SessionLogOffset;\n    readonly firstLifecycleSeq: SessionLogOffset;\n    static create(id: SessionId, seed?: readonly SessionEvent[], header?: SessionHeader, inheritedEventCount?: SessionLogOffset, projections?: readonly SessionMessageProjection[]): Session;\n    static fromRestore(id: SessionId, seed: readonly SessionEvent[], header: SessionHeader, inheritedEventCount: SessionLogOffset, eventState: SessionSeedEventState, projections?: readonly SessionMessageProjection[]): Session;\n    eventAt(seq: SessionSeq): SessionEvent | undefined;\n    snapshotEvents(fromSeq: SessionLogOffset = SessionLogOffset(0), toSeqExclusive: SessionLogOffset = this.seq): readonly SessionEvent[];\n    ownEvents(): readonly SessionEvent[];\n    isOwnSeq(seq: SessionSeq): boolean;\n    get seq(): SessionLogOffset;\n    ownsEvent(event: SessionEvent): boolean;\n    get currentBatchPublication(): SessionEvent | undefined;\n    append(inputs: readonly SessionEventInput[]): readonly SessionEvent[];\n    append<T extends SessionEventType>(type: T, data: SessionEventMap[T], ...opts: T extends SurfaceEventType ? [\n        opts: SurfaceIntent<T>\n    ] : [\n    ]): SessionEvent<T>;\n    requestHeader(): EpochHeader | undefined;\n    requestContext(): RequestContext | undefined;\n    toolHistory(): ToolHistory;\n    deriveMessages /* …truncated — full shape in source */',
   },
   {
     name: 'SessionAccess',
@@ -7710,7 +7739,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionPersistenceCreateOptions',
-    declaration: 'export interface SessionPersistenceCreateOptions {\n    readonly signal?: AbortSignal;\n    readonly inheritedEventCount?: SessionLogOffset;\n}',
+    declaration: 'export interface SessionPersistenceCreateOptions {\n    readonly signal?: AbortSignal;\n    readonly inheritedEventCount?: SessionLogOffset;\n    readonly checkpointSession?: Session;\n}',
   },
   {
     name: 'SessionPersistenceListOptions',
@@ -7999,6 +8028,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SessionWorkspacePathApplication',
     declaration: 'export type SessionWorkspacePathApplication = NativeFileApplication;',
+  },
+  {
+    name: 'SessionWriterCheckpointResult',
+    declaration: 'export type SessionWriterCheckpointResult = {\n    readonly kind: \'confirmed\';\n    readonly throughExclusive: SessionLogOffset;\n} | {\n    readonly kind: \'unavailable\';\n} | {\n    readonly kind: \'unconfirmed\';\n    readonly cause: unknown;\n};',
   },
   {
     name: 'SettingsDescribeOptions',
@@ -8391,6 +8424,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TableValueOf',
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
+  },
+  {
+    name: 'TeamEffectReceipt',
+    declaration: 'export interface TeamEffectReceipt {\n    begin(): void;\n    recordUnconfirmed(error: Error): boolean;\n}',
   },
   {
     name: 'TeamTaskAction',

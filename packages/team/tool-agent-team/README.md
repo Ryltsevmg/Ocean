@@ -60,6 +60,8 @@ Task `owner` arguments accept the names that `list_agents` shows: `lead`, a full
 
 Task tools return compact JSON task views or pages. Stale revisions, unauthorized actions, and unready tasks return errors.
 
+`team_task_create` and `team_task_update` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged.
+
 -----
 
 <a id="understand-the-implementation"></a>

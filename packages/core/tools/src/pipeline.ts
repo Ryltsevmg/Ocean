@@ -11,7 +11,48 @@ import { TOOL_ABORTED, TOOL_ABORTED_BEFORE_DISPATCH, ToolNotFoundError, ToolOutp
 import { APPROVAL_CANCELLED, APPROVAL_ERROR_NAME, APPROVAL_REJECTED, APPROVAL_UNAVAILABLE, type ApprovalErrorCode } from './error-codes.ts'
 import { validateJsonSchemaValue } from './json-schema.ts'
 import type { ToolsService } from './index.ts'
+import { ProgramLifetime, programLifetime, runProgramPolicy } from './program-invocation.ts'
+import { EffectFrame } from './effect-frame.ts'
+import { protectedEffect } from './schema.ts'
+import type { ProtectedEffectDefinition } from './schema.ts'
+export { EffectFrame } from './effect-frame.ts'
+export { ProgramLifetime, programLifetime, runProgramPolicy } from './program-invocation.ts'
+
+/** Fixed disclosure for a program whose nested-call record or begun effect cannot be confirmed by its result. */
+export const PROGRAM_OUTCOME_UNKNOWN = 'Outcome unknown. Check the affected state before retrying.'
+
+/** Result code when the Session could not record a nested call of the program. */
+export const PTC_DISPATCH_LOG_FAILED = 'PTC_DISPATCH_LOG_FAILED'
+
+/** Result code when a call cannot confirm a begun effect from its own result. */
+export const TOOL_EFFECT_OUTCOME_UNKNOWN = 'TOOL_EFFECT_OUTCOME_UNKNOWN'
+
+type ProgramTool = ToolDefinition & { readonly [programLifetime]?: ProgramLifetime }
 import type { ResolvedToolSet, ToolDefinition, ToolExecutionInput, ToolExecutionMode, ToolExecution, ToolRunContext, ToolExecutionResult, ToolExecutionSuccess, ToolErrorInfo, ToolExecutionToken, PreToolDecision, PostToolDecision } from './contracts.ts'
+
+/** State one program, protected-effect, or nested invocation retains from prepare to result publication. */
+interface ProgramInvocation {
+  /** Definition visible when the call was prepared; dispatch must resolve the same object again. */
+  readonly definition: ToolDefinition | undefined
+  /** Releases every entered owner lifetime. */
+  readonly release: () => void
+  /** Cancels cooperative policy continuations that a middleware stopped awaiting. */
+  readonly controller: AbortController
+  /** This invocation and the immediate nested calls it admits. */
+  readonly frame: EffectFrame
+  /** The enclosing program reported this call's mandatory journal record as failed. */
+  journalFailed: boolean
+  /** Enclosing program's handler for a nested program's mandatory journal failure. */
+  readonly reportToParent?: () => void
+  /** The body's own outcome, retained to recognize a result that another author produced later. */
+  bodyResult: ToolExecutionResult | undefined
+  /** The caller-facing result was not produced by the body: a wrapper returned another result or a pipeline stage failed. */
+  replaced: boolean
+  /** Post-execute policy or result finalization blocked, replaced, or failed the body's outcome. */
+  policyOwned: boolean
+  /** The body threw the exact persistence failure the effect owner recorded. */
+  actionable: boolean
+}
 
 /** Executor-owned lookup and restrictions applied before extensible execution policy. */
 export interface ToolExecutionSource {
@@ -96,6 +137,8 @@ export class ToolExecutionPipeline {
   /** Execution-prepared content installed before post-execute policy. */
   private contentProjectors = new WeakMap<ToolRunContext, ToolDefinition['projectContent']>()
 
+  private programs = new WeakMap<ToolExecution, ProgramInvocation>()
+
   /**
    * Classify a pending call through the caller's visible tool definition. Only
    * an exact `true` is parallel; unknown, hidden, undeclared, invalid, or
@@ -114,7 +157,7 @@ export class ToolExecutionPipeline {
     }
   }
 
-  private createExecution(exec: ToolExecutionInput): ScheduledToolPreparation | { kind: 'ready'; exec: MutableToolRunContext } {
+  private createExecution(exec: ToolExecutionInput, visible: ToolDefinition | undefined, frame: EffectFrame | undefined, release: () => void, ownerSignals: readonly AbortSignal[], reportToParent?: () => void): ScheduledToolPreparation | { kind: 'ready'; exec: MutableToolRunContext } {
     const deferredContexts: UserMessage[] = []
     const token = createExecutionToken()
     const callId = exec.callId
@@ -122,9 +165,20 @@ export class ToolExecutionPipeline {
     const name = exec.name
     const agent = exec.agent
     const parent = exec.parent
-    const signal = exec.signal
+    const program: ProgramInvocation | undefined = frame === undefined ? undefined : {
+      definition: visible,
+      release,
+      controller: new AbortController(),
+      frame,
+      journalFailed: false,
+      bodyResult: undefined,
+      replaced: false,
+      policyOwned: false,
+      actionable: false,
+      ...reportToParent && { reportToParent },
+    }
+    const signal = program === undefined ? exec.signal : AbortSignal.any([...ownerSignals, program.controller.signal, exec.signal])
     // Executor refusals precede extensible policy; unknown tools retain dispatch-stage handling.
-    const visible = this.get(name, agent, exec.toolSet)
     const rejection = visible === undefined ? undefined : this.source.reject?.(name, parent !== undefined)
     const rejected = rejection !== undefined
     const concludingExecutions = this.concludingExecutions
@@ -156,6 +210,7 @@ export class ToolExecutionPipeline {
         throw new TypeError('tool execution arguments must be losslessly JSON-serializable')
       }
       const execution: MutableToolRunContext = { ...base, arguments: deepFreeze(detached) }
+      if (program) this.programs.set(execution, program)
       this.deferredContexts.set(execution, deferredContexts)
       this.contentFinalizers.set(execution, finalizerFor())
       if (!rejected) this.contentProjectors.set(execution, capturedProjector)
@@ -177,6 +232,7 @@ export class ToolExecutionPipeline {
       return { kind: 'ready', exec: execution }
     } catch (error: unknown) {
       const execution: MutableToolRunContext = { ...base, arguments: undefined }
+      if (program) this.programs.set(execution, program)
       this.contentFinalizers.set(execution, finalizerFor())
       return { kind: 'final-result', exec: execution, result: toolErrorResult(error) }
     }
@@ -186,21 +242,66 @@ export class ToolExecutionPipeline {
    * Snapshot input, assign its correlation token, and run ordered pre-execute
    * policy and guards. Cancellation skips a body that has not started.
    * @param input - the caller-supplied execution input.
+   * @param enclosing - owner of a PTC binding; omitted for ordinary top-level calls.
+   * @param reportToParent - enclosing program's handler for a nested program's mandatory journal failure.
+   * @param parentFrame - enclosing program's effect frame; nested calls become its immediate children.
    * @returns the prepared execution plus the next scheduler stage.
    */
-  async prepare(input: ToolExecutionInput): Promise<ScheduledToolPreparation> {
-    const created = this.createExecution(input)
+  async prepare(
+    input: ToolExecutionInput, enclosing?: ProgramLifetime, reportToParent?: () => void, parentFrame?: EffectFrame,
+  ): Promise<ScheduledToolPreparation> {
+    const { callId, rootCallId, name, agent, parent, signal, toolSet, schema } = input
+    const snapshot: ToolExecutionInput = {
+      callId, name, signal,
+      ...rootCallId !== undefined ? { rootCallId } : {},
+      ...agent !== undefined ? { agent } : {},
+      ...parent !== undefined ? { parent } : {},
+      ...toolSet !== undefined ? { toolSet } : {},
+      ...schema !== undefined ? { schema } : {},
+      get arguments() { return input.arguments },
+    }
+    const visible: ProgramTool | undefined = this.get(name, agent, toolSet)
+    const creator = (visible as ProtectedEffectDefinition | undefined)?.[protectedEffect]?.owner ?? visible?.[programLifetime]
+    const owners = [...new Set([creator, enclosing].filter((owner): owner is ProgramLifetime => owner !== undefined))]
+    const releases: (() => void)[] = []
+    try {
+      for (const owner of owners) {
+        const release = owner.enter()
+        if (release === undefined) throw new HarnessError('tool owner disposed', 'PROGRAM_TOOL_DISPOSED')
+        releases.push(release)
+      }
+    } catch (error) {
+      for (const release of releases.reverse()) release()
+      throw error
+    }
+    const release = (): void => { for (const done of releases.reverse()) done() }
+    const ownerSignals = owners.map(owner => owner.signal)
+    let frame: EffectFrame | undefined
+    let created: ScheduledToolPreparation | { kind: 'ready'; exec: MutableToolRunContext }
+    try {
+      // An effect owner or enclosing program tracks this invocation; an admitted nested call
+      // cannot outlive a closing ancestor.
+      frame = owners.length === 0
+        ? undefined
+        : parentFrame?.child([signal, ...ownerSignals]) ?? new EffectFrame(undefined, [signal, ...ownerSignals])
+      created = this.createExecution(snapshot, visible, frame, release, ownerSignals, reportToParent)
+    } catch (error) {
+      /* v8 ignore start -- createExecution normalizes its own failures; the guard keeps release and settlement ordered should it throw */
+      release(); frame?.settleToParent(false); throw error
+      /* v8 ignore stop */
+    }
     if (created.kind !== 'ready') return created
     const exec = created.exec
     if (this.callerCancelled(exec)) {
       return { kind: 'final-result', exec, result: toolAbortedBeforeDispatchResult() }
     }
+    const program = this.programs.get(exec)
     try {
       const carrier = scopeTarget(this.tools, exec.agent)
-      const gate = await this.ctx.waterfall(
-        carrier, 'tools/pre-execute', exec,
-        () => Promise.resolve<PreToolDecision>({ kind: 'allow' }),
-      )
+      const allow = () => Promise.resolve<PreToolDecision>({ kind: 'allow' })
+      const gate = program ? await runProgramPolicy(
+        this.ctx.events.dispatch('waterfall', [carrier, 'tools/pre-execute', exec, allow]), [exec], exec.signal, allow, program.controller,
+      ) : await this.ctx.waterfall(carrier, 'tools/pre-execute', exec, allow)
       const askResolution = gate.kind === 'ask'
         ? await this.serviceAsk(exec, gate)
         : { decision: gate, approvalCancelled: false }
@@ -260,36 +361,65 @@ export class ToolExecutionPipeline {
    * the `ABORTED` identity, whichever operation inside the body aborted; a
    * thrown `HarnessError` and any other failure stay unchanged.
    */
-  private async dispatchToolBody(exec: MutableToolRunContext): Promise<ToolExecutionResult> {
+  private async dispatchToolBody(exec: MutableToolRunContext, programSignal?: AbortSignal): Promise<ToolExecutionResult> {
     const state = this.cancellationStates.get(exec)
     /* v8 ignore next -- only registry-minted executions reach the staged scheduler methods */
     if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
     const wrapperSignal = exec.signal
-    const fused = fuseToolSignals(state.callerSignal, wrapperSignal)
+    const fused = fuseToolSignals(programSignal ?? state.callerSignal, wrapperSignal)
     const signal = fused.signal
+    const program = this.programs.get(exec)
 
     if (isAborted(signal)) {
       fused.dispose()
       return toolAbortedBeforeDispatchResult()
     }
     exec.signal = signal
+    let normal = true
     try {
       const tool = this.resolveExecution(exec.name, exec.agent, exec.parent !== undefined, exec.toolSet)
-      if (!tool) throw new ToolNotFoundError(exec.name)
+      const prepared: ProgramTool | undefined = program?.definition
+      const current: ProgramTool | undefined = tool
+      const preparedEffect = (prepared as ProtectedEffectDefinition | undefined)?.[protectedEffect]
+      const currentEffect = (current as ProtectedEffectDefinition | undefined)?.[protectedEffect]
+      const lifetimePinned = prepared !== current
+        && (prepared?.[programLifetime] !== undefined || current?.[programLifetime] !== undefined)
+      if (!tool || lifetimePinned || preparedEffect !== currentEffect) throw new ToolNotFoundError(exec.name)
       state.bodyInvoked = true
-      const returned = await tool.execute(exec.arguments, exec)
+      const unbind = program && current?.[programLifetime]?.bind(exec, () => {
+        /* v8 ignore next 3 -- a repeated journal report is idempotent; the transport reports once per program */
+        if (program.journalFailed) return
+        program.journalFailed = true
+        program.reportToParent?.()
+      }, program.frame)
+      let returned: unknown
+      try {
+        returned = currentEffect && program
+          ? await currentEffect.dispatch(exec.arguments, exec, program.frame)
+          : await tool.execute(exec.arguments, exec)
+      } finally { unbind?.() }
       const result = this.createSuccessResult(exec, tool, returned)
-      return isAborted(signal)
-        ? toolAbortedResult(result)
-        : result
+      return this.recordBodyResult(program, isAborted(signal) ? toolAbortedResult(result) : result)
     } catch (error: unknown) {
-      return isAborted(signal) && isUnclassifiedCancellation(error, signal)
+      normal = false
+      if (program?.frame.isUnconfirmed(error)) program.actionable = true
+      return this.recordBodyResult(program, isAborted(signal) && isUnclassifiedCancellation(error, signal)
         ? toolErrorResult(error, { name: 'AbortError', code: TOOL_ABORTED })
-        : toolErrorResult(error)
+        : toolErrorResult(error))
     } finally {
+      if (program) {
+        if (isAborted(signal)) program.frame.abort()
+        program.frame.closeRuntime(normal)
+      }
       fused.dispose()
       exec.signal = wrapperSignal
     }
+  }
+
+  /** Retain the body's own outcome so a later result authored by a wrapper is distinguishable. */
+  private recordBodyResult(program: ProgramInvocation | undefined, result: ToolExecutionResult): ToolExecutionResult {
+    if (program) program.bodyResult = result
+    return result
   }
 
   /**
@@ -300,13 +430,23 @@ export class ToolExecutionPipeline {
    * @returns whether the result still needs post-execute.
    */
   async dispatch(exec: ToolRunContext): Promise<ScheduledToolDispatch> {
+    const program = this.programs.get(exec)
     try {
       const mutableExec = exec as MutableToolRunContext
       const carrier = scopeTarget(this.tools, exec.agent)
-      const result = await this.ctx.waterfall(
-        carrier, 'tools/execute', mutableExec,
-        () => this.dispatchToolBody(mutableExec),
-      )
+      const state = this.cancellationStates.get(exec)
+      const body = (signal?: AbortSignal) => this.dispatchToolBody(mutableExec, signal)
+      if (program && this.callerCancelled(exec)) return { kind: 'post-result', result: this.cancellationResult(exec) }
+      /* v8 ignore next -- dispatch only receives executions minted by this registry's prepare stage */
+      if (state === undefined) throw new Error('tool registry scheduler invariant violated: missing cancellation state')
+      const result = program ? await runProgramPolicy(
+        this.ctx.events.dispatch('waterfall', [carrier, 'tools/execute', mutableExec, body]), [mutableExec],
+        state.callerSignal, body, program.controller, (inherited) => {
+          if (mutableExec.signal !== inherited) mutableExec.signal = AbortSignal.any([inherited, mutableExec.signal])
+          return mutableExec.signal
+        }, () => this.cancellationResult(exec),
+      ) : await this.ctx.waterfall(carrier, 'tools/execute', mutableExec, () => body())
+      if (program && program.bodyResult !== undefined && result !== program.bodyResult) this.markAuthored(program)
       const normalized = this.normalizeDispatchResult(exec, result)
       const deferredContexts = this.deferredContexts.get(exec)
       /* v8 ignore next -- dispatch only receives executions minted by this registry's prepare stage */
@@ -327,8 +467,16 @@ export class ToolExecutionPipeline {
           : resultWithDeferredContexts,
       }
     } catch (error: unknown) {
+      this.markAuthored(program)
       return { kind: 'final-result', result: toolErrorResult(error) }
     }
+  }
+
+  /** Record that the registry, not the body, produced the outcome the caller will receive. */
+  private markAuthored(program: ProgramInvocation | undefined): void {
+    if (program === undefined) return
+    program.replaced = true
+    program.frame.taint()
   }
 
   /**
@@ -351,6 +499,7 @@ export class ToolExecutionPipeline {
         return assertNever(outcome, 'scheduled tool outcome')
     }
     const { result } = outcome
+    let candidate: ToolExecutionResult
     try {
       const project = this.contentProjectors.get(exec)
       this.contentProjectors.delete(exec)
@@ -359,15 +508,15 @@ export class ToolExecutionPipeline {
         ? result
         : this.markCanonical(exec, this.materializeFinalResult({ ...result, content }))
       const postResult = await this.postExecute(exec, projected)
-      return this.finish(
-        exec,
-        this.callerCancelled(exec) && !postResult.isError
-          ? this.cancellationResult(exec, postResult)
-          : postResult,
-      )
+      candidate = this.callerCancelled(exec) && !postResult.isError
+        ? this.cancellationResult(exec, postResult)
+        : postResult
     } catch (error: unknown) {
-      return this.finish(exec, toolErrorResult(error))
+      // A failing projector or post-execute listener replaces the body's outcome with its own error.
+      this.markAuthored(this.programs.get(exec))
+      candidate = toolErrorResult(error)
     }
+    return this.finish(exec, candidate)
   }
 
   /**
@@ -379,6 +528,27 @@ export class ToolExecutionPipeline {
    * @internal
    */
   private finish(exec: ToolRunContext, result: ToolExecutionResult): ToolExecutionResult {
+    const program = this.programs.get(exec)
+    this.programs.delete(exec)
+    let failure: { error: unknown } | undefined
+    try {
+      return this.finishResult(exec, result, program)
+    } catch (error: unknown) {
+      failure = { error }
+      throw error
+    } finally {
+      try {
+        program?.release()
+        // The host resolved this invocation's result; an enclosing program may continue past its call.
+        program?.frame.settleToParent(true)
+      } catch (error: unknown) {
+        if (failure !== undefined) throw new AggregateError([failure.error, error], 'tool completion and release failed')
+        throw error
+      }
+    }
+  }
+
+  private finishResult(exec: ToolRunContext, result: ToolExecutionResult, program: ProgramInvocation | undefined): ToolExecutionResult {
     let materializedResult: ToolExecutionResult
     try {
       materializedResult = this.materializeFinalResult(result)
@@ -391,8 +561,56 @@ export class ToolExecutionPipeline {
     } catch (error: unknown) {
       finalResult = this.materializeFinalResult(toolErrorResult(error))
     }
+    if (program?.journalFailed) {
+      finalResult = this.outcomeUnknownResult(PTC_DISPATCH_LOG_FAILED)
+    } else if (program && this.effectOutcomeUnknown(program, finalResult)) {
+      finalResult = this.outcomeUnknownResult(TOOL_EFFECT_OUTCOME_UNKNOWN)
+    }
     this.notifyResult(exec, finalResult)
     return finalResult
+  }
+
+  /**
+   * Whether a begun effect cannot be confirmed by this invocation's own result. A result another
+   * author produced, a failure after the mark, or an unsettled descendant leaves the caller unable
+   * to tell what was applied. Only the unchanged persistence failure the effect owner recorded stays actionable.
+   * @param program - the invocation's retained state.
+   * @param result - the materialized candidate result.
+   * @returns whether the fixed disclosure must replace the result.
+   */
+  private effectOutcomeUnknown(program: ProgramInvocation, result: ToolExecutionResult): boolean {
+    if (!program.frame.hasMarkedEffect) return false
+    if (program.replaced || program.policyOwned) return true
+    const recorded = program.frame.recordedFailure
+    if (program.actionable && recorded !== undefined && carriesFailure(result, recorded)) return false
+    return result.isError || program.frame.outcomeUnknown
+  }
+
+  /** Build the frozen result that carries only the fixed disclosure.
+   * @param code - identity of the failure that left the effects unconfirmed.
+   * @returns the disclosure result.
+   */
+  private outcomeUnknownResult(code: typeof PTC_DISPATCH_LOG_FAILED | typeof TOOL_EFFECT_OUTCOME_UNKNOWN): ToolExecutionResult {
+    return this.materializeFinalResult({
+      isError: true,
+      content: [{ type: 'text', text: PROGRAM_OUTCOME_UNKNOWN }],
+      error: { message: PROGRAM_OUTCOME_UNKNOWN, info: { name: 'HarnessError', code } },
+    })
+  }
+
+  /**
+   * Release a prepared invocation after its scheduler drains without publishing its result.
+   * The effect frame closes undelivered, so an enclosing program cannot report a confirmed outcome.
+   * @param exec - the prepared invocation with no remaining policy or body work.
+   */
+  abandon(exec: ToolRunContext): void {
+    const program = this.programs.get(exec)
+    if (program === undefined) return
+    this.programs.delete(exec)
+    program.release()
+    program.frame.abort()
+    program.frame.closeRuntime(false)
+    program.frame.settleToParent(false)
   }
 
   /** Apply the snapshotted tool-owned content transform without exposing other result fields. */
@@ -410,7 +628,15 @@ export class ToolExecutionPipeline {
     Object.freeze(exec)
     const { name: toolName, callId } = exec
     const reportFailure = (error: unknown): void => {
-      this.ctx.logger.warn(`tool "${toolName}" (${callId}): tools/result observer failed: ${toolErrorMessage(error)}`)
+      try {
+        this.ctx.logger.warn(`tool "${toolName}" (${callId}): tools/result observer failed: ${toolErrorMessage(error)}`)
+      } catch (_reportError: unknown) {
+        try {
+          console.error('tools/result observer failure could not be logged')
+        } catch (_fallbackError: unknown) {
+          // Both reporting channels failed; observer errors must remain contained.
+        }
+      }
     }
     const callbacks = this.ctx.events.dispatch('emit', [
       scopeTarget(this.tools, exec.agent), 'tools/result', exec, result,
@@ -504,10 +730,17 @@ export class ToolExecutionPipeline {
    * Runs inside `execute`'s outer try/catch (a throwing listener → isError).
    */
   private async postExecute(exec: ToolExecution, result: ToolExecutionResult): Promise<ToolExecutionResult> {
-    const decision = await this.ctx.waterfall(
-      scopeTarget(this.tools, exec.agent), 'tools/post-execute', exec, result,
-      () => Promise.resolve<PostToolDecision>({ kind: 'accept' }),
-    )
+    const carrier = scopeTarget(this.tools, exec.agent)
+    const accept = () => Promise.resolve<PostToolDecision>({ kind: 'accept' })
+    const program = this.programs.get(exec)
+    const decision = program ? await runProgramPolicy(
+      this.ctx.events.dispatch('waterfall', [carrier, 'tools/post-execute', exec, result, accept]), [exec, result], exec.signal, accept, program.controller,
+    ) : await this.ctx.waterfall(carrier, 'tools/post-execute', exec, result, accept)
+    if (program && (decision.kind === 'block' || decision.value !== undefined
+      || (decision.content !== undefined && decision.content !== result.content))) {
+      program.policyOwned = true
+      program.frame.taint()
+    }
     const decisionContexts = decision.additionalContexts ?? []
     if (decision.kind === 'block') {
       const message = failureMessageFromContent(decision.feedback)
@@ -696,6 +929,13 @@ function materializePresentation<T>(candidate: T): T {
     throw new TypeError('tool result must be losslessly JSON-serializable')
   }
   return deepFreeze(detached)
+}
+
+/** Whether a result still reports the exact failure the effect owner recorded, with its original identity. */
+function carriesFailure(result: ToolExecutionResult, failure: Error): boolean {
+  const info = errorInfo(failure)
+  const reported = result.error
+  return reported?.message === failure.message && reported.info?.name === info?.name && reported.info?.code === info?.code
 }
 
 /** Structured `{ name, code }` for a thrown HarnessError, else undefined. */

@@ -9,6 +9,7 @@ import type {} from '@ocean/ocean-session-persistence'
 import type {} from '@ocean/ocean-subagent'
 import { TeamError } from './error.ts'
 import { TeamJournal } from './journal.ts'
+import type { TeamEffectReceipt } from './journal.ts'
 import { teamProjectionDefinition, type TeamProjectionState } from './projection.ts'
 import { TeamTaskBoard } from './task-board.ts'
 import { TeamTaskId } from './types.ts'
@@ -129,6 +130,18 @@ export class TeamService extends TypertRemoteService {
     return await this.tasks.create(caller, this.ctx.subagents.rootOf(caller), request, signal)
   }
 
+  /** Create a task on behalf of a protected tool invocation.
+   * @param caller - exact live Team member.
+   * @param request - task fields.
+   * @param signal - invocation cancellation.
+   * @param receipt - invocation-owned effect receipt.
+   * @returns the revision-one task view.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView> {
+    return await this.tasks.create(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
+  }
+
   /**
    * Return one task, including a deleted tombstone.
    * @param caller - exact live Team member reading the task.
@@ -158,6 +171,18 @@ export class TeamService extends TypertRemoteService {
    */
   async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView> {
     return await this.tasks.update(caller, this.ctx.subagents.rootOf(caller), request, signal)
+  }
+
+  /** Update a task on behalf of a protected tool invocation.
+   * @param caller - exact live Team member.
+   * @param request - task transition and expected revision.
+   * @param signal - invocation cancellation.
+   * @param receipt - invocation-owned effect receipt.
+   * @returns the updated task view.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView> {
+    return await this.tasks.update(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
   }
 
 }

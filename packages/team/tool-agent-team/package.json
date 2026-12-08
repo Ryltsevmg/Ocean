@@ -62,6 +62,7 @@
     "@ocean/ocean-tools": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@ocean/ocean-llm": "workspace:*",
-    "@ocean/ocean-llm-deepseek": "workspace:*"
+    "@ocean/ocean-llm-deepseek": "workspace:*",
+    "@ocean/ocean-ptc-runtime": "workspace:*"
   }
 }

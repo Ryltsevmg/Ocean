@@ -6,7 +6,7 @@ import type { Agent } from '@ocean/ocean-agent'
 import { SubagentError } from '@ocean/ocean-subagent'
 import { TeamTaskId } from '@ocean/ocean-agent-team'
 import type { TeamTaskView } from '@ocean/ocean-agent-team'
-import { defineTool } from '@ocean/ocean-tools'
+import { defineEffectTool, defineTool } from '@ocean/ocean-tools'
 import type { InferValue, ValueSchemaSpec } from '@ocean/ocean-tools'
 
 /** Cordis plugin name. */
@@ -114,7 +114,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     order: ctx.systemPrompt.getSectionOrder('TEAM_POLICY'),
     text: ({ agent }) => enabled(agent) ? TEAM_POLICY : '',
   })
-  ctx.tools.register(defineTool({
+  ctx.tools.register(defineEffectTool(ctx, {
     name: 'team_task_create',
     description: 'Create one unowned pending task on the shared Team task board.',
     parameters: {
@@ -128,14 +128,14 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
     },
     output: jsonOutput(TASK_VIEW_SCHEMA),
-    async execute(args, exec) {
+    async execute(args, exec, receipt) {
       const caller = callingAgent(exec.agent, 'team_task_create')
-      const task = await ctx.agentTeams.createTask(caller, {
+      const task = await ctx.agentTeams.createTaskForTool(caller, {
         subject: args.subject,
         description: args.description,
         ...args.blocked_by === undefined ? {} : { blockedBy: args.blocked_by.map(TeamTaskId) },
         ...args.write_scopes === undefined ? {} : { writeScopes: args.write_scopes },
-      }, exec.signal)
+      }, exec.signal, receipt)
       return withOwnerName(task)
     },
   }), { when: ({ agent }) => enabled(agent) })
@@ -197,7 +197,7 @@ export function apply(ctx: Context, config: Config = {}): void {
     },
   }), { when: ({ agent }) => enabled(agent) })
 
-  ctx.tools.register(defineTool({
+  ctx.tools.register(defineEffectTool(ctx, {
     name: 'team_task_update',
     description: 'Compare-and-set a shared task action using the latest revision from team_task_get or team_task_list.',
     parameters: {
@@ -216,10 +216,10 @@ export function apply(ctx: Context, config: Config = {}): void {
       owner: { type: 'string', description: 'Agent name of the root or any continuable descendant for root-only reassign; omit to unassign.' },
     },
     output: jsonOutput(TASK_VIEW_SCHEMA),
-    async execute(args, exec) {
+    async execute(args, exec, receipt) {
       const caller = callingAgent(exec.agent, 'team_task_update')
       const taskId = TeamTaskId(args.task_id)
-      const task = await ctx.agentTeams.updateTask(caller, {
+      const task = await ctx.agentTeams.updateTaskForTool(caller, {
         taskId,
         expectedRevision: args.expected_revision,
         action: args.action,
@@ -228,7 +228,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...args.blocked_by === undefined ? {} : { blockedBy: args.blocked_by.map(TeamTaskId) },
         ...args.write_scopes === undefined ? {} : { writeScopes: args.write_scopes },
         ...args.owner === undefined ? {} : { owner: await ctx.subagents.resolveName(caller, args.owner, exec.signal) },
-      }, exec.signal)
+      }, exec.signal, receipt)
       return withOwnerName(task)
     },
   }), { when: ({ agent }) => enabled(agent) })

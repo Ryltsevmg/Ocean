@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-subagent'
 import { TeamError } from './error.ts'
-import type { TeamJournal } from './journal.ts'
+import type { TeamEffectReceipt, TeamJournal } from './journal.ts'
 import type { TeamState } from './projection.ts'
 import { assertTaskGraphCandidate, TeamTaskGraphError } from './task-graph.ts'
 import type { TeamTaskGraphViolation } from './task-graph.ts'
@@ -50,9 +50,12 @@ export class TeamTaskBoard {
    * @param root - live subagent tree root owning the board.
    * @param request - task text, blockers, and advisory write scopes.
    * @param signal - cancellation before append; omitted means no cancellation.
+   * @param receipt - tool invocation receipt; omitted for direct service calls.
    * @returns the revision-one task view.
    */
-  async create(caller: Agent, root: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView> {
+  async create(
+    caller: Agent, root: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal, receipt?: TeamEffectReceipt,
+  ): Promise<TeamTaskView> {
     return this.journal.transact(root.id, async () => {
       signal?.throwIfAborted()
       const state = this.state(root)
@@ -76,7 +79,7 @@ export class TeamTaskBoard {
       this.assertTaskGraph(state, task)
       // The transaction queue may outlive its caller.
       this.ctx.subagents.rootOf(caller)
-      await this.journal.appendAndFlush(root, task)
+      await this.journal.appendAndFlush(root, task, receipt)
       return projectTaskView(state, task)
     })
   }
@@ -112,6 +115,7 @@ export class TeamTaskBoard {
    * @param root - live subagent tree root owning the board.
    * @param request - task identity, expected revision, action, and action fields.
    * @param signal - cancellation before append; omitted means no cancellation.
+   * @param receipt - tool invocation receipt; omitted for direct service calls.
    * @returns the committed next task revision.
    */
   async update(
@@ -119,6 +123,7 @@ export class TeamTaskBoard {
     root: Agent,
     request: UpdateTeamTaskRequest,
     signal?: AbortSignal,
+    receipt?: TeamEffectReceipt,
   ): Promise<TeamTaskView> {
     return this.journal.transact(root.id, async () => {
       signal?.throwIfAborted()
@@ -223,7 +228,7 @@ export class TeamTaskBoard {
       signal?.throwIfAborted()
       // Queueing and assignee discovery may outlive the caller.
       this.ctx.subagents.rootOf(caller)
-      await this.journal.appendAndFlush(root, task)
+      await this.journal.appendAndFlush(root, task, receipt)
       return projectTaskView(state, task)
     })
   }

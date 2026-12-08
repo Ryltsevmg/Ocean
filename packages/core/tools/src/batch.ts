@@ -142,6 +142,7 @@ async function runGroup(
       if (slot === undefined) break
       const call = group[committed]
       const result = await pipeline.complete(slot.exec, slot)
+      preparedCalls.delete(slot.exec)
       // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
       settlement.commit(call!.block, result, callSeqs[committed])
       concluded ||= result.concludesTurn === true
@@ -150,6 +151,7 @@ async function runGroup(
   }
 
   const inFlight = new Map<number, Promise<number>>()
+  const preparedCalls = new Set<ToolRunContext>()
 
   const startCall = async (index: number): Promise<void> => {
     // oxlint-disable-next-line typescript/no-non-null-assertion -- bounded index
@@ -157,6 +159,7 @@ async function runGroup(
     callSeqs[index] = settlement.start(call.block)
     started++
     const prepared = await pipeline.prepare(call.exec)
+    preparedCalls.add(prepared.exec)
     throwSchedulerFailure()
     switch (prepared.kind) {
       case 'dispatch': {
@@ -219,6 +222,7 @@ async function runGroup(
   } catch (error: unknown) {
     schedulerFailure ??= { error }
     await Promise.allSettled(inFlight.values())
+    for (const exec of preparedCalls) pipeline.abandon(exec)
     throw schedulerFailure.error
   }
 
