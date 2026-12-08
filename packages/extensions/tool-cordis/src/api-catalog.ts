@@ -6274,7 +6274,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LogExporterOptions',
-    declaration: 'export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, \'selfObsMeterProvider\'> & {\n    url: string;\n};',
+    declaration: 'export interface LogExporterOptions {\n    url: string;\n    headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>);\n    timeoutMillis?: number;\n    concurrencyLimit?: number;\n    compression?: \'gzip\' | \'none\';\n    keepAlive?: boolean;\n    httpAgentOptions?: Parameters<typeof httpAgentFactoryFromOptions>[0] | AgentFactory;\n    userAgent?: string;\n}',
   },
   {
     name: 'LspHover',
