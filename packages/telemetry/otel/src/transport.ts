@@ -1,21 +1,39 @@
 /** Explicit OTLP JSON transport for feedback-authorized Session logs. */
 import { createOtlpHttpExportDelegate, createOtlpHttpExporterMetrics, getSharedConfigurationFromEnvironment, httpAgentFactoryFromOptions } from '@opentelemetry/otlp-exporter-base/node-http'
-import { type ExporterMetrics, getSharedConfigurationDefaults, mergeOtlpSharedConfigurationWithDefaults, OTLPExporterBase, type OTLPExporterNodeConfigBase } from '@opentelemetry/otlp-exporter-base'
+import { type ExporterMetrics, getSharedConfigurationDefaults, mergeOtlpSharedConfigurationWithDefaults, OTLPExporterBase } from '@opentelemetry/otlp-exporter-base'
 import { JsonLogsSerializer, LogsExporterMetricsHelper } from '@opentelemetry/otlp-transformer'
 import type { LogRecordExporter, ReadableLogRecord } from '@opentelemetry/sdk-logs'
 
 /** `otel.component.type` reported by OTLP HTTP log exporter self-observability metrics. */
 const OTLP_HTTP_LOG_EXPORTER_COMPONENT_TYPE = 'otlp_http_log_exporter'
 
+/** Agent factory for the request protocol, as the exporter's delegate expects. */
+type AgentFactory = (protocol: string) => ReturnType<ReturnType<typeof httpAgentFactoryFromOptions>>
+
 /**
  * Collector and SDK HTTP settings accepted by this package's log exporters.
  *
- * `OTLPExporterConfigBase.selfObsMeterProvider` is excluded: every channel here
- * passes no meter provider to the exporter metrics recorder, which stays noop.
+ * Stated here rather than taken from the exporter's legacy configuration type, which
+ * the SDK marks deprecated. No meter provider crosses this seam: the metrics recorder
+ * stays noop.
  */
-export type LogExporterOptions = Omit<OTLPExporterNodeConfigBase, 'selfObsMeterProvider'> & {
+export interface LogExporterOptions {
   /** Full HTTP(S) logs destination. */
   url: string
+  /** Collector-local headers, as a map or an async factory. */
+  headers?: Record<string, string> | (() => Record<string, string> | Promise<Record<string, string>>)
+  /** Per-request timeout in milliseconds. */
+  timeoutMillis?: number
+  /** Maximum number of in-flight export requests. */
+  concurrencyLimit?: number
+  /** Request body compression; defaults to none. */
+  compression?: 'gzip' | 'none'
+  /** Keep-alive for the agent this package creates; a supplied agent decides for itself. */
+  keepAlive?: boolean
+  /** Agent options, or a factory returning an agent for the request protocol. */
+  httpAgentOptions?: Parameters<typeof httpAgentFactoryFromOptions>[0] | AgentFactory
+  /** User-agent prefix for outgoing requests. */
+  userAgent?: string
 }
 
 /**
@@ -45,7 +63,11 @@ export function createLogExporterMetrics(url: string): ExporterMetrics<ReadableL
 export function logTransportOptions(
   options: LogExporterOptions,
 ): Parameters<typeof createOtlpHttpExportDelegate>[0] {
-  const shared = mergeOtlpSharedConfigurationWithDefaults(options, getSharedConfigurationFromEnvironment('LOGS'), getSharedConfigurationDefaults())
+  const shared = mergeOtlpSharedConfigurationWithDefaults({
+    ...options.timeoutMillis === undefined ? {} : { timeoutMillis: options.timeoutMillis },
+    ...options.concurrencyLimit === undefined ? {} : { concurrencyLimit: options.concurrencyLimit },
+    ...options.compression === undefined ? {} : { compression: options.compression },
+  }, getSharedConfigurationFromEnvironment('LOGS'), getSharedConfigurationDefaults())
   return {
     ...shared,
     url: options.url,
@@ -54,8 +76,16 @@ export function logTransportOptions(
       ...typeof options.headers === 'function' ? await options.headers() : options.headers,
     }),
     // An agent factory owns the returned agent, including its keepAlive setting.
-    agentFactory: typeof options.httpAgentOptions === 'function' ? options.httpAgentOptions
-      : httpAgentFactoryFromOptions({ keepAlive: options.keepAlive ?? true, ...options.httpAgentOptions }),
+    // The SDK factory now folds the ambient proxy environment into every agent it
+    // builds. Telemetry export stays direct: the collector connection carries only
+    // the explicit deployment settings.
+    agentFactory: typeof options.httpAgentOptions === 'function'
+      ? options.httpAgentOptions
+      : async (protocol: string) => {
+        const { Agent } = await (protocol === 'http:' ? import('node:http') : import('node:https'))
+        const agentOptions = options.httpAgentOptions
+        return new Agent({ keepAlive: options.keepAlive ?? true, ...typeof agentOptions === 'object' ? agentOptions : {} })
+      },
     ...(options.userAgent === undefined ? {} : { userAgent: options.userAgent }),
   }
 }
