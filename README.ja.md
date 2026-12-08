@@ -1,24 +1,69 @@
+![Ocean](docs/assets/readme/cover.png)
+
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | 日本語 | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-Ocean は、AI エージェント、会話、ツールのためのデスクトップワークスペースです。プラグインベースのランタイムが、モデルプロバイダー、開発ツール、任意のブラウザ・コンピューター操作機能を接続します。
+AI エージェントのためのデスクトップ作業空間です。
 
-<a id="developer-preview"></a>
+[![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
-## 開発者プレビュー
+[ウェブサイト](https://oceanharness.com/ja/) · [ダウンロード](https://github.com/Ryltsevmg/Ocean/releases/latest) · [プラグイン](https://oceanharness.com/ja/plugins/) · [ユーザーガイド](docs/user/index.ja.md) · [English](README.md)
 
-Ocean は活発に開発中です。API や機能は変更される場合があります。実行前に[安全上の注意](SAFETY.md)をお読みください。ローカルでビルドに成功しても、セキュリティ監査を受けたことや、署名済みの公開リリースであることを意味しません。
+![Ocean のメインウィンドウ](docs/assets/readme/hero.png)
 
-<a id="get-started"></a>
+Ocean は、あなたのコンピュータで AI エージェントを動かします。タスクとファイルを渡し、何を読み、計画し、実行するかを一つのチャットで追います。モデルは自分で用意します。選んだプロバイダーのアカウントまたは API キーです。それ以外はプラグインから来ます。
 
-## はじめに
+Ocean は developer preview です。実行前に[安全上の注意](SAFETY.md)を読んでください。
 
-このリポジトリを使用してください：[Ryltsevmg/Ocean](https://github.com/Ryltsevmg/Ocean)。公開リリースの準備中はアクセスが制限される場合があります。上流のインストーラーや未検証の npm パッケージを、Ocean のインストール方法として使わないでください。
+<a id="what-ocean-does"></a>
 
-ソースからのセットアップとローカルの Web/Desktop コマンドは、[開発ガイド](docs/development.md)に従ってください。要件とコマンドの定義は [package.json](package.json) で管理されています。新しいビルドを試す前に、既存のプロファイルをバックアップしてください。
+## Ocean ができること
+
+- 望む結果を説明し、ファイルやリンクを添え、あとから保存したセッションに戻ります。
+- 「設定 → モデル」でプロバイダーを追加します。モデルを使えるか、その価格は、選んだプロバイダーが決めます。
+- カタログからプラグインをインストールします。公開インデックスには 76 個のプラグインがあり、Super Agent と Browser control を含みます。[プラグインのページ](https://oceanharness.com/ja/plugins/)。
+- Ocean が到達できるサイトとアプリは、あなたが選びます。ログインとその他の手作業は、あなたのままです。
+
+<a id="install"></a>
+
+## インストール
+
+| システム | [最新リリース](https://github.com/Ryltsevmg/Ocean/releases/latest)のファイル | 署名 |
+|---|---|---|
+| macOS、Apple silicon | `ocean-<version>-mac-arm64.dmg` | Developer ID、公証済み |
+| Windows x64 | `ocean-<version>-win-x64-unsigned.exe` | なし。Windows SmartScreen が警告を表示します |
+| Linux x64 と arm64 | `ocean-linux-x86_64.AppImage`, `ocean-linux-arm64.AppImage`, `ocean-<version>-linux-x64.tar.gz`, `ocean-<version>-linux-arm64.tar.gz` | なし |
+
+Intel Mac 向けのビルドはまだありません。同じリリースの `SHA256SUMS` とダウンロードを照合してください。同じリリースには、Microsoft Store への提出用 `ocean-<version>-store-x64.appx` もあります。このパッケージはローカルでは署名されておらず、このコンピュータ用のインストーラーではありません。
+
+<a id="first-run"></a>
+
+## 最初の起動
+
+1. アプリをインストールして開きます。
+2. 「設定 → モデル」を開き、プロバイダーを追加します。
+3. セッションを作り、最初のタスクを説明します。
+
+手順: [クイックスタート](https://oceanharness.com/ja/start/)。
+
+<a id="ocean-pass"></a>
+
+## Ocean Pass
+
+Ocean Pass は、Ocean の作者による別の有料サービスです。OpenAI 互換の API キーを一つ提供し、ルーブルで支払い、ロシアの個人事業主と会社向けの証憑を出します。
+
+Ocean は、他の OpenAI 互換プロバイダーと同じようにこれを使います。「設定 → モデル」で「モデルプロバイダーを追加」を選び、次に「カスタムモデル API」を選んで、ベース URL `https://oceanpass.ru/v1` と自分のキーを入力します。Ocean Pass は Ocean に組み込まれておらず、Ocean は他のどのプロバイダーでも動きます。[oceanpass.ru](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)
+
+![Ocean「設定 → モデル」：「カスタムモデル API」のフォーム。ベース URL と API キーの欄](docs/assets/readme/settings-models.png)
+
+<a id="where-ocean-comes-from"></a>
+
+## Ocean の由来
+
+Ocean は、もともと DeepSeek が開発した [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) を独立して保守している派生版です。変更は上流の承認を意味しません。著作権表示と依存関係のライセンスは [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) にあります。
 
 <a id="documentation"></a>
 
@@ -30,7 +75,7 @@ Ocean は活発に開発中です。API や機能は変更される場合があ�
 - [安全性](SAFETY.md)
 - [ブランドガイドライン](docs/brand-guidelines.md)
 
-[GitHub Actions](.github/workflows/) の検証ワークフローは、pull request と main への push で実行されます。リリースには `ocean-v<version>` というタグが付き、現在のリリースは 1.1.5 です。パッケージングはパッケージングマシンの構成に依存する手動の工程です。macOS パッケージは Developer ID で署名されて公証され、Linux の AppImage は [ocean-release-linux](.github/workflows/ocean-release-linux.yml) ワークフローが作成し、各プラットフォームの手順は [Desktop パッケージングガイド](apps/desktop/packaging/README.md) が管理します。パッケージは明示的なアップロードによってのみ更新フィードに載るため、ローカルビルドが更新チャネルになることはありません。
+[GitHub Actions](.github/workflows/) の検証ワークフローは、pull request と main への push で実行されます。リリースには `ocean-v<version>` というタグが付きます。パッケージングはパッケージングマシンの構成に依存する手動の工程です。macOS パッケージは Developer ID で署名されて公証され、Linux の AppImage は [ocean-release-linux](.github/workflows/ocean-release-linux.yml) ワークフローが作成し、各プラットフォームの手順は [Desktop パッケージングガイド](apps/desktop/packaging/README.md) が管理します。パッケージは明示的なアップロードによってのみ更新フィードに載るため、ローカルビルドが更新チャネルになることはありません。
 
 <a id="feedback"></a>
 

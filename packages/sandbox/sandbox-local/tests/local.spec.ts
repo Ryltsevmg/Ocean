@@ -8,13 +8,14 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { LAUNCHER_FAILURE_EXIT } from '@deepseek-ai/node-addon-system/landlock-run'
-import { SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@ocean/ocean-sandbox'
+import { resolveOceanHome } from '@ocean/ocean-home-paths'
+import { canonicalPath, SANDBOX_UNAVAILABLE, SandboxUnavailableError } from '@ocean/ocean-sandbox'
 import type { SandboxPolicy } from '@ocean/ocean-sandbox'
 import {
   LocalSandboxProvider,
@@ -82,6 +83,20 @@ describe('profile dialects', () => {
       '--ro-bind', '/', '/', '--dev', '/dev', '--unshare-pid', '--proc', '/proc', '--die-with-parent',
       '--tmpfs', '/tmp', '--bind', '/ws', '/ws',
     ])
+  })
+
+  it('bwrap masks an existing Host run directory after writable binds', () => {
+    const run = '/ws/ocean-home/run'
+    expect(bwrapProfileArgs(WW, run).slice(-7)).toEqual([
+      '--bind', '/ws', '/ws', '--tmpfs', run, '--remount-ro', run,
+    ])
+  })
+
+  it('seatbelt denies Host run file reads and writes after broader grants', () => {
+    const run = '/ws/ocean home/run'
+    const profile = seatbeltProfileArgs(WW, run)[1]
+    expect(profile).toMatch(/\(allow file-write\*/)
+    expect(profile).toMatch(/\(deny file-read\* file-write\* \(subpath "\/ws\/ocean home\/run"\)\)$/)
   })
 
   it('landlock read-only: readable tree plus a writable /dev/null, nothing else', () => {
@@ -209,6 +224,71 @@ describe('runnerCommand config', () => {
   )
 })
 
+describe('the Host-private run directory', () => {
+  it('fails closed when the resolved run path exists but is not a directory', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ocean-private-run-file-'))
+    tempDirs.push(home)
+    writeFileSync(join(home, 'run'), 'not a directory')
+    vi.stubEnv('OCEAN_HOME', home)
+    try {
+      const { sandbox } = await setup({}, { platform: 'linux', probeBwrap: () => true, probeLandlock: () => 'unusable' })
+      await expect(sandbox.confine(['true'], RO)).rejects.toThrow(/could not determine the Host-private run directory/)
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('masks an existing run directory for bwrap and seatbelt alike', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ocean-private-run-present-'))
+    tempDirs.push(home)
+    mkdirSync(join(home, 'run'), { recursive: true })
+    vi.stubEnv('OCEAN_HOME', home)
+    try {
+      const runPath = join(canonicalPath(home), 'run')
+      const bwrap = await setup({}, { platform: 'linux', probeBwrap: () => true, probeLandlock: () => 'unusable' })
+      const confined = await bwrap.sandbox.confine(['true'], WW)
+      expect(confined.argv).toEqual(['bwrap', ...bwrapProfileArgs(WW, runPath), '--', 'true'])
+      const seatbelt = await setup({}, { platform: 'darwin', probeSeatbelt: () => true })
+      const confinedSeatbelt = await seatbelt.sandbox.confine(['true'], RO)
+      expect(confinedSeatbelt.argv).toEqual(['sandbox-exec', ...seatbeltProfileArgs(RO, runPath), '--', 'true'])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('omits the mask when bwrap finds no run directory to protect', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ocean-private-run-absent-'))
+    tempDirs.push(home)
+    vi.stubEnv('OCEAN_HOME', home)
+    try {
+      const { sandbox } = await setup({}, { platform: 'linux', probeBwrap: () => true, probeLandlock: () => 'unusable' })
+      const confined = await sandbox.confine(['true'], RO)
+      expect(confined.argv).toEqual(['bwrap', ...bwrapProfileArgs(RO), '--', 'true'])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('keeps the seatbelt deny literal for a run directory that does not exist yet', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'ocean-private-run-future-'))
+    tempDirs.push(home)
+    vi.stubEnv('OCEAN_HOME', home)
+    try {
+      const { sandbox } = await setup({}, { platform: 'darwin', probeSeatbelt: () => true })
+      const confined = await sandbox.confine(['true'], RO)
+      expect(confined.argv).toEqual([
+        'sandbox-exec', ...seatbeltProfileArgs(RO, join(canonicalPath(home), 'run')), '--', 'true',
+      ])
+    }
+    finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
 describe('the platform chains', () => {
   it('linux probes bwrap first: a passing probe wraps with the bwrap dialect at full enforcement', async () => {
     const probeBwrap = vi.fn(() => true)
@@ -251,7 +331,7 @@ describe('the platform chains', () => {
     const { sandbox } = await setup({}, { platform: 'darwin', probeSeatbelt })
     const confined = await sandbox.confine(['bash', '-c', 'echo hi'], RO)
     expect(confined).toEqual({
-      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO), '--', 'bash', '-c', 'echo hi'],
+      argv: ['sandbox-exec', ...seatbeltProfileArgs(RO, join(canonicalPath(resolveOceanHome()), 'run')), '--', 'bash', '-c', 'echo hi'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],
@@ -416,7 +496,7 @@ describe('the default seatbelt probe (sandbox-exec contract)', () => {
     const { sandbox } = await setup({}, { chain: ['bwrap', 'seatbelt'], probeBwrap: () => false, seatbeltExec: exec })
     const confined = await sandbox.confine(['true'], RO)
     expect(confined).toEqual({
-      argv: [exec, ...seatbeltProfileArgs(RO), '--', 'true'],
+      argv: [exec, ...seatbeltProfileArgs(RO, join(canonicalPath(resolveOceanHome()), 'run')), '--', 'true'],
       enforcement: 'full',
       denialSignatures: ['operation not permitted'],
       runnerFailureRules: [{ fatalSignatures: ['sandbox-exec: '] }],

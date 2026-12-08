@@ -1,24 +1,69 @@
+![Ocean](docs/assets/readme/cover.png)
+
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | Español | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-Ocean es un espacio de trabajo de escritorio para agentes de IA, conversaciones y herramientas. Su entorno de ejecución basado en plugins conecta proveedores de modelos, herramientas de desarrollo y controles opcionales del navegador o del ordenador.
+Espacio de trabajo de escritorio para agentes de IA.
 
-<a id="developer-preview"></a>
+[![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
-## Versión preliminar para desarrolladores
+[Sitio web](https://oceanharness.com/es/) · [Descargar](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Plugins](https://oceanharness.com/es/plugins/) · [Guía del usuario](docs/user/index.es.md) · [English](README.md)
 
-Ocean está en desarrollo activo. Las API y las funciones pueden cambiar. Lee el [aviso de seguridad](SAFETY.md) antes de ejecutarlo; una compilación local correcta no equivale a una auditoría de seguridad ni a una versión pública firmada.
+![Ventana principal de Ocean](docs/assets/readme/hero.png)
 
-<a id="get-started"></a>
+Ocean ejecuta un agente de IA en tu ordenador. Le das una tarea y unos archivos, y sigues lo que lee, planifica y hace en un solo chat. Tú aportas el modelo: una cuenta o una clave de API del proveedor que elijas. Lo demás llega con los plugins.
 
-## Primeros pasos
+Ocean es una developer preview. Lee el [aviso de seguridad](SAFETY.md) antes de ejecutarlo.
 
-Usa este repositorio: [Ryltsevmg/Ocean](https://github.com/Ryltsevmg/Ocean). El acceso puede estar restringido mientras se prepara la versión pública. No uses un instalador del proyecto original ni un paquete npm sin verificar para instalar Ocean.
+<a id="what-ocean-does"></a>
 
-Para preparar el repositorio y consultar los comandos para ejecutar Web y Desktop en local, sigue la [guía de desarrollo](docs/development.md). Los requisitos y las definiciones de los comandos se mantienen en [package.json](package.json). Conserva una copia de seguridad de tus perfiles antes de probar una nueva compilación.
+## Qué hace Ocean
+
+- Describe el resultado que quieres, adjunta archivos o enlaces y vuelve más tarde a las sesiones guardadas.
+- Añade un proveedor en Configuración → Modelos. El acceso a los modelos y su precio dependen del proveedor que elijas.
+- Instala plugins desde el catálogo. El índice publicado incluye 76 plugins, entre ellos Super Agent y Browser control. [Páginas de plugins](https://oceanharness.com/es/plugins/).
+- Tú eliges a qué sitios y aplicaciones puede llegar Ocean. Los inicios de sesión y los demás pasos manuales siguen siendo tuyos.
+
+<a id="install"></a>
+
+## Instalación
+
+| Sistema | Archivo en la [última versión](https://github.com/Ryltsevmg/Ocean/releases/latest) | Firmado |
+|---|---|---|
+| macOS, Apple silicon | `ocean-<version>-mac-arm64.dmg` | Developer ID, notarizado |
+| Windows x64 | `ocean-<version>-win-x64-unsigned.exe` | No. Windows SmartScreen muestra una advertencia |
+| Linux x64 y arm64 | `ocean-linux-x86_64.AppImage`, `ocean-linux-arm64.AppImage`, `ocean-<version>-linux-x64.tar.gz`, `ocean-<version>-linux-arm64.tar.gz` | No |
+
+Todavía no hay una compilación para Mac con Intel. Compara la descarga con `SHA256SUMS` de la misma versión. Esa versión también incluye `ocean-<version>-store-x64.appx` para enviarlo a Microsoft Store. Ese paquete no está firmado en local y no es un instalador para este equipo.
+
+<a id="first-run"></a>
+
+## Primera ejecución
+
+1. Instala la aplicación y ábrela.
+2. Abre Configuración → Modelos y añade tu proveedor.
+3. Crea una sesión y describe tu primera tarea.
+
+Paso a paso: [inicio rápido](https://oceanharness.com/es/start/).
+
+<a id="ocean-pass"></a>
+
+## Ocean Pass
+
+Ocean Pass es un servicio de pago aparte, del autor de Ocean. Ofrece una clave de API compatible con OpenAI, con pago en rublos y documentos de cierre para autónomos y empresas en Rusia.
+
+Ocean funciona con él como con cualquier proveedor compatible con OpenAI. En Configuración → Modelos, elige Añadir proveedor de modelos y luego API de modelos personalizada, e introduce la URL base `https://oceanpass.ru/v1` y tu clave. Ocean Pass no está integrado en Ocean, y Ocean también funciona con cualquier otro proveedor. [oceanpass.ru](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)
+
+![Ocean Configuración → Modelos: el formulario API de modelos personalizada con los campos URL base y clave de API](docs/assets/readme/settings-models.png)
+
+<a id="where-ocean-comes-from"></a>
+
+## De dónde viene Ocean
+
+Ocean es una derivación mantenida de forma independiente de [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness), desarrollado originalmente por DeepSeek. Las modificaciones no implican el respaldo del proyecto original. Los avisos de copyright y las licencias de las dependencias están en [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 <a id="documentation"></a>
 
@@ -30,7 +75,7 @@ Para preparar el repositorio y consultar los comandos para ejecutar Web y Deskto
 - [Seguridad](SAFETY.md)
 - [Guía de marca](docs/brand-guidelines.md)
 
-El flujo de verificación de [GitHub Actions](.github/workflows/) se ejecuta en las pull requests y los envíos a main. Las versiones se etiquetan como `ocean-v<version>`; la versión actual es 1.1.5. El empaquetado es un paso manual que depende de la configuración de la máquina de empaquetado: los paquetes de macOS se firman con un Developer ID y se notarizan, los AppImage de Linux los genera el flujo [ocean-release-linux](.github/workflows/ocean-release-linux.yml) y el procedimiento de cada plataforma lo mantiene la [guía de empaquetado de Desktop](apps/desktop/packaging/README.md). Los paquetes solo llegan al canal de actualizaciones mediante una carga explícita, por lo que una compilación local nunca es un canal de actualizaciones.
+El flujo de verificación de [GitHub Actions](.github/workflows/) se ejecuta en las pull requests y los envíos a main. Las versiones se etiquetan como `ocean-v<version>`. El empaquetado es un paso manual que depende de la configuración de la máquina de empaquetado: los paquetes de macOS se firman con un Developer ID y se notarizan, los AppImage de Linux los genera el flujo [ocean-release-linux](.github/workflows/ocean-release-linux.yml) y el procedimiento de cada plataforma lo mantiene la [guía de empaquetado de Desktop](apps/desktop/packaging/README.md). Los paquetes solo llegan al canal de actualizaciones mediante una carga explícita, por lo que una compilación local nunca es un canal de actualizaciones.
 
 <a id="feedback"></a>
 

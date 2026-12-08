@@ -49,7 +49,7 @@ The effective mode comes from the calling session's override or escalation grant
 
 ### Observable success and failures
 
-Reads, listings, metadata, and read-only watches work exactly as with `fs-local`, except that reads of the harness credential store (`$OCEAN_HOME/.credentials.yaml`) are refused with `FS_SANDBOX_DENIED` in every mode; the mutation fence does not restrict other observation. A denied mutation returns an `FS_SANDBOX_DENIED` error carrying the effective mode; through the tools the model sees `[sandbox: file access denied under <mode> mode]` plus the one-approved-wider retry hint, identical to bash's denials. A session with an approved escalation may retry the same operation at a strictly wider mode for that one call.
+Content reads (including text streams) and mutations refuse the Host-owned credential store (`$OCEAN_HOME/.credentials.yaml`) and private run directory (`$OCEAN_HOME/run`) with `FS_SANDBOX_DENIED` in every mode. Other content reads, listings, metadata, and read-only watches work as with `fs-local`. This policy applies to this filesystem service, not to shell commands. A denied mutation returns an `FS_SANDBOX_DENIED` error carrying the effective mode; through the tools the model sees `[sandbox: file access denied under <mode> mode]` plus the one-approved-wider retry hint, identical to bash's denials. A session with an approved escalation may retry the same operation at a strictly wider mode for that one call.
 
 -----
 
