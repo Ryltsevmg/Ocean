@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/readme/logo.svg" width="96" alt="Logotipo de Ocean">
-</p>
+![Ocean](docs/assets/readme/cover.png)
 
 # Ocean
 
