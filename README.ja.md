@@ -57,7 +57,7 @@ Ocean Pass は、Ocean の作者による別の有料サービスです。OpenAI
 
 Ocean は、他の OpenAI 互換プロバイダーと同じようにこれを使います。「設定 → モデル」で「モデルプロバイダーを追加」を選び、次に「カスタムモデル API」を選んで、ベース URL `https://oceanpass.ru/v1` と自分のキーを入力します。Ocean Pass は Ocean に組み込まれておらず、Ocean は他のどのプロバイダーでも動きます。[oceanpass.ru](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)
 
-プレースホルダー: そのフォームを開いた「設定 → モデル」のキャプチャは、このリポジトリにはまだありません。
+![Ocean「設定 → モデル」：「カスタムモデル API」のフォーム。ベース URL と API キーの欄](docs/assets/readme/settings-models.png)
 
 <a id="where-ocean-comes-from"></a>
 

@@ -57,7 +57,7 @@ Ocean Pass는 Ocean 작성자가 따로 제공하는 유료 서비스입니다. 
 
 Ocean은 다른 OpenAI 호환 제공업체와 같은 방식으로 이 서비스를 사용합니다. 설정 → 모델에서 모델 제공업체 추가를 고른 다음 사용자 지정 모델 API를 고르고, 기본 URL `https://oceanpass.ru/v1`과 키를 입력합니다. Ocean Pass는 Ocean에 내장되어 있지 않으며, Ocean은 다른 제공업체로도 동작합니다. [oceanpass.ru](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)
 
-자리 표시: 해당 양식의 설정 → 모델 캡처는 이 저장소에 아직 없습니다.
+![Ocean 설정 → 모델: 기본 URL과 API 키 필드가 있는 사용자 지정 모델 API 양식](docs/assets/readme/settings-models.png)
 
 <a id="where-ocean-comes-from"></a>
 

@@ -51,7 +51,7 @@ Ocean Pass 是 Ocean 作者提供的另一项付费服务。它提供一个与 O
 
 Ocean 把它当作任何一个与 OpenAI 兼容的提供商来使用。在「设置 → 模型」中选择「添加模型提供商」，然后选择「自定义模型 API」，填入基址 `https://oceanpass.ru/v1` 和你的密钥。Ocean Pass 并未内置在 Ocean 中，Ocean 也可以使用任何其他提供商。[oceanpass.ru](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)
 
-占位：本仓库里还没有该「设置 → 模型」表单的截图。
+![Ocean「设置 → 模型」：「自定义模型 API」表单，含基址和 API 密钥字段](docs/assets/readme/settings-models.png)
 
 ## Ocean 从何而来
 
