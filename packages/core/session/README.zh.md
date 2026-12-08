@@ -89,6 +89,8 @@ session.deriveMessages()         // the derived model history
 
 `ctx.sessions.flush(session)` 分发需等待完成的持久性检查点：每个持久化监听器都会刷新，调用在所有监听器结算后完成。需要立即持久性屏障的生产方应等待它，而不是假定延后写入已经排空。
 
+挂载持久化提供方时，`ctx.sessionPersistence.checkpointWriter(session)` 在让出执行权之前读取 `session.seq`。只有 `confirmed` 表明原写入方已持久保存 `[0, throughExclusive)`。`unavailable` 表示此时没有符合条件的写入方；`unconfirmed` 保留原因，不表示已回滚。普通 flush 或同 id 的替代写入方均不能确认受保护的操作。
+
 -----
 
 <a id="understand-the-implementation"></a>

@@ -426,6 +426,7 @@ interface SessionEntry {
   readonly session: Session
   readonly carrier: Scoped<Session>
   readonly emitCtx: Context
+  readonly membership: symbol
   announcement: 'pending' | 'dispatching' | 'complete' | 'failed'
   appending: boolean
   detachRequested: boolean
@@ -790,6 +791,15 @@ export class Session {
   /** The next event's sequence number — always the log length (the `seq = log.length` contiguity contract). */
   get seq(): SessionLogOffset {
     return SessionLogOffset(this.log.length)
+  }
+
+  /**
+   * Check object identity without exposing another log read path.
+   * @param event - exact frozen event supplied to the writer by its owner or the live route.
+   * @returns whether this Session committed that event at its declared position.
+   */
+  ownsEvent(event: SessionEvent): boolean {
+    return this.log[event.seq] === event
   }
 
   /** Current event while synchronously notifying a batch's observers. */
@@ -1320,6 +1330,7 @@ export class SessionStore extends Service {
       session,
       carrier,
       emitCtx: this.ctx,
+      membership: Symbol(),
       announcement: 'pending',
       appending: false,
       detachRequested: false,
@@ -1436,6 +1447,18 @@ export class SessionStore extends Service {
     const failure = results.find((result): result is PromiseRejectedResult => result.status === 'rejected')
     if (failure !== undefined) throw failure.reason
     return callbacks.length > 0
+  }
+
+  /**
+   * Observe an announced entry outside append dispatch. Leaving and re-entering, even with
+   * the same object, produces a different identity. The token grants no storage authority.
+   * @param session - Session whose current membership the caller wants to compare.
+   * @returns the identity of this exact live entry, or undefined while unavailable.
+   */
+  membershipOf(session: Session): symbol | undefined {
+    const entry = this.store.get(session.id)
+    return entry?.session === session && entry.announcement === 'complete' && !entry.appending && !entry.detachRequested
+      ? entry.membership : undefined
   }
 
   /** Return the exact live entry; detached/prepared objects reject. */

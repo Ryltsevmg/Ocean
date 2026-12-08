@@ -103,6 +103,24 @@ describe('Session store membership', () => {
     expect(observed).toEqual(committed)
   })
 
+  it('identifies only the exact announced membership outside event dispatch', () => {
+    const session = ctx.sessions.prepare(SessionId('membership-token'))
+    const detach = ctx.sessions.enter(session)
+    expect(ctx.sessions.membershipOf(session)).toBeUndefined()
+    ctx.on('session/created', () => { expect(ctx.sessions.membershipOf(session)).toBeUndefined() })
+    ctx.on('session/event', () => { expect(ctx.sessions.membershipOf(session)).toBeUndefined() })
+    ctx.sessions.announce(session)
+    const token = ctx.sessions.membershipOf(session)
+    expect(typeof token).toBe('symbol')
+    session.append('turn/start', { turn: 1 })
+    expect(ctx.sessions.membershipOf(session)).toBe(token)
+    detach()
+    expect(ctx.sessions.membershipOf(session)).toBeUndefined()
+    const replacement = ctx.sessions.create(session.id)
+    expect(ctx.sessions.membershipOf(replacement)).not.toBe(token)
+    expect(ctx.sessions.membershipOf(session)).toBeUndefined()
+  })
+
   it('keeps writes disabled after a failed announcement', () => {
     const session = ctx.sessions.prepare(SessionId('failed-announcement'))
     ctx.effect(() => ctx.sessions.enter(session))

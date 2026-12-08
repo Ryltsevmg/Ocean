@@ -29,13 +29,13 @@ import {
   type SessionHandleReadResult,
   type SessionLocation, type SessionPersistenceCreateOptions,
   type SessionPersistenceListOptions, type SessionPersistenceOpenOptions,
-  type SessionPersistenceSnapshot, type SessionPersistenceStatOptions,
+  type SessionPersistenceSnapshot, type SessionPersistenceStatOptions, type SessionWriterCheckpointResult,
   type SessionPersistenceRevision as PersistenceRevision,
 } from '@ocean/ocean-session-persistence'
 import { JsonlBackendTracker, JsonlSessionHandle, type StorageHandleState } from './storage.ts'
 import { SessionWriteLease } from './lease.ts'
 import { SESSION_FORMAT_VERSION, SessionId as makeSessionId, SessionLogOffset } from '@ocean/ocean-session'
-import type { SessionEvent, SessionId, SessionHeader, SessionLogOffset as SessionLogOffsetType } from '@ocean/ocean-session'
+import type { Session, SessionEvent, SessionId, SessionHeader, SessionLogOffset as SessionLogOffsetType } from '@ocean/ocean-session'
 import {
   assertNoRetiredHeaderFields, encodeSegment, eventLines, generationLogFilename, generationLogPath, logPath, logSuffix,
   parseGenerationLogFilename, projectDir, scanLog, sessionDir, SessionLogScanner, toHeaderLine,
@@ -382,7 +382,25 @@ class JsonlSessionPersistence extends SessionPersistence {
     // before its first log bytes publish (ensureLease); an unmaterialized
     // session leaves no filesystem footprint at all.
     this.tracker.registerCreated(snapshot, inheritedEventCount)
-    return this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', { cursor: 0, materialized: false, inheritedEventCount }))
+    return this.tracker.adopt(new JsonlSessionHandle(this, snapshot.id, snapshot, 'write', {
+      cursor: 0, materialized: false, inheritedEventCount,
+    }, undefined, options?.checkpointSession?.header === header ? options.checkpointSession : undefined))
+  }
+
+  /** @inheritdoc */
+  override bindFreshWriter(session: Session, handle: SessionHandle, lifetime: AbortSignal): void {
+    const writer = this.tracker.writerFor(session.id)
+    const membership = this.ctx.get('sessions')?.membershipOf(session)
+    if (membership !== undefined && writer !== undefined && writer === handle) writer.bind(session, membership, lifetime)
+  }
+
+  /** @inheritdoc */
+  override checkpointWriter(session: Session): Promise<SessionWriterCheckpointResult> {
+    const writer = this.tracker.writerFor(session.id)
+    if (writer === undefined) return Promise.resolve({ kind: 'unavailable' })
+    // v8 ignore next -- a replaced tracker writer fails the active() read before this membership recheck can matter
+    return writer.checkpoint(session, () => this.ctx.get('sessionPersistence')?.identity === this.identity
+      && this.tracker.writerFor(session.id) === writer ? this.ctx.get('sessions')?.membershipOf(session) : undefined)
   }
 
   /**
@@ -980,13 +998,13 @@ class JsonlSessionPersistence extends SessionPersistence {
 
   /**
    * Release one handle's backend bookkeeping on close. An unfinished
-   * publication is forgotten with the handle; its published log stays on disk
+   * publication is forgotten only with its writer; its published log stays on disk
    * for the next writer.
    * @param handle - the closing handle.
    * @param materialized - whether the session reached durable storage.
    */
   releaseHandle(handle: JsonlSessionHandle, materialized: boolean): void {
-    this.unconfirmedPublications.delete(handle.id)
+    if (handle.access === 'write') this.unconfirmedPublications.delete(handle.id)
     this.tracker.release(handle, materialized)
   }
 

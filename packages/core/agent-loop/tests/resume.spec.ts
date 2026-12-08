@@ -143,6 +143,52 @@ describe('AgentLoop factory create/resume', () => {
     await ctx.fiber.dispose()
   })
 
+  it('creates without a checkpoint session for a provider without strict binding', async () => {
+    const { ctx } = await persistentHarness(new MockAdapter([]))
+    // ctx.get is the strict store accessor: the same instance the loop resolves during create.
+    const raw = ctx.get('sessionPersistence')
+    if (raw === undefined) throw new Error('the persistence service is not mounted')
+    // Simulate a legacy provider: shadow bindFreshWriter with undefined on the prototype owning it.
+    const jsonlProto = Object.getPrototypeOf(raw) as { bindFreshWriter?: (() => void) | undefined }
+    const descriptor = Object.getOwnPropertyDescriptor(jsonlProto, 'bindFreshWriter')
+    if (descriptor === undefined) throw new Error('bindFreshWriter was not found to simulate a legacy provider')
+    const create = vi.spyOn(raw, 'create')
+    jsonlProto.bindFreshWriter = undefined
+    try {
+      const fresh = await ctx.agents.create({ sessionId: SessionId('legacy-provider-create') })
+      const options = create.mock.calls[0]?.[1]
+      expect(options?.checkpointSession).toBeUndefined()
+      expect(fresh.agent.session.id).toBe('legacy-provider-create')
+      await fresh.dispose()
+    } finally { Object.defineProperty(jsonlProto, 'bindFreshWriter', descriptor) }
+    expect(typeof jsonlProto.bindFreshWriter).toBe('function')
+    await ctx.fiber.dispose()
+  })
+
+  it('confirms a newly owned seed and live suffix, not a resumed same-id writer', async () => {
+    const { ctx } = await persistentHarness(new MockAdapter([]))
+    const sessionId = SessionId('strict-fresh')
+    const seed = [{ type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } }] satisfies SessionEvent[]
+    try {
+      const fresh = await ctx.agents.create({ sessionId, seed })
+      const session = fresh.agent.session
+      const end = session.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+      const checkpoint = ctx.sessionPersistence.checkpointWriter(session)
+      const later = session.append('turn/start', { turn: 2 })
+      expect(await checkpoint).toEqual({ kind: 'confirmed', throughExclusive: end.seq + 1 })
+      const stored = await readStoredEvents(ctx, sessionId)
+      expect(stored[0]).toEqual(seed[0])
+      expect(stored[end.seq]).toEqual(end)
+      expect(await ctx.sessions.flush(session)).toBe(true)
+      expect(await ctx.sessionPersistence.checkpointWriter(session)).toEqual({ kind: 'confirmed', throughExclusive: later.seq + 1 })
+      await fresh.dispose()
+      const resumed = await ctx.agents.resume({ resumeSessionId: sessionId })
+      expect(await ctx.sessionPersistence.checkpointWriter(session)).toEqual({ kind: 'unavailable' })
+      expect(await ctx.sessionPersistence.checkpointWriter(resumed.agent.session)).toEqual({ kind: 'unavailable' })
+      expect(await ctx.sessions.flush(resumed.agent.session)).toBe(true)
+    } finally { await ctx.fiber.dispose() }
+  })
+
   it('createAgent uses the caller-supplied sessionId (not ${id}-session)', async () => {
     const adapter = new MockAdapter([textResponse('hi')])
     const { ctx } = await persistentHarness(adapter)

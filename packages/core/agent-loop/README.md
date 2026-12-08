@@ -113,6 +113,8 @@ The loop awaits its required registrations before publishing its factory. It cal
 
 ### Persistence integration
 
+Fresh creation lets the provider track the exact unpublished Session before the first seed append. After announcement the loop activates its original write handle for this membership and owner lifetime. Resume still acquires and drains its ordinary writer; it does not acquire strict confirmation.
+
 The loop is the production acquisition point for session write handles. When `ctx.sessionPersistence` is mounted, `create`/`createAgent` call `persistence.create(header)` — storing the durable identity and taking write ownership before publication — and append the constructor seed through the handle; `resume` calls `persistence.open(id, 'write')` first (excluding a concurrent resume of the same id), reads the physically valid log through the handle, and appends `interruptedTurnClosers` for a log crashed mid-turn as an ordinary batch — semantic crash repair is the agent layer's job, not a storage entry point. Before store entry, `appendUnstoredSuffix` stores constructor history, including seed markers. Setup then appends through the live event feed. From store entry onward, the mounted backend routes the session's `session/event` batches, `session/flush` barriers, and `session/disposed` retirement into the active write handle by session id; the loop touches storage only through the handle it owns. With the backend still mounted, teardown closes the handle after the driver commits its closing events; close drains the routed buffer and releases write ownership. Without a backend, sessions are memory-only and nothing else changes.
 
 ### Turn and step flow

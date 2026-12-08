@@ -7,7 +7,7 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@ocean/ocean-session'
+import type { Session, SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import type { SessionHandle, SessionAccess } from './handle.ts'
 import type { SessionLocation } from './errors.ts'
 import type { SessionPersistenceRevision } from './revision.ts'
@@ -77,7 +77,15 @@ export interface SessionPersistenceCreateOptions {
    * mismatch at create.
    */
   readonly inheritedEventCount?: SessionLogOffset
+  /** Unpublished Session owned by the creator. Does not activate checkpointing or publish it. */
+  readonly checkpointSession?: Session
 }
+
+/** Result of checking one writer at the exclusive log offset captured at invocation. */
+export type SessionWriterCheckpointResult =
+  | { readonly kind: 'confirmed'; readonly throughExclusive: SessionLogOffset }
+  | { readonly kind: 'unavailable' }
+  | { readonly kind: 'unconfirmed'; readonly cause: unknown }
 
 /**
  * Logical Session header paired with its exact inherited cut for body-bearing
@@ -157,6 +165,27 @@ export abstract class SessionPersistence extends Service {
    * @throws {SessionAlreadyExistsError} when the id already exists.
    */
   abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
+
+  /**
+   * Activate strict checkpoints after announcement. Only the same provider may bind
+   * its fresh create handle and the Session it was given at creation. Ordinary
+   * persistence requires no binding; reopening or replacing a writer cannot bind it.
+   * @param session - the exact, now announced Session.
+   * @param handle - the original owned create handle.
+   * @param lifetime - owner retirement; the provider must not confirm after abort.
+   */
+  bindFreshWriter?(session: Session, handle: SessionHandle, lifetime: AbortSignal): void
+
+  /**
+   * Capture the live Session's exclusive offset before yielding and confirm it only
+   * after that writer's routed prefix is durable. An unknown outcome on the writer
+   * stays unconfirmed; neither a later flush nor readback establishes confirmation.
+   * @param _session - exact announced Session, not an id or a restored copy.
+   * @returns confirmation for the captured offset, or an explicit non-confirmation.
+   */
+  checkpointWriter(_session: Session): Promise<SessionWriterCheckpointResult> {
+    return Promise.resolve({ kind: 'unavailable' })
+  }
 
   /**
    * Open an existing stored session.
