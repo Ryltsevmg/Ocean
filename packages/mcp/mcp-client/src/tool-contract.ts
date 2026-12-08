@@ -50,7 +50,8 @@ function displayJson(value: unknown): string {
   return JSON.stringify(value, undefined, 2).replace(/[\p{Cf}\p{Cc}\p{Zl}\p{Zp}]/gu, (character) => {
     // Pretty-print separators are the only control characters produced outside strings.
     if (character === '\n') return character
-    const code = character.codePointAt(0) ?? 0
+    // The replace callback receives one matched character, so its code point exists.
+    const code = character.codePointAt(0) as number
     return code <= 0xffff
       ? `\\u${code.toString(16).padStart(4, '0')}`
       : `\\u{${code.toString(16)}}`

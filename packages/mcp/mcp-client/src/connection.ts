@@ -141,7 +141,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
     syncRevision: number
     verifiedRevision?: number
     canList: boolean
-    instructions?: string
+    instructions: string
   }
   const contract = mcpToolContractOf(ctx, status.toolContract)
   let current: Generation | undefined
@@ -257,7 +257,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       if (!isCurrent(record) || record.syncRevision !== syncRevision || record.verifiedRevision !== syncRevision) {
         throw new McpToolContractReviewStaleError()
       }
-      serverInstructions = record.instructions ?? ''
+      serverInstructions = record.instructions
       status.update({ state: 'connected', toolCount: disposers.size, connectedAt: record.connectedAt })
     },
   })
@@ -358,6 +358,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       wire: new McpGeneration(client, config.closeTimeoutMs, error => diagnostic(error, 'cleanup')),
       syncRevision: 0,
       canList: false,
+      instructions: '',
     }
     current = record
     status.opened()
@@ -376,7 +377,7 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       try {
         await enqueueSync(record)
         if (isCurrent(record) && record.verifiedRevision === revision && record.syncRevision === revision) {
-          serverInstructions = record.instructions ?? ''
+          serverInstructions = record.instructions
           status.update({ state: 'connected', toolCount: disposers.size, connectedAt: record.connectedAt })
         }
       } catch (error) {
@@ -405,7 +406,6 @@ export function startConnection(ctx: Context, config: Config, policy: ResolvedRe
       const sync = enqueueSync(record)
       const budget = remaining()
       await (budget === undefined ? sync : withDeadline(sync, budget, `${label}: startup timed out`))
-      if (!isCurrent(record)) return
       if (record.verifiedRevision !== record.syncRevision) {
         throw new McpLocalError('MCP tool listing was superseded before startup completed')
       }
