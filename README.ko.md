@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/readme/logo.svg" width="96" alt="Ocean 로고">
-</p>
+![Ocean](docs/assets/readme/cover.png)
 
 # Ocean
 
@@ -15,8 +13,6 @@ AI 에이전트를 위한 데스크톱 작업 공간입니다.
 [웹사이트](https://oceanharness.com/ko/) · [다운로드](https://github.com/Ryltsevmg/Ocean/releases/latest) · [플러그인](https://oceanharness.com/ko/plugins/) · [사용자 가이드](docs/user/index.ko.md) · [English](README.md)
 
 ![Ocean 기본 창](docs/assets/readme/hero.png)
-
-자리 표시: 위 이미지는 제품 화면이 아닙니다. 기본 창 캡처는 이 저장소에 아직 없습니다.
 
 Ocean은 내 컴퓨터에서 AI 에이전트를 실행합니다. 작업과 파일을 넘기고, 에이전트가 읽고 계획하고 실행하는 내용을 한 대화에서 따라갑니다. 모델은 직접 연결합니다. 선택한 제공업체의 계정이나 API 키입니다. 나머지는 플러그인에서 옵니다.
 

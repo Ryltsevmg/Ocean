@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/readme/logo.svg" width="96" alt="Ocean のロゴ">
-</p>
+![Ocean](docs/assets/readme/cover.png)
 
 # Ocean
 
@@ -15,8 +13,6 @@ AI エージェントのためのデスクトップ作業空間です。
 [ウェブサイト](https://oceanharness.com/ja/) · [ダウンロード](https://github.com/Ryltsevmg/Ocean/releases/latest) · [プラグイン](https://oceanharness.com/ja/plugins/) · [ユーザーガイド](docs/user/index.ja.md) · [English](README.md)
 
 ![Ocean のメインウィンドウ](docs/assets/readme/hero.png)
-
-プレースホルダー: 上の画像は製品のスクリーンショットではありません。メインウィンドウのキャプチャは、このリポジトリにはまだありません。
 
 Ocean は、あなたのコンピュータで AI エージェントを動かします。タスクとファイルを渡し、何を読み、計画し、実行するかを一つのチャットで追います。モデルは自分で用意します。選んだプロバイダーのアカウントまたは API キーです。それ以外はプラグインから来ます。
 

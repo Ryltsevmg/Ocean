@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/readme/logo.svg" width="96" alt="Логотип Ocean">
-</p>
+![Ocean](docs/assets/readme/cover.png)
 
 # Ocean
 
@@ -15,8 +13,6 @@
 [Сайт](https://oceanharness.com/) · [Скачать](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Плагины](https://oceanharness.com/plugins/) · [Руководство](docs/user/index.ru.md) · [English](README.md)
 
 ![Главное окно Ocean](docs/assets/readme/hero.png)
-
-Заглушка: изображение выше не является снимком продукта. Кадра главного окна в этом репозитории пока нет.
 
 Ocean запускает ИИ-агента на вашем компьютере. Вы ставите задачу, добавляете файлы и следите за тем, что агент читает, планирует и делает, в одном чате. Модель вы подключаете свою: аккаунт или API-ключ выбранного провайдера. Остальное приходит из плагинов.
 

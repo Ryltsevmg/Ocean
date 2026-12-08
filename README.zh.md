@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/readme/logo.svg" width="96" alt="Ocean 标志">
-</p>
+![Ocean](docs/assets/readme/cover.png)
 
 # Ocean
 
@@ -17,8 +15,6 @@
 [网站](https://oceanharness.com/en/) · [下载](https://github.com/Ryltsevmg/Ocean/releases/latest) · [插件](https://oceanharness.com/en/plugins/) · [用户指南](docs/user/index.zh.md) · [Русский](README.ru.md)
 
 ![Ocean 主窗口](docs/assets/readme/hero.png)
-
-占位：上面的图片不是产品截图。本仓库里还没有主窗口的实拍画面。
 
 Ocean 在你的电脑上运行 AI agent。你给出任务和文件，并在同一个对话里查看它读取、计划和执行的内容。模型由你自己接入：所选模型提供商的账号或 API 密钥。其余能力来自插件。
 

@@ -1,6 +1,4 @@
-<p align="center">
-  <img src="docs/assets/readme/logo.svg" width="96" alt="Logo Ocean">
-</p>
+![Ocean](docs/assets/readme/cover.png)
 
 # Ocean
 
@@ -15,8 +13,6 @@ Espace de travail de bureau pour les agents d’IA.
 [Site](https://oceanharness.com/fr/) · [Télécharger](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Plugins](https://oceanharness.com/fr/plugins/) · [Guide d’utilisation](docs/user/index.fr.md) · [English](README.md)
 
 ![Fenêtre principale d’Ocean](docs/assets/readme/hero.png)
-
-Emplacement réservé : l’image ci-dessus n’est pas une capture du produit. Une capture de la fenêtre principale n’est pas encore dans ce dépôt.
 
 Ocean lance un agent d’IA sur votre ordinateur. Vous lui donnez une tâche et des fichiers, et vous suivez ce qu’il lit, planifie et fait dans un seul chat. Vous apportez votre modèle : un compte ou une clé d’API du fournisseur que vous choisissez. Le reste vient des plugins.
 
