@@ -131,7 +131,18 @@ jobs:
       - name: Test assembled CLI expectations
         run: pnpm run test:expected --maxWorkers=1
       - name: Install locked browser engines and host libraries
-        run: pnpm --dir apps/web exec playwright install --with-deps chromium webkit
+        # A stalled apt or CDN fetch must fail within a bounded step instead of
+        # holding the runner for the whole job; retries absorb a transient stall.
+        timeout-minutes: 30
+        run: |
+          for attempt in 1 2 3; do
+            if timeout --signal=KILL 600 pnpm --dir apps/web exec playwright install --with-deps chromium webkit; then
+              exit 0
+            fi
+            echo "playwright install attempt ${attempt} did not finish; retrying" >&2
+            sleep 15
+          done
+          exit 1
       - name: Replay recorded sessions
         run: pnpm run test:snapshot
       - name: Install pinned Python tooling

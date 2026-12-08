@@ -221,7 +221,10 @@ describe('Ocean verification inventory', () => {
     const python = runs.findIndex(run => run.includes('run --no-sync --directory python/sdk pytest'))
     expect(pythonInstall).toBeGreaterThan(build)
     expect(python).toBeGreaterThan(pythonInstall)
-    expect(runs).toContain('pnpm --dir apps/web exec playwright install --with-deps chromium webkit')
+    const browserInstall = runs.find(run => run.includes('pnpm --dir apps/web exec playwright install --with-deps chromium webkit'))
+    // The installer is bounded per attempt and retried, so a stalled fetch cannot hold the job.
+    expect(browserInstall).toContain('timeout --signal=KILL 600')
+    expect(browserInstall).toContain('for attempt in 1 2 3')
     expect(runs.at(-1)).toBe('pnpm run test:web:ci')
     expect(job.env).toMatchObject({
       OCEAN_EXAMPLE_MODE: 'lib', OCEAN_SNAPSHOT: 'replay',
