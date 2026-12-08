@@ -73,7 +73,7 @@ describe('web e2e: plugin configuration pages', () => {
       await panel.getByRole('button', { name: /^返回/ }).first().click()
     }
     await panel.getByRole('tab', { name: '已安装', exact: true }).click()
-    await panel.getByRole('heading', { name: '内置插件配置', exact: true }).waitFor({ timeout: 20_000 })
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).waitFor({ timeout: 20_000 })
     return panel
   }
 
@@ -97,7 +97,7 @@ describe('web e2e: plugin configuration pages', () => {
     await panel.getByRole('button', { name: '查看 网页搜索与获取', exact: true }).waitFor({ timeout: 20_000 })
     const basic = panel.locator('[data-plugin-group="basic"]')
     expect(await basic.locator('[data-plugin-item]').count()).toBe(4)
-    expect(await basic.locator(':scope > ul > li').evaluateAll(cards => cards.map(card => card.getAttribute('data-plugin-item'))))
+    expect(await basic.locator(':scope > ul > li[data-plugin-item]').evaluateAll(cards => cards.map(card => card.getAttribute('data-plugin-item'))))
       .toEqual(['subagent', 'web-search', 'agent-loop', 'shell'])
     for (const title of ['子智能体', '网页搜索与获取', 'Agent 循环', '终端']) {
       expect(await basic.getByRole('button', { name: `查看 ${title}`, exact: true }).count()).toBe(1)
@@ -106,12 +106,10 @@ describe('web e2e: plugin configuration pages', () => {
     expect(await basic.getByText('限制每条命令最多能跑多久、最多输出多少内容。', { exact: true }).count()).toBe(1)
     expect(await panel.getByLabel('命令超时（毫秒）').count()).toBe(0)
 
-    const extensions = panel.locator('[data-plugin-group="extensions"]')
     const more = panel.getByRole('button', { name: '浏览其他插件', exact: true })
     expect(await more.textContent()).toBe('浏览其他插件')
-    // Both subagent bundles are held back to the More list while the profile
-    // leaves them off, so no extensions group renders.
-    expect(await extensions.count()).toBe(0)
+    // Inactive subagent bundles remain on the separate optional plugin page.
+    expect(await basic.locator('[data-plugin-package="@ocean/ocean-subagent-codex"]').count()).toBe(0)
     expect(await panel.locator('[data-plugin-group="more"]').count()).toBe(0)
     await more.focus()
     await page.keyboard.press('Enter')
@@ -121,20 +119,16 @@ describe('web e2e: plugin configuration pages', () => {
       .toBe(bundles.filter(bundle => !HIDDEN_BUNDLES.has(bundle.name)
         && bundle.official && (bundle.listedByDefault !== false || bundle.enabled || bundle.installed)).length)
     expect(await basic.count()).toBe(0)
-    expect(await extensions.count()).toBe(0)
-    expect(await panel.locator('[data-plugin-group="bundles"]').count()).toBe(0)
     await panel.getByRole('button', { name: '查看 Codex 子智能体', exact: true }).click()
     await panel.locator('[data-plugin-detail]').waitFor()
     await panel.getByRole('button', { name: '返回 可选插件', exact: true }).click()
     await panel.getByRole('heading', { name: '可选插件', exact: true, level: 1 }).waitFor()
     await panel.getByRole('button', { name: '返回插件', exact: true }).focus()
     await page.keyboard.press('Space')
-    expect(await extensions.count()).toBe(0)
     expect(await panel.locator('[data-plugin-group="more"]').count()).toBe(0)
     await more.click()
     await page.reload({ waitUntil: 'load' })
     await openPlugins()
-    expect(await extensions.count()).toBe(0)
     expect(await panel.locator('[data-plugin-group="more"]').count()).toBe(0)
 
     const snapshot = await captureStableAria(page, '[data-plugin-panel]', scaffold.workspaceCwd)
@@ -412,7 +406,7 @@ describe('web e2e: plugin configuration pages', () => {
 
     await timeout.fill('7000')
     await panel.getByRole('button', { name: '返回插件' }).click()
-    await panel.getByRole('heading', { name: '内置插件配置', exact: true }).waitFor({ timeout: 10_000 })
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).waitFor({ timeout: 10_000 })
     await openPage(panel, '终端')
 
     await expect.poll(() => panel.getByLabel('命令超时（毫秒）').inputValue(), { timeout: 5_000 }).toBe('12000')
