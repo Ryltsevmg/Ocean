@@ -47,3 +47,45 @@ describe('MCP contract review settings', () => {
     expect(screen.queryByText(en.mcpReviewApproved)).toBeNull()
   })
 })
+
+describe('MCP contract review states', () => {
+  const props = (overrides: Partial<McpContractReviewTabProps> = {}): McpContractReviewTabProps => ({
+    t: (key: keyof typeof en) => en[key],
+    listReviews: async () => [],
+    inspectReview: async () => undefined,
+    approveReview: async () => {},
+    ...overrides,
+  }) as McpContractReviewTabProps
+
+  it('reports an empty server list instead of an empty list element', async () => {
+    render(<McpContractReviewTab {...props()} />)
+    fireEvent.click(screen.getByRole('button', { name: en.mcpReviewRefresh }))
+    await screen.findByText(en.mcpReviewEmpty)
+    expect(screen.queryByRole('ul')).toBeNull()
+  })
+
+  it('renders a missing before or after side as the empty marker', async () => {
+    render(<McpContractReviewTab {...props({
+      listReviews: async () => ['fixture'],
+      inspectReview: async () => ({ revision: 'r1', changes: [{ name: 'added', after: 'Fresh' }, { name: 'removed', before: 'Gone' }] }),
+    })} />)
+    fireEvent.click(screen.getByRole('button', { name: en.mcpReviewRefresh }))
+    fireEvent.click(await screen.findByRole('button', { name: 'fixture' }))
+    expect(await screen.findAllByText('∅')).toHaveLength(2)
+    expect(screen.getByText('Fresh')).toBeTruthy()
+  })
+
+  it('disables the refresh control while a run is in flight', async () => {
+    let release: (value: readonly string[]) => void = () => {}
+    const listReviews = vi.fn(async () => new Promise<readonly string[]>((resolve) => { release = resolve }))
+    render(<McpContractReviewTab {...props({ listReviews })} />)
+    const refresh = screen.getByRole('button', { name: en.mcpReviewRefresh })
+    fireEvent.click(refresh)
+    await screen.findByText(en.mcpReviewLoading)
+    expect(refresh.hasAttribute('disabled')).toBe(true)
+    expect(listReviews).toHaveBeenCalledTimes(1)
+    release(['fixture'])
+    await screen.findByRole('button', { name: 'fixture' })
+    expect(refresh.hasAttribute('disabled')).toBe(false)
+  })
+})
