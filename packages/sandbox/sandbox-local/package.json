@@ -38,6 +38,7 @@
     "@ocean/ocean-session": "workspace:*"
   },
   "dependencies": {
+    "@ocean/ocean-home-paths": "workspace:*",
     "@ocean/ocean-sandbox-windows-acl": "workspace:*",
     "@ocean/ocean-util-values": "workspace:*",
     "@deepseek-ai/node-addon-system": "workspace:~",

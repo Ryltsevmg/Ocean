@@ -22,7 +22,7 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,6 +33,7 @@ import {
   probe as defaultProbeLandlock,
 } from '@deepseek-ai/node-addon-system/landlock-run'
 import { Context } from '@deepseek-ai/cordis'
+import { resolveOceanHome } from '@ocean/ocean-home-paths'
 import z from '@deepseek-ai/schemastery'
 import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath } from '@ocean/ocean-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@ocean/ocean-sandbox'
@@ -345,7 +346,7 @@ export class LocalSandboxProvider extends SandboxProvider {
     policy = { ...policy, workspaceRoot: canonicalPath(policy.workspaceRoot) }
     if (this.runnerCommand !== undefined) {
       return Promise.resolve<ConfinedArgv>({
-        argv: [...this.runnerCommand, ...bwrapProfileArgs(policy), '--', ...argv],
+        argv: [...this.runnerCommand, ...bwrapProfileArgs(policy, this.privateRunPath(false)), '--', ...argv],
         enforcement: 'full',
         denialSignatures: DENIAL_SIGNATURES.runnerCommand,
         runnerFailureRules: [{ fatalSignatures: this.configuredRunnerFailureSignatures }],
@@ -361,12 +362,32 @@ export class LocalSandboxProvider extends SandboxProvider {
     })
   }
 
+  /**
+   * Resolve the physical Host run path. Bubblewrap only masks an existing
+   * mountpoint; Seatbelt can name the future child without creating it.
+   * @param allowMissing - whether the selected backend can protect a future path.
+   * @returns a safe mount/profile target, or no existing bwrap target.
+   */
+  private privateRunPath(allowMissing: boolean): string | undefined {
+    const path = join(canonicalPath(resolveOceanHome()), 'run')
+    try {
+      if (!lstatSync(path).isDirectory()) throw new Error('expected a physical directory')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return allowMissing ? path : undefined
+      throw new SandboxPreparationError(
+        'sandbox-local: could not determine the Host-private run directory; the command did not run',
+        'SANDBOX_PREPARATION_FAILED', { cause: error },
+      )
+    }
+    return path
+  }
+
   /** The selected rung's runner invocation (program + profile arguments) for one policy. */
   private runnerArgv(runner: SelectedRunner['runner'], policy: SandboxPolicy): string[] {
     switch (runner) {
-      case 'bwrap': return ['bwrap', ...bwrapProfileArgs(policy)]
+      case 'bwrap': return ['bwrap', ...bwrapProfileArgs(policy, this.privateRunPath(false))]
       case 'landlock': return [this.landlockLauncher(), ...landlockProfileArgs(policy)]
-      case 'seatbelt': return [this.seatbeltExec(), ...seatbeltProfileArgs(policy)]
+      case 'seatbelt': return [this.seatbeltExec(), ...seatbeltProfileArgs(policy, this.privateRunPath(true))]
       case 'windows-acl': return this.windowsAclRunnerArgv(policy)
       default: return assertNever(runner)
     }

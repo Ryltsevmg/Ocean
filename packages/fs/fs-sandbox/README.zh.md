@@ -49,7 +49,7 @@ kind: "package-reference"
 
 ### 可观察的成功与失败
 
-读取、列出、元数据操作与只读监听均与 `fs-local` 完全一致，唯一例外是对 harness 凭据存储（`$OCEAN_HOME/.credentials.yaml`）的读取在任何模式下都以 `FS_SANDBOX_DENIED` 拒绝；变更围栏不限制其他观察。被拒绝的变更返回携带有效模式的 `FS_SANDBOX_DENIED` 错误；经工具，模型会看到 `[sandbox: file access denied under <mode> mode]` 及唯一一次获批更宽权限的重试提示，与 bash 的拒绝完全相同。获得批准升级的会话可以在该次调用中以严格更宽的模式重试同一操作。
+所有模式下，内容读取（包括文本流）和变更都不能访问 Host 专用的凭据存储（`$OCEAN_HOME/.credentials.yaml`）及私有运行目录（`$OCEAN_HOME/run`），并返回 `FS_SANDBOX_DENIED`。其他内容读取、列出、元数据操作和只读监听的行为与 `fs-local` 一致。此策略仅适用于该文件系统服务，不适用于 shell 命令。被拒绝的变更返回携带有效模式的 `FS_SANDBOX_DENIED` 错误；经工具，模型会看到 `[sandbox: file access denied under <mode> mode]` 及唯一一次获批更宽权限的重试提示，与 bash 的拒绝完全相同。获得批准升级的会话可以在该次调用中以严格更宽的模式重试同一操作。
 
 -----
 
