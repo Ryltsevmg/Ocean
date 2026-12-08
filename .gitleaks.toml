@@ -1,7 +1,7 @@
-# Extend the default rules; the allowlist below only quiets vendor-patch context.
+# Keep the default rule set; the allowlist below only quiets vendor-patch context.
 [extend]
 useDefault = true
 
-[[allowlists]]
+[allowlist]
 description = "A vendored patch quotes minified upstream bundles, whose short identifiers trip the generic entropy rules."
 paths = ['''patches/.*\.patch$''']
