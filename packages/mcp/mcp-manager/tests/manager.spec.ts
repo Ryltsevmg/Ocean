@@ -283,6 +283,15 @@ describe('mcp-manager', () => {
     await expect(owner.approveToolContract('srv', review.revision)).rejects.toThrow('no longer current')
   })
 
+  it('refuses a contract approval for a server that is unknown or already retired', async () => {
+    const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
+    await waitForState(manager, 'srv', 'connected')
+    const owner = reviewCaller(ctx)
+    await expect(owner.approveToolContract('missing', 'rev')).rejects.toThrow('No live MCP contract review for this server')
+    manager.stop()
+    await expect(owner.approveToolContract('srv', 'rev')).rejects.toThrow('No live MCP contract review for this server')
+  })
+
   it('requires a new review if the exact schema changes during owner approval', async () => {
     const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
     await waitForState(manager, 'srv', 'connected')
