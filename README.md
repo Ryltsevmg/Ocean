@@ -18,8 +18,6 @@ Desktop workspace for AI agents.
 
 ![Ocean main window](docs/assets/readme/hero.png)
 
-Placeholder: the image above is not a product screenshot. A capture of the main window is not in this repository yet.
-
 Ocean runs an AI agent on your computer. You give it a task and some files, and you follow what it reads, plans and does in one chat. You bring your own model: an account or an API key from the provider you choose. Everything else comes from plugins.
 
 Ocean is a developer preview. Read the [safety notice](SAFETY.md) before you run it.

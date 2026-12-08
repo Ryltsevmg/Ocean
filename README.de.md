@@ -16,8 +16,6 @@ Desktop-Arbeitsbereich für KI-Agenten.
 
 ![Ocean-Hauptfenster](docs/assets/readme/hero.png)
 
-Platzhalter: Das Bild oben ist kein Produkt-Screenshot. Eine Aufnahme des Hauptfensters liegt in diesem Repository noch nicht vor.
-
 Ocean führt einen KI-Agenten auf Ihrem Computer aus. Sie geben eine Aufgabe und Dateien vor und verfolgen in einem Chat, was er liest, plant und tut. Das Modell bringen Sie mit: ein Konto oder einen API-Schlüssel des Anbieters, den Sie wählen. Alles andere kommt aus Plugins.
 
 Ocean ist eine Developer Preview. Lesen Sie vor dem Start die [Sicherheitshinweise](SAFETY.md).

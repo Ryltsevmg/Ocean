@@ -16,8 +16,6 @@ Espacio de trabajo de escritorio para agentes de IA.
 
 ![Ventana principal de Ocean](docs/assets/readme/hero.png)
 
-Marcador de posición: la imagen de arriba no es una captura del producto. En este repositorio todavía no hay una captura de la ventana principal.
-
 Ocean ejecuta un agente de IA en tu ordenador. Le das una tarea y unos archivos, y sigues lo que lee, planifica y hace en un solo chat. Tú aportas el modelo: una cuenta o una clave de API del proveedor que elijas. Lo demás llega con los plugins.
 
 Ocean es una developer preview. Lee el [aviso de seguridad](SAFETY.md) antes de ejecutarlo.

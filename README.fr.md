@@ -16,8 +16,6 @@ Espace de travail de bureau pour les agents d’IA.
 
 ![Fenêtre principale d’Ocean](docs/assets/readme/hero.png)
 
-Emplacement réservé : l’image ci-dessus n’est pas une capture du produit. Une capture de la fenêtre principale n’est pas encore dans ce dépôt.
-
 Ocean lance un agent d’IA sur votre ordinateur. Vous lui donnez une tâche et des fichiers, et vous suivez ce qu’il lit, planifie et fait dans un seul chat. Vous apportez votre modèle : un compte ou une clé d’API du fournisseur que vous choisissez. Le reste vient des plugins.
 
 Ocean est en developer preview. Lisez l’[avis de sécurité](SAFETY.md) avant de le lancer.
