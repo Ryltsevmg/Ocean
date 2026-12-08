@@ -87,7 +87,7 @@ describe('web e2e: plugin manager', () => {
       await panel.getByRole('button', { name: /^返回/ }).first().click()
     }
     await panel.getByRole('tab', { name: '已安装', exact: true }).click()
-    await panel.getByRole('heading', { name: '插件', exact: true }).waitFor({ timeout: 10_000 })
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).waitFor({ timeout: 10_000 })
     return panel
   }
 
@@ -641,7 +641,7 @@ describe('web e2e: plugin manager', () => {
       expect(await help.count()).toBe(0)
       await tap(info)
       await help.waitFor()
-      await tap(panel.getByRole('heading', { name: '插件', exact: true }))
+      await tap(panel.getByRole('heading', { name: '插件', exact: true, level: 1 }))
       expect(await help.count()).toBe(0)
       facts.push('Explanation closes on another tap or an outside touch')
 
@@ -714,7 +714,7 @@ describe('web e2e: plugin manager', () => {
     const hoverHelp = page.getByRole('tooltip')
     await hoverHelp.waitFor()
     expect(await hoverHelp.textContent()).toBe('在这里配置官方插件，安装和管理其他插件。内置插件列表及运行状态可在「设置 → 内置插件」中查看')
-    await panel.getByRole('heading', { name: '插件', exact: true }).hover()
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).hover()
     await hoverHelp.waitFor({ state: 'hidden' })
     await info.focus()
     await page.keyboard.press('Enter')
@@ -725,10 +725,10 @@ describe('web e2e: plugin manager', () => {
     expect(await help.count()).toBe(0)
     expect(await info.evaluate(element => element === document.activeElement)).toBe(true)
     await info.click()
-    await panel.getByRole('heading', { name: '插件', exact: true }).hover()
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).hover()
     await help.hover()
     expect(await help.isVisible()).toBe(true)
-    await panel.getByRole('heading', { name: '插件', exact: true }).click()
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).click()
     expect(await help.count()).toBe(0)
 
     await panel.getByRole('button', { name: '查看 @fixture/bundle', exact: true }).waitFor({ timeout: 20_000 })

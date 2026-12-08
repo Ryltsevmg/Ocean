@@ -73,7 +73,7 @@ describe('web e2e: plugin configuration pages', () => {
       await panel.getByRole('button', { name: /^返回/ }).first().click()
     }
     await panel.getByRole('tab', { name: '已安装', exact: true }).click()
-    await panel.getByRole('heading', { name: '内置插件配置', exact: true }).waitFor({ timeout: 20_000 })
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).waitFor({ timeout: 20_000 })
     return panel
   }
 
@@ -406,7 +406,7 @@ describe('web e2e: plugin configuration pages', () => {
 
     await timeout.fill('7000')
     await panel.getByRole('button', { name: '返回插件' }).click()
-    await panel.getByRole('heading', { name: '内置插件配置', exact: true }).waitFor({ timeout: 10_000 })
+    await panel.getByRole('heading', { name: '插件', exact: true, level: 1 }).waitFor({ timeout: 10_000 })
     await openPage(panel, '终端')
 
     await expect.poll(() => panel.getByLabel('命令超时（毫秒）').inputValue(), { timeout: 5_000 }).toBe('12000')
