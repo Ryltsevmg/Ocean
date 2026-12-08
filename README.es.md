@@ -57,7 +57,7 @@ Ocean Pass es un servicio de pago aparte, del autor de Ocean. Ofrece una clave d
 
 Ocean funciona con él como con cualquier proveedor compatible con OpenAI. En Configuración → Modelos, elige Añadir proveedor de modelos y luego API de modelos personalizada, e introduce la URL base `https://oceanpass.ru/v1` y tu clave. Ocean Pass no está integrado en Ocean, y Ocean también funciona con cualquier otro proveedor. [oceanpass.ru](https://oceanpass.ru/?utm_source=github&utm_medium=readme&utm_campaign=ocean-readme)
 
-Marcador de posición: en este repositorio todavía no hay una captura de Configuración → Modelos en ese formulario.
+![Ocean Configuración → Modelos: el formulario API de modelos personalizada con los campos URL base y clave de API](docs/assets/readme/settings-models.png)
 
 <a id="where-ocean-comes-from"></a>
 
