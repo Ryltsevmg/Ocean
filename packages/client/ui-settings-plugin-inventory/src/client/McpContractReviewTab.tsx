@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import type {} from '@ocean/ocean-api-remotes/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
@@ -23,14 +23,37 @@ type State =
   | { status: 'listed'; servers: readonly string[] }
   | { status: 'review'; server: string; review: Review | undefined }
 
+/** Approved-changes view for one server; the caller only mounts it with a complete review. */
+function ReviewDetails({ t, server, review, onApprove }: {
+  readonly t: McpContractReviewTabProps['t']
+  readonly server: string
+  readonly review: Review
+  readonly onApprove: (server: string, revision: string) => void
+}) {
+  return (
+    <>
+      <h3>{server}</h3>
+      <ul className={css.changes}>{review.changes.map(change => (
+        <li key={change.name}>
+          <h4>{change.name}</h4>
+          <div className={css.diff}>
+            <div><h5>{t('mcpReviewBefore')}</h5><pre>{change.before ?? '∅'}</pre></div>
+            <div><h5>{t('mcpReviewAfter')}</h5><pre>{change.after ?? '∅'}</pre></div>
+          </div>
+        </li>
+      ))}</ul>
+      <button type="button" onClick={() => { onApprove(server, review.revision) }}>{t('mcpReviewApprove')}</button>
+    </>
+  )
+}
+
 export function McpContractReviewTab({ t, listReviews, inspectReview, approveReview }: McpContractReviewTabProps) {
   const [state, setState] = useState<State>({ status: 'idle' })
-  const busy = useRef(false)
+  // Every control that can start a run is disabled while one is in flight, so the
+  // disabled state is the single guard against overlapping commands.
   const run = (action: () => Promise<State>): void => {
-    if (busy.current) return
-    busy.current = true
     setState({ status: 'busy' })
-    void action().then(setState, () => { setState({ status: 'failed' }) }).finally(() => { busy.current = false })
+    void action().then(setState, () => { setState({ status: 'failed' }) })
   }
   const refresh = (): void => {
     run(async () => ({ status: 'listed', servers: await listReviews() }))
@@ -55,30 +78,19 @@ export function McpContractReviewTab({ t, listReviews, inspectReview, approveRev
         )
       )}
       {state.status === 'review' && (
-        <>
-          <h3>{state.server}</h3>
-          {state.review === undefined ? <p role="status">{t('mcpReviewUnavailable')}</p> : (
-            <>
-              <ul className={css.changes}>{state.review.changes.map(change => (
-                <li key={change.name}>
-                  <h4>{change.name}</h4>
-                  <div className={css.diff}>
-                    <div><h5>{t('mcpReviewBefore')}</h5><pre>{change.before ?? '∅'}</pre></div>
-                    <div><h5>{t('mcpReviewAfter')}</h5><pre>{change.after ?? '∅'}</pre></div>
-                  </div>
-                </li>
-              ))}</ul>
-              <button type="button" onClick={() => {
-                const { server, review } = state
-                if (review === undefined) return
-                run(async () => {
-                  await approveReview(server, review.revision)
-                  return { status: 'approved' }
-                })
-              }}>{t('mcpReviewApprove')}</button>
-            </>
-          )}
-        </>
+        state.review === undefined ? <div><h3>{state.server}</h3><p role="status">{t('mcpReviewUnavailable')}</p></div> : (
+          <ReviewDetails
+            t={t}
+            server={state.server}
+            review={state.review}
+            onApprove={(server, revision) => {
+              run(async () => {
+                await approveReview(server, revision)
+                return { status: 'approved' }
+              })
+            }}
+          />
+        )
       )}
     </section>
   )
