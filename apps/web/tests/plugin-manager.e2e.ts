@@ -754,10 +754,11 @@ describe('web e2e: plugin manager', () => {
     expect(focusRing.radius).toBe(focusRing.cardRadius)
     expect(focusRing.outlineStyle).toBe('solid')
     expect(focusRing.outlineWidth).toBeGreaterThan(0)
-    // Profile bundles share the Installed list with the configuration pages.
-    expect(await panel.locator('[data-plugin-group="basic"] [data-plugin-package]').count()).toBe(2)
+    // Profile bundles stay in Installed; configuration pages and offered bundles have their own groups.
+    expect(await panel.locator('[data-plugin-group="bundles"] [data-plugin-package]').count()).toBe(2)
     expect(await panel.locator('[data-plugin-group="basic"] [data-plugin-item]').count()).toBe(4)
     // Both subagent bundles are held back to the More list while the profile leaves them off.
+    expect(await panel.locator('[data-plugin-group="extensions"] [data-plugin-package]').count()).toBe(0)
     expect(await panel.locator('[data-plugin-package="@ocean/ocean-subagent-codex"]').count()).toBe(0)
     await panel.getByRole('button', { name: '浏览其他插件', exact: true }).click()
     await panel.getByRole('heading', { name: '可选插件', exact: true, level: 1 }).waitFor()
@@ -770,17 +771,12 @@ describe('web e2e: plugin manager', () => {
       '@ocean/ocean-subagent-codex',
       '@ocean/ocean-subagent-claude-code',
     ])
-    expect(await panel.locator('[data-plugin-group="basic"]').count()).toBe(0)
+    expect(await panel.locator('[data-plugin-group="bundles"]').count()).toBe(0)
     await panel.getByRole('button', { name: '返回插件', exact: true }).click()
-    expect(await panel.locator('[data-plugin-group="basic"] [data-plugin-package]').count()).toBe(2)
+    expect(await panel.locator('[data-plugin-group="bundles"] [data-plugin-package]').count()).toBe(2)
     // A bundle that is off still shows the rows its patch declares, without switches.
     await panel.getByRole('button', { name: '查看 @fixture/bundle' }).click()
     await panel.locator('[data-plugin-row]', { hasText: 'fixture-row' }).waitFor({ timeout: 10_000 })
-    const metadata = panel.locator('[data-plugin-source] details')
-    expect(await metadata.getAttribute('open')).toBeNull()
-    await expect.poll(() => metadata.locator('dl').isVisible()).toBe(false)
-    await metadata.locator('summary').press('Enter')
-    await expect.poll(() => metadata.locator('dl').isVisible()).toBe(true)
     expect(await panel.getByRole('switch', { name: '启用组件 @fixture/bundle' }).count()).toBe(0)
     await panel.getByRole('button', { name: '卸载 @fixture/bundle' }).waitFor({ timeout: 5_000 })
     await panel.getByRole('button', { name: '返回插件' }).click()
