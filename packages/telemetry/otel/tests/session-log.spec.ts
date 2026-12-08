@@ -2,6 +2,7 @@ import { createRequire } from 'node:module'
 import { Context } from '@deepseek-ai/cordis'
 import OTel from '../src/index.ts'
 import { Agent, createServer, type IncomingHttpHeaders } from 'node:http'
+import { Agent as HttpsAgent } from 'node:https'
 import { once } from 'node:events'
 import { gunzipSync } from 'node:zlib'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
@@ -11,6 +12,18 @@ import { JsonLogsSerializer } from '@opentelemetry/otlp-transformer'
 import { SessionId, SessionSeq } from '@ocean/ocean-session'
 import { SESSION_LOG_MAX_REQUEST_BYTES, type SessionLogProcessorOptions, type SessionLogRecord, type SessionLogOptions } from '../src/session-log.ts'
 import type { LogExporterOptions } from '../src/transport.ts'
+
+it('builds protocol-specific agents directly, without the ambient proxy environment', async () => {
+  const { logTransportOptions } = await import('../src/transport.ts')
+  const options = logTransportOptions({ url: 'https://collector.example/v1/logs', keepAlive: false, httpAgentOptions: { maxSockets: 7 } })
+  const httpsAgent = await options.agentFactory('https:')
+  expect(httpsAgent).toBeInstanceOf(HttpsAgent)
+  expect(httpsAgent).toMatchObject({ keepAlive: false, maxSockets: 7 })
+  const httpAgent = await options.agentFactory('http:')
+  expect(httpAgent).toBeInstanceOf(Agent)
+  httpsAgent.destroy()
+  httpAgent.destroy()
+})
 
 /** Type-only probe: accepted channel options exclude SDK self-observability metering. */
 function meteringOptionsAreExcluded(url: string, meterProvider: MeterProvider): void {

@@ -68,6 +68,7 @@ export function logTransportOptions(
     ...options.concurrencyLimit === undefined ? {} : { concurrencyLimit: options.concurrencyLimit },
     ...options.compression === undefined ? {} : { compression: options.compression },
   }, getSharedConfigurationFromEnvironment('LOGS'), getSharedConfigurationDefaults())
+  const { httpAgentOptions } = options
   return {
     ...shared,
     url: options.url,
@@ -79,12 +80,11 @@ export function logTransportOptions(
     // The SDK factory now folds the ambient proxy environment into every agent it
     // builds. Telemetry export stays direct: the collector connection carries only
     // the explicit deployment settings.
-    agentFactory: typeof options.httpAgentOptions === 'function'
-      ? options.httpAgentOptions
+    agentFactory: typeof httpAgentOptions === 'function'
+      ? httpAgentOptions
       : async (protocol: string) => {
         const { Agent } = await (protocol === 'http:' ? import('node:http') : import('node:https'))
-        const agentOptions = options.httpAgentOptions
-        return new Agent({ keepAlive: options.keepAlive ?? true, ...typeof agentOptions === 'object' ? agentOptions : {} })
+        return new Agent({ keepAlive: options.keepAlive ?? true, ...httpAgentOptions })
       },
     ...(options.userAgent === undefined ? {} : { userAgent: options.userAgent }),
   }
