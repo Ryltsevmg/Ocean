@@ -30,4 +30,9 @@
     - text: "@fixture/bundle/review"
     - code: fixture-review
     - text: "Off"
-- group: Technical details
+- heading "Source" [level=4]
+- term: Code source
+- definition:
+  - code: file:{{fixtures}}/fixture-bundle
+- term: Current version
+- definition: 0.0.1

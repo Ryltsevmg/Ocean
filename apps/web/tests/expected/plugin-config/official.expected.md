@@ -10,7 +10,7 @@
   - tab "已安装" [selected]
   - tab "目录"
 - tabpanel "已安装":
-  - heading "插件" [level=3]
+  - heading "内置插件配置" [level=3]
   - list:
     - listitem:
       - button "查看 子智能体": 子智能体
@@ -24,6 +24,8 @@
     - listitem:
       - button "查看 终端": 终端
       - text: 限制每条命令最多能跑多久、最多输出多少内容。
+  - heading "已安装插件" [level=3]
+  - list:
     - listitem:
       - button "查看 @fixture/live-client": "@fixture/live-client"
       - status

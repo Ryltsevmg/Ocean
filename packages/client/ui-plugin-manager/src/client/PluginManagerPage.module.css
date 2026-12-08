@@ -1547,10 +1547,6 @@ label.registryOption {
   font-weight: 500;
 }
 
-summary.sectionTitle {
-  cursor: pointer;
-}
-
 .sectionCount {
   font-size: 12px;
   line-height: 18px;

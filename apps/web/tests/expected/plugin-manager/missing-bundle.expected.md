@@ -7,4 +7,6 @@
 - paragraph:
   - code: "@fixture/missing-bundle"
 - status: "原因: ocean: cannot resolve profile bundle \"@fixture/missing-bundle\" from the ocean installation or {{home}}/profiles/scaffold; run 'ocean plugin --profile scaffold install' if its dependency is not installed"
-- group: 技术详情
+- heading "来源信息" [level=4]
+- term: 代码来源
+- definition: 未安装
