@@ -591,6 +591,12 @@ declare class Session {
   isOwnSeq(seq: SessionSeq): boolean;
   /** The next event's sequence number — always the log length (the `seq = log.length` contiguity contract). */
   get seq(): SessionLogOffset;
+  /**
+   * Check object identity without exposing another log read path.
+   * @param event - exact frozen event supplied to the writer by its owner or the live route.
+   * @returns whether this Session committed that event at its declared position.
+   */
+  ownsEvent(event: SessionEvent): boolean;
   /** Current event while synchronously notifying a batch's observers. */
   get currentBatchPublication(): SessionEvent | undefined;
   /**
@@ -1238,6 +1244,14 @@ announce(session: Session): void
  * @throws the first registered listener failure after every listener settles.
  */
 async flush(session: Session): Promise<boolean>
+
+/**
+ * Observe an announced entry outside append dispatch. Leaving and re-entering, even with
+ * the same object, produces a different identity. The token grants no storage authority.
+ * @param session - Session whose current membership the caller wants to compare.
+ * @returns the identity of this exact live entry, or undefined while unavailable.
+ */
+membershipOf(session: Session): symbol | undefined
 
 /**
  * Look up a live session.

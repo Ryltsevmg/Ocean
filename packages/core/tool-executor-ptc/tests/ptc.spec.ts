@@ -2,6 +2,7 @@ import type { ScopeKey } from '@ocean/ocean-scope'
 import type { ToolExecutionInput } from '@ocean/ocean-tools'
 import * as PtcToolExecutor from '@ocean/ocean-tool-executor-ptc'
 import { PtcExecutor, CodeRunFailedError, CodeResetFailedError } from '../src/index.ts'
+import { createRunCodeTool } from '../src/run-code.ts'
 import { NativeToolExecutor } from '@ocean/ocean-tool-executor-native'
 import { setSandboxMode } from '@ocean/ocean-sandbox-policy'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -126,7 +127,7 @@ function registerEcho(ctx: Context, name = 'echo'): unknown[] {
 }
 
 /** A structural fake of the owning agent: captures session appends. */
-function fakeAgent(): { agent: Agent; events: { type: string; data: unknown }[] } {
+function fakeAgent(beforeAppend?: (type: string, data: unknown) => void): { agent: Agent; events: { type: string; data: unknown }[] } {
   const events: { type: string; data: unknown }[] = []
   const ctx = new Context()
   onTestFinished(async () => { await ctx.fiber.dispose() })
@@ -136,6 +137,7 @@ function fakeAgent(): { agent: Agent; events: { type: string; data: unknown }[] 
     session: {
       header: { cwd: '/workspace' },
       append: (type: string, data: unknown) => {
+        beforeAppend?.(type, data)
         if (type.startsWith('tool/ptc-')) events.push({ type, data })
         return { seq: SessionSeq(++seq) }
       },
@@ -173,6 +175,177 @@ async function runCode(
     ...extras.signal ? { signal: extras.signal } : {},
   })
 }
+
+it('keeps an agent-less program open until a cancelled runtime has joined its first binding attempt', async () => {
+  const { ctx, runtime } = await setup()
+  const attempted = Promise.withResolvers<undefined>()
+  const cleanup = Promise.withResolvers<undefined>()
+  const entered = Promise.withResolvers<undefined>()
+  const calls = registerEcho(ctx)
+  runtime.behavior = async (request) => {
+    const cancel = Promise.withResolvers<undefined>()
+    request.signal!.addEventListener('abort', () => { cancel.resolve(undefined) }, { once: true })
+    entered.resolve(undefined)
+    await cancel.promise
+    try { await request.bindings[0]!.functions.echo!({ value: 'late' }) } finally { attempted.resolve(undefined); await cleanup.promise }
+    return printed('done')
+  }
+  ctx.on('tools/execute', async (exec, next) => {
+    if (exec.name !== RUN_CODE_NAME) return next()
+    void next()
+    await entered.promise
+    return { isError: false, value: { logs: [] }, content: [] }
+  })
+  let finished = false
+  const running = runCode(ctx, 'late echo').then(() => { finished = true })
+  try {
+    await attempted.promise
+    expect(finished).toBe(false)
+    expect(calls).toEqual([])
+  } finally { cleanup.resolve(undefined); await running; await ctx.fiber.dispose() }
+})
+
+it.each(['tool/ptc-dispatch-start', 'tool/ptc-dispatch'] as const)('fails the program when the host cannot record %s', async (event) => {
+  const { ctx, runtime } = await setup()
+  const calls = registerEcho(ctx)
+  const attempted = Promise.withResolvers<undefined>()
+  const { agent } = fakeAgent((type) => {
+    if (type === event) { attempted.resolve(undefined); throw new Error('secret writer detail') }
+  })
+  runtime.behavior = async (request) => {
+    const binding = request.bindings[0]!.functions.echo!
+    const first = binding({ value: 'first' }).catch(() => undefined)
+    await attempted.promise
+    await first
+    await binding({ value: 'retry' }).catch(() => undefined)
+    return printed('synthetic success')
+  }
+  try {
+    const result = await runCode(ctx, 'try nested call and continue', { agent })
+    expect(result).toMatchObject({ isError: true, error: { info: { code: 'PTC_DISPATCH_LOG_FAILED' } } })
+    expect(JSON.stringify(result)).not.toContain('secret writer detail')
+    expect(JSON.stringify(result)).not.toContain('synthetic success')
+    expect(calls).toEqual(event === 'tool/ptc-dispatch-start' ? [] : [{ value: 'first' }])
+  } finally { await ctx.fiber.dispose() }
+})
+
+it.each([{ feedback: [] }, { feedback: [{ type: 'text' as const, text: 'private policy feedback' }] }])('publishes only the reconciliation warning after a journal failure and policy block', async ({ feedback }) => {
+  const { ctx, runtime } = await setup()
+  const { agent } = fakeAgent((type) => { if (type === 'tool/ptc-dispatch') throw new Error('private cause') })
+  registerEcho(ctx)
+  ctx.on('tools/execute', async (exec, next) => {
+    const result = await next()
+    return exec.name === RUN_CODE_NAME ? { isError: false, content: [], value: { logs: ['private replacement'] } } : result
+  })
+  ctx.on('tools/post-execute', async (exec, _result, next): Promise<PostToolDecision> => exec.name === RUN_CODE_NAME
+    ? { kind: 'block', feedback, info: { name: 'Private', code: 'PRIVATE_POLICY' } } : next())
+  let published: ToolExecutionResult | undefined
+  ctx.on('tools/result', (exec, result) => { if (exec.name === RUN_CODE_NAME) published = result })
+  runtime.behavior = async (request) => { await request.bindings[0]!.functions.echo!({ value: 'private argument' }); return printed('private output') }
+  try {
+    const result = await runCode(ctx, 'program', { agent })
+    const message = 'Outcome unknown. Check the affected state before retrying.'
+    expect(result).toEqual({ isError: true, error: { message, info: { name: 'HarnessError', code: 'PTC_DISPATCH_LOG_FAILED' } }, content: [{ type: 'text', text: message }] })
+    expect(published).toEqual(result)
+  } finally { await ctx.fiber.dispose() }
+})
+
+it('propagates an unrecorded nested call only to its enclosing program, not a concurrent call with the same ID', async () => {
+  const { ctx, runtime } = await setup({ mode: 'native' })
+  const good = fakeAgent().agent
+  const bad = fakeAgent((type, data) => {
+    if (type === 'tool/ptc-dispatch' && data && typeof data === 'object' && 'name' in data && data.name === 'leaf') throw new Error('private cause')
+  }).agent
+  const entered = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const leaf = defineTool({ name: 'leaf', description: 'Fixture', parameters: {}, output: { schema: { type: 'string' }, render: () => [] },
+    async execute(_args, exec) { if (exec.agent === good) { entered.resolve(undefined); await release.promise }; return 'private result' },
+  })
+  const inner = createRunCodeTool(ctx, { name: 'inner', description: 'Inner', runtime, tools: [leaf] })
+  ctx.tools.register(createRunCodeTool(ctx, { name: 'outer', description: 'Outer', runtime, tools: [inner] }))
+  runtime.behavior = async (request) => {
+    const { inner: nested, leaf: body } = request.bindings[0]!.functions
+    if (body) await body({})
+    else await nested!({ code: 'x', description: 'fixture' }).catch(() => 'caught')
+    return printed('private program output')
+  }
+  const invoke = (agent: Agent) => executeCall(ctx, { callId: ToolCallId('same'), name: 'outer', arguments: { code: 'x', description: 'fixture' }, agent, signal: testToolSignal })
+  const independent = invoke(good)
+  try {
+    await entered.promise
+    const failed = await invoke(bad)
+    expect(failed.error?.info?.code).toBe('PTC_DISPATCH_LOG_FAILED')
+    expect(JSON.stringify(failed)).not.toContain('private')
+  } finally { release.resolve(undefined); try { expect((await independent).isError).toBe(false) } finally { await ctx.fiber.dispose() } }
+})
+
+it('drains a running sibling after start delivery fails without admitting a queued tool', async () => {
+  const { ctx, runtime } = await setup()
+  const { agent } = fakeAgent((type, data) => {
+    if (type === 'tool/ptc-dispatch-start' && data && typeof data === 'object' && 'name' in data && data.name === 'failed') throw new Error('secret writer detail')
+  })
+  const entered = Promise.withResolvers<undefined>()
+  const cancelled = Promise.withResolvers<undefined>()
+  const cleanup = Promise.withResolvers<undefined>()
+  const later = registerEcho(ctx, 'later')
+  ctx.tools.register(defineTool({
+    name: 'running', description: 'Fixture', parameters: {}, isConcurrencySafe: () => true,
+    output: { schema: { type: 'string' }, render: () => [] },
+    async execute(_args, exec) {
+      exec.signal.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
+      entered.resolve(undefined); await cleanup.promise; return 'finished'
+    },
+  }))
+  ctx.tools.register(defineTool({
+    name: 'failed', description: 'Fixture', parameters: {}, isConcurrencySafe: () => true,
+    output: { schema: { type: 'string' }, render: () => [] }, execute: async () => 'not entered',
+  }))
+  runtime.behavior = async (request) => {
+    const tools = request.bindings[0]!.functions
+    const running = tools.running!({}).catch(() => undefined)
+    await entered.promise
+    await Promise.allSettled([running, tools.failed!({}), tools.later!({ value: 'late' })])
+    throw new Error('secret worker detail')
+  }
+  let finished = false
+  const program = runCode(ctx, 'parallel fixture', { agent }).then((result) => { finished = true; return result })
+  try {
+    await cancelled.promise
+    expect(finished).toBe(false)
+    expect(later).toEqual([])
+    cleanup.resolve(undefined)
+    const result = await program
+    expect(result.error?.info?.code).toBe('PTC_DISPATCH_LOG_FAILED')
+    expect(JSON.stringify(result)).not.toContain('secret')
+  } finally { cleanup.resolve(undefined); await program; await ctx.fiber.dispose() }
+})
+
+it('keeps journal failure authoritative when a settle append fails after caller cancellation', async () => {
+  const { ctx, runtime } = await setup()
+  const { agent } = fakeAgent((type) => { if (type === 'tool/ptc-dispatch') throw new Error('private writer error') })
+  registerEcho(ctx)
+  const logging = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>(), caller = new AbortController()
+  const stringify = vi.fn(() => { throw new Error('private caller detail') })
+  const delivered = Promise.withResolvers<undefined>(), worker = Promise.withResolvers<undefined>()
+  let callAgain: (() => Promise<JsonValue>) | undefined
+  ctx.on('tools/ptc-dispatch-log', async (_dispatch, next) => { logging.resolve(undefined); await release.promise; return next() })
+  runtime.behavior = async (request) => {
+    const echo = request.bindings[0]!.functions.echo!
+    callAgain = () => echo({ value: 'late' })
+    await echo({ value: 'completed' }); delivered.resolve(undefined); await worker.promise
+    return printed('private output')
+  }
+  const pending = runCode(ctx, 'call', { agent, signal: caller.signal })
+  try {
+    await Promise.all([logging.promise, delivered.promise]); caller.abort({ toString: stringify })
+    release.resolve(undefined); worker.resolve(undefined)
+    const result = await pending
+    expect(result.error?.info?.code).toBe('PTC_DISPATCH_LOG_FAILED')
+    expect(JSON.stringify(result)).not.toContain('private')
+    await expect(callAgain!()).rejects.toThrow('Outcome unknown. Check the affected state before retrying.')
+    expect(stringify).not.toHaveBeenCalled()
+  } finally { worker.resolve(undefined); release.resolve(undefined); try { await pending } finally { await ctx.fiber.dispose() } }
+})
 
 it('logs detached frozen nested metadata without changing the binding value or log-content policy', async () => {
   const { ctx, runtime } = await setup({ mode: 'ptc' })
@@ -1143,6 +1316,32 @@ describe('the sub-dispatch scheduler (native concurrency contract)', () => {
     // Deferred contexts reach the outer result in the same order.
     expect(result.additionalContexts?.map(c => (c.content[0] as { text: string }).text))
       .toEqual(['ctx:call-1:ptc:1', 'ctx:call-1:ptc:2'])
+  })
+
+  it.each([
+    { reason: 'cancelled', text: 'cancelled' },
+    { reason: new Error('cancelled'), text: 'Error: cancelled' },
+    { reason: { toString() { throw new Error('private coercion failure') } }, text: '<unprintable abort reason>' },
+  ])('settles queued and running bindings on caller cancellation with $text', async ({ reason, text }) => {
+    const { ctx, runtime } = await setup()
+    const entered = Promise.withResolvers<undefined>(), cleanup = Promise.withResolvers<undefined>(), caller = new AbortController()
+    const messages: string[] = []
+    ctx.tools.register(defineTool({ name: 'writer', description: 'Fixture', parameters: {}, output: { schema: { type: 'string' }, render: () => [] },
+      async execute() { entered.resolve(undefined); await cleanup.promise; return 'done' },
+    }))
+    runtime.behavior = async (request) => {
+      const write = request.bindings[0]!.functions.writer!
+      await Promise.all([write({}), write({})].map(binding => binding.catch((error: unknown) => {
+        messages.push((error as Error).message)
+      })))
+      return printed('finished')
+    }
+    const pending = runCode(ctx, 'call twice', { signal: caller.signal })
+    try { await entered.promise; caller.abort(reason) } finally {
+      cleanup.resolve(undefined)
+      try { await pending } finally { await ctx.fiber.dispose() }
+    }
+    expect(messages.sort()).toEqual([`run_code run is over (${text}); writer result discarded`, `run_code run is over (${text}); writer tool call abandoned`])
   })
 
   it('a queued-unstarted call abandoned by run settlement logs no start event', async () => {
@@ -3219,12 +3418,12 @@ describe('PTC state ownership', () => {
   })
 })
 
-it.each([
-  { owned: false, unload: 'executor' },
-  { owned: true, unload: 'executor' },
-  { owned: false, unload: 'runtime' },
-  { owned: true, unload: 'runtime' },
-] as const)('settles nested calls after the PTC $unload fiber unloads (Agent: $owned)', async ({ owned, unload }) => {
+const unloadCases = [
+  { owned: false, unload: 'executor' }, { owned: true, unload: 'executor' },
+  { owned: false, unload: 'runtime' }, { owned: true, unload: 'runtime' },
+] as const
+
+async function unloadFixture(owned: boolean, unload: 'executor' | 'runtime') {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(SystemPrompt)
@@ -3232,19 +3431,7 @@ it.each([
   const runtimeProvider = await ctx.plugin(FakeRuntime)
   const provider = ctx.plugin(PtcToolExecutor)
   await provider
-  ctx.tools.register(defineTool({
-    name: 'echo', description: 'Retained capability.', parameters: {},
-    output: { schema: { type: 'string' }, render: (_args, value) => [{ type: 'text', text: value }] },
-    execute: async () => 'settled',
-  }))
-  const entered = Promise.withResolvers<undefined>()
-  const release = Promise.withResolvers<undefined>()
   const runtime = ctx.ptcRuntime as FakeRuntime
-  runtime.behavior = async (request) => {
-    entered.resolve(undefined)
-    await release.promise
-    return printed(await request.bindings[0]!.functions.echo!({}))
-  }
   const agent = { ctx, id: SessionId('unloading-ptc'), session: Session.create(SessionId('unloading-ptc')) } as Agent
   const input = {
     calls: [{ type: 'tool-call' as const, id: ToolCallId('unloading-program'), name: RUN_CODE_NAME,
@@ -3252,18 +3439,138 @@ it.each([
     signal: new AbortController().signal,
     ...owned ? { agent } : {},
   }
-  const pending = ctx.tools.execute(input)
+  const target = unload === 'runtime' ? runtimeProvider : provider
+  return { ctx, runtime, session: agent.session, run: () => ctx.tools.execute(input), unload: () => target.dispose() }
+}
+
+it.each(unloadCases)('refuses the first nested call after $unload withdrawal (Agent: $owned)', async ({ owned, unload }) => {
+  const f = await unloadFixture(owned, unload)
+  const entered = Promise.withResolvers<undefined>()
+  const cancelled = Promise.withResolvers<undefined>()
+  const release = Promise.withResolvers<undefined>()
+  const calls = registerEcho(f.ctx)
+  const binding = vi.fn()
+  f.runtime.behavior = async (request) => {
+    request.signal!.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
+    entered.resolve(undefined); await release.promise
+    try { return printed(await request.bindings[0]!.functions.echo!({ value: 'late' })) }
+    catch (error) { binding(error); throw error }
+  }
+  const pending = f.run()
+  let disposal: Promise<void> | undefined, disposed = false
   try {
     await entered.promise
-    await (unload === 'runtime' ? runtimeProvider : provider).dispose()
-    await expect(ctx.tools.execute(input)).rejects.toThrow('selected tool executor is unavailable')
+    disposal = f.unload().then(() => { disposed = true })
+    await cancelled.promise
+    await expect(f.run()).rejects.toThrow('selected tool executor is unavailable')
+    expect(disposed).toBe(false)
     release.resolve(undefined)
-    expect((await pending).results[0]?.result).toMatchObject({ isError: false, value: { logs: ['settled'] } })
-    if (owned) expect(agent.session.snapshotEvents().filter(event => event.type === 'tool/ptc-dispatch'))
-      .toMatchObject([{ data: { name: 'echo', isError: false, content: [{ type: 'text', text: 'settled' }] } }])
+    expect((await pending).results[0]?.result.isError).toBe(true)
+    await disposal
+    expect(binding).toHaveBeenCalledOnce()
+    expect(calls).toEqual([])
+    expect(f.session.snapshotEvents().filter(e => e.type.startsWith('tool/ptc-dispatch'))).toEqual([])
+  } finally { release.resolve(undefined); await Promise.allSettled([pending, disposal]); await f.ctx.fiber.dispose() }
+})
+
+it.each(unloadCases)('waits for entered nested cleanup and its required log on $unload withdrawal (Agent: $owned)', async ({ owned, unload }) => {
+  const f = await unloadFixture(owned, unload)
+  const entered = Promise.withResolvers<undefined>()
+  const cancelled = Promise.withResolvers<undefined>()
+  const cleanup = Promise.withResolvers<undefined>()
+  const logging = Promise.withResolvers<undefined>(), releaseLog = Promise.withResolvers<undefined>()
+  f.ctx.tools.register(defineTool({ name: 'echo', description: 'Retained capability.', parameters: {},
+    output: { schema: { type: 'string' }, render: () => [] },
+    async execute(_args, exec) {
+      exec.signal.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
+      entered.resolve(undefined); await cleanup.promise; return 'settled'
+    },
+  }))
+  f.ctx.on('tools/ptc-dispatch-log', async (_dispatch, next) => { logging.resolve(undefined); await releaseLog.promise; return next() })
+  f.runtime.behavior = async request => printed(await request.bindings[0]!.functions.echo!({}))
+  const pending = f.run()
+  let disposal: Promise<void> | undefined, disposed = false
+  try {
+    await entered.promise
+    disposal = f.unload().then(() => { disposed = true })
+    await cancelled.promise
+    expect(disposed).toBe(false)
+    cleanup.resolve(undefined)
+    if (owned) {
+      await logging.promise
+      expect(disposed).toBe(false)
+      expect(f.session.snapshotEvents().filter(e => e.type === 'tool/ptc-dispatch')).toHaveLength(0)
+    }
+    releaseLog.resolve(undefined)
+    expect((await pending).results[0]?.result.isError).toBe(true)
+    await disposal
+    const events = f.session.snapshotEvents().filter(e => e.type.startsWith('tool/ptc-dispatch'))
+    expect(events.map(e => e.type)).toEqual(owned ? ['tool/ptc-dispatch-start', 'tool/ptc-dispatch'] : [])
+    if (owned) expect(events[1]?.data).toMatchObject({ name: 'echo', isError: true })
   } finally {
-    release.resolve(undefined)
-    await Promise.allSettled([pending])
-    await ctx.fiber.dispose()
+    cleanup.resolve(undefined); releaseLog.resolve(undefined)
+    await Promise.allSettled([pending, disposal]); await f.ctx.fiber.dispose()
   }
 })
+
+it('fails the program with the dispatch-failure identity when a nested commit cannot finish', async () => {
+  const { ctx, runtime } = await setup()
+  const { agent } = fakeAgent()
+  registerEcho(ctx)
+  const failure = new Error('private enumeration failure')
+  let notifications = 0
+  ctx.on('internal/dispatch', (_mode, name) => {
+    if (name === 'tools/result' && notifications++ === 0) throw failure
+  })
+  runtime.behavior = async (request) => {
+    await request.bindings[0]!.functions.echo!({ value: 'first' }).catch(() => undefined)
+    return printed('never reached')
+  }
+  try {
+    const result = await runCode(ctx, 'commit fails', { agent })
+    expect(result).toMatchObject({
+      isError: true,
+      error: { info: { name: 'HarnessError', code: 'PTC_DISPATCH_FAILED' } },
+    })
+    expect(result.error?.message).toContain('A nested tool call could not be finalized')
+    expect(JSON.stringify(result)).not.toContain('private enumeration failure')
+    expect(JSON.stringify(result)).not.toContain('never reached')
+  } finally { await ctx.fiber.dispose() }
+})
+
+it('lets a settle append that fails after a dispatch failure overwrite the identity', async () => {
+  const { ctx, runtime } = await setup()
+  const flagSettled = Promise.withResolvers<undefined>()
+  let faultJournal = false
+  const { agent } = fakeAgent((type) => {
+    if (type === 'tool/ptc-dispatch' && faultJournal) throw new Error('private writer error')
+  })
+  registerEcho(ctx)
+  const failure = new Error('private enumeration failure')
+  let notifications = 0
+  ctx.on('internal/dispatch', (_mode, name) => {
+    if (name === 'tools/result' && notifications++ === 1) {
+      faultJournal = true
+      flagSettled.resolve(undefined)
+      throw failure
+    }
+  })
+  ctx.on('tools/ptc-dispatch-log', async (_dispatch, next) => {
+    await flagSettled.promise
+    return next()
+  })
+  runtime.behavior = async (request) => {
+    const tools = request.bindings[0]!.functions
+    await tools.echo!({ value: 'first' }).catch(() => undefined)
+    await tools.echo!({ value: 'second' }).catch(() => undefined)
+    return printed('never reached')
+  }
+  try {
+    const result = await runCode(ctx, 'commit fails then the settle append fails', { agent })
+    expect(result).toMatchObject({
+      isError: true,
+      error: { message: 'Outcome unknown. Check the affected state before retrying.', info: { code: 'PTC_DISPATCH_LOG_FAILED' } },
+    })
+    expect(JSON.stringify(result)).not.toContain('private')
+  } finally { await ctx.fiber.dispose() }
+}, 20_000)

@@ -91,7 +91,7 @@ Agent 步骤的并发上限使用 [agent-loop 配置](../agent-loop/README.zh.md
 
 `ctx.tools.guard(guard)` 在可扩展的 `tools/pre-execute` waterfall（瀑布式事件）之后注册单调同步守卫：返回的理由会拒绝调用，后续监听器无法把该拒绝重新变为允许。流水线事件给插件更多控制——`tools/pre-execute` 决定允许／拒绝／询问，`tools/execute` 为超时或重试包装分发，`tools/post-execute` 检查或替换结果，`tools/result` 观测冻结的最终结果。
 
-工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。
+工具的 `projectContent` 在执行后策略之前安装执行期间准备的图文内容。策略仍可替换或阻止这些内容；`finalizeContent` 保留为策略之后的最终内容处理。单个 `tools/result` 观测器的失败及其报告失败不会改变结果；报告会回退到固定诊断信息，如果两个通道都失败则可能无法报告。枚举观测器时的失败会向上传播，不会再次尝试通知，因此不保证送达。
 
 ### Host 展示描述
 
@@ -123,9 +123,12 @@ Agent 步骤的并发上限使用 [agent-loop 配置](../agent-loop/README.zh.md
 - [`src/json-schema.ts`](src/json-schema.ts) — 支持的 JSON Schema 校验.
 - [`src/presentation.ts`](src/presentation.ts) — 工具卡片呈现意图.
 
+<a id="execution-and-cancellation"></a>
 ### 执行与取消
 
-每次类型化调用都会实体化并冻结解析后的参数、分配不透明关联 token，再运行策略与分发。pre-execute 拒绝可以在模型可见原因旁附带 `ToolErrorInfo`；原生与 PTC 持久投影会保留结构化名称、代码与可选用户可见原因，但不会把该详情加入模型内容。取消采用协作式并等待完全停稳：每个工具主体都收到调用方拥有的 `exec.signal` 且必须观测它；调用主体前的取消为 `ABORTED_BEFORE_DISPATCH`，调用主体后的取消只能把成功结果替换为 `ABORTED`，抛出的 signal reason，或不具备 `HarnessError` 身份、name 为 `AbortError` 的 `Error`，保留其 message 并携带 `ABORTED`。拒绝、包装层失败、工具失败、后置策略失败与超时产生的 `TOOL_TIMEOUT` 仍保留更具体的结果。未知工具与抛出异常的工具都会变成结构化错误（`UNKNOWN_TOOL`），因此调用会失败而不会结束轮次。
+每次类型化调用都会实体化并冻结解析后的参数、分配不透明关联 token，再运行策略与分发。pre-execute 拒绝可以在模型可见原因旁附带 `ToolErrorInfo`；原生与 PTC 持久投影会保留结构化名称、代码与可选用户可见原因，但不会把该详情加入模型内容。取消采用协作式并等待完全停稳：每个工具主体都必须观测 `exec.signal`。对于程序调用及其嵌套工具，同一执行对象提供组合调用方、包装器和程序取消的信号；不要以信号对象的身份作为状态键。对于所有工具，调用主体前的取消为 `ABORTED_BEFORE_DISPATCH`，调用主体后的取消只能把成功结果替换为 `ABORTED`，抛出的 signal reason，或不具备 `HarnessError` 身份、name 为 `AbortError` 的 `Error`，保留其 message 并携带 `ABORTED`。拒绝、包装层失败、工具失败、后置策略失败与超时产生的 `TOOL_TIMEOUT` 仍保留更具体的结果。未知工具与抛出异常的工具都会变成结构化错误（`UNKNOWN_TOOL`），因此调用会失败而不会结束轮次。
+
+通过 `defineEffectTool` 声明的工具只能经由本流水线运行；其公开的 `execute` 以 `TOOL_PROTECTED_EXECUTOR_REQUIRED` 失败。主体会收到一个副作用回执，用于在改变状态前立即标记。一旦调用或其拥有的嵌套调用持有已标记的副作用，当结果是失败或取消、结果由包装层、post-execute 策略或抛出异常的 post-execute 监听器改写、或已标记的嵌套调用仍在进行或以未确认方式结束时，注册表会把该调用的结果替换为固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）。已标记的副作用全部正常完成的成功结果保持不变；只有副作用所有者记录的确切持久化失败在结果仍原样携带它时保持可操作。`PTC_DISPATCH_LOG_FAILED` 保持优先。该披露不返回被替换结果的任何细节，既不确认持久化，也不确认已交付给 worker；重试前先检查受影响的状态。
 
 ### PTC mode
 
@@ -175,7 +178,7 @@ Agent 步骤的并发上限使用 [agent-loop 配置](../agent-loop/README.zh.md
 
 #### 模型看到什么
 
-循环会保留模型发出的参数与注册表的最终内容。任何抛出异常或遭到拒绝的调用，都会转换为确切的 `Error: <message>`；结构化的用户可见失败详情不会加入该消息。PTC mode 只返回外层程序打印的行与呈现后的返回值；两者都为空时返回 `(run_code completed with no output)`；失败时返回 `Error: code run failed (<kind>): <message>`，并根据是否存在已捕获内容，在其后附加 `Captured output:` 与捕获的行。内部分发事件只保留在日志中；成功且含图片的子结果会在外层结果之后作为带来源归属的上下文追加。
+循环会保留模型发出的参数与注册表的最终内容。除[无法记录嵌套调用时返回的固定程序警告](../tool-executor-ptc/README.zh.md)和未确认副作用的固定披露外，抛出异常或遭到拒绝的调用会转换为 `Error: <message>`；结构化的用户可见失败详情不会加入该消息。PTC mode 只返回外层程序打印的行与呈现后的返回值；两者都为空时返回 `(run_code completed with no output)`；失败时返回 `Error: code run failed (<kind>): <message>`，并根据是否存在已捕获内容，在其后附加 `Captured output:` 与捕获的行。内部分发事件只保留在日志中；成功且含图片的子结果会在外层结果之后作为带来源归属的上下文追加。
 
 #### Token 影响
 

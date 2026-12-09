@@ -73,6 +73,18 @@ interface TeamTaskSnapshot {
 
 `pending` 表示未开始或已释放，`in_progress` 携带负责人，`completed` 满足依赖，`deleted` 是保留的墓碑记录。视图提供 `ownerId`、就绪性和写入范围重叠提示，不改变持久快照。
 
+`team_task_create` 与 `team_task_update` 通过 `createTaskForTool` 和 `updateTaskForTool` 传入调用自有的回执。journal 在追加 revision 之前立即标记它，并在 flush 未确认时记录确切的失败；executor 保留该失败的可操作信息，并报告其他无法确认的结果。
+
+```ts type-equiv
+/** Invocation-owned receipt for a tool mutation. */
+interface TeamEffectReceipt {
+  /** Mark the operation immediately before the append. */
+  begin(): void
+  /** Record the exact error returned by a failed flush. */
+  recordUnconfirmed(error: Error): boolean
+}
+```
+
 <a id="web-projection"></a>
 
 ## Web 投影
@@ -162,6 +174,15 @@ isEnabled(caller: Agent): boolean
  */
 async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
 
+/** Create a task on behalf of a protected tool invocation.
+ * @param caller - exact live Team member.
+ * @param request - task fields.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the revision-one task view.
+ */
+async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>
+
 /**
  * Return one task, including a deleted tombstone.
  * @param caller - exact live Team member reading the task.
@@ -186,6 +207,15 @@ listTasks(caller: Agent): TeamTaskView[]
  * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.
  */
 async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
+
+/** Update a task on behalf of a protected tool invocation.
+ * @param caller - exact live Team member.
+ * @param request - task transition and expected revision.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the updated task view.
+ */
+async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>
 ```
 
 Types: [Agent](core.zh.md)

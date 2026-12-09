@@ -159,6 +159,7 @@ function assertAgentOptions(options: AgentOptions): void {
 /** One session's owned write handle plus the count of events already stored through it. */
 interface StoredSession {
   readonly handle: SessionHandle
+  readonly freshProvider?: SessionPersistence
   storedCount: number
 }
 
@@ -487,6 +488,7 @@ export class AgentLoop extends Service implements AgentFactory {
     let disposing: Promise<void> | undefined
     let publication: ReturnType<typeof Promise.withResolvers<void>> | undefined
     let ready = false
+    let freshProvider: SessionPersistence | undefined
     const machineReady = Promise.withResolvers<void>()
     // Reverse teardown, memoized so every racing owner awaits one quiescence:
     // stop the machine, unwind the scope, drain and close the session's write
@@ -604,6 +606,10 @@ export class AgentLoop extends Service implements AgentFactory {
         // This dependent must finish the agent (and its final event drain)
         // before persistence can remove live routing or close write handles.
         persistenceOwner = loopCtx.inject(['sessionPersistence'], (persistenceCtx: Context) => {
+          const provider = persistenceCtx.sessionPersistence
+          if (stored.freshProvider !== undefined && stored.freshProvider.identity === provider.identity) {
+            freshProvider = provider
+          }
           persistenceCtx.effect(() => async () => {
             try {
               await teardown()
@@ -651,6 +657,7 @@ export class AgentLoop extends Service implements AgentFactory {
           detachSession = agent.ctx.sessions.enter(session)
           agent.ctx.sessions.announce(session)
           assertLive()
+          if (stored !== undefined) freshProvider?.bindFreshWriter?.(session, stored.handle, abort.signal)
           const setupCommit = await raceAbort(setup?.(agent.ctx, agent), abort.signal, id)
           assertLive()
           setupCommit?.commit()
@@ -714,10 +721,11 @@ export class AgentLoop extends Service implements AgentFactory {
     const persistence = this.runtime.ctx.get('sessionPersistence')
     if (persistence === undefined) return undefined
     const handle = await persistence.create(session.header, {
+      ...(persistence.bindFreshWriter === undefined ? {} : { checkpointSession: session }),
       inheritedEventCount: session.inheritedEventCount,
       ...signal === undefined ? {} : { signal },
     })
-    return { handle, storedCount: 0 }
+    return { handle, freshProvider: persistence, storedCount: 0 }
   }
 
   /**

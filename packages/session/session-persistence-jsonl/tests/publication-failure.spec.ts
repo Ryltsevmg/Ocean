@@ -8,12 +8,12 @@
  * @module
  */
 import { existsSync } from 'node:fs'
-import { mkdtemp, open, readdir, readFile, rm } from 'node:fs/promises'
+import { mkdtemp, open, readdir, readFile, rm, stat } from 'node:fs/promises'
 import type { FileHandle } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
-import { SessionSeq } from '@ocean/ocean-session'
+import SessionStore, { Session, SessionSeq } from '@ocean/ocean-session'
 import type { SessionEvent, SessionId } from '@ocean/ocean-session'
 import type { SessionPersistence } from '@ocean/ocean-session-persistence'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -80,7 +80,12 @@ async function isRegularFile(handle: FileHandle): Promise<boolean> {
 
 /** The publication's directory fsync: a directory sync once the log is published. */
 function isPublishedLogDirectory(path: string): (handle: FileHandle) => Promise<boolean> {
-  return async handle => (await handle.stat()).isDirectory() && existsSync(path)
+  return async (handle) => {
+    const opened = await handle.stat({ bigint: true })
+    if (!opened.isDirectory() || !existsSync(path)) return false
+    const expected = await stat(dirname(path), { bigint: true })
+    return opened.dev === expected.dev && opened.ino === expected.ino
+  }
 }
 
 /** A contiguous second turn after {@link oneTurnLog}. */
@@ -103,6 +108,39 @@ async function readSeqs(persistence: SessionPersistence, id: SessionId): Promise
 
 describe.skipIf(process.platform === 'win32')('publication failure (POSIX)', () => {
   describe.each(['none', 'zstd'] as const)('compression %s', (compression) => {
+    it('never certifies a writer after an ordinary routed write had uncertain durability', async () => {
+      const { root, persistence } = await boot(compression)
+      const ctx = contexts.at(-1)
+      if (ctx === undefined) throw new Error('missing fixture context')
+      await ctx.plugin(SessionStore)
+      const session = ctx.sessions.prepare(meta('uncertain-route', '/work').id, { meta: { cwd: '/work' } })
+      const impostor = Session.create(session.id)
+      const lifetime = new AbortController()
+      const handle = await persistence.create(session.header, { checkpointSession: session })
+      try {
+        ctx.effect(() => ctx.sessions.enter(session))
+        persistence.bindFreshWriter?.(session, handle, lifetime.signal)
+        expect(await persistence.checkpointWriter(session)).toEqual({ kind: 'unavailable' })
+        ctx.sessions.announce(session)
+        persistence.bindFreshWriter?.(impostor, handle, lifetime.signal)
+        expect(await persistence.checkpointWriter(session)).toEqual({ kind: 'unavailable' })
+        persistence.bindFreshWriter?.(session, handle, lifetime.signal)
+        session.append('turn/start', { turn: 1 })
+        const path = logPath(root, session.header.cwd, session.id, compression)
+        failNextSync(isPublishedLogDirectory(path), 'directory fsync refused')
+        await expect(ctx.sessions.flush(session)).rejects.toThrow('durability is unconfirmed')
+        expect(await readSeqs(persistence, session.id)).toEqual([0])
+        expect(await ctx.sessions.flush(session)).toBe(true)
+        expect((await persistence.checkpointWriter(session)).kind).toBe('unconfirmed')
+        expect(await persistence.checkpointWriter(impostor)).toEqual({ kind: 'unavailable' })
+      } finally { await handle.close() }
+      const reopened = await persistence.open(session.id, 'write')
+      try {
+        persistence.bindFreshWriter?.(session, reopened, lifetime.signal)
+        expect(await persistence.checkpointWriter(session)).toEqual({ kind: 'unavailable' })
+      } finally { await reopened.close() }
+    })
+
     it('removes the temporary file when its fsync fails, so retries leave no leftovers', async () => {
       const { root, persistence } = await boot(compression)
       const header = meta('temp-fsync-failure', '/work')
@@ -220,7 +258,7 @@ describe.skipIf(process.platform === 'win32')('publication failure (POSIX)', () 
       }
     })
 
-    it('adopts the published events when a flush retries the publication without a new batch', async () => {
+    it('retains the writer’s unconfirmed publication after an independent reader closes', async () => {
       const { root, persistence } = await boot(compression)
       const header = meta('flush-after-unconfirmed', '/work')
       const path = logPath(root, header.cwd, header.id, compression)
@@ -228,6 +266,9 @@ describe.skipIf(process.platform === 'win32')('publication failure (POSIX)', () 
       try {
         failNextSync(isPublishedLogDirectory(path), 'simulated directory fsync failure')
         await expect(handle.append(oneTurnLog())).rejects.toThrow('durability is unconfirmed')
+        expect(await readSeqs(persistence, header.id)).toEqual([0, 1, 2, 3, 4, 5])
+        const otherDirectory = await open(root, 'r')
+        try { expect(await isPublishedLogDirectory(path)(otherDirectory)).toBe(false) } finally { await otherDirectory.close() }
         await expect(handle.flush()).resolves.toBeUndefined()
         expect((await handle.read()).events).toEqual(oneTurnLog())
         await handle.append(secondTurn())

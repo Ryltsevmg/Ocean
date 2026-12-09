@@ -232,7 +232,9 @@ export interface ToolExecution extends ToolExecutionInput {
 /**
  * Around-dispatch view of a {@link ToolExecution}. A `tools/execute` wrapper
  * may replace the signal for its delegated lifetime, but it cannot remove it.
- * The executor fuses every replacement with the captured caller signal.
+ * The executor fuses every replacement with the captured caller signal. Program calls and
+ * their nested tools also combine delegated signals with program cancellation before the next
+ * wrapper runs. The execution object stays the same; signal references need not be equal.
  */
 export interface ToolDispatchExecution extends Omit<ToolExecution, 'signal'> {
   /** Cancellation signal visible to the next wrapper or tool body. */

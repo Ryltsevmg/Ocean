@@ -60,6 +60,8 @@ kind: "package-reference"
 
 任务工具返回紧凑的 JSON 任务视图或分页。过期修订、未授权操作和未就绪任务返回错误。
 
+`team_task_create` 与 `team_task_update` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。
+
 -----
 
 <a id="understand-the-implementation"></a>

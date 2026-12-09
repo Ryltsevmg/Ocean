@@ -89,6 +89,8 @@ The logical `SessionHeader.isSeeded` field reports whether fork history exists w
 
 `ctx.sessions.flush(session)` dispatches the awaited durability checkpoint: every persistence listener flushes and the call settles after all of them. A producer that needs an immediate durability barrier awaits it instead of assuming the write-behind drained.
 
+When a persistence provider is mounted, `ctx.sessionPersistence.checkpointWriter(session)` captures `session.seq` before yielding. Only `confirmed` certifies `[0, throughExclusive)` on the original writer. `unavailable` means there is no eligible writer at this point; `unconfirmed` retains the cause and does not imply rollback. Neither an ordinary flush nor a same-id replacement confirms a protected operation.
+
 -----
 
 <a id="understand-the-implementation"></a>

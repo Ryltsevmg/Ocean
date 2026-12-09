@@ -13702,6 +13702,9 @@ importers:
       '@ocean/ocean-llm-deepseek':
         specifier: workspace:*
         version: link:../../llm/llm-deepseek
+      '@ocean/ocean-ptc-runtime':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime
       '@ocean/ocean-scope':
         specifier: workspace:*
         version: link:../../core/scope

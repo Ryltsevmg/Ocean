@@ -1,4 +1,4 @@
-import { executeToolFixture } from '@ocean/ocean-tool-testkit'
+import { executeModelToolFixture, executeToolFixture } from '@ocean/ocean-tool-testkit'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -212,6 +212,91 @@ describe('ocean-tool-team', () => {
     expect(ctx.agentTeams.getTask(lead, task.id)).toEqual(task)
     await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
     expect((await stored.read()).events.filter(event => event.type === 'team/task')).toHaveLength(1)
+  })
+
+  it('reports an unknown outcome when the native caller cancels after a Team task is saved', async () => {
+    const { ctx, lead } = await setup([])
+    const controller = new AbortController()
+    const callId = ToolCallId('cancel-after-team-save')
+    const toolSet = await ctx.tools.resolve({ agent: lead, modelSelection: { provider: 'mock', model: 'mock' }, signal: controller.signal })
+    const off = ctx.on('tools/execute', async (exec, next) => {
+      const result = await next()
+      if (exec.callId === callId && !result.isError) controller.abort()
+      return result
+    })
+    try {
+      const subject = 'saved before cancellation'
+      const result = await executeModelToolFixture(ctx, {
+        callId, name: 'team_task_create', arguments: { subject, description: 'exercise native cancellation' },
+        agent: lead, toolSet, signal: controller.signal,
+      })
+      expect(controller.signal.aborted).toBe(true)
+      await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+      const tasks = (await stored.read()).events.filter(event => event.type === 'team/task')
+      expect(tasks).toHaveLength(1)
+      expect(tasks[0]?.data.task).toMatchObject({ subject, revision: 1 })
+      const message = 'Outcome unknown. Check the affected state before retrying.'
+      expect(result).toStrictEqual({
+        isError: true, error: { message, info: { name: 'HarnessError', code: 'TOOL_EFFECT_OUTCOME_UNKNOWN' } },
+        content: [{ type: 'text', text: message }],
+      })
+    } finally {
+      off()
+      toolSet.dispose()
+    }
+  })
+
+  it('reports an unknown outcome when policy hides a saved Team task', async () => {
+    const { ctx, lead } = await setup([])
+    const off = ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'team_task_create'
+      ? { kind: 'block', feedback: [{ type: 'text', text: 'private policy feedback' }] } : next())
+    try {
+      const result = await execute(ctx, lead, 'team_task_create', { subject: 'hidden task', description: 'exercise policy block' })
+      await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+      expect((await stored.read()).events.filter(event => event.type === 'team/task')).toHaveLength(1)
+      const message = 'Outcome unknown. Check the affected state before retrying.'
+      expect(result).toStrictEqual({
+        isError: true, error: { message, info: { name: 'HarnessError', code: 'TOOL_EFFECT_OUTCOME_UNKNOWN' } },
+        content: [{ type: 'text', text: message }],
+      })
+    } finally {
+      off()
+    }
+  })
+
+  it('joins an in-flight Team task save at plugin disposal and reports it unknown', async () => {
+    const { ctx, lead, fiber } = await setup([])
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    vi.spyOn(ctx.sessions, 'flush').mockImplementationOnce(async (session) => {
+      entered.resolve(undefined)
+      await release.promise
+      return await flush(session)
+    })
+    let disposed = false
+    let creating: Promise<Awaited<ReturnType<typeof execute>>> | undefined
+    try {
+      creating = execute(ctx, lead, 'team_task_create', { subject: 'disposed mid-save', description: 'exercise owner disposal' })
+      await entered.promise
+      const disposing = fiber.dispose().then(() => { disposed = true })
+      await new Promise<void>((resolve) => { setTimeout(resolve, 20) })
+      expect(disposed).toBe(false)
+      release.resolve(undefined)
+      const result = await creating
+      await disposing
+      const message = 'Outcome unknown. Check the affected state before retrying.'
+      expect(result).toStrictEqual({
+        isError: true, error: { message, info: { name: 'HarnessError', code: 'TOOL_EFFECT_OUTCOME_UNKNOWN' } },
+        content: [{ type: 'text', text: message }],
+      })
+      await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+      expect((await stored.read()).events.filter(event => event.type === 'team/task')).toHaveLength(1)
+      expect(disposed).toBe(true)
+    } finally {
+      release.resolve(undefined)
+      await Promise.allSettled([creating])
+    }
   })
 
   it('accepts and reports task owners by agent name', async () => {

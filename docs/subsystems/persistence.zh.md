@@ -6,6 +6,8 @@
 
 该 seam 是一个[能力 seam](../capability-seams.zh.md)：一个抽象服务（[ocean-session-persistence](../../packages/session/session-persistence)，`ctx.sessionPersistence`）在现有 `SessionEvent` 上暴露 `create`/`open`/`stat`/`list`——**没有平行的持久化事件类型**——其中 `create` 与 `open` 返回逐会话的 `SessionHandle`（`read`/`append`/`flush`/`close`），它承载全部日志访问与单写者所有权。仓库随产品交付 [ocean-session-persistence-jsonl](../../packages/session/session-persistence-jsonl) 作为其 provider；仓库外 provider 可以实现同一服务约定。见 [session-persistence reference](../../packages/session/session-persistence/README.zh.md)。
 
+特定写入方检查点独立于 `session/flush`。提供方同步取得结束偏移（不含），并检查确切的会话存储成员关系。只有该写入方给出的确认才覆盖捕获的前缀。参见[提供方要求](../../packages/session/session-persistence/README.zh.md)和 [JSONL 限制](../../packages/session/session-persistence-jsonl/README.zh.md)。
+
 ## `SessionHandle`——通向已存储会话的一条打开通道
 
 每一次日志读写都经由句柄流动，绝不经由按 id 寻址的服务方法：句柄是跨进程写租约把守的唯一入口。读取会返回调用方独占的外层 slice，以及由生产者建立的 event value 别名状态。一种句柄类型同时服务两种访问——在 `read` 句柄上执行修改是运行时的 `SessionReadOnlyError`，而非类型层面的拆分——而进程内单写者所有权使得在已有活跃持有者时第二次 `open(id, 'write')` 以 `SessionAlreadyOwnedError` 拒绝。
@@ -371,6 +373,25 @@ Freshness: once an `append` or `flush` resolves, reads started afterwards on thi
 abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 
 /**
+ * Activate strict checkpoints after announcement. Only the same provider may bind
+ * its fresh create handle and the Session it was given at creation. Ordinary
+ * persistence requires no binding; reopening or replacing a writer cannot bind it.
+ * @param session - the exact, now announced Session.
+ * @param handle - the original owned create handle.
+ * @param lifetime - owner retirement; the provider must not confirm after abort.
+ */
+bindFreshWriter?(session: Session, handle: SessionHandle, lifetime: AbortSignal): void
+
+/**
+ * Capture the live Session's exclusive offset before yielding and confirm it only
+ * after that writer's routed prefix is durable. An unknown outcome on the writer
+ * stays unconfirmed; neither a later flush nor readback establishes confirmation.
+ * @param _session - exact announced Session, not an id or a restored copy.
+ * @returns confirmation for the captured offset, or an explicit non-confirmation.
+ */
+checkpointWriter(_session: Session): Promise<SessionWriterCheckpointResult>
+
+/**
  * Open an existing stored session.
  *
  * `read` never takes ownership and works while another handle (or process)
@@ -422,7 +443,7 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
 ```
 
-Types: [SessionId](core.zh.md)
+Types: [Session](session.zh.md) · [SessionId](core.zh.md)
 
 Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
 <!-- END GENERATED cordis-surface -->

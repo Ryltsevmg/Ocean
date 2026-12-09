@@ -8,6 +8,9 @@ import type { ToolDefinition, ToolExecution, ToolExecutionResult, ToolRunContext
 import { assertSupportedJsonSchema, isJsonSchemaRecord, isPlainJsonArray, JsonSchemaError, validateJsonSchemaValue } from './json-schema.ts'
 import type { JsonSchemaNode, JsonSchemaScalar, ObjectJsonSchema } from './json-schema.ts'
 import type { ToolCallView, ToolResultView } from './presentation.ts'
+import type { Context } from '@deepseek-ai/cordis'
+import { ProgramLifetime, programLifetime } from './program-invocation.ts'
+import type { EffectFrame } from './effect-frame.ts'
 
 /** Annotation keywords shared by every author-facing schema node. */
 export interface ValueSchemaAnnotations {
@@ -633,6 +636,60 @@ export function defineTool<const S extends ParameterSchemaSpec, const O extends 
     }
   }
   return tool
+}
+
+/** Registry-internal dispatcher of a {@link ProtectedEffectDefinition}; never part of the model's tool schema. */
+export const protectedEffect = Symbol('protected effect dispatcher')
+
+/** A definition whose body runs only through the registry pipeline, which supplies the invocation's effect frame. */
+export interface ProtectedEffectDefinition extends ToolDefinition {
+  readonly [protectedEffect]: {
+    /** Lifetime of the context that declared the definition; its disposal cancels and joins admitted calls. */
+    readonly owner: ProgramLifetime
+    /** Run the body with arguments already validated against `parameters`.
+     * @param args - validated arguments.
+     * @param exec - the invocation's execution context.
+     * @param frame - effect frame the body marks immediately before its state change.
+     * @returns the body's output value.
+     */
+    dispatch(args: unknown, exec: ToolRunContext, frame: EffectFrame): Promise<unknown>
+  }
+}
+
+/**
+ * Define a tool whose body may change state that a caller cannot confirm from a failed, cancelled,
+ * or replaced result. The public `execute` fails closed with `TOOL_PROTECTED_EXECUTOR_REQUIRED`;
+ * only the registry pipeline dispatches the body, and it replaces a result that cannot confirm a
+ * begun effect with the fixed `TOOL_EFFECT_OUTCOME_UNKNOWN` disclosure.
+ * @param ctx - context owning the definition and the lifetime of its admitted calls.
+ * @param options - typed tool declaration and protected body; its `receipt` argument marks the effect
+ * immediately before the state change.
+ * @returns a registry-ready protected definition.
+ */
+export function defineEffectTool<const S extends ParameterSchemaSpec, const O extends ValueSchemaSpec>(
+  ctx: Context,
+  options: Omit<DefineToolOptions<S, O>, 'execute'> & {
+    execute(args: InferArgs<S>, exec: ToolRunContext, receipt: EffectFrame): Promise<InferValue<NoInfer<O>>>
+  },
+): ProtectedEffectDefinition {
+  // oxlint-disable-next-line typescript/unbound-method -- Object-literal methods do not use `this`; retaining the reference is safe.
+  const execute = options.execute
+  const validate = parameterSchemaSpecToJsonSchema(options.parameters)
+  const tool = defineTool<S, O>({ ...options, execute: () => {
+    throw new HarnessError('protected tool requires the registry executor', 'TOOL_PROTECTED_EXECUTOR_REQUIRED')
+  } })
+  const owner = new ProgramLifetime(ctx, () => () => undefined)
+  return Object.assign(tool, {
+    [programLifetime]: owner,
+    [protectedEffect]: {
+      owner,
+      async dispatch(args: unknown, exec: ToolRunContext, frame: EffectFrame): Promise<unknown> {
+        const violations = validateJsonSchemaValue(validate, args, '')
+        if (violations.length > 0) throw new ToolArgsError(violations)
+        try { return await execute(args as InferArgs<S>, exec, frame) } finally { frame.revoke() }
+      },
+    },
+  })
 }
 
 /**

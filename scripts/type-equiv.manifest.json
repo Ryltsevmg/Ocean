@@ -338,6 +338,11 @@
       "source": "packages/team/agent-team/src/types.ts"
     },
     {
+      "doc": "docs/subsystems/agent-team.md",
+      "symbol": "TeamEffectReceipt",
+      "source": "packages/team/agent-team/src/journal.ts"
+    },
+    {
       "doc": "docs/subsystems/commands.md",
       "symbol": "CommandInputDescriptor",
       "source": "packages/interaction/commands/src/types.ts"

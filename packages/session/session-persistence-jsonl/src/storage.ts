@@ -29,6 +29,7 @@ import type {
   SessionHandleFlushOptions,
   SessionHandleReadOptions,
   SessionHandleReadResult,
+  SessionWriterCheckpointResult,
 } from '@ocean/ocean-session-persistence'
 import type { SessionWriteLease } from './lease.ts'
 
@@ -102,6 +103,55 @@ export class JsonlSessionHandle implements SessionHandle {
   /** Set when a drain failed; the automatic timer stays quiet until the next drain. */
   private drainPaused = false
   private draining: Promise<void> | undefined
+  private binding?: { membership: symbol; lifetime: AbortSignal }
+  private uncertainty: { cause: unknown } | undefined
+
+  /**
+   * Activate once after store announcement; reopening never supplies a bound Session.
+   * @param session - the exact Session this create handle was opened for.
+   * @param membership - identity of its live store entry; a checkpoint requires the same identity.
+   * @param lifetime - owner retirement; an aborted lifetime leaves this handle unbound and never confirms.
+   */
+  bind(session: Session, membership: symbol, lifetime: AbortSignal): void {
+    if (session === this.boundSession && this.binding === undefined && this.closing === undefined && !lifetime.aborted) {
+      this.binding = { membership, lifetime }
+    }
+  }
+
+  /**
+   * Check only the prefix committed by this writer for the captured store entry.
+   * @param session - the bound Session whose current sequence is the checkpoint target.
+   * @param currentMembership - reads the live identity of the store entry this writer was bound to.
+   * @returns confirmation for the captured offset, or an explicit non-confirmation.
+   */
+  async checkpoint(session: Session, currentMembership: () => symbol | undefined): Promise<SessionWriterCheckpointResult> {
+    const binding = this.binding
+    if (session !== this.boundSession || binding === undefined) return { kind: 'unavailable' }
+    const active = () => !binding.lifetime.aborted && this.closing === undefined && currentMembership() === binding.membership
+    if (!active()) return { kind: 'unavailable' }
+    const target = session.seq
+    let durable = false
+    try {
+      durable = await this.enqueueChain(async () => {
+        if (this.uncertainty !== undefined || !active()) return false
+        // Take only the missing prefix. Later events keep their ordinary batching deadline.
+        const missing = Math.max(0, target - this.state.cursor)
+        // v8 ignore next -- a missing routed prefix is a routing bug; the throw keeps it loud
+        if (this.buffered.length < missing) throw new Error('captured writer prefix was not routed')
+        if (missing > 0) await this.persistBuffered(missing)
+        if (!this.state.materialized) await this.materializeEmpty()
+        // v8 ignore next -- persistBuffered covers the whole missing prefix; the throw keeps a short write loud
+        if (this.state.cursor < target) throw new Error('writer did not persist the captured prefix')
+        return true
+      })
+    } catch (cause) {
+      /* v8 ignore next 1 -- op failures funnel into the same unconfirmed outcome the ownership guards already cover */
+      this.uncertainty ??= { cause }
+    }
+    if (this.uncertainty !== undefined) return { kind: 'unconfirmed', cause: this.uncertainty.cause }
+    if (!durable || !active()) return { kind: 'unavailable' }
+    return { kind: 'confirmed', throughExclusive: target }
+  }
 
   constructor(
     private readonly storage: JsonlHandleStorage,
@@ -111,6 +161,8 @@ export class JsonlSessionHandle implements SessionHandle {
     private readonly state: StorageHandleState,
     /** The cross-process write lock; a create handle acquires it lazily at first materialization. */
     private lease?: SessionWriteLease,
+    /** Supplied only by create, after checking the Session's original header. */
+    private readonly boundSession?: Session,
   ) {}
 
   /** Exact fork-inherited prefix length stored with this session's log. */
@@ -198,7 +250,13 @@ export class JsonlSessionHandle implements SessionHandle {
     this.assertOpen('append')
     // Validate and deep-snapshot the batch HERE, before queueing behind the
     // chain, so the checked value is exactly the value persisted.
-    const batch = materializeAppendBatch(events)
+    // Owner-provided seed events must be the exact objects in this Session. Snapshot the
+    // outer array once so checking it cannot make accessors select a different batch.
+    const inputs = this.boundSession === undefined ? events : Array.from(events)
+    if (this.boundSession !== undefined && inputs.some(event => !this.boundSession?.ownsEvent(event))) {
+      this.uncertainty ??= { cause: new Error('direct append does not belong to the bound Session') }
+    }
+    const batch = materializeAppendBatch(inputs)
     return this.run('append', async () => {
       options?.signal?.throwIfAborted()
       await this.persistContiguous(batch)
@@ -218,10 +276,14 @@ export class JsonlSessionHandle implements SessionHandle {
       options?.signal?.throwIfAborted()
       if (this.access !== 'write') throw new SessionReadOnlyError(this.id, 'flush')
       if (this.state.materialized) return // appends are durable on resolution
-      await this.ensureLease()
-      this.state.cursor += await this.storage.persistHeader(this.header, this.state.inheritedEventCount)
-      this.state.materialized = true
+      await this.materializeEmpty()
     })
+  }
+
+  private async materializeEmpty(): Promise<void> {
+    await this.ensureLease()
+    this.state.cursor += await this.storage.persistHeader(this.header, this.state.inheritedEventCount)
+    this.state.materialized = true
   }
 
   /**
@@ -283,8 +345,12 @@ export class JsonlSessionHandle implements SessionHandle {
    * @param event - the live event, retained as a persistence-owned copy.
    * @param reportBackgroundFailure - observes a deadline-driven drain failure
    *   (the events stay buffered; the next {@link drainLive} retries loudly).
+   * @param source - exact Session supplied by the live publication route.
    */
-  enqueueLive(event: SessionEvent, reportBackgroundFailure: (error: unknown) => void): void {
+  enqueueLive(event: SessionEvent, reportBackgroundFailure: (error: unknown) => void, source?: Session): void {
+    if (this.boundSession !== undefined && (source !== this.boundSession || !source.ownsEvent(event))) {
+      this.uncertainty ??= { cause: new Error('live event does not belong to the bound Session') }
+    }
     this.buffered.push(structuredClone(event))
     if (this.batchTimer !== undefined || this.drainPaused) return
     this.batchTimer = setTimeout(() => {
@@ -313,18 +379,18 @@ export class JsonlSessionHandle implements SessionHandle {
     while (this.buffered.length > 0) {
       // Capture inside the chained turn so events landing while an earlier
       // batch writes coalesce into the next one, in order.
-      await this.enqueueChain(async () => {
-        // Only this single-flight drain splices the buffer, so the batch the
-        // while-guard saw is still here when the chained turn runs.
-        const batch = this.buffered.splice(0)
-        try {
-          await this.persistContiguous(materializeAppendBatch(batch))
-        } catch (error: unknown) {
-          this.buffered = batch.concat(this.buffered)
-          this.drainPaused = true
-          throw error
-        }
-      })
+      await this.enqueueChain(() => this.persistBuffered(this.buffered.length))
+    }
+  }
+
+  private async persistBuffered(count: number): Promise<void> {
+    const batch = this.buffered.splice(0, count)
+    try {
+      await this.persistContiguous(materializeAppendBatch(batch))
+    } catch (error) {
+      this.buffered = batch.concat(this.buffered)
+      this.drainPaused = true
+      throw error
     }
   }
 
@@ -370,9 +436,11 @@ export class JsonlSessionHandle implements SessionHandle {
   }
 
   /** Serialize one operation onto the chain without the closed-handle refusal (drain-from-close). */
-  private enqueueChain(op: () => Promise<void>): Promise<void> {
+  private enqueueChain<T>(op: () => Promise<T>): Promise<T> {
     const next = this.chain.then(op)
-    this.chain = next.catch(() => {})
+    this.chain = next.catch((cause: unknown) => {
+      if (this.boundSession !== undefined) this.uncertainty ??= { cause }
+    })
     return next
   }
 
@@ -410,6 +478,15 @@ export class JsonlBackendTracker {
   /** `null` marks a claim whose handle is still being constructed. */
   private readonly writers = new Map<SessionId, JsonlSessionHandle | null>()
   private readonly pending = new Map<SessionId, PendingSession>()
+
+  /**
+   * Get the active provider-owned writer, never a claim that is still opening.
+   * @param id - Session whose open writer is requested.
+   * @returns the active writer, or undefined while the Session has none or its claim is still opening.
+   */
+  writerFor(id: SessionId): JsonlSessionHandle | undefined {
+    return this.writers.get(id) ?? undefined
+  }
   private counter = 0
 
   /** @param name - backend label used in in-memory revision tokens and teardown errors. */
@@ -565,7 +642,7 @@ export class JsonlBackendTracker {
       yield ctx.on('session/event', (session: Session, event) => {
         writers.get(session.id)?.enqueueLive(event, (error) => {
           ctx.logger.warn(`session-persistence: background write for session "${session.id}" failed (buffered events retained): ${String(error)}`)
-        })
+        }, session)
       })
       yield ctx.on('session/flush', (session: Session) => {
         const writer = writers.get(session.id)

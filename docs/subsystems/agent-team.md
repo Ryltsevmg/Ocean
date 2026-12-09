@@ -73,6 +73,18 @@ interface TeamTaskSnapshot {
 
 `pending` is unstarted or released, `in_progress` carries an owner, `completed` satisfies blockers, and `deleted` is a retained tombstone. Views expose `ownerId`, readiness, and advisory write-scope overlap without changing the durable snapshot.
 
+`team_task_create` and `team_task_update` pass an invocation-owned receipt through `createTaskForTool` and `updateTaskForTool`. The journal marks it immediately before appending the revision and records the exact failure of an unconfirmed flush; the executor keeps that failure actionable and reports any other outcome it cannot confirm.
+
+```ts type-equiv
+/** Invocation-owned receipt for a tool mutation. */
+interface TeamEffectReceipt {
+  /** Mark the operation immediately before the append. */
+  begin(): void
+  /** Record the exact error returned by a failed flush. */
+  recordUnconfirmed(error: Error): boolean
+}
+```
+
 <a id="web-projection"></a>
 
 ## Web projection
@@ -162,6 +174,15 @@ isEnabled(caller: Agent): boolean
  */
 async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
 
+/** Create a task on behalf of a protected tool invocation.
+ * @param caller - exact live Team member.
+ * @param request - task fields.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the revision-one task view.
+ */
+async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>
+
 /**
  * Return one task, including a deleted tombstone.
  * @param caller - exact live Team member reading the task.
@@ -186,6 +207,15 @@ listTasks(caller: Agent): TeamTaskView[]
  * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.
  */
 async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
+
+/** Update a task on behalf of a protected tool invocation.
+ * @param caller - exact live Team member.
+ * @param request - task transition and expected revision.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the updated task view.
+ */
+async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>
 ```
 
 Types: [Agent](core.md)

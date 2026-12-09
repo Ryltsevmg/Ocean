@@ -6,6 +6,8 @@ The **durability seam** for the event log. [session.md](session.md) describes th
 
 The seam is a [capability seam](../capability-seams.md): one abstract service ([ocean-session-persistence](../../packages/session/session-persistence), `ctx.sessionPersistence`) exposing `create`/`open`/`stat`/`list` over the existing `SessionEvent` — **no parallel persisted event type** — where `create` and `open` return a per-session `SessionHandle` (`read`/`append`/`flush`/`close`) that carries all log access and single-writer ownership. The repository ships [ocean-session-persistence-jsonl](../../packages/session/session-persistence-jsonl) as its provider; out-of-tree providers may implement the same service contract. See the [session-persistence reference](../../packages/session/session-persistence/README.md).
 
+An exact-writer checkpoint is separate from `session/flush`. The provider captures an exclusive offset synchronously and checks the exact Session store membership. Only confirmation from that writer covers the captured prefix. See [provider requirements](../../packages/session/session-persistence/README.md) and [JSONL limits](../../packages/session/session-persistence-jsonl/README.md).
+
 ## `SessionHandle` — one open channel onto a stored session
 
 Every log read and write flows through a handle, never through id-addressed service methods: the handle is the single door the cross-process write lease guards. A read returns a caller-owned outer slice and the producer-established aliasing state of its event values. One handle type serves both accesses — a mutation on a `read` handle is a runtime `SessionReadOnlyError` rather than a typed split — and in-process single-writer ownership makes a second `open(id, 'write')` reject with `SessionAlreadyOwnedError` while an owner is active.
@@ -371,6 +373,25 @@ Freshness: once an `append` or `flush` resolves, reads started afterwards on thi
 abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 
 /**
+ * Activate strict checkpoints after announcement. Only the same provider may bind
+ * its fresh create handle and the Session it was given at creation. Ordinary
+ * persistence requires no binding; reopening or replacing a writer cannot bind it.
+ * @param session - the exact, now announced Session.
+ * @param handle - the original owned create handle.
+ * @param lifetime - owner retirement; the provider must not confirm after abort.
+ */
+bindFreshWriter?(session: Session, handle: SessionHandle, lifetime: AbortSignal): void
+
+/**
+ * Capture the live Session's exclusive offset before yielding and confirm it only
+ * after that writer's routed prefix is durable. An unknown outcome on the writer
+ * stays unconfirmed; neither a later flush nor readback establishes confirmation.
+ * @param _session - exact announced Session, not an id or a restored copy.
+ * @returns confirmation for the captured offset, or an explicit non-confirmation.
+ */
+checkpointWriter(_session: Session): Promise<SessionWriterCheckpointResult>
+
+/**
  * Open an existing stored session.
  *
  * `read` never takes ownership and works while another handle (or process)
@@ -422,7 +443,7 @@ abstract stat(id: SessionId, options?: SessionPersistenceStatOptions): Promise<S
 abstract list(options?: SessionPersistenceListOptions): Promise<readonly SessionPersistenceSnapshot[]>
 ```
 
-Types: [SessionId](core.md)
+Types: [Session](session.md) · [SessionId](core.md)
 
 Source: [`packages/session/session-persistence/src/index.ts`](../../packages/session/session-persistence/src/index.ts)
 <!-- END GENERATED cordis-surface -->

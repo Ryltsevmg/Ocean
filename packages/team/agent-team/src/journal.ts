@@ -10,6 +10,14 @@ import { TeamId } from './types.ts'
 import { TeamError } from './error.ts'
 import type { TeamTaskSnapshot } from './types.ts'
 
+/** Invocation-owned receipt for a tool mutation. */
+export interface TeamEffectReceipt {
+  /** Mark the operation immediately before the append. */
+  begin(): void
+  /** Record the exact error returned by a failed flush. */
+  recordUnconfirmed(error: Error): boolean
+}
+
 /** Owns per-Lead transaction order and committed Team event publication. */
 export class TeamJournal {
   private readonly tails = new Map<SessionId, Promise<void>>()
@@ -57,19 +65,23 @@ export class TeamJournal {
    * Append and flush one task revision.
    * @param root - live tree root whose Session stores the task.
    * @param task - complete committed task revision.
+   * @param receipt - invocation receipt for tool calls; omitted for direct service calls.
    * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED after append when flush fails or has no listener; read the task before retrying.
    */
-  async appendAndFlush(root: Agent, task: TeamTaskSnapshot): Promise<void> {
+  async appendAndFlush(root: Agent, task: TeamTaskSnapshot, receipt?: TeamEffectReceipt): Promise<void> {
+    receipt?.begin()
     root.session.append('team/task', { version: 2, teamId: TeamId(root.id), task })
     try {
       const participated = await this.ctx.sessions.flush(root.session)
       if (!participated) throw new Error('No session durability listener participated')
     } catch (error: unknown) {
-      throw new TeamError(
+      const failure = new TeamError(
         `task "${task.id}" revision ${task.revision} is visible, but persistence was not confirmed; read the task before retrying`,
         'TEAM_TASK_PERSISTENCE_UNCONFIRMED',
         { cause: error },
       )
+      receipt?.recordUnconfirmed(failure)
+      throw failure
     }
   }
 }

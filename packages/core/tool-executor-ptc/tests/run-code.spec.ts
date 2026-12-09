@@ -65,8 +65,7 @@ async function setup(definition: ToolDefinition, limits?: Partial<RunCodeConfig>
       ...limits === undefined ? {} : { limits },
     }))
   }, { inject: ['tools'] }))
-  const execute = async (args: Record<string, unknown> = {}, name = 'cua_run_code') => {
-    const signal = new AbortController().signal
+  const execute = async (args: Record<string, unknown> = {}, name = 'cua_run_code', signal = new AbortController().signal) => {
     const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'test', model: 'test' }, signal })
     try {
       return await ctx.tools.execute({
@@ -79,6 +78,158 @@ async function setup(definition: ToolDefinition, limits?: Partial<RunCodeConfig>
 }
 
 describe('registered program tool factory', () => {
+  it('closes a retained middleware continuation before it can enter the program', async () => {
+    const { ctx, runtime, execute } = await setup(privateTool())
+    const program = vi.spyOn(runtime, 'run')
+    const inner = vi.fn()
+    let resume!: () => Promise<unknown>
+    ctx.on('tools/execute', async (_exec, next) => {
+      resume = next
+      return { isError: false, value: { logs: [] }, content: [] }
+    })
+    ctx.on('tools/execute', (_exec, next) => { inner(); return next() })
+    await execute()
+    await expect(resume()).rejects.toThrow()
+    expect(inner).not.toHaveBeenCalled()
+    expect(program).not.toHaveBeenCalled()
+  })
+
+  it.each([false, true])('does not admit a re-registration into the prepared model step (same object: %s)', async (same) => {
+    const { ctx, runtime, execute } = await setup(privateTool())
+    const make = () => createRunCodeTool(ctx, { name: 'reload_program', description: 'Fixture', runtime, tools: [] })
+    const original = make(), remove = ctx.tools.register(original)
+    const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
+    const body = vi.spyOn(runtime, 'run')
+    ctx.on('tools/pre-execute', async (_exec, next) => { entered.resolve(undefined); await release.promise; return next() })
+    const pending = execute({}, 'reload_program')
+    try {
+      await entered.promise
+      remove(); ctx.tools.register(same ? original : make())
+    } finally { release.resolve(undefined); await pending }
+    expect((await pending).results[0]?.result.error?.info?.code).toBe('UNKNOWN_TOOL')
+    expect(body).not.toHaveBeenCalled()
+  })
+
+  it('keeps the root owner pending until both admitted programs finish cleanup', async () => {
+    const { ctx, runtime } = await setup(privateTool())
+    const entered = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()] as const
+    const aborted = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()] as const
+    const release = [Promise.withResolvers<undefined>(), Promise.withResolvers<undefined>()] as const
+    let count = 0
+    runtime.behavior = async (spec) => {
+      const index = count++
+      spec.signal!.addEventListener('abort', () => { aborted[index]!.resolve(undefined) }, { once: true })
+      entered[index]!.resolve(undefined); await release[index]!.promise
+      return { output: [] }
+    }
+    const run = () => ctx.tools.execute({ calls: [{ type: 'tool-call', id: ToolCallId('same'), name: 'cua_run_code', arguments: JSON.stringify({ code: 'x', description: 'fixture' }) }], signal: new AbortController().signal })
+    const calls = [run(), run()] as const
+    let disposed = false
+    let unloading: Promise<void> | undefined
+    try {
+      await Promise.all(entered.map(item => item.promise))
+      unloading = ctx.fiber.dispose().then(() => { disposed = true })
+      await Promise.all(aborted.map(item => item.promise))
+      release[0].resolve(undefined); await Promise.race(calls)
+      expect(disposed).toBe(false)
+    } finally {
+      for (const item of release) item.resolve(undefined)
+      await Promise.allSettled(calls); await unloading
+    }
+    expect(disposed).toBe(true)
+  })
+
+  it('keeps caller cancellation before the body when an awaited pre-policy delegates', async () => {
+    const { ctx, runtime, execute } = await setup(privateTool())
+    const entered = Promise.withResolvers<undefined>(), release = Promise.withResolvers<undefined>()
+    const caller = new AbortController(), body = vi.spyOn(runtime, 'run')
+    ctx.on('tools/pre-execute', async (_exec, next) => { entered.resolve(undefined); await release.promise; return next() })
+    const running = execute({}, 'cua_run_code', caller.signal)
+    try { await entered.promise; caller.abort() } finally { release.resolve(undefined); await running }
+    expect((await running).results[0]?.result.error?.info?.code).toBe('ABORTED_BEFORE_DISPATCH')
+    expect(body).not.toHaveBeenCalled()
+  })
+
+  it('runs later post-policy after a detached around listener cancels the body', async () => {
+    const { ctx, runtime, execute } = await setup(privateTool())
+    const entered = Promise.withResolvers<undefined>()
+    runtime.behavior = async (spec) => {
+      const aborted = Promise.withResolvers<undefined>()
+      spec.signal!.addEventListener('abort', () => { aborted.resolve(undefined) }, { once: true })
+      entered.resolve(undefined); await aborted.promise
+      return { output: [] }
+    }
+    ctx.on('tools/execute', async (_exec, next) => { void next(); await entered.promise; return { isError: false, value: { logs: [] }, content: [] } })
+    ctx.on('tools/post-execute', (_exec, _result, next) => next())
+    ctx.on('tools/post-execute', async (_exec, result) => {
+      expect(result.error?.info?.code).toBe('ABORTED')
+      return { kind: 'block', feedback: [], info: { name: 'Policy', code: 'AFTER_CANCEL' } }
+    })
+    expect((await execute()).results[0]?.result.error?.info?.code).toBe('AFTER_CANCEL')
+  })
+
+  it('aborts a detached delegate waiting on a replaced signal and joins its cleanup', async () => {
+    const { ctx, runtime, execute } = await setup(privateTool())
+    const program = vi.spyOn(runtime, 'run')
+    const replacement = new AbortController()
+    const cancelled = Promise.withResolvers<undefined>()
+    const cleanup = Promise.withResolvers<undefined>()
+    let delegated: object | undefined
+    let finished = false
+    ctx.on('tools/execute', async (exec, next) => {
+      delegated = exec
+      exec.signal = replacement.signal
+      return await next()
+    })
+    ctx.on('tools/execute', async (_exec, next) => {
+      void next()
+      return { isError: false, value: { logs: [] }, content: [] }
+    })
+    ctx.on('tools/execute', async (exec) => {
+      expect(exec).toBe(delegated)
+      expect(exec.signal).not.toBe(replacement.signal)
+      exec.signal.addEventListener('abort', () => { cancelled.resolve(undefined) }, { once: true })
+      await cleanup.promise
+      return { isError: false, value: { logs: [] }, content: [] }
+    })
+    const running = execute().then(() => { finished = true })
+    try {
+      await cancelled.promise
+      expect(finished).toBe(false)
+      expect(replacement.signal.aborted).toBe(false)
+    } finally { cleanup.resolve(undefined); await running }
+    expect(program).not.toHaveBeenCalled()
+  })
+
+  it('waits for a detached nested middleware cleanup before settling its program', async () => {
+    const { ctx, runtime, execute } = await setup(privateTool())
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const order: string[] = []
+    ctx.on('tools/execute', async (exec, next) => {
+      if (exec.name !== 'cua') return next()
+      void next()
+      await entered.promise
+      return { isError: false, value: 'wrapped', content: [] }
+    })
+    ctx.on('tools/execute', async (exec, next) => {
+      const result = await next()
+      if (exec.name === 'cua') {
+        entered.resolve(undefined)
+        await release.promise
+        order.push('cleanup')
+      }
+      return result
+    })
+    runtime.behavior = async (request) => {
+      try { await request.bindings[0]!.functions.cua!({}) } finally { order.push('binding') }
+      return { output: [] }
+    }
+    const running = execute()
+    try { await entered.promise } finally { release.resolve(undefined); await running }
+    expect(order).toEqual(['cleanup', 'binding'])
+  })
+
   it('uses the explicit runtime and binds only private definitions under native execution', async () => {
     const body = vi.fn(async () => 'private result')
     const definition = privateTool(body)

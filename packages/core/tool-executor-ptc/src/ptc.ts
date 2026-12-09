@@ -24,7 +24,8 @@ import type {} from '@ocean/ocean-sandbox-policy'
 import { deepFreeze, snapshotJsonValue, type JsonValue } from '@ocean/ocean-util-values'
 import { defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, RUN_CODE_NAME, TOOL_ABORTED } from '@ocean/ocean-tools'
 import type { ToolExecutionPipeline } from '@ocean/ocean-tools/pipeline'
-import { toolErrorMessage } from '@ocean/ocean-tools/pipeline'
+import { PROGRAM_OUTCOME_UNKNOWN, PTC_DISPATCH_LOG_FAILED, ProgramLifetime, programLifetime, runProgramPolicy, toolErrorMessage } from '@ocean/ocean-tools/pipeline'
+import type { EffectFrame } from '@ocean/ocean-tools/pipeline'
 import { scopeTarget } from '@ocean/ocean-scope'
 import type { PtcCalls } from './ptc-calls.ts'
 import { CodeRunFailedError, ToolCallLimitExceededError } from './errors.ts'
@@ -325,10 +326,14 @@ export function createRunCodeTransport(
   /** A failed log-content listener preserves the settled content and cannot fail the dispatch. */
   async function shapeDispatchLog(dispatch: PtcDispatchLog): Promise<ContentBlock[]> {
     try {
-      return await ctx.waterfall(
-        scopeTarget(tools, dispatch.agent), 'tools/ptc-dispatch-log', dispatch,
-        () => Promise.resolve(dispatch.content),
-      )
+      // Logging already-settled work is independent of program completion. Do not cancel its
+      // redaction policy merely because the runtime has returned its program result.
+      const controller = new AbortController()
+      const signal = controller.signal
+      const content = () => Promise.resolve(dispatch.content)
+      return await runProgramPolicy(ctx.events.dispatch('waterfall', [
+        scopeTarget(tools, dispatch.agent), 'tools/ptc-dispatch-log', dispatch, content,
+      ]), [dispatch], signal, content, controller)
     } catch (error: unknown) {
       logger.warn(`tools: ptc-dispatch-log listener failed for ${dispatch.name}: ${toolErrorMessage(error)}; logging the original settled content`)
       return dispatch.content
@@ -350,6 +355,16 @@ export function createRunCodeTransport(
     return new PtcImage(access.readonlyPath, ref)
   }
   const stateOwners = new WeakMap<object, WeakSet<PtcRuntime>>()
+  const journalReporters = new WeakMap<ToolExecution, () => void>()
+  /** Effect frame of each running program body; its nested calls are admitted as that frame's children. */
+  const programFrames = new WeakMap<ToolExecution, EffectFrame>()
+  const lifetime = new ProgramLifetime(ctx, (exec, report, frame) => {
+    /* v8 ignore next 2 -- the pipeline binds a body once per execution; the guard keeps a re-entrant bind loud */
+    if (journalReporters.has(exec)) throw new Error('program body already entered for this execution')
+    journalReporters.set(exec, report)
+    programFrames.set(exec, frame)
+    return () => { journalReporters.delete(exec); programFrames.delete(exec) }
+  })
   const definition = defineTool({
     name: toolName,
     // The description and `code` parameter description are placeholders here:
@@ -450,6 +465,8 @@ export function createRunCodeTransport(
           start(): Promise<void>
           classify(): 'parallel' | 'exclusive'
           abandon(): void
+          /** The stage for this entry failed before its binding or ordered commit could finish. */
+          fail(cause: unknown): void
           /** Ordered stage: post-execute + context deferral + settle event, in submission order. */
           commit(): Promise<void>
           /** The launched around-dispatch/body stage; resolved until start() replaces it. */
@@ -473,6 +490,27 @@ export function createRunCodeTransport(
           wake = undefined
           release?.()
         }
+        let terminal: HarnessError | undefined
+        // A journal failure survives program recovery and takes precedence over other scheduler failures.
+        const reportJournalFailure = journalReporters.get(exec)
+        const rejection = (action: string): Error => {
+          if (terminal) return new Error(terminal.message)
+          let reason: string
+          try { reason = String(runController.signal.reason) } catch (_error) { reason = '<unprintable abort reason>' }
+          return new Error(`${toolName} run is over (${reason}); ${action}`)
+        }
+        const stop = (cause: unknown, journal = false): HarnessError => {
+          if (!terminal || (journal && terminal.code !== PTC_DISPATCH_LOG_FAILED)) {
+            terminal = new HarnessError(journal
+              ? PROGRAM_OUTCOME_UNKNOWN
+              : 'A nested tool call could not be finalized. Check the affected state before retrying.',
+            journal ? PTC_DISPATCH_LOG_FAILED : 'PTC_DISPATCH_FAILED', { cause })
+            if (journal) reportJournalFailure?.()
+            runController.abort(new Error(terminal.message))
+            wakeup()
+          }
+          return terminal
+        }
         /**
          * The single ordered lane. Each pass commits the head-of-line settled
          * dispatch (ordered post-execute), then starts the next queued entry if
@@ -492,7 +530,7 @@ export function createRunCodeTransport(
                 const commitHead = commitQueue[0]
                 if (commitHead !== undefined && commitHead.settled) {
                   commitQueue.shift()
-                  await commitHead.commit()
+                  try { await commitHead.commit() } catch (cause) { commitHead.fail(cause) }
                   // The barrier covers post-execute: later starts wait for the
                   // exclusive call's full pipeline, as under the native loop.
                   if (commitHead.mode === 'exclusive') exclusiveActive = false
@@ -506,7 +544,15 @@ export function createRunCodeTransport(
                     continue
                   }
                   // Reclassify at start time (fail-closed on registry changes).
-                  const mode = head.classify()
+                  let mode: 'parallel' | 'exclusive'
+                  /* v8 ignore next 5 -- executionMode already fails closed for classifier errors; the catch keeps the lane alive */
+                  try { mode = head.classify() } catch (cause) {
+                    pendingQueue.shift()
+                    head.fail(cause)
+                    continue
+                  }
+                  /* v8 ignore next 1 -- a settle landing during reclassification leaves nothing to start */
+                  if (runOver()) continue
                   const capacity = !exclusiveActive
                     && (mode === 'exclusive' ? inFlight.size === 0 : inFlight.size < maxParallel)
                   if (capacity) {
@@ -516,7 +562,7 @@ export function createRunCodeTransport(
                     // Joined before start() so the commit cursor sees submission
                     // order; nothing commits it until `settled` flips.
                     commitQueue.push(head)
-                    await head.start()
+                    try { await head.start() } catch (cause) { head.fail(cause) }
                     const flight: Promise<void> = head.flight.finally(() => {
                       inFlight.delete(flight)
                       wakeup()
@@ -540,16 +586,15 @@ export function createRunCodeTransport(
           // The abort already fired: the driver abandons queued-unstarted
           // entries, awaits the live pool, and drains the ordered commit lane —
           // including a commit already in progress when the program returned.
-          await drive()
-          // Every settle event is appended inside the open run_code turn
-          // (tasks self-remove on settlement).
-          while (logWork.size > 0) await Promise.allSettled([...logWork])
+          try { await drive() } finally {
+            while (logWork.size > 0) await Promise.all([...logWork])
+          }
         }
 
         // Read through a call, not a bare property: the abort state genuinely
         // changes across awaits, and a direct `.aborted` re-check after one
         // would be narrowed away by control flow analysis.
-        const runOver = (): boolean => runController.signal.aborted
+        const runOver = (): boolean => terminal !== undefined || runController.signal.aborted
 
         const binding = (schema: ToolSchema): PtcBindingFunction => async (rawArgs: unknown): Promise<JsonValue> => {
           const { name } = schema
@@ -557,7 +602,7 @@ export function createRunCodeTransport(
           // read_image keeps the built-in adaptation for compatibility.
           const usesProgramImage = runtime.language === 'typescript' && (name === 'read_image' || schema.programImage === true)
           if (runOver()) {
-            throw new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${name} not dispatched`)
+            throw rejection(`${name} not dispatched`)
           }
           // Count before validation and queuing so repeated failed calls also exhaust the allowance.
           const n = ++toolCallAttempts
@@ -583,6 +628,7 @@ export function createRunCodeTransport(
             | { isError: false; value: JsonValue; content: ContentBlock[]; imageRemoved: boolean }
           const outcome = await new Promise<DispatchOutcome>((resolve, reject) => {
             // Set by the dispatch stage (or start() for a pre-settled result): what commit() finalizes in submission order.
+            let admitted: ToolRunContext | undefined
             let parked:
               | { kind: 'post-result' | 'final-result'; exec: ToolRunContext; result: ToolExecutionResult }
               | undefined
@@ -591,8 +637,7 @@ export function createRunCodeTransport(
               // example, a spill backend) must never delay the binding or occupy
               // a dispatch slot. The event append is tracked side work; the run's
               // settlement drains logWork so every settle event is still appended
-              // inside the open turn (shapeDispatchLog is contained, so this
-              // chain cannot reject).
+              // inside the open turn. An append failure stops new calls.
               resolve(result.isError
                 ? { isError: true, message: result.error.message }
                 : { isError: false, value: result.value, content: result.content, imageRemoved })
@@ -609,7 +654,7 @@ export function createRunCodeTransport(
                   // the log stays detached.
                   content: result.content,
                 })
-                agent.session.append('tool/ptc-dispatch', {
+                const record = {
                   rootCallId: exec.rootCallId,
                   parentCallId: exec.callId,
                   subCallId,
@@ -622,8 +667,11 @@ export function createRunCodeTransport(
                   ...result.error?.info === undefined ? {} : { error: result.error.info },
                   content: logged,
                   ...result.meta === undefined ? {} : { meta: result.meta },
-                })
-              })().finally(() => { logWork.delete(task) })
+                }
+                try { agent.session.append('tool/ptc-dispatch', record) } catch (cause) { stop(cause, true) }
+                /* v8 ignore start -- the task's failure modes are contained above; the guard stops the program if containment breaks */
+              })().catch((cause: unknown) => { stop(cause) }).finally(() => { logWork.delete(task) })
+              /* v8 ignore stop */
               logWork.add(task)
             }
             pendingQueue.push({
@@ -633,20 +681,26 @@ export function createRunCodeTransport(
               // declared; fail-closed exclusive when undeclared/invalid.
               classify: () => executor.executionMode(input).kind,
               abandon: () => {
-                reject(new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${name} tool call abandoned`))
+                reject(rejection(`${name} tool call abandoned`))
+              },
+              fail(cause): void {
+                const error = stop(cause)
+                if (admitted) executor.abandon(admitted)
+                parked = undefined
+                this.settled = true
+                reject(new Error(error.message))
               },
               async start(): Promise<void> {
-                exec.agent?.session.append('tool/ptc-dispatch-start', {
-                  rootCallId: exec.rootCallId,
-                  parentCallId: exec.callId,
-                  subCallId,
-                  name,
-                  arguments: normalized.logged,
-                })
+                try {
+                  exec.agent?.session.append('tool/ptc-dispatch-start', {
+                    rootCallId: exec.rootCallId, parentCallId: exec.callId, subCallId, name, arguments: normalized.logged,
+                  })
+                } catch (cause) { throw stop(cause, true) }
                 // Ordered prepare runs INSIDE the driver lane: the next entry's
                 // pre-execute waits for this resolution, as under the native
                 // scheduler. Only the launched body below overlaps.
-                const prepared = await executor.prepare(input)
+                const prepared = await executor.prepare(input, lifetime, () => { stop(undefined, true) }, programFrames.get(exec))
+                admitted = prepared.exec
                 if (prepared.kind === 'dispatch') {
                   this.flight = executor.dispatch(prepared.exec).then((dispatchOutcome) => {
                     parked = { kind: dispatchOutcome.kind, exec: prepared.exec, result: dispatchOutcome.result }
@@ -693,7 +747,7 @@ export function createRunCodeTransport(
           // flight already aborted the dispatch; stop the program now rather
           // than hand it a result from a run that is over.
           if (runOver()) {
-            throw new Error(`${toolName} run is over (${String(runController.signal.reason)}); ${name} result discarded`)
+            throw rejection(`${name} result discarded`)
           }
           // The worker turns a binding rejection into ToolCallError and adds
           // only the binding name. Native content and internal error metadata
@@ -731,7 +785,7 @@ export function createRunCodeTransport(
         }
 
         try {
-          let result: PtcRunResult
+          let result: PtcRunResult | undefined
           try {
             if (exec.agent !== undefined) {
               const agent = exec.agent
@@ -770,8 +824,14 @@ export function createRunCodeTransport(
             // Abort sub-dispatches and drain every in-flight dispatch before
             // closing the turn (queued-unstarted ones are abandoned unlogged).
             // Binding failures remain observable through their individual promises.
+            // Admission closes before the drain: a body still running may finish, but no
+            // later effect may begin, and one begun but unsettled here is reported unknown.
+            const frame = programFrames.get(exec)
+            if (runController.signal.aborted) frame?.abort()
+            frame?.closeRuntime(result?.error === undefined)
             runController.abort(`${toolName} settled`)
             await drainDispatches()
+            if (terminal) throw terminal
           }
 
           const logs = result.output.flatMap(block => block.type === 'text' ? [block.text] : [])
@@ -780,7 +840,7 @@ export function createRunCodeTransport(
             const limitError = runController.signal.reason instanceof ToolCallLimitExceededError
               ? runController.signal.reason : undefined
             let failure: HarnessError
-            if (result.error.kind === 'abort' && exec.signal.aborted && limitError === undefined) {
+            if (result.error.kind === 'abort' && exec.signal.aborted && exec.signal.reason !== lifetime.signal.reason && limitError === undefined) {
               const message = runtime.retainsState ? `tool call aborted: ${result.error.message}` : 'tool call aborted'
               failure = new HarnessError(message, TOOL_ABORTED)
               failure.name = 'AbortError'
@@ -841,6 +901,7 @@ export function createRunCodeTransport(
     // title and reads durable result content without duplicating a large raw
     // result into the host view payload.
   })
+  Object.defineProperty(definition, programLifetime, { value: lifetime })
   // Read current runtime instructions and controls whenever the schema is projected.
   Object.defineProperty(definition, 'description', {
     enumerable: true,
