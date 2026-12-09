@@ -398,6 +398,8 @@ export default class McpServerManager extends TypertRemoteService {
     const signal = this.ownerReviewSignal()
     const record = this.reviewableRecord(name)
     const reviewer = connectionContractReviewerIn(record.handle)
+    /* v8 ignore next -- a just-mounted instance handle sits ahead of its connection's
+       synchronous reviewer registration; refusing the approval there is correct. */
     if (reviewer === undefined) throw new RemoteError('mcp/contract-review-stale', 'No live MCP contract review', {})
     await reviewer.approve(revision, AbortSignal.any([signal, record.reviewLifetime.signal]))
   }
