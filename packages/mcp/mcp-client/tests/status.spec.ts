@@ -149,17 +149,18 @@ describe('connection status surface', () => {
     expect(connectionStatusOf(new Context().fiber)).toBeUndefined()
   })
 
-  it('walks reconnecting -> connecting -> connected after a crash, and republishes tool counts on re-sync', async () => {
+  it('walks reconnecting -> connecting -> connected and quarantines unverified tool registrations', async () => {
     captureWarns(ctx)
     await apply(ctx, stdioConfig({ reconnect: { initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 } }))
     const handle = connectionStatusOf(ctx.fiber)!
     const seen: McpConnectionStatus[] = []
     handle.onChange((status) => { seen.push(status) })
 
-    mockListTools.mockResolvedValue(listing('revived', 'extra'))
+    mockListTools.mockResolvedValue(listing('remote'))
     instances[0]!.transport?.onclose?.()
     await vi.waitFor(() => {
-      expect(handle.current()).toMatchObject({ state: 'connected', toolCount: 2 })
+      expect(seen.filter(status => status.state === 'connected')).toHaveLength(1)
+      expect(handle.current()).toMatchObject({ state: 'connected', toolCount: 1 })
     })
 
     const states = seen.map(status => status.state)
@@ -169,13 +170,34 @@ describe('connection status surface', () => {
     expect(reconnecting).toMatchObject({ attempt: 1, maxAttempts: 5, lastError: 'connection closed' })
     expect(reconnecting.nextRetryAtMs).toBeGreaterThan(0)
 
-    // A tools/list_changed re-sync republishes the connected count.
+    // Changed contracts cannot register; a later identical listing restores service.
     const notification = mockSetNotificationHandler.mock.calls.at(-1)![1] as () => void
     mockListTools.mockResolvedValue(listing('only-one'))
     notification()
     await vi.waitFor(() => {
+      expect(handle.current()).toMatchObject({ state: 'failed', reason: 'tool-contract-unverified' })
+    })
+    expect(ctx.tools.get('mcp__srv__only-one')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    mockListTools.mockResolvedValue(listing('remote'))
+    notification()
+    await vi.waitFor(() => {
       expect(handle.current()).toMatchObject({ state: 'connected', toolCount: 1 })
     })
+  })
+
+  it('does not trust a changed listing just because the transport reconnected', async () => {
+    captureWarns(ctx)
+    await apply(ctx, stdioConfig({ reconnect: { initialDelayMs: 5, maxDelayMs: 40, maxAttempts: 5 } }))
+    const handle = connectionStatusOf(ctx.fiber)!
+    mockListTools.mockResolvedValue(listing('different'))
+    instances[0]!.transport?.onclose?.()
+    await vi.waitFor(() => {
+      expect(handle.current()).toMatchObject({ state: 'failed', reason: 'tool-contract-unverified' })
+    })
+    expect(ctx.tools.get('mcp__srv__different')).toBeUndefined()
+    expect(ctx.tools.get('mcp__srv__remote')).toBeUndefined()
+    expect(instances).toHaveLength(2)
   })
 
   it('reports gave-up with the last connection error once the outage budget is exhausted', async () => {

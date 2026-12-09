@@ -111,7 +111,9 @@ Reconnection stays inside mcp-client. `restart(name)` replaces an instance and r
 
 ### Remote operations
 
-Browser clients reach the manager as `ctx.remote.mcpManager` through [`ocean-api-remotes`](../../api/remotes/README.md). `watch(signal)` yields the complete server list on subscription and again after every status or entry change, coalescing changes the subscriber has not read yet; aborting the signal ends that stream, and manager disposal ends every stream. `restart(name)` and `probe(name, signal)` run the operations above. Configuration writes stay on the Settings Remote; the manager adds no write method, so a browser cannot define a server command.
+Browser clients reach the manager as `ctx.remote.mcpManager` through [`ocean-api-remotes`](../../api/remotes/README.md). `watch(signal)` yields the complete server list on subscription and again after every status or entry change, coalescing changes the subscriber has not read yet; aborting the signal ends that stream, and manager disposal ends every stream. `restart(name)` and `probe(name, signal)` run the operations above. Configuration writes stay on the Settings Remote; a browser cannot define a server command through this manager.
+
+When a managed MCP tool contract changes, the tools remain paused across automatic reconnect and managed restart. Open Settings → Plugins → MCP tool changes, load the review, and compare the previous and proposed definitions. Only the authenticated Host owner can inspect or approve a revision. Approval applies to the exact reviewed contract after a fresh server listing; an outdated, cancelled, or incompletely displayed review cannot activate tools. The in-memory pin survives replacement of the managed entry while the Host is running; a complete Host restart establishes a new initial contract.
 
 -----
 

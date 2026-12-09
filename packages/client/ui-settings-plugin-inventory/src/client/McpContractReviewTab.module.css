@@ -1,0 +1,25 @@
+.section {
+  min-width: 0;
+}
+
+.changes {
+  list-style: none;
+  padding: 0;
+}
+
+.diff {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  gap: 1rem;
+}
+
+.diff > div {
+  min-width: 0;
+}
+
+.diff pre {
+  max-block-size: 24rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}

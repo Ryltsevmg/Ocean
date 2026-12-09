@@ -10,6 +10,7 @@ import { resolveSlotLabel } from '@ocean/ocean-client-ui-slots'
 import { usePinnedBrowserLanguages } from '@ocean/ocean-client-test-runtime'
 import { apply, inject, NS } from '../src/client/index.ts'
 import { PluginInventorySettingsTab } from '../src/client/PluginInventorySettingsTab.tsx'
+import { McpContractReviewTab, type McpContractReviewTabInjected } from '../src/client/McpContractReviewTab.tsx'
 import type { PluginInventorySettingsTabInjected } from '../src/client/PluginInventorySettingsTab.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
@@ -39,6 +40,15 @@ async function bench() {
     .mockResolvedValue({ ok: true, value: EMPTY })
   ctx.provide('remote.pluginInventory', { list })
   return { ctx, retryClient, slots: ctx.get('slots') as SlotRegistry, locale, list }
+}
+
+/** Add the MCP manager service the contract-review tab injects when present. */
+function provideMcpManager(ctx: Context, manager: {
+  listToolContractReviews: () => Promise<unknown>
+  inspectToolContract: (server: string) => Promise<unknown>
+  approveToolContract: (server: string, revision: string) => Promise<unknown>
+}): void {
+  ctx.provide('remote.mcpManager', manager)
 }
 
 function declare(slots: SlotRegistry): () => void {
@@ -94,6 +104,18 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
     await b.ctx.fiber.dispose()
   })
 
+  it('registers the MCP review tab only when its Remote namespace is available', async () => {
+    const b = await bench()
+    declare(b.slots)
+    const listToolContractReviews = vi.fn(async () => ({ ok: true, value: [] }))
+    b.ctx.provide('remote.mcpManager', { listToolContractReviews })
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    await vi.waitFor(() => {
+      expect(b.slots.entries('settings.plugins.tab').map(entry => entry.options.id)).toEqual(['all', 'mcp-contract-review'])
+    })
+    expect(listToolContractReviews).not.toHaveBeenCalled()
+  })
+
   it('follows locale and recovers across late declaration and declarer reload', async () => {
     const b = await bench()
     const fiber = b.ctx.plugin({ inject: [...inject], apply })
@@ -116,5 +138,44 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
     expect(b.slots.entries('settings.plugins.tab')).toHaveLength(0)
     expect(() => b.locale.register(NS, 'zh', {})).not.toThrow()
     await b.ctx.fiber.dispose()
+  })
+
+  it('registers the contract-review tab only when the MCP manager exists, and forwards each command', async () => {
+    const managed = await bench()
+    const reviews: unknown = { ok: true, value: ['alpha'] }
+    const inspection: unknown = { ok: true, value: { revision: 'r1', changes: [] } }
+    const approval: unknown = { ok: true, value: undefined }
+    const listToolContractReviews = vi.fn(async () => reviews)
+    const inspectToolContract = vi.fn(async () => inspection)
+    const approveToolContract = vi.fn(async () => approval)
+    provideMcpManager(managed.ctx, { listToolContractReviews, inspectToolContract, approveToolContract })
+    declare(managed.slots)
+    await managed.ctx.plugin({ inject: [...inject], apply }).await()
+
+    const entry = managed.slots.entries('settings.plugins.tab')
+      .find(candidate => candidate.options.id === 'mcp-contract-review')
+    expect(entry?.component).toBe(McpContractReviewTab)
+    expect(entry?.options).toMatchObject({ order: 20 })
+    expect(resolveSlotLabel(entry!.options.label)).toBe('MCP 工具变更')
+    const injected = (entry!.inject as unknown as () => McpContractReviewTabInjected)()
+    await expect(injected.listReviews()).resolves.toEqual(['alpha'])
+    await expect(injected.inspectReview('alpha')).resolves.toEqual({ revision: 'r1', changes: [] })
+    await expect(injected.approveReview('alpha', 'r1')).resolves.toBeUndefined()
+    expect(approveToolContract).toHaveBeenCalledWith('alpha', 'r1')
+
+    const failed: unknown = { ok: false, error: { code: 'REMOTE_ERROR', message: 'unavailable' } }
+    listToolContractReviews.mockResolvedValue(failed)
+    inspectToolContract.mockResolvedValue(failed)
+    approveToolContract.mockResolvedValue(failed)
+    await expect(injected.listReviews()).rejects.toMatchObject({ code: 'REMOTE_ERROR' })
+    await expect(injected.inspectReview('alpha')).rejects.toMatchObject({ code: 'REMOTE_ERROR' })
+    await expect(injected.approveReview('alpha', 'r1')).rejects.toMatchObject({ code: 'REMOTE_ERROR' })
+  })
+
+  it('omits the contract-review tab when the profile has no MCP manager', async () => {
+    const plain = await bench()
+    declare(plain.slots)
+    await plain.ctx.plugin({ inject: [...inject], apply }).await()
+    expect(plain.slots.entries('settings.plugins.tab').some(candidate => candidate.options.id === 'mcp-contract-review')).toBe(false)
   })
 })

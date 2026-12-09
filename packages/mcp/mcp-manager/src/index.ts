@@ -18,16 +18,17 @@
  */
 
 import { Context, Service } from '@deepseek-ai/cordis'
-import { Remote, TypertRemoteService } from '@ocean/ocean-typert-protocol'
+import { Remote, RemoteError, TypertRemoteService } from '@ocean/ocean-typert-protocol'
 import type { Fiber, Volatile, VolatileSnapshot } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import * as McpClient from '@ocean/ocean-mcp-client'
-import { ReconnectSchema, SERVER_NAME_PATTERN, connectionStatusOf, probeServer, resolveReconnectPolicy } from '@ocean/ocean-mcp-client'
+import { ReconnectSchema, SERVER_NAME_PATTERN, connectionContractReviewerIn, connectionStatusOf, createMcpToolContractScope, probeServer, resolveReconnectPolicy } from '@ocean/ocean-mcp-client'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
 import type { McpCloseResult, McpProbeOptions, McpProbeResult, ReconnectConfig } from '@ocean/ocean-mcp-client'
 import { deepEqualJson } from '@ocean/ocean-util-values'
 import { assertTemplateSyntax } from '@ocean/ocean-mcp-client'
 import type { McpManagedServerStatus, McpManagedServerView } from './types.ts'
+import type { McpToolContractReview } from '@ocean/ocean-mcp-client/types'
 // Side-effect type imports: declare the tool service and Loader's volatile events.
 import type {} from '@ocean/ocean-tools'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
@@ -171,11 +172,19 @@ interface ManagedRecord {
   /** The child mcp-client fiber. */
   handle?: Fiber
   probes: Map<AbortController, Promise<McpProbeResult>>
+  readonly reviewLifetime: AbortController
   failure?: McpCloseResult
   /** Set when unmount begins: late activation callbacks must publish nothing. */
   retired?: boolean
   /** Disposer of the status-cell subscription, once attached. */
   detachStatus?: () => void
+}
+
+declare module '@ocean/ocean-typert-protocol' {
+  interface RemoteErrorDetailsMap {
+    'mcp/owner-required': Record<string, never>
+    'mcp/contract-review-stale': Record<string, never>
+  }
 }
 
 declare module '@deepseek-ai/cordis' {
@@ -201,6 +210,8 @@ export default class McpServerManager extends TypertRemoteService {
   private readonly ownerContext: Context
   private readonly instances = new Map<string, ManagedRecord>()
   private readonly statuses = new Map<string, McpManagedServerStatus>()
+  /** Keep trust by server identity for this Host lifetime, including restart/disable. */
+  private readonly contractScopes = new Map<string, ReturnType<typeof createMcpToolContractScope>>()
   /** Plugin-contributed entries, each owned by its registering plugin's effect. */
   private readonly registrations = new Map<string, ResolvedEntry>()
   /** Wake callbacks of active `watch` streams. */
@@ -355,6 +366,62 @@ export default class McpServerManager extends TypertRemoteService {
   }
 
   /**
+   * List live servers waiting for an MCP contract decision from the Host owner.
+   * @returns server keys with a quarantined contract.
+   */
+  @Remote
+  listToolContractReviews(): string[] {
+    this.ownerReviewSignal()
+    return this.list().filter(({ status }) => status.state === 'failed' && status.reason === 'tool-contract-unverified')
+      .map(({ name }) => name)
+  }
+
+  /**
+   * Read a bounded MCP contract diff for the authenticated Host owner.
+   * @param name - configured or registered server key.
+   * @returns exact current contract review, or absence if there is none.
+   */
+  @Remote
+  inspectToolContract(name: string): McpToolContractReview | undefined {
+    this.ownerReviewSignal()
+    const record = this.reviewableRecord(name)
+    return connectionContractReviewerIn(record.handle)?.inspect()
+  }
+
+  /**
+   * Approve only the exact currently reviewed contract after fresh verification.
+   * @param name - configured or registered server key.
+   * @param revision - opaque revision received from inspectToolContract.
+   */
+  @Remote
+  async approveToolContract(name: string, revision: string): Promise<void> {
+    const signal = this.ownerReviewSignal()
+    const record = this.reviewableRecord(name)
+    const reviewer = connectionContractReviewerIn(record.handle)
+    /* v8 ignore next -- a just-mounted instance handle sits ahead of its connection's
+       synchronous reviewer registration; refusing the approval there is correct. */
+    if (reviewer === undefined) throw new RemoteError('mcp/contract-review-stale', 'No live MCP contract review', {})
+    await reviewer.approve(revision, AbortSignal.any([signal, record.reviewLifetime.signal]))
+  }
+
+  private ownerReviewSignal(): AbortSignal {
+    const invocation = this.ctx.invocation
+    if (invocation?.peer.principal.kind !== 'owner' || invocation.peer.signal.aborted || invocation.signal.aborted) {
+      throw new RemoteError('mcp/owner-required', 'MCP tool contract review requires the authenticated Host owner', {})
+    }
+    return AbortSignal.any([invocation.signal, invocation.peer.signal, this.lifetime.signal])
+  }
+
+  private reviewableRecord(name: string): ManagedRecord & { handle: Fiber } {
+    const record = this.instances.get(name)
+    if (record?.handle === undefined || record.retired || record.failure !== undefined
+      || !deepEqualJson(record.entrySnapshot, this.entries()[name])) {
+      throw new RemoteError('mcp/contract-review-stale', 'No live MCP contract review for this server', {})
+    }
+    return { ...record, handle: record.handle }
+  }
+
+  /**
    * Probe one server for a management surface; see {@link McpServerManager.probe}.
    * @param name - the configured or registered server key.
    * @param signal - caller cancellation.
@@ -382,7 +449,7 @@ export default class McpServerManager extends TypertRemoteService {
     if (entry === undefined) throw new Error(`mcp-manager: unknown server "${name}"`)
     let record = this.instances.get(name)
     if (record === undefined) {
-      record = { entrySnapshot: entry, probes: new Map() }
+      record = { entrySnapshot: entry, probes: new Map(), reviewLifetime: new AbortController() }
       this.instances.set(name, record)
     }
     if (record.retired || !deepEqualJson(entry, record.entrySnapshot)) throw new Error(`mcp-manager: configuration for "${name}" is changing`)
@@ -404,6 +471,7 @@ export default class McpServerManager extends TypertRemoteService {
 
   private retire(record: ManagedRecord): void {
     record.retired = true
+    record.reviewLifetime.abort()
     record.detachStatus?.()
     for (const lifetime of record.probes.keys()) lifetime.abort()
   }
@@ -494,10 +562,15 @@ export default class McpServerManager extends TypertRemoteService {
 
   private mount(name: string, entry: ResolvedEntry, existing?: ManagedRecord): void {
     if (this.stopped || !deepEqualJson(this.entries()[name], entry)) return
-    const record: ManagedRecord = existing ?? { entrySnapshot: entry, probes: new Map() }
+    const record: ManagedRecord = existing ?? { entrySnapshot: entry, probes: new Map(), reviewLifetime: new AbortController() }
     this.instances.set(name, record)
     this.setStatus(name, { state: 'connecting', attempt: 0 })
-    const handle = record.handle = this.ownerContext.plugin(McpClient, this.toClientConfig(name, entry))
+    let bindScope = this.contractScopes.get(name)
+    if (bindScope === undefined) {
+      bindScope = createMcpToolContractScope()
+      this.contractScopes.set(name, bindScope)
+    }
+    const handle = record.handle = bindScope(this.ownerContext).plugin(McpClient, this.toClientConfig(name, entry))
     void handle.await().then(() => {
       if (record.retired) return
       const cell = connectionStatusOf(handle)

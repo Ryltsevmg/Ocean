@@ -180,8 +180,12 @@ describe('web e2e: settings modal and General preferences', () => {
     expect(await dialog.getByText('由 Agent 预设按会话组成', { exact: true }).count()).toBe(1)
     expect(await dialog.getByText('系统与所有会话共用', { exact: true }).count()).toBe(1)
     expect(await dialog.getByRole('button', { name: '内置插件', exact: true }).getAttribute('aria-current')).toBe('true')
-    // One contribution shows as the page itself, without a tab row.
-    expect(await dialog.getByRole('tab').count()).toBe(0)
+    // The Host's MCP manager contributes the contract-review tab next to the
+    // inventory page, so the section renders a two-entry tab row.
+    const tabs = dialog.getByRole('tab')
+    expect(await tabs.count()).toBe(2)
+    expect(await tabs.filter({ hasText: '插件列表' }).count()).toBe(1)
+    expect(await tabs.filter({ hasText: 'MCP 工具变更' }).count()).toBe(1)
     expect(await dialog.getByRole('button', { name: '模型', exact: true }).getAttribute('aria-current')).toBeNull()
     const pluginsSnapshot = await captureStableAria(
       page,
