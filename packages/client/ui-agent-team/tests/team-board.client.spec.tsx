@@ -66,6 +66,9 @@ function bench(options: {
   const props = {
     sessionId, useProjection,
     useSessions: bindSnapshotSelector(sessions),
+    reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>().mockResolvedValue(null),
+    editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>().mockResolvedValue(null),
+    readTaskDraft: vi.fn<(taskId: TeamTaskId) => Promise<null>>().mockResolvedValue(null),
     t: makeTranslate(zh, commonZh),
   } as TeamBoardProps
   return { props, sessions }
@@ -86,6 +89,11 @@ function setProjection(sessions: ReturnType<typeof bench>['sessions'], sessionId
 
 function row(subject = task.subject): HTMLElement {
   return screen.getByRole('button', { name: new RegExp(subject, 'u') })
+}
+
+/** The task-row buttons only: card actions carry no aria-controls attribute. */
+function rowButtons(): HTMLElement[] {
+  return screen.getAllByRole('button').filter(button => button.hasAttribute('aria-controls'))
 }
 
 function ownerValue(): string | null {
@@ -116,7 +124,7 @@ describe('TeamBoard', () => {
     expect(heading.textContent).toBe(`${zh.tasks}${b.props.t('progress.active', { count: 1 })}`)
     expect(heading.querySelector('button')).toBeNull()
     expect(heading.querySelector('[data-icon="dsw-icon-checklist-outline-regular"]')).toBeTruthy()
-    expect(screen.getAllByRole('button')).toEqual([row()])
+    expect(rowButtons()).toEqual([row()])
     expect(row().getAttribute('aria-expanded')).toBe('false')
     expect(row().textContent).toBe(task.subject)
     expect(within(row()).getByRole('img', { name: zh['status.in_progress'] })).toBeTruthy()
@@ -152,7 +160,8 @@ describe('TeamBoard', () => {
     expect(screen.queryByText(TASK_1)).toBeNull()
     expect(screen.queryByText('src')).toBeNull()
     expect(screen.queryByText(task.writeScopeWarnings[0]!)).toBeNull()
-    expect(screen.getAllByRole('button')).toHaveLength(2)
+    // The expanded card adds its criterion action beside the two collapsed rows.
+    expect(screen.getAllByRole('button')).toHaveLength(3)
     fireEvent.click(row('Review implementation'))
     expect(first.getAttribute('aria-expanded')).toBe('false')
     expect(ownerValue()).toBe('worker')
@@ -160,7 +169,8 @@ describe('TeamBoard', () => {
     expect(screen.queryByText(description)).toBeNull()
     fireEvent.click(row('Review implementation'))
     expect(ownerValue()).toBeNull()
-    expect(screen.getAllByRole('button').every(button => button.getAttribute('aria-expanded') === 'false')).toBe(true)
+    expect(screen.getAllByRole('button').filter(button => button.hasAttribute('aria-controls'))
+      .every(button => button.getAttribute('aria-expanded') === 'false')).toBe(true)
   })
 
   it('preserves source order, keeps completed tasks, and excludes deleted tombstones from rows and counts', () => {
@@ -171,7 +181,7 @@ describe('TeamBoard', () => {
       { ...task, id: 'deleted' as TeamTaskId, subject: 'Deleted task', status: 'deleted' },
     ] } })
     render(<TeamBoard {...b.props} />)
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Pending first', 'Completed second', 'Active third'])
+    expect(rowButtons().map(button => button.textContent)).toEqual(['Pending first', 'Completed second', 'Active third'])
     expect(screen.getByRole('heading').textContent).toBe(`${zh.tasks}${[
       b.props.t('progress.completed', { count: 1 }), b.props.t('progress.active', { count: 1 }), b.props.t('progress.pending', { count: 1 }),
     ].join('\u2002·\u2002')}`)
@@ -196,7 +206,7 @@ describe('TeamBoard', () => {
     fireEvent.click(row())
     expect(ownerValue()).toBe(zh.unowned)
     const details = document.querySelector<HTMLElement>('[data-team-task-details]')!
-    expect(details.textContent).toBe(`${task.description}${zh.owner}: ${zh.unowned}`)
+    expect(details.textContent).toBe(`${task.description}${zh.owner}: ${zh.unowned}${zh['criterion.edit']}`)
     expect(details.querySelector('dl, dt, dd')).toBeNull()
     for (const metadata of [
       TASK_1, TASK_2, 'Prepare shared types', 'missing', 'src', task.writeScopeWarnings[0]!, zh.blocked,
@@ -214,7 +224,7 @@ describe('TeamBoard', () => {
     expect(within(row()).getByRole('img', { name: zh['status.pending'] })).toBeTruthy()
     expect(row().querySelector('[data-state="idle"]')).toBeTruthy()
     expect(ownerValue()).toBe('lead')
-    expect(document.querySelector('[data-team-task-details]')?.children).toHaveLength(1)
+    expect(document.querySelector('[data-team-task-details]')?.children).toHaveLength(2)
     expect(document.querySelector('[data-team-task-details] p:not([data-team-task-owner])')).toBeNull()
   })
 
@@ -323,7 +333,7 @@ describe('TeamBoard', () => {
       { ...task, id: TASK_2, subject: 'New task', status: 'pending', ready: true },
       { ...task, status: 'completed', description: 'Updated details' },
     ] })
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['New task', task.subject])
+    expect(rowButtons().map(button => button.textContent)).toEqual(['New task', task.subject])
     expect(row().getAttribute('aria-expanded')).toBe('true')
     expect(row('New task').getAttribute('aria-expanded')).toBe('false')
     expect(screen.getByText('Updated details')).toBeTruthy()

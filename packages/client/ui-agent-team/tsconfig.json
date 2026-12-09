@@ -14,6 +14,8 @@
     { "path": "../ui-layout" },
     { "path": "../../core/agent" },
     { "path": "../ui-subagent" },
+    { "path": "../ui-sidebar-right" },
+    { "path": "../../subagent/subagent" },
     { "path": "../locale/tsconfig.client.json" },
     { "path": "../store" },
     { "path": "../ui-conversation/tsconfig.client.json" },

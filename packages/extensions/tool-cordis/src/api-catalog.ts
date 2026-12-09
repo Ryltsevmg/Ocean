@@ -348,7 +348,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'whether the Team-level pause is set; an area without a pause fact reads false.',
       },
       {
-        signature: 'async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>',
+        signature: '@Remote async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>',
         description: 'Set or clear the Team-level pause without touching the Team on/off selection, running children, or the task queue. Only the root sets it; the change works whether the board is enabled or disabled. A repeat of the exact current value flushes without a duplicate event. The pause takes effect before awaiting persistence: spawn guards read it from the projection. Task mutations never check the pause; admitted spawn assignments and admitted board operations finish after the append.',
         parameters: [{ name: 'agent', description: 'exact live root whose area receives the pause.' }, { name: 'request', description: 'the pause selection and an optional bounded intention note.' }, { name: 'signal', description: 'cancellation checked before appending; omitted means no cancellation.' }],
         returns: 'the committed pause value and its latest note.',
@@ -386,9 +386,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'detached current task views.',
       },
       {
-        signature: 'async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
+        signature: '@Remote async updateTask(agent: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
         description: 'Compare-and-set one authorized task transition.',
-        parameters: [{ name: 'caller', description: 'exact live Team member authorizing the mutation.' }, { name: 'request', description: 'task identity, expected revision, action, and action fields.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
+        parameters: [{ name: 'agent', description: 'exact live Team member authorizing the mutation.' }, { name: 'request', description: 'task identity, expected revision, action, and action fields.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
         returns: 'the committed next task revision.',
         throws: ['TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.'],
       },
@@ -427,9 +427,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.', 'TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
       },
       {
-        signature: 'getDraft(caller: Agent, taskId: TeamTaskId): TeamDraftView',
-        description: 'Read the authoritative draft facts of one task. Reading never confirms the draft chain: `confirmed` stays false even when earlier mutation responses carried strict receipts. Staleness marks name facts whose bound task revision, draft revision, or assignment no longer matches the current combination.',
-        parameters: [{ name: 'caller', description: 'exact live Team member reading the draft.' }, { name: 'taskId', description: 'Team-local task identity.' }],
+        signature: '@Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView',
+        description: 'Read the authoritative draft facts of one task. Reading never confirms the draft chain: `confirmed` stays false even when earlier mutation responses carried strict receipts. Staleness marks name facts whose bound task revision, draft revision, or assignment no longer matches the current combination.\n\nNon-mutating: the read appends no event, flushes nothing, and never marks an effect receipt.',
+        parameters: [{ name: 'agent', description: 'exact live Team member reading the draft.' }, { name: 'taskId', description: 'Team-local task identity.' }],
         returns: 'the current facts and their staleness marks.',
       },
     ],

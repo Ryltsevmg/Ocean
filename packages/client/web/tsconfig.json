@@ -30,6 +30,9 @@
       "path": "../ui-dockkit"
     },
     {
+      "path": "../../subagent/subagent"
+    },
+    {
       "path": "../ui-renderer"
     },
     {

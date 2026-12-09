@@ -34,6 +34,7 @@
     "@ocean/ocean-client-ui-renderer": "workspace:*",
     "@ocean/ocean-client-ui-primitives": "workspace:*",
     "@ocean/ocean-client-ui-slots": "workspace:*",
+    "@ocean/ocean-subagent": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",

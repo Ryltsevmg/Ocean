@@ -212,6 +212,36 @@ describe('Agent Teams projection events', () => {
     expect(own.note).toBeUndefined()
   })
 
+  it('publishes the latest pause and note in the wire view and rebuilds it when only the pause moves', () => {
+    const initial = project(ROOT, [])
+    expect(teamProjectionView(initial)).toEqual({ enabled: false, tasks: [] })
+    const paused = teamProjectionDefinition.apply(initial, event('team/pause', {
+      version: 1, paused: true, note: 'hold assignments',
+    }, SessionSeq(0)))
+    expect(teamProjectionView(paused)).toEqual({ enabled: false, tasks: [], paused: true, note: 'hold assignments' })
+    // The cached view must not survive a pause change that keeps the task collection.
+    expect(teamProjectionView(paused)).toBe(teamProjectionView(paused))
+    const renamed = teamProjectionDefinition.apply(paused, event('team/pause', {
+      version: 1, paused: true, note: 'switching writers',
+    }, SessionSeq(1)))
+    expect(renamed.tasks).toBe(paused.tasks)
+    expect(teamProjectionView(renamed)).toEqual({ enabled: false, tasks: [], paused: true, note: 'switching writers' })
+    const cleared = teamProjectionDefinition.apply(renamed, event('team/pause', { version: 1, paused: false }, SessionSeq(2)))
+    expect(cleared.tasks).toBe(renamed.tasks)
+    expect(teamProjectionView(cleared)).toEqual({ enabled: false, tasks: [], paused: false })
+    // The wire schema validates the extended view and rejects an extra field.
+    expect(teamProjectionDefinition.wire.viewSchema.parse(teamProjectionView(cleared))).toEqual(teamProjectionView(cleared))
+    expect(() => teamProjectionDefinition.wire.viewSchema.parse({ enabled: false, tasks: [], pause: true })).toThrow()
+  })
+
+  it('keeps the pause out of a failed wire view but still validates it beside retained tasks', () => {
+    const paused = project(ROOT, [event('team/pause', { version: 1, paused: true, note: 'hold' }, SessionSeq(0))])
+    const malformed = teamProjectionDefinition.apply(paused, JSON.parse('{"type":"team/mode","seq":1,"data":{"enabled":"yes"}}') as SessionEvent)
+    const view = teamProjectionView(malformed)
+    expect(view).toMatchObject({ enabled: false, paused: true, note: 'hold', failure: 'persisted Agent Teams team/mode payload is invalid' })
+    expect(teamProjectionDefinition.wire.viewSchema.parse(view)).toEqual(view)
+  })
+
   it('records a malformed or unsupported pause payload as a visible failure without aborting Session recovery', () => {
     const malformed = project(ROOT, [
       JSON.parse('{"type":"team/pause","seq":0,"time":0,"data":{"version":1,"paused":"yes"}}') as SessionEvent,

@@ -93,11 +93,15 @@ export interface TeamTaskView {
 /**
  * Durable Team state published to browser clients through the Lead Session's
  * `agentTeam` projection. `failure` names the first rejected persisted Team
- * record; tasks then stay at the last valid state.
+ * record; tasks then stay at the last valid state. `paused`/`note` repeat the
+ * fold's latest `team/pause` value and stay absent until a pause fact applies
+ * to this area.
  */
 export interface TeamProjection {
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  readonly paused?: boolean
+  readonly note?: string
   readonly failure?: string
 }
 

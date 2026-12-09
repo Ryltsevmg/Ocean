@@ -157,6 +157,7 @@ export class TeamService extends TypertRemoteService {
    * @returns the committed pause value and its latest note.
    * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.
    */
+  @Remote
   async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult> {
     return await this.applyPause(agent, request, signal)
   }
@@ -238,14 +239,15 @@ export class TeamService extends TypertRemoteService {
 
   /**
    * Compare-and-set one authorized task transition.
-   * @param caller - exact live Team member authorizing the mutation.
+   * @param agent - exact live Team member authorizing the mutation.
    * @param request - task identity, expected revision, action, and action fields.
    * @param signal - cancellation before the task event is appended; omitted means no cancellation.
    * @returns the committed next task revision.
    * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.
    */
-  async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView> {
-    return await this.tasks.update(caller, this.ctx.subagents.rootOf(caller), request, signal)
+  @Remote
+  async updateTask(agent: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView> {
+    return await this.tasks.update(agent, this.ctx.subagents.rootOf(agent), request, signal)
   }
 
   /** Update a task on behalf of a protected tool invocation.
@@ -341,12 +343,16 @@ export class TeamService extends TypertRemoteService {
    * carried strict receipts. Staleness marks name facts whose bound task
    * revision, draft revision, or assignment no longer matches the current
    * combination.
-   * @param caller - exact live Team member reading the draft.
+   *
+   * Non-mutating: the read appends no event, flushes nothing, and never marks
+   * an effect receipt.
+   * @param agent - exact live Team member reading the draft.
    * @param taskId - Team-local task identity.
    * @returns the current facts and their staleness marks.
    */
-  getDraft(caller: Agent, taskId: TeamTaskId): TeamDraftView {
-    return this.drafts.get(this.ctx.subagents.rootOf(caller), taskId)
+  @Remote
+  getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView {
+    return this.drafts.get(this.ctx.subagents.rootOf(agent), taskId)
   }
 
 }

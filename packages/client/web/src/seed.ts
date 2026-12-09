@@ -17,6 +17,7 @@ import * as ClientStore from '@ocean/ocean-client-store'
 import * as UiSlots from '@ocean/ocean-client-ui-slots'
 import * as UiPrimitives from '@ocean/ocean-client-ui-primitives'
 import * as UiDockkit from '@ocean/ocean-client-ui-dockkit'
+import * as SubagentClient from '@ocean/ocean-subagent/client'
 import type { PlatformModule } from './platform.ts'
 
 /**
@@ -39,5 +40,6 @@ export function getStaticModules(): Record<string, unknown> {
     '@ocean/ocean-client-ui-slots': UiSlots,
     '@ocean/ocean-client-ui-primitives': UiPrimitives,
     '@ocean/ocean-client-ui-dockkit': UiDockkit,
+    '@ocean/ocean-subagent/client': SubagentClient,
   } satisfies Record<PlatformModule, unknown>
 }

@@ -3758,6 +3758,9 @@ importers:
       '@ocean/ocean-client-ui-renderer':
         specifier: workspace:*
         version: link:../ui-renderer
+      '@ocean/ocean-client-ui-sidebar-right':
+        specifier: workspace:*
+        version: link:../ui-sidebar-right
       '@ocean/ocean-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots
@@ -3770,6 +3773,9 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-subagent':
+        specifier: workspace:*
+        version: link:../../subagent/subagent
       '@ocean/ocean-util-values':
         specifier: workspace:*
         version: link:../../util/values
@@ -7249,6 +7255,9 @@ importers:
       '@ocean/ocean-host-webserver':
         specifier: workspace:*
         version: link:../../host/webserver
+      '@ocean/ocean-subagent':
+        specifier: workspace:*
+        version: link:../../subagent/subagent
       '@tanstack/react-virtual':
         specifier: 3.14.10
         version: 3.14.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)

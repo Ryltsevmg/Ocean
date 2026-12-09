@@ -240,11 +240,15 @@ interface TeamTaskView {
 /**
  * Durable Team state published to browser clients through the Lead Session's
  * `agentTeam` projection. `failure` names the first rejected persisted Team
- * record; tasks then stay at the last valid state.
+ * record; tasks then stay at the last valid state. `paused`/`note` repeat the
+ * fold's latest `team/pause` value and stay absent until a pause fact applies
+ * to this area.
  */
 interface TeamProjection {
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  readonly paused?: boolean
+  readonly note?: string
   readonly failure?: string
 }
 ```
@@ -310,7 +314,7 @@ isPaused(caller: Agent): boolean
  * @returns the committed pause value and its latest note.
  * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.
  */
-async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>
+@Remote async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>
 
 /** Set or clear the Team-level pause on behalf of a protected tool invocation.
  * @param agent - exact live Team member.
@@ -357,13 +361,13 @@ listTasks(caller: Agent): TeamTaskView[]
 
 /**
  * Compare-and-set one authorized task transition.
- * @param caller - exact live Team member authorizing the mutation.
+ * @param agent - exact live Team member authorizing the mutation.
  * @param request - task identity, expected revision, action, and action fields.
  * @param signal - cancellation before the task event is appended; omitted means no cancellation.
  * @returns the committed next task revision.
  * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.
  */
-async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
+@Remote async updateTask(agent: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
 
 /** Update a task on behalf of a protected tool invocation.
  * @param caller - exact live Team member.
@@ -443,11 +447,14 @@ async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal:
  * carried strict receipts. Staleness marks name facts whose bound task
  * revision, draft revision, or assignment no longer matches the current
  * combination.
- * @param caller - exact live Team member reading the draft.
+ *
+ * Non-mutating: the read appends no event, flushes nothing, and never marks
+ * an effect receipt.
+ * @param agent - exact live Team member reading the draft.
  * @param taskId - Team-local task identity.
  * @returns the current facts and their staleness marks.
  */
-getDraft(caller: Agent, taskId: TeamTaskId): TeamDraftView
+@Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView
 ```
 
 Types: [Agent](core.zh.md)

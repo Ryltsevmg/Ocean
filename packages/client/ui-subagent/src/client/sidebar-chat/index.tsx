@@ -10,15 +10,13 @@ import type {
   PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS,
 } from '@ocean/ocean-client-ui-slots'
 import type { SessionId } from '@ocean/ocean-session/types'
+import { SUBAGENT_CHAT_ADDRESS, subagentChatAddress } from '@ocean/ocean-subagent/client'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import type { NS } from '../locales.ts'
 import css from './SidebarChat.module.css'
 
 /** Stable implementation identity for the Sidebar tab body. */
 export const SUBAGENT_CHAT_ID = '@ocean/ocean-client-ui-subagent'
-
-/** Resource-address prefix for an embedded Session chat. */
-export const SUBAGENT_CHAT_ADDRESS = 'dsh-resource://subagentchat/session/'
 
 /** Value retained by one live chat resource occurrence. */
 export interface SubagentChatResource {
@@ -43,18 +41,9 @@ declare module '@ocean/ocean-client-ui-slots' {
   }
 }
 
-/**
- * Address one subagent Session together with the routing facts needed to restore it.
- * @param address - durable direct-parent subagent address.
- * @returns canonical Sidebar resource address.
- */
-export function subagentChatAddress(address: SubagentAddress): string {
-  const query = new URLSearchParams({
-    parent: address.parentSessionId,
-    mode: address.mode,
-  })
-  return `${SUBAGENT_CHAT_ADDRESS}${encodeURIComponent(address.childSessionId)}?${query}`
-}
+// The address builder is owned by the subagent data layer; re-exported so the
+// chat resource protocol keeps one public vocabulary here.
+export { SUBAGENT_CHAT_ADDRESS, subagentChatAddress }
 
 /**
  * Parse one canonical Sidebar chat resource address.

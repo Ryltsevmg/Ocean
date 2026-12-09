@@ -1,0 +1,121 @@
+.strip {
+  min-width: 0;
+  margin: 0 0 6px;
+  padding: 6px 10px;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+}
+
+.paused,
+.pauseRow,
+.task {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.paused {
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.pauseRow {
+  justify-content: flex-end;
+  padding: 0 0 4px;
+}
+
+[data-paused='true'] .pauseRow {
+  display: none;
+}
+
+.glyph {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 14px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.pausedText {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pauseNote {
+  color: var(--dsw-alias-label-secondary);
+}
+
+.tasks {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.task {
+  padding: 4px 0;
+  font-size: 13px;
+  line-height: 17px;
+}
+
+.subject {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-primary);
+}
+
+.role {
+  flex: none;
+  max-width: 40%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.activity {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: 12px;
+}
+
+.chatButton {
+  flex: none;
+  max-width: 45%;
+  overflow: hidden;
+}
+
+.failure {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  margin: 0;
+  padding: 6px 0;
+  color: var(--dsw-alias-state-error-primary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+/* The conversation root is the enclosing inline-size container. First
+   sacrifice when it runs narrow: the passive activity label yields, and the
+   role chip truncates harder; subjects and roles stay one line with their
+   tooltips. */
+@container (max-width: 540px) {
+  .activity {
+    display: none;
+  }
+
+  .role {
+    max-width: 30%;
+  }
+}

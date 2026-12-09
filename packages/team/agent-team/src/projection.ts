@@ -332,15 +332,19 @@ const teamTaskViewSchema = z.object({
 const teamProjectionSchema = z.object({
   enabled: z.boolean(),
   tasks: z.array(teamTaskViewSchema),
+  paused: z.boolean().optional(),
+  note: z.string().optional(),
   failure: z.string().optional(),
 }).strict() as z.ZodType<TeamProjection>
 
-/** Client views keyed by their task collection and checked against the saved mode. */
+/** Client views keyed by their task collection and checked against the saved mode and pause. */
 const teamProjectionViews = new WeakMap<readonly TeamTaskSnapshot[], TeamProjection>()
 
 function buildTeamProjection(state: TeamProjectionState): TeamProjection {
   return {
     enabled: state.enabled === true,
+    ...state.paused === undefined ? {} : { paused: state.paused },
+    ...state.note === undefined ? {} : { note: state.note },
     tasks: state.tasks
       .filter(task => task.status !== 'deleted')
       .map(task => projectTaskView(state, task)),
@@ -349,15 +353,17 @@ function buildTeamProjection(state: TeamProjectionState): TeamProjection {
 }
 
 /**
- * Durable client view of one Team state, reused while tasks and mode remain unchanged.
- * A task-board failure retains the last valid tasks; mode selections still apply.
+ * Durable client view of one Team state, reused while tasks, mode, and pause
+ * remain unchanged. A task-board failure retains the last valid tasks; mode
+ * and pause selections still apply.
  * @param state - current Team state.
  * @returns the saved selection and non-deleted task board, plus any projection failure.
  */
 export function teamProjectionView(state: TeamProjectionState): TeamProjection {
   if (state.failure !== undefined) return buildTeamProjection(state)
   let view = teamProjectionViews.get(state.tasks)
-  if (view === undefined || view.enabled !== (state.enabled === true)) {
+  if (view === undefined || view.enabled !== (state.enabled === true)
+    || view.paused !== state.paused || view.note !== state.note) {
     view = buildTeamProjection(state)
     teamProjectionViews.set(state.tasks, view)
   }
@@ -366,8 +372,9 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
 
 /**
  * Team projection selected by the projected Session identity; the wire view
- * carries the selection and task board. Current subagents are
- * supplied separately by the existing `subagentCatalog` projection.
+ * carries the selection, task board, and latest pause with its note. Current
+ * subagents are supplied separately by the existing `subagentCatalog`
+ * projection.
  * Version-10 adds the Team-level pause with its latest note. Version-9
  * checkpoints without pause facts rebuild from the Session log without
  * backfilling. Version-8 checkpoints without acceptance facts rebuild the same

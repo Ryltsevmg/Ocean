@@ -67,9 +67,11 @@
     "react-dom": "^18.2.0",
     "@ocean/ocean-client-ui-model-selection": "workspace:*",
     "@ocean/ocean-client-ui-layout": "workspace:*",
+    "@ocean/ocean-client-ui-sidebar-right": "workspace:*",
     "@ocean/ocean-api-remotes": "workspace:*",
     "@ocean/ocean-client-ui-subagent": "workspace:*",
-    "@ocean/ocean-agent": "workspace:*"
+    "@ocean/ocean-agent": "workspace:*",
+    "@ocean/ocean-subagent": "workspace:*"
   },
   "files": [
     "locale/*.json",

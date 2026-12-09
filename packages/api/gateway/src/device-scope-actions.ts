@@ -13,6 +13,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
     'session/modelCatalog', 'deviceApproval/list', 'deviceQuestion/list', 'pendingInteractions/observe',
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
+    'agentTeams/getDraft',
     'event:api-session/activity', 'event:api-session/added', 'event:api-session/error',
     'event:api-session/removed', 'event:api-session/status',
     'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
@@ -27,6 +28,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
     'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
     'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
+    'agentTeams/setPaused', 'agentTeams/updateTask',
     'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
   ],
   'files:read': [
