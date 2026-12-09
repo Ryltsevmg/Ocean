@@ -105,8 +105,11 @@ async function execute(
   args: unknown,
   signal: AbortSignal = SIGNAL,
 ) {
-  const toolSet = agent === undefined ? undefined : await ctx.tools.resolve({
-    agent, modelSelection: { provider: 'mock', model: 'mock' }, signal,
+  // A continuable child republishes a fresh Agent object after an idle cold resume:
+  // dispatch through the exact live registry entry, never a captured one.
+  const live = agent === undefined ? undefined : ctx.agents.get(agent.id) ?? agent
+  const toolSet = live === undefined ? undefined : await ctx.tools.resolve({
+    agent: live, modelSelection: { provider: 'mock', model: 'mock' }, signal,
   })
   try {
     return await executeToolFixture(ctx, {
@@ -115,7 +118,7 @@ async function execute(
       arguments: args,
       signal,
       ...toolSet === undefined ? {} : { toolSet },
-      ...agent === undefined ? {} : { agent },
+      ...live === undefined ? {} : { agent: live },
     })
   } finally {
     toolSet?.dispose()
@@ -200,11 +203,16 @@ async function waitToolResolved(ctx: Context, agent: Agent, name: string): Promi
   }, { timeout: 5_000 })
 }
 
-/** Bar member calls on registry identity settling: rootOf must resolve the live root across consecutive checks. */
+/** Bar member calls on registry identity settling: the captured object stays the exact live entry across consecutive checks. A spawned child must also stay running with a resolvable root; a root agent has no resident activation and stays idle. */
 async function waitIdentitySettled(ctx: Context, agent: Agent): Promise<void> {
+  const delegated = agent.session.header.origin === 'subagent'
   await vi.waitFor(async () => {
     for (let round = 0; round < 3; round += 1) {
-      expect(() => ctx.subagents.rootOf(agent)).not.toThrow()
+      expect(ctx.agents.get(agent.id)).toBe(agent)
+      if (delegated) {
+        expect(agent.status).toBe('running')
+        expect(() => ctx.subagents.rootOf(agent)).not.toThrow()
+      }
       await new Promise(resolve => { setTimeout(resolve, 20) })
     }
   }, { timeout: 30_000 })
@@ -1286,7 +1294,7 @@ describe('ocean-tool-team', () => {
   })
 
   it('refuses a native accept over blocking findings before append without marking an effect', { timeout: 30_000 }, async () => {
-    const { ctx, lead } = await setup(['hang'])
+    const { ctx, lead } = await setup(['hang', 'hang'])
     const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
@@ -1352,7 +1360,7 @@ describe('ocean-tool-team', () => {
   })
 
   it('keeps a native accept visible and unconfirmed after a failed flush', { timeout: 30_000 }, async () => {
-    const { ctx, lead } = await setup(['hang'])
+    const { ctx, lead } = await setup(['hang', 'hang'])
     const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
