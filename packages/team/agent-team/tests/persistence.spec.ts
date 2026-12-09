@@ -230,6 +230,44 @@ for (const backend of backends) {
       await second.dispose()
     })
 
+    it('restores the Team pause across restart and clears it with an explicit fact', {
+      timeout: PERSISTENCE_TEST_TIMEOUT_MS,
+    }, async () => {
+      const storageRoot = mkdtempSync(join(tmpdir(), `ocean-team-pause-${backend.name.toLowerCase()}-`))
+      roots.push(storageRoot)
+      const rootId = SessionId(`${backend.name.toLowerCase()}-pause-root`)
+
+      const first = await stack(backend, storageRoot, [])
+      const firstLead = await first.ctx.agentLoop.create(rootId, { provider: 'mock', model: 'mock' })
+      await first.ctx.agentTeams.setEnabled(firstLead, true)
+      await expect(first.ctx.agentTeams.setPaused(firstLead, { paused: true, note: 'holding assignments' }))
+        .resolves.toEqual({ paused: true, note: 'holding assignments' })
+      await first.dispose()
+
+      const second = await stack(backend, storageRoot, [])
+      const rootHandle = await second.ctx.agents.resume({
+        resumeSessionId: rootId,
+        agentOptions: { provider: 'mock', model: 'mock' },
+      })
+      expect(second.ctx.agentTeams.isPaused(rootHandle.agent)).toBe(true)
+      const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
+      const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
+      expect(state).toMatchObject({ enabled: true, paused: true, note: 'holding assignments' })
+      expect(checkpoint['agentTeam']!.ver).toBe(10)
+      await expect(second.ctx.agentTeams.setPaused(rootHandle.agent, { paused: false })).resolves.toEqual({ paused: false })
+      expect(second.ctx.agentTeams.isPaused(rootHandle.agent)).toBe(false)
+      const history = rootHandle.agent.session.snapshotEvents().filter(event => event.type === 'team/pause')
+      expect(history.map(event => event.data)).toEqual([
+        { version: 1, paused: true, note: 'holding assignments' },
+        { version: 1, paused: false },
+      ])
+      expect(history.every(event => event.ignorable === undefined)).toBe(true)
+      expect(second.adapter.requests).toEqual([])
+
+      await rootHandle.dispose()
+      await second.dispose()
+    })
+
     it('restores draft facts across restart and never reports a confirmed chain from reads', {
       timeout: PERSISTENCE_TEST_TIMEOUT_MS,
     }, async () => {

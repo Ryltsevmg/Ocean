@@ -14,18 +14,21 @@ import type { TeamEffectReceipt } from './journal.ts'
 import { teamProjectionDefinition, type TeamProjectionState } from './projection.ts'
 import { TeamTaskBoard } from './task-board.ts'
 import { TeamTaskId } from './types.ts'
+import { requiredText } from './validation.ts'
 import type {
   AcceptTeamDraftRequest,
   AssignTeamDraftReviewerRequest,
   Config,
   CreateTeamTaskRequest,
   ReviewTeamDraftRequest,
+  SetTeamPauseRequest,
   SubmitTeamDraftRequest,
   TeamDraftAcceptResult,
   TeamDraftAssignResult,
   TeamDraftReviewResult,
   TeamDraftSubmitResult,
   TeamDraftView,
+  TeamPauseResult,
   TeamTaskView,
   UpdateTeamTaskRequest,
 } from './types.ts'
@@ -128,6 +131,66 @@ export class TeamService extends TypertRemoteService {
     signal?.throwIfAborted()
     if (this.isEnabled(root) !== enabled) root.session.append('team/mode', { enabled })
     await this.ctx.sessions.flush(root.session)
+  }
+
+  /**
+   * Read whether the caller's Team refuses new spawn assignments.
+   * @param caller - exact live root or descendant.
+   * @returns whether the Team-level pause is set; an area without a pause fact reads false.
+   */
+  isPaused(caller: Agent): boolean {
+    const root = this.ctx.subagents.rootOf(caller)
+    return this.projection.stateOf(root.session).paused === true
+  }
+
+  /**
+   * Set or clear the Team-level pause without touching the Team on/off selection,
+   * running children, or the task queue. Only the root sets it; the change works
+   * whether the board is enabled or disabled. A repeat of the exact current value
+   * flushes without a duplicate event. The pause takes effect before awaiting
+   * persistence: spawn guards read it from the projection. Task mutations never
+   * check the pause; admitted spawn assignments and admitted board operations
+   * finish after the append.
+   * @param agent - exact live root whose area receives the pause.
+   * @param request - the pause selection and an optional bounded intention note.
+   * @param signal - cancellation checked before appending; omitted means no cancellation.
+   * @returns the committed pause value and its latest note.
+   * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.
+   */
+  async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult> {
+    return await this.applyPause(agent, request, signal)
+  }
+
+  /** Set or clear the Team-level pause on behalf of a protected tool invocation.
+   * @param agent - exact live Team member.
+   * @param request - the pause selection and an optional bounded intention note.
+   * @param signal - invocation cancellation.
+   * @param receipt - invocation-owned effect receipt.
+   * @returns the committed pause value and its latest note.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamPauseResult> {
+    return await this.applyPause(agent, request, signal, receipt)
+  }
+
+  /** Root-only, queue-independent pause change: append only on a value change, then flush. */
+  private async applyPause(
+    agent: Agent,
+    request: SetTeamPauseRequest,
+    signal: AbortSignal | undefined,
+    receipt?: TeamEffectReceipt,
+  ): Promise<TeamPauseResult> {
+    const root = this.ctx.subagents.rootOf(agent)
+    if (root !== agent) throw new TeamError('change the Team pause from the root Session', 'TEAM_LEAD_REQUIRED')
+    signal?.throwIfAborted()
+    const note = request.note === undefined ? undefined : requiredText(request.note, 'note', 16_384)
+    const state = this.projection.stateOf(root.session)
+    if ((state.paused === true) !== request.paused || note !== state.note) {
+      await this.journal.appendPauseAndFlush(root, { version: 1, paused: request.paused, ...note === undefined ? {} : { note } }, receipt)
+    } else {
+      await this.ctx.sessions.flush(root.session)
+    }
+    return { paused: request.paused, ...note === undefined ? {} : { note } }
   }
 
   /**

@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-09-team-pause.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-09-team-pause.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-09-team-pause:
+  en: 6c2b033536cbb47c
+  zh: 7d31970831ccbc2b
+/2026-12-09-team-pause/summary:
+  en: ce0a9b9430b9771b
+  zh: 7669bc5c15590895
+/2026-12-09-team-pause/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-09-team-pause/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-09-team-pause/compatibility:
+  en: 0999f872d4a26aaf
+  zh: 09dc5c67d9466d68
+/2026-12-09-team-pause/verification:
+  en: 54835560ca9cc5c9
+  zh: 57c8b8715c492b6a
+/2026-12-09-team-pause/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

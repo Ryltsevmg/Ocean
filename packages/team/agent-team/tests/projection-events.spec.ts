@@ -184,6 +184,47 @@ describe('Agent Teams projection events', () => {
     expect(teamProjectionView(enabled).enabled).toBe(true)
   })
 
+  it('applies pause facts with the latest note and filters inherited pauses', () => {
+    const initial = project(ROOT, [])
+    expect(initial.paused).toBeUndefined()
+    const paused = teamProjectionDefinition.apply(initial, event('team/pause', {
+      version: 1, paused: true, note: 'hold assignments',
+    }, SessionSeq(0)))
+    expect(paused).toMatchObject({ paused: true, note: 'hold assignments' })
+    expect(paused.tasks).toBe(initial.tasks)
+    expect(paused.drafts).toBe(initial.drafts)
+    const renamed = teamProjectionDefinition.apply(paused, event('team/pause', {
+      version: 1, paused: true, note: 'switching writers',
+    }, SessionSeq(1)))
+    expect(renamed).toMatchObject({ paused: true, note: 'switching writers' })
+    const cleared = teamProjectionDefinition.apply(renamed, event('team/pause', { version: 1, paused: false }, SessionSeq(2)))
+    expect(cleared).toMatchObject({ paused: false })
+    expect(cleared.note).toBeUndefined()
+    // A fork ignores the inherited parent pause and applies only its own facts.
+    const fork = project(SessionId('fork'), [
+      event('team/pause', { version: 1, paused: true, note: 'parent pause' }, SessionSeq(0)),
+    ], 1)
+    expect(teamProjectionView(fork)).toEqual({ enabled: false, tasks: [] })
+    expect(fork.paused).toBeUndefined()
+    const restored = teamProjectionDefinition.stateSchema.parse(JSON.parse(JSON.stringify(fork)))
+    const own = teamProjectionDefinition.apply(restored, event('team/pause', { version: 1, paused: true }, SessionSeq(1)))
+    expect(own).toMatchObject({ paused: true })
+    expect(own.note).toBeUndefined()
+  })
+
+  it('records a malformed or unsupported pause payload as a visible failure without aborting Session recovery', () => {
+    const malformed = project(ROOT, [
+      JSON.parse('{"type":"team/pause","seq":0,"time":0,"data":{"version":1,"paused":"yes"}}') as SessionEvent,
+    ])
+    expect(malformed.failure).toBe('persisted Agent Teams team/pause payload is invalid')
+    expect(malformed.paused).toBeUndefined()
+    // Mode selections still apply beside the failure.
+    const off = teamProjectionDefinition.apply(malformed, event('team/mode', { enabled: false }, SessionSeq(1)))
+    expect(teamProjectionView(off)).toMatchObject({ enabled: false, failure: malformed.failure })
+    const unsupported = project(ROOT, [event('team/pause', { version: 2 as 1, paused: true }, SessionSeq(0))])
+    expect(unsupported.failure).toBe('persisted Agent Teams team/pause payload is invalid')
+  })
+
   it('rebuilds version-4 checkpoints with the saved mode and historical tasks', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
@@ -400,11 +441,11 @@ describe('Agent Teams projection events', () => {
       id: TEAM, inheritedEventCount: 0, enabled: false, nextTaskNumber: 2, drafts: [],
       tasks: [task({ revision: 2, status: 'completed', ownerId: CHILD, ownerName: 'reviewer/checker' })],
     })
-    expect(full.checkpoint['agentTeam']!.ver).toBe(9)
+    expect(full.checkpoint['agentTeam']!.ver).toBe(10)
     expect(teamProjectionView(state)).toMatchObject({ enabled: false, tasks: [{ status: 'completed' }] })
   })
 
-  it('rebuilds version-7 and version-8 checkpoints and reuses version-9 checkpoints without owner names', async () => {
+  it('rebuilds version-7 through version-9 checkpoints and reuses version-10 checkpoints without owner names', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionProjectionRegistry)
@@ -427,8 +468,8 @@ describe('Agent Teams projection events', () => {
     )
     const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
     expect(rebuilt).toEqual(full)
-    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(9)
-    // A version-8 checkpoint without acceptance facts rebuilds to version 9 without backfilling.
+    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(10)
+    // A version-8 checkpoint without acceptance facts rebuilds to version 10 without backfilling.
     const stale = ctx.sessionProjections.restore(
       { agentTeam: { ver: 8, seq: SessionSeq(1), val: {
         id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
@@ -436,9 +477,17 @@ describe('Agent Teams projection events', () => {
       records, SessionLogOffset(0), header, SessionLogOffset(0),
     )
     expect(stale).toEqual(full)
-    // A version-9 checkpoint without owner names reuses without backfilling; the
+    // A version-9 checkpoint without pause facts rebuilds to version 10 without backfilling.
+    const ninth = ctx.sessionProjections.restore(
+      { agentTeam: { ver: 9, seq: SessionSeq(1), val: {
+        id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
+      } } },
+      records, SessionLogOffset(0), header, SessionLogOffset(0),
+    )
+    expect(ninth).toEqual(full)
+    // A version-10 checkpoint without owner names reuses without backfilling; the
     // wire view carries ownerName only when the stored task recorded it.
-    const checkpoint = { agentTeam: { ver: 9, seq: SessionSeq(1), val: {
+    const checkpoint = { agentTeam: { ver: 10, seq: SessionSeq(1), val: {
       id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
     } } }
     expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(1)
@@ -455,6 +504,41 @@ describe('Agent Teams projection events', () => {
     expect(() => ctx.sessionProjections.restore(
       invalid, records.slice(1), SessionLogOffset(1), header, SessionLogOffset(0),
     )).toThrow(/ownerName requires ownerId/)
+  })
+
+  it('rebuilds a version-9 checkpoint with the replayed pause and resumes a version-10 checkpoint suffix', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionProjectionRegistry)
+    await ctx.sessionProjections.register(teamProjectionDefinition)
+    const header: SessionHeader = { version: SESSION_FORMAT_VERSION, id: ROOT, createdAt: 0, isSeeded: false }
+    const records = [
+      event('team/mode', { enabled: true }, SessionSeq(0)),
+      event('team/pause', { version: 1, paused: true, note: 'hold assignments' }, SessionSeq(1)),
+      event('team/pause', { version: 1, paused: false }, SessionSeq(2)),
+    ]
+    const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
+    const rebuilt = ctx.sessionProjections.restore(
+      { agentTeam: { ver: 9, seq: SessionSeq(0), val: {
+        id: TEAM, inheritedEventCount: 0, enabled: true, tasks: [], drafts: [], nextTaskNumber: 1,
+      } } },
+      records, SessionLogOffset(0), header, SessionLogOffset(0),
+    )
+    expect(rebuilt).toEqual(full)
+    const state = teamProjectionDefinition.stateSchema.parse(full.checkpoint['agentTeam']!.val)
+    expect(state).toMatchObject({ enabled: true, paused: false })
+    expect(state.note).toBeUndefined()
+    // A checkpoint taken before the pause facts replays only the suffix.
+    const prefix = ctx.sessionProjections.restore({}, records.slice(0, 1), SessionLogOffset(0), header, SessionLogOffset(0))
+    const suffix = ctx.sessionProjections.restore(prefix.checkpoint, records.slice(1), SessionLogOffset(1), header, SessionLogOffset(0))
+    expect(suffix).toEqual(full)
+    // The stored version-10 checkpoint carries the latest pause and note.
+    const pausedCheckpoint = ctx.sessionProjections.restore({}, records.slice(0, 2), SessionLogOffset(0), header, SessionLogOffset(0)).checkpoint
+    expect(pausedCheckpoint['agentTeam']!.ver).toBe(10)
+    expect(teamProjectionDefinition.stateSchema.parse(pausedCheckpoint['agentTeam']!.val))
+      .toMatchObject({ paused: true, note: 'hold assignments' })
+    const resumed = ctx.sessionProjections.restore(pausedCheckpoint, records.slice(2), SessionLogOffset(2), header, SessionLogOffset(0))
+    expect(resumed).toEqual(full)
   })
 
   it('replays draft facts and keeps superseded assignments and reviews as history', () => {
@@ -509,6 +593,10 @@ describe('Agent Teams projection events', () => {
     const mode = teamProjectionDefinition.apply(projectionState(state), event('team/mode', { enabled: false }, SessionSeq(2)))
     expect(mode.drafts).toBe(state.drafts)
     expect(teamProjectionView(mode).tasks).toEqual(teamProjectionView(projectionState(state)).tasks)
+    const paused = teamProjectionDefinition.apply(projectionState(state), event('team/pause', { version: 1, paused: true }, SessionSeq(3)))
+    expect(paused.drafts).toBe(state.drafts)
+    expect(paused.tasks).toBe(state.tasks)
+    expect(teamProjectionView(paused).tasks).toEqual(teamProjectionView(projectionState(state)).tasks)
   })
 
   it('rejects a damaged draft fact order loudly', () => {

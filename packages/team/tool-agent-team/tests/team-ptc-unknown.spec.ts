@@ -544,3 +544,99 @@ it('reports an unknown outer outcome when a program catches a hidden draft decis
   expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review', 'accept'])
   expect(result).toStrictEqual(expected)
 })
+
+/** Assert the stored log carries exactly the given committed team/pause facts. */
+async function assertPausesSaved(f: Awaited<ReturnType<typeof setup>>, facts: ReadonlyArray<Record<string, unknown>>) {
+  await using stored = await f.ctx.sessionPersistence.open(f.lead.id, 'read')
+  const pauses = (await stored.read()).events.filter(event => event.type === 'team/pause')
+  expect(pauses.map(event => event.data)).toEqual(facts)
+}
+
+it('keeps a program result when its pause completes normally', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  let applied: unknown
+  f.runtime.behavior = async (spec) => {
+    applied = await spec.bindings[0]!.functions.team_pause!({ paused: true, note: 'private pause' })
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(applied).toStrictEqual({ paused: true, note: 'private pause' })
+  expect(f.ctx.agentTeams.isPaused(f.lead)).toBe(true)
+  await assertPausesSaved(f, [{ version: 1, paused: true, note: 'private pause' }])
+  expect(result).toMatchObject({ isError: false, value: { logs: ['private program result'] } })
+})
+
+it('keeps a program result when its pause is refused before the append', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  let caught: unknown
+  f.runtime.behavior = async (spec) => {
+    try { await spec.bindings[0]!.functions.team_pause!({ paused: true, note: ' ' }) }
+    catch (error: unknown) { caught = error }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(caught).toBeInstanceOf(Error)
+  expect((caught as Error).message).toContain('note must be non-empty')
+  expect(f.ctx.agentTeams.isPaused(f.lead)).toBe(false)
+  await assertPausesSaved(f, [])
+  expect(result).toMatchObject({ isError: false, value: { logs: ['private program result'] } })
+})
+
+it('reports an unknown outer outcome when a program hides a committed pause', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  let caught = false
+  f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'team_pause'
+    ? { kind: 'block', feedback: [] } : next())
+  f.runtime.behavior = async (spec) => {
+    try { await spec.bindings[0]!.functions.team_pause!({ paused: true, note: 'hidden pause' }) }
+    catch { caught = true }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(caught).toBe(true)
+  expect(f.ctx.agentTeams.isPaused(f.lead)).toBe(true)
+  await assertPausesSaved(f, [{ version: 1, paused: true, note: 'hidden pause' }])
+  expect(result).toStrictEqual(expected)
+})
+
+it('reports an unknown outer outcome when a program catches unconfirmed pause persistence', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  let caught: unknown
+  let leafCode: string | undefined
+  let leafMessage: string | undefined
+  let faultCount = 0
+  f.ctx.on('tools/result', (exec, result) => {
+    if (exec.name === 'team_pause') {
+      leafCode = result.error?.info?.code
+      leafMessage = result.error?.message
+    }
+  })
+  const originalFlush = f.ctx.sessions.flush.bind(f.ctx.sessions)
+  const flush = vi.spyOn(f.ctx.sessions, 'flush').mockImplementation(async (session) => {
+    if (session === f.lead.session && faultCount === 0 && session.snapshotEvents().some(event => event.type === 'team/pause')) {
+      faultCount++
+      throw new Error('private storage failure')
+    }
+    return originalFlush(session)
+  })
+  f.runtime.behavior = async (spec) => {
+    try { await spec.bindings[0]!.functions.team_pause!({ paused: true, note: 'unconfirmed pause' }) }
+    catch (error: unknown) { caught = error }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  try {
+    const result = await f.execute(new AbortController().signal)
+    expect(faultCount).toBe(1)
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).message).toBe(leafMessage)
+    expect(leafMessage).toContain('persistence was not confirmed; read it before retrying')
+    expect(leafMessage).not.toContain('private storage failure')
+    expect(leafCode).toBe('TEAM_PAUSE_PERSISTENCE_UNCONFIRMED')
+    expect(f.lead.session.snapshotEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    expect(result).toStrictEqual(expected)
+  } finally { flush.mockRestore() }
+})

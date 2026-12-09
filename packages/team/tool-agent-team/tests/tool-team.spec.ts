@@ -44,6 +44,7 @@ const TEAM_TOOLS = [
   'team_draft_get',
   'team_draft_review',
   'team_draft_submit',
+  'team_pause',
   'team_task_create',
   'team_task_get',
   'team_task_list',
@@ -185,6 +186,18 @@ async function waitRunning(ctx: Context, id: SessionId): Promise<Agent> {
 
 async function waitNoAgent(ctx: Context, id: SessionId): Promise<void> {
   await vi.waitFor(() => { expect(ctx.agents.get(id)).toBeUndefined() }, { timeout: 5_000 })
+}
+
+/** Bar tool calls on the registry resolve exposing the tool, like waitRunning bars agent calls. */
+async function waitToolResolved(ctx: Context, agent: Agent, name: string): Promise<void> {
+  await vi.waitFor(async () => {
+    const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal: SIGNAL })
+    try {
+      expect(ctx.tools.executable(name, scopeOf(agent.ctx), toolSet)).not.toBeUndefined()
+    } finally {
+      toolSet.dispose()
+    }
+  }, { timeout: 5_000 })
 }
 
 describe('ocean-tool-team', () => {
@@ -1127,6 +1140,11 @@ describe('ocean-tool-team', () => {
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    await waitToolResolved(ctx, worker, 'team_task_update')
+    await waitToolResolved(ctx, worker, 'team_draft_submit')
+    await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
+    await waitToolResolved(ctx, checker, 'team_draft_review')
+    await waitToolResolved(ctx, worker, 'team_draft_get')
     const task = await ctx.agentTeams.createTask(lead, { subject: 'result work', description: 'draft chain' })
     const claimed = await execute(ctx, worker, 'team_task_update', {
       task_id: task.id, expected_revision: task.revision, action: 'claim',
@@ -1194,6 +1212,12 @@ describe('ocean-tool-team', () => {
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    await waitToolResolved(ctx, worker, 'team_task_update')
+    await waitToolResolved(ctx, worker, 'team_draft_submit')
+    await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
+    await waitToolResolved(ctx, checker, 'team_draft_review')
+    await waitToolResolved(ctx, lead, 'team_draft_accept')
+    await waitToolResolved(ctx, worker, 'team_draft_get')
     const task = await ctx.agentTeams.createTask(lead, { subject: 'decided work', description: 'draft chain' })
     const claimed = await execute(ctx, worker, 'team_task_update', {
       task_id: task.id, expected_revision: task.revision, action: 'claim',
@@ -1251,6 +1275,13 @@ describe('ocean-tool-team', () => {
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    // Wide-run parallelism observed a call overtaking the registry publication:
+    // bar every participant's first execute on its tools being resolvable.
+    await waitToolResolved(ctx, worker, 'team_task_update')
+    await waitToolResolved(ctx, worker, 'team_draft_submit')
+    await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
+    await waitToolResolved(ctx, checker, 'team_draft_review')
+    await waitToolResolved(ctx, lead, 'team_draft_accept')
     const task = await ctx.agentTeams.createTask(lead, { subject: 'blocked work', description: 'blocking findings' })
     const claimed = await execute(ctx, worker, 'team_task_update', { task_id: task.id, expected_revision: task.revision, action: 'claim' })
     expect(claimed.isError).toBe(false)
@@ -1267,14 +1298,23 @@ describe('ocean-tool-team', () => {
       task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
       expected_assignment_revision: 1, verdict: 'findings remain', blocking: ['empty evidence section'],
     })
-    expect(reviewed.isError).toBe(false)
-    expect(JSON.parse(text(reviewed))).toStrictEqual({
-      confirmed: true,
-      review: {
-        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
-        reviewer: checkerActivation.name, verdict: 'findings remain', blocking: ['empty evidence section'],
-      },
-    })
+    const reviewValue = {
+      taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+      reviewer: checkerActivation.name, verdict: 'findings remain', blocking: ['empty evidence section'],
+    }
+    if (reviewed.isError) {
+      // Under wide-run load the durability confirmation can honestly report unconfirmed;
+      // the appended fact is already visible, so read it instead of repeating the write.
+      expect(reviewed.error).toMatchObject({ info: { name: 'TeamError', code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' } })
+      expect(text(reviewed)).toContain('persistence was not confirmed; read the draft before retrying')
+      expect(JSON.stringify(reviewed)).not.toContain('Outcome unknown')
+      expect(JSON.parse(text(await execute(ctx, checker, 'team_draft_get', { task_id: task.id })))).toMatchObject({
+        confirmed: false,
+        review: { ...reviewValue, stale: false },
+      })
+    } else {
+      expect(JSON.parse(text(reviewed))).toStrictEqual({ confirmed: true, review: reviewValue })
+    }
 
     const refused = await execute(ctx, lead, 'team_draft_accept', {
       task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
@@ -1298,6 +1338,11 @@ describe('ocean-tool-team', () => {
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    await waitToolResolved(ctx, worker, 'team_task_update')
+    await waitToolResolved(ctx, worker, 'team_draft_submit')
+    await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
+    await waitToolResolved(ctx, checker, 'team_draft_review')
+    await waitToolResolved(ctx, lead, 'team_draft_accept')
     const task = await ctx.agentTeams.createTask(lead, { subject: 'unconfirmed decision', description: 'draft chain' })
     const claimed = await execute(ctx, worker, 'team_task_update', { task_id: task.id, expected_revision: task.revision, action: 'claim' })
     expect(claimed.isError).toBe(false)
@@ -1418,6 +1463,82 @@ describe('ocean-tool-team', () => {
     const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
     expect(facts).toHaveLength(1)
     expect(facts[0]?.data.fact).toMatchObject({ kind: 'submit', draft: { revision: 1 } })
+  })
+
+  it('sets and clears the Team pause through the native tool', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const childActivation = await spawn(ctx, lead, 'worker', 'stay running')
+    const child = await waitRunning(ctx, childActivation.childId)
+    await waitToolResolved(ctx, child, 'team_pause')
+    await waitToolResolved(ctx, lead, 'team_pause')
+    // Only the root changes the pause, and a refused call appends nothing.
+    const denied = await execute(ctx, child, 'team_pause', { paused: true })
+    expect(denied.isError).toBe(true)
+    expect(denied.error).toMatchObject({ info: { name: 'TeamError', code: 'TEAM_LEAD_REQUIRED' } })
+    expect(JSON.stringify(denied)).not.toContain('Outcome unknown')
+    const invalid = await execute(ctx, lead, 'team_pause', { paused: true, note: '  ' })
+    expect(invalid.isError).toBe(true)
+    expect(invalid.error).toMatchObject({ info: { name: 'TeamError', code: 'TEAM_INVALID_ARGUMENT' } })
+    expect(JSON.stringify(invalid)).not.toContain('Outcome unknown')
+
+    const paused = await execute(ctx, lead, 'team_pause', { paused: true, note: 'holding assignments' })
+    expect(paused.isError, text(paused)).toBe(false)
+    expect(JSON.parse(text(paused))).toEqual({ paused: true, note: 'holding assignments' })
+    expect(text(paused)).toBe(JSON.stringify(JSON.parse(text(paused))))
+    expect(ctx.agentTeams.isPaused(child)).toBe(true)
+    // A repeat of the stored value succeeds without a second event.
+    const repeat = await execute(ctx, lead, 'team_pause', { paused: true, note: 'holding assignments' })
+    expect(JSON.parse(text(repeat))).toEqual({ paused: true, note: 'holding assignments' })
+    // Resuming needs an explicit false.
+    const resumed = await execute(ctx, lead, 'team_pause', { paused: false })
+    expect(JSON.parse(text(resumed))).toEqual({ paused: false })
+    expect(ctx.agentTeams.isPaused(child)).toBe(false)
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const pauses = (await stored.read()).events.filter(event => event.type === 'team/pause')
+    expect(pauses.map(event => event.data)).toEqual([
+      { version: 1, paused: true, note: 'holding assignments' },
+      { version: 1, paused: false },
+    ])
+    // The pause fact carries no ignorable marker: older readers refuse the journal.
+    expect(pauses.every(event => event.ignorable === undefined)).toBe(true)
+    await childActivation.dispose()
+    await waitNoAgent(ctx, childActivation.childId)
+  })
+
+  it('keeps a native pause visible and unconfirmed after a failed flush', async () => {
+    const { ctx, lead } = await setup([])
+    await waitToolResolved(ctx, lead, 'team_pause')
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    let faults = 0
+    const fault = vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
+      if (session === lead.session && faults === 0 && session.snapshotEvents().some(event => event.type === 'team/pause')) {
+        faults++
+        throw new Error('private storage failure')
+      }
+      return flush(session)
+    })
+    let result: Awaited<ReturnType<typeof execute>>
+    try {
+      result = await execute(ctx, lead, 'team_pause', { paused: true, note: 'unconfirmed hold' })
+    } finally {
+      fault.mockRestore()
+    }
+    expect(faults).toBe(1)
+    expect(result.isError).toBe(true)
+    expect(result.error).toMatchObject({
+      message: 'the Team pause is visible, but persistence was not confirmed; read it before retrying',
+      info: { name: 'TeamError', code: 'TEAM_PAUSE_PERSISTENCE_UNCONFIRMED' },
+    })
+    expect(JSON.stringify(result)).not.toContain('private storage failure')
+    expect(JSON.stringify(result)).not.toContain('Outcome unknown')
+    // The pause acts in the in-memory projection even while unconfirmed.
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    await flush(lead.session)
+    // The repeat of the stored value flushes without appending a duplicate event.
+    const retry = await execute(ctx, lead, 'team_pause', { paused: true, note: 'unconfirmed hold' })
+    expect(retry.isError).toBe(false)
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    expect((await stored.read()).events.filter(event => event.type === 'team/pause')).toHaveLength(1)
   })
 
   it.each([

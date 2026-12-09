@@ -3,7 +3,7 @@
 import type { Agent } from '@ocean/ocean-agent'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import type { Context } from '@deepseek-ai/cordis'
-import type { SessionId } from '@ocean/ocean-session'
+import type { SessionEventMap, SessionId } from '@ocean/ocean-session'
 import type { TeamProjectionState, TeamState } from './projection.ts'
 
 import { TeamId } from './types.ts'
@@ -78,6 +78,34 @@ export class TeamJournal {
       const failure = new TeamError(
         `task "${task.id}" revision ${task.revision} is visible, but persistence was not confirmed; read the task before retrying`,
         'TEAM_TASK_PERSISTENCE_UNCONFIRMED',
+        { cause: error },
+      )
+      receipt?.recordUnconfirmed(failure)
+      throw failure
+    }
+  }
+
+  /**
+   * Append and flush one Team pause change.
+   * @param root - live tree root whose Session stores the pause fact.
+   * @param pause - complete committed pause fact.
+   * @param receipt - invocation receipt for tool calls; omitted for direct service calls.
+   * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED after append when flush fails or has no listener; read the pause state before retrying.
+   */
+  async appendPauseAndFlush(
+    root: Agent,
+    pause: SessionEventMap['team/pause'],
+    receipt?: TeamEffectReceipt,
+  ): Promise<void> {
+    receipt?.begin()
+    root.session.append('team/pause', pause)
+    try {
+      const participated = await this.ctx.sessions.flush(root.session)
+      if (!participated) throw new Error('No session durability listener participated')
+    } catch (error: unknown) {
+      const failure = new TeamError(
+        'the Team pause is visible, but persistence was not confirmed; read it before retrying',
+        'TEAM_PAUSE_PERSISTENCE_UNCONFIRMED',
         { cause: error },
       )
       receipt?.recordUnconfirmed(failure)

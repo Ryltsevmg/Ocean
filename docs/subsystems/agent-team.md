@@ -204,6 +204,14 @@ interface TeamDraftFacts {
 
 <a id="web-projection"></a>
 
+<a id="team-pause"></a>
+
+## Team pause
+
+The root records the Team-level pause as the required `team/pause` v1 fact `{ version: 1; paused: boolean; note?: string }`; the optional intention note stays within 16384 UTF-16 code units. `setPaused` — or the protected `setPausedForTool` behind the `team_pause` tool — is root-only, runs outside the task queue, and works independently of the enabled selection: the pause holds while the board is off, and enabling the board never clears it. A repeat of the exact stored value flushes without a duplicate event; an unconfirmed flush reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` while the appended value already acts, with the same honesty level as `setEnabled` — no strict checkpoint is used or promised.
+
+The pause gates only new spawn assignments: an admission guard reads `isPaused` before starting a child, the teamwork coordinator's `teamwork_spawn` guard is one consumer, running children finish, and task mutations never consult the pause. The fact acts on append, before persistence resolves. Forks filter pause facts inside the inherited prefix, so a fork starts unpaused; an area without a pause fact reads false.
+
 ## Web projection
 
 `agentTeam.enabled` exposes the root Session’s saved selection. New Sessions default to false; `team/mode` records explicit selections. Historical tasks imply enabled until an explicit selection. Only the root can call `setEnabled`; descendants share that mode. The Web menu calls the same method through `remote.agentTeams.setEnabled`, with the root Session id resolved to its live Agent by the Gateway. Mode writes take effect before awaiting persistence. Tools resolve availability at step preparation; prompt providers read the selection when evaluated. Task mutations check the current mode when their queued operation starts; admitted mutations may finish. Mode changes do not end inbox waits. A failed flush leaves the appended selection active; retrying the same selection flushes it without a duplicate event.
@@ -243,7 +251,7 @@ interface TeamProjection {
 
 ## Replay
 
-The `agentTeam` projection replays task and draft records selected by `TeamId` and the Session’s own mode selections. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
+The `agentTeam` projection replays task, draft, pause, and mode records; task and draft records are selected by `TeamId`, while mode and pause selections belong to the Session itself. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -280,6 +288,38 @@ isEnabled(caller: Agent): boolean
  * retrying the same selection flushes without a duplicate event.
  */
 @Remote async setEnabled(agent: Agent, enabled: boolean, signal?: AbortSignal): Promise<void>
+
+/**
+ * Read whether the caller's Team refuses new spawn assignments.
+ * @param caller - exact live root or descendant.
+ * @returns whether the Team-level pause is set; an area without a pause fact reads false.
+ */
+isPaused(caller: Agent): boolean
+
+/**
+ * Set or clear the Team-level pause without touching the Team on/off selection,
+ * running children, or the task queue. Only the root sets it; the change works
+ * whether the board is enabled or disabled. A repeat of the exact current value
+ * flushes without a duplicate event. The pause takes effect before awaiting
+ * persistence: spawn guards read it from the projection. Task mutations never
+ * check the pause; admitted spawn assignments and admitted board operations
+ * finish after the append.
+ * @param agent - exact live root whose area receives the pause.
+ * @param request - the pause selection and an optional bounded intention note.
+ * @param signal - cancellation checked before appending; omitted means no cancellation.
+ * @returns the committed pause value and its latest note.
+ * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.
+ */
+async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>
+
+/** Set or clear the Team-level pause on behalf of a protected tool invocation.
+ * @param agent - exact live Team member.
+ * @param request - the pause selection and an optional bounded intention note.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the committed pause value and its latest note.
+ */
+async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamPauseResult>
 
 /**
  * Create one unowned pending task in the Team Lead log.

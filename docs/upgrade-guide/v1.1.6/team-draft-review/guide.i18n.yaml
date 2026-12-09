@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.6/team-draft-review/guide.md
 /:
-  en: def227e519cdfe44
-  zh: 89864ba233884a85
-/read-team-result-draft-facts-and-the-required-team-draft-event:
-  en: 1201de0eb7e890e9
-  zh: a604d44940e6b49e
-/read-team-result-draft-facts-and-the-required-team-draft-event/change:
-  en: e158416eac723e6d
-  zh: 11d68a79afcc0111
-/read-team-result-draft-facts-and-the-required-team-draft-event/migration:
-  en: 9d3687d615ad5ce7
-  zh: 7936b36ebad6aa14
+  en: 0d2c44e3f4d08743
+  zh: 65133486c4ff166d
+/read-team-result-draft-facts-and-the-required-team-draft-and-team-pause-events:
+  en: d14a534a5189181f
+  zh: 252e7921de5ea817
+/read-team-result-draft-facts-and-the-required-team-draft-and-team-pause-events/change:
+  en: e86bf85bb5219f45
+  zh: 3b62581ecb78c85b
+/read-team-result-draft-facts-and-the-required-team-draft-and-team-pause-events/migration:
+  en: b33afb0afd5475c5
+  zh: 46c3580ce30c4ab3

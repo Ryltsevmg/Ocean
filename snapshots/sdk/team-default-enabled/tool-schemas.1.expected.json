@@ -810,6 +810,26 @@
       }
     },
     {
+      "name": "team_pause",
+      "description": "Pause or resume the Team as the root agent: while paused, new subagent assignments are refused; running children and task-board changes continue.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "paused": {
+            "type": "boolean",
+            "description": "Whether new subagent assignments are refused; resuming assignments needs an explicit call with false."
+          },
+          "note": {
+            "type": "string",
+            "description": "Optional bounded intention note of at most 16384 characters, stored with the pause fact."
+          }
+        },
+        "required": [
+          "paused"
+        ]
+      }
+    },
+    {
       "name": "team_task_create",
       "description": "Create one unowned pending task on the shared Team task board.",
       "parameters": {

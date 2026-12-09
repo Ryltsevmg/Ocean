@@ -125,6 +125,10 @@ const teamDraftFactsSchema = z.object({
 export interface TeamState {
   /** Saved selection; absent until an explicit selection or historical task. */
   readonly enabled?: boolean
+  /** Latest pause selection; absent until a team/pause event applies to this area. */
+  readonly paused?: boolean | undefined
+  /** Latest bounded intention note of the pause; cleared when the latest pause fact omits it. */
+  readonly note?: string | undefined
   readonly id: TeamId
   readonly tasks: readonly TeamTaskSnapshot[]
   /** Latest result-draft facts per task; superseded facts stay in the journal only. */
@@ -135,7 +139,7 @@ export interface TeamState {
 /**
  * Construct empty state for one Team identity.
  * @param rootId - root Session identity.
- * @param inheritedEventCount - inherited prefix excluded from the new root's Team mode; defaults to zero.
+ * @param inheritedEventCount - inherited prefix excluded from the new root's Team mode and pause; defaults to zero.
  * @returns empty Team state.
  */
 export function emptyTeamState(rootId: SessionId, inheritedEventCount = 0): TeamProjectionState {
@@ -156,9 +160,17 @@ export interface TeamProjectionState extends TeamState {
 
 const teamModeSchema = z.object({ enabled: z.boolean() }).strict()
 
+const teamPauseSchema = z.object({
+  version: z.literal(1),
+  paused: z.boolean(),
+  note: z.string().optional(),
+}).strict()
+
 const teamProjectionEntrySchema = z.object({
   inheritedEventCount: nonNegativeSafeInteger,
   enabled: z.boolean().optional(),
+  paused: z.boolean().optional(),
+  note: z.string().optional(),
   id: teamIdSchema,
   tasks: z.array(teamTaskSnapshotSchema),
   drafts: z.array(teamDraftFactsSchema),
@@ -167,7 +179,11 @@ const teamProjectionEntrySchema = z.object({
 }).strict() as z.ZodType<TeamProjectionState>
 
 /** Decode one persisted Team value and retain the schema failure as its cause. */
-function parsePersisted<T>(type: 'team/task' | 'team/mode' | 'team/draft', schema: z.ZodType<T>, value: unknown): T {
+function parsePersisted<T>(
+  type: 'team/task' | 'team/mode' | 'team/draft' | 'team/pause',
+  schema: z.ZodType<T>,
+  value: unknown,
+): T {
   try {
     return schema.parse(value)
   } catch (error: unknown) {
@@ -180,6 +196,12 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
     if (event.type === 'team/mode') {
       if (event.seq < state.inheritedEventCount) return state
       return { ...state, ...parsePersisted(event.type, teamModeSchema, event.data) }
+    }
+    if (event.type === 'team/pause') {
+      // Like team/mode, a fork never inherits the parent area's pause.
+      if (event.seq < state.inheritedEventCount) return state
+      const pause = parsePersisted(event.type, teamPauseSchema, event.data)
+      return { ...state, paused: pause.paused, note: pause.note }
     }
     if (state.failure !== undefined || (event.type !== 'team/task' && event.type !== 'team/draft')) return state
     const selector = parsePersisted(event.type, teamEventSelectorSchema, event.data)
@@ -346,13 +368,15 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  * Team projection selected by the projected Session identity; the wire view
  * carries the selection and task board. Current subagents are
  * supplied separately by the existing `subagentCatalog` projection.
- * Version-9 adds draft acceptances. Version-8 checkpoints without acceptance
- * facts rebuild from the Session log without backfilling. Version-7
- * checkpoints without draft facts and owner names rebuild the same way.
+ * Version-10 adds the Team-level pause with its latest note. Version-9
+ * checkpoints without pause facts rebuild from the Session log without
+ * backfilling. Version-8 checkpoints without acceptance facts rebuild the same
+ * way. Version-7 checkpoints without draft facts and owner names rebuild the
+ * same way.
  */
 export const teamProjectionDefinition = {
   key: 'agentTeam',
-  stateVersion: 9,
+  stateVersion: 10,
   stateSchema: teamProjectionEntrySchema,
   init: (header, inheritedEventCount: SessionLogOffset) => emptyTeamState(header.id, inheritedEventCount),
   apply: applyProjectionEvent,

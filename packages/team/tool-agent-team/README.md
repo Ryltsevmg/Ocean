@@ -51,6 +51,7 @@ Ask the Lead to start a subagent to review the diff, add a review task, and wait
 The task tools complement the ordinary subagent controls:
 
 - **Manage the task board** — `team_task_create`, `team_task_list`, `team_task_get`, and `team_task_update` add, browse, read, and update shared tasks.
+- **Pause the Team** — `team_pause` lets the root stop or resume new subagent assignments with a durable fact; running children and board changes continue, and resuming needs an explicit call with `paused: false`.
 - **Carry a result through review** — `team_draft_submit` records the owner's immutable result snapshot, `team_draft_assign_reviewer` lets the Lead assign an independent reviewer, `team_draft_review` records the reviewer's preliminary conclusion and optional blocking findings, `team_draft_accept` records the Lead's version decision for one exact combination, and `team_draft_get` reads the current facts with staleness marks.
 - **Wait for inbox input** — `wait_agent` belongs to `@ocean/ocean-tool-subagent-control` and remains available without this package.
 - **Create and reach teammates** — `subagent`, `subagent_fork`, `send_message`, `list_agents`, and `interrupt_agent` come from the subagent tool packages and are unchanged by this package.
@@ -61,7 +62,7 @@ Task `owner` arguments accept the names that `list_agents` shows: `lead`, a full
 
 Task and draft tools return compact JSON views. Stale revisions, unauthorized actions, and unready tasks return errors.
 
-`team_task_create`, `team_task_update`, `team_draft_submit`, `team_draft_assign_reviewer`, `team_draft_review`, and `team_draft_accept` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged.
+`team_task_create`, `team_task_update`, `team_pause`, `team_draft_submit`, `team_draft_assign_reviewer`, `team_draft_review`, and `team_draft_accept` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged. `team_pause` reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` for an appended pause whose durability is unknown; the pause already acts, and a repeat of the stored value flushes without a duplicate event.
 
 -----
 

@@ -342,6 +342,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when called by a descendant or persistence fails. An appended selection remains active; retrying the same selection flushes without a duplicate event.'],
       },
       {
+        signature: 'isPaused(caller: Agent): boolean',
+        description: 'Read whether the caller\'s Team refuses new spawn assignments.',
+        parameters: [{ name: 'caller', description: 'exact live root or descendant.' }],
+        returns: 'whether the Team-level pause is set; an area without a pause fact reads false.',
+      },
+      {
+        signature: 'async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>',
+        description: 'Set or clear the Team-level pause without touching the Team on/off selection, running children, or the task queue. Only the root sets it; the change works whether the board is enabled or disabled. A repeat of the exact current value flushes without a duplicate event. The pause takes effect before awaiting persistence: spawn guards read it from the projection. Task mutations never check the pause; admitted spawn assignments and admitted board operations finish after the append.',
+        parameters: [{ name: 'agent', description: 'exact live root whose area receives the pause.' }, { name: 'request', description: 'the pause selection and an optional bounded intention note.' }, { name: 'signal', description: 'cancellation checked before appending; omitted means no cancellation.' }],
+        returns: 'the committed pause value and its latest note.',
+        throws: ['TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.'],
+      },
+      {
+        signature: 'async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamPauseResult>',
+        description: 'Set or clear the Team-level pause on behalf of a protected tool invocation.',
+        parameters: [{ name: 'agent', description: 'exact live Team member.' }, { name: 'request', description: 'the pause selection and an optional bounded intention note.' }, { name: 'signal', description: 'invocation cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed pause value and its latest note.',
+      },
+      {
         signature: 'async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
         description: 'Create one unowned pending task in the Team Lead log.',
         parameters: [{ name: 'caller', description: 'exact live Team member creating the task.' }, { name: 'request', description: 'task text, blockers, and advisory write scopes.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
@@ -8080,6 +8099,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionWriterCheckpointResult = {\n    readonly kind: \'confirmed\';\n    readonly throughExclusive: SessionLogOffset;\n} | {\n    readonly kind: \'unavailable\';\n} | {\n    readonly kind: \'unconfirmed\';\n    readonly cause: unknown;\n};',
   },
   {
+    name: 'SetTeamPauseRequest',
+    declaration: 'export interface SetTeamPauseRequest {\n    readonly paused: boolean;\n    readonly note?: string;\n}',
+  },
+  {
     name: 'SettingsDescribeOptions',
     declaration: 'export interface SettingsDescribeOptions {\n    redactSecrets?: boolean;\n}',
   },
@@ -8514,6 +8537,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TeamEffectReceipt',
     declaration: 'export interface TeamEffectReceipt {\n    begin(): void;\n    recordUnconfirmed(error: Error): boolean;\n}',
+  },
+  {
+    name: 'TeamPauseResult',
+    declaration: 'export interface TeamPauseResult {\n    readonly paused: boolean;\n    readonly note?: string;\n}',
   },
   {
     name: 'TeamTaskAction',

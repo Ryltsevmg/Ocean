@@ -202,6 +202,14 @@ interface TeamDraftFacts {
 }
 ```
 
+<a id="team-pause"></a>
+
+## Team 暂停
+
+根会话以必需的 `team/pause` v1 事实 `{ version: 1; paused: boolean; note?: string }` 记录 Team 级暂停；可选的意图备注不超过 16384 个 UTF-16 代码单元。`setPaused`（以及 `team_pause` 工具背后的受保护 `setPausedForTool`）仅限根调用，在任务队列之外执行，并且独立于启停选择工作：看板关闭时暂停依然生效，重新启用看板不会清除它。重复写入与已存值完全相同的选择只做 flush，不产生重复事件；无法确认持久化时返回 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`，而已追加的值此时已经生效——诚实级别与 `setEnabled` 相同，不使用也不承诺严格 checkpoint。
+
+暂停只拦截新的 spawn 指派：准入守卫在启动子代理前读取 `isPaused`，teamwork 协调者的 `teamwork_spawn` 守卫是其中一个消费者；已在运行的子代理继续完成，任务变更从不检查暂停。事实在 append 时即生效，早于持久化结果。分支（fork）会过滤继承前缀中的暂停事实，因此 fork 以未暂停状态启动；没有暂停事实的区域读取为 false。
+
 <a id="web-projection"></a>
 
 ## Web 投影
@@ -243,7 +251,7 @@ interface TeamProjection {
 
 ## 回放
 
-`agentTeam` 投影按 `TeamId` 重放任务与草稿记录，并重放 Session 自身的模式选择。subagent 发现负责当前树成员关系，不将继承目录作为权限来源。Session 事件的 `seq` 和 `time` 负责排序和时间。已提交的持久化代次保持不变。[包 README](../../packages/team/agent-team/README.zh.md)定义任务操作和限制。
+`agentTeam` 投影重放任务、草稿、暂停与模式记录；任务和草稿记录按 `TeamId` 选择，而模式与暂停选择属于 Session 自身。subagent 发现负责当前树成员关系，不将继承目录作为权限来源。Session 事件的 `seq` 和 `time` 负责排序和时间。已提交的持久化代次保持不变。[包 README](../../packages/team/agent-team/README.zh.md)定义任务操作和限制。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -280,6 +288,38 @@ isEnabled(caller: Agent): boolean
  * retrying the same selection flushes without a duplicate event.
  */
 @Remote async setEnabled(agent: Agent, enabled: boolean, signal?: AbortSignal): Promise<void>
+
+/**
+ * Read whether the caller's Team refuses new spawn assignments.
+ * @param caller - exact live root or descendant.
+ * @returns whether the Team-level pause is set; an area without a pause fact reads false.
+ */
+isPaused(caller: Agent): boolean
+
+/**
+ * Set or clear the Team-level pause without touching the Team on/off selection,
+ * running children, or the task queue. Only the root sets it; the change works
+ * whether the board is enabled or disabled. A repeat of the exact current value
+ * flushes without a duplicate event. The pause takes effect before awaiting
+ * persistence: spawn guards read it from the projection. Task mutations never
+ * check the pause; admitted spawn assignments and admitted board operations
+ * finish after the append.
+ * @param agent - exact live root whose area receives the pause.
+ * @param request - the pause selection and an optional bounded intention note.
+ * @param signal - cancellation checked before appending; omitted means no cancellation.
+ * @returns the committed pause value and its latest note.
+ * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.
+ */
+async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>
+
+/** Set or clear the Team-level pause on behalf of a protected tool invocation.
+ * @param agent - exact live Team member.
+ * @param request - the pause selection and an optional bounded intention note.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the committed pause value and its latest note.
+ */
+async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamPauseResult>
 
 /**
  * Create one unowned pending task in the Team Lead log.

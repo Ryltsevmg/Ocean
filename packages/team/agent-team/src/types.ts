@@ -357,10 +357,31 @@ export interface UpdateTeamTaskRequest {
   readonly owner?: SessionId
 }
 
+/** Input for setting or clearing the Team-level pause. */
+export interface SetTeamPauseRequest {
+  /** Whether the Team refuses new subagent spawn assignments. */
+  readonly paused: boolean
+  /** Bounded intention note; replaces the stored note of the latest pause fact. */
+  readonly note?: string
+}
+
+/** Committed Team pause state after one pause change. */
+export interface TeamPauseResult {
+  readonly paused: boolean
+  /** Latest bounded intention note; absent when the stored pause fact carries none. */
+  readonly note?: string
+}
+
 declare module '@ocean/ocean-session/types' {
   interface SessionEventMap {
     /** User-selected Team mode; child Agents use the selection of their runtime root. */
     'team/mode': { enabled: boolean }
+    /**
+     * Coordinator's durable Team-level pause of the root Session area: while
+     * paused, new subagent spawn assignments are refused. Required on read;
+     * a reader that skips it would admit spawn assignments on a paused Team.
+     */
+    'team/pause': { version: 1; paused: boolean; note?: string }
     /** Historical teammate lifecycle value; new teammates are continuable entries in the Lead's subagent catalog. */
     'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot }
     /** Whole shared-task value, stored only in the Team Lead Session. */

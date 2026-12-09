@@ -31,6 +31,8 @@ Set `defaultEnabled: true` to enable new root Sessions, including ordinary forks
 
 Mode changes take effect without waiting for queued task mutations. Each mutation checks the current mode when it starts: an admitted operation finishes, while queued work is rejected if Team is still off when it starts. Enabling again permits subsequent operations. A failed save leaves an appended selection active; retrying the same selection saves without another mode record.
 
+Only the root pauses the Team through `setPaused` (or the `team_pause` tool): the required `team/pause` fact carries an optional intention note of at most 16384 characters, holds while the board is off, and survives restart; enabling the board never clears it, and resuming needs an explicit `paused: false`. The pause refuses only new spawn assignments — an admission guard reads `isPaused` before starting a child — while running children, task mutations, and reads continue. A repeat of the stored value flushes without a duplicate record; a save whose durability stays unconfirmed reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` while the pause already acts. Ordinary forks start unpaused regardless of the parent's pause.
+
 Add this package when subagents need durable shared task ownership and dependencies. Mount it with `@ocean/ocean-tool-agent-team` for model tools.
 
 ### When to choose it

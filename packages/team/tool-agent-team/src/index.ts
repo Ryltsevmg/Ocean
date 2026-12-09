@@ -207,6 +207,16 @@ type NamedDraftValue = {
   readonly acceptance?: NamedDraftAcceptance
 }
 
+/** Committed Team pause value as the model sees it. */
+const PAUSE_VALUE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    paused: { type: 'boolean', required: true },
+    note: { type: 'string' },
+  },
+} as const
+
 /** Full draft facts view of team_draft_get as the model sees it. */
 type NamedDraftFactsValue = {
   readonly taskId: string
@@ -557,6 +567,30 @@ export function apply(ctx: Context, config: Config = {}): void {
         summary: args.summary,
       }, exec.signal, receipt)
       return namedDraftValue(result)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_pause',
+    description: 'Pause or resume the Team as the root agent: while paused, new subagent assignments are refused; running children and task-board changes continue.',
+    parameters: {
+      paused: {
+        type: 'boolean',
+        required: true,
+        description: 'Whether new subagent assignments are refused; resuming assignments needs an explicit call with false.',
+      },
+      note: {
+        type: 'string',
+        description: 'Optional bounded intention note of at most 16384 characters, stored with the pause fact.',
+      },
+    },
+    output: jsonOutput(PAUSE_VALUE_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_pause')
+      return await ctx.agentTeams.setPausedForTool(caller, {
+        paused: args.paused,
+        ...args.note === undefined ? {} : { note: args.note },
+      }, exec.signal, receipt)
     },
   }), { when: ({ agent }) => enabled(agent) })
 

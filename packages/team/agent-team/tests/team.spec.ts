@@ -487,6 +487,162 @@ describe('Tree-owned task boards', () => {
   })
 })
 
+describe('Team pause', () => {
+  it('rejects a descendant pause and appends only changed values with the latest note', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    await expect(ctx.agentTeams.setPaused(child, { paused: true })).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toEqual([])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(false)
+
+    const paused = await ctx.agentTeams.setPaused(lead, { paused: true, note: 'holding assignments' })
+    expect(paused).toEqual({ paused: true, note: 'holding assignments' })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    expect(ctx.agentTeams.isPaused(child)).toBe(true)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    // Repeating the exact stored value flushes without a duplicate event.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'holding assignments' })).resolves.toEqual(paused)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    // A new note replaces the stored one; a fact without a note clears it.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'switching writers' }))
+      .resolves.toEqual({ paused: true, note: 'switching writers' })
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true })).resolves.toEqual({ paused: true })
+    expect(durable(lead)).toMatchObject({ paused: true })
+    expect(durable(lead).note).toBeUndefined()
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(3)
+    await expect(ctx.agentTeams.setPaused(lead, { paused: false })).resolves.toEqual({ paused: false })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(false)
+    expect(durable(lead)).toMatchObject({ paused: false })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(4)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('normalizes the note before appending and refuses empty or oversized text', async () => {
+    const { ctx, lead } = await setup([])
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: '  ' })).rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'x'.repeat(16_385) }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toEqual([])
+    const cancelled = new AbortController()
+    cancelled.abort(new Error('cancelled pause'))
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true }, cancelled.signal)).rejects.toThrow('cancelled pause')
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toEqual([])
+    const paused = await ctx.agentTeams.setPaused(lead, { paused: true, note: '  padded note  ' })
+    expect(paused).toEqual({ paused: true, note: 'padded note' })
+    // 8192 astral emoji stay inside the 16384 UTF-16 code unit limit.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: '🌱'.repeat(8_192) }))
+      .resolves.toEqual({ paused: true, note: '🌱'.repeat(8_192) })
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: '🌱'.repeat(8_193) }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+  })
+
+  it('starts an ordinary fork without the inherited pause and applies its own selection', async () => {
+    const { ctx, lead } = await setup([])
+    await ctx.agentTeams.setPaused(lead, { paused: true, note: 'parent paused' })
+    const handle = await ctx.agents.create({
+      sessionId: SessionId('paused-fork'),
+      seed: lead.session.snapshotEvents(),
+      meta: { parentSession: lead.id, isSeeded: true },
+      inheritedEventCount: SessionLogOffset(lead.session.seq),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(ctx.agentTeams.isPaused(handle.agent)).toBe(false)
+    expect(durable(handle.agent).paused).toBeUndefined()
+    await ctx.agentTeams.setPaused(handle.agent, { paused: true })
+    expect(ctx.agentTeams.isPaused(handle.agent)).toBe(true)
+    // Restoring the same journal without an inherited prefix replays the pause.
+    const replayed = await ctx.agents.create({
+      sessionId: SessionId('paused-replay'),
+      seed: handle.agent.session.snapshotEvents(),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(ctx.agentTeams.isPaused(replayed.agent)).toBe(true)
+    expect(durable(replayed.agent)).toMatchObject({ paused: true })
+    await Promise.all([handle.dispose(), replayed.dispose()])
+  })
+
+  it('keeps the pause independent of the Team selection in both orders', async () => {
+    const { ctx, lead } = await setup([], {}, false)
+    // The pause changes while the board is off.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'off and paused' }))
+      .resolves.toEqual({ paused: true, note: 'off and paused' })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    await expect(ctx.agentTeams.createTask(lead, { subject: 'off', description: 'board stays off' }))
+      .rejects.toMatchObject({ code: 'TEAM_DISABLED' })
+    // Enabling does not clear the pause; disabling keeps it.
+    await ctx.agentTeams.setEnabled(lead, true)
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    await ctx.agentTeams.setEnabled(lead, false)
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    // Reverse order: pause appended after the latest off still applies beside it.
+    await ctx.agentTeams.setEnabled(lead, true)
+    await ctx.agentTeams.setPaused(lead, { paused: false })
+    await ctx.agentTeams.setEnabled(lead, false)
+    await ctx.agentTeams.setPaused(lead, { paused: true })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/mode').map(event => event.data.enabled))
+      .toEqual([true, false, true, false])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+  })
+
+  it('lets an admitted task mutation finish and later work start across a pause append', async () => {
+    const { ctx, lead } = await setup([])
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    vi.spyOn(ctx.sessions, 'flush').mockImplementationOnce(async (session) => {
+      entered.resolve(undefined)
+      await release.promise
+      return await flush(session)
+    })
+    const admitted = ctx.agentTeams.createTask(lead, { subject: 'admitted', description: 'finishes after the pause' })
+    await entered.promise
+    const pausing = ctx.agentTeams.setPaused(lead, { paused: true, note: 'mid-flight' })
+    try {
+      // The appended pause acts immediately, and the admitted operation keeps its queue place.
+      expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+      await pausing
+    } finally {
+      release.resolve(undefined)
+      await Promise.allSettled([admitted, pausing])
+    }
+    await expect(admitted).resolves.toMatchObject({ subject: 'admitted' })
+    // The pause gates only new spawn assignments: board work still starts and commits.
+    await ctx.agentTeams.createTask(lead, { subject: 'later', description: 'board ignores the pause' })
+    expect(ctx.agentTeams.listTasks(lead).map(task => task.subject)).toEqual(['admitted', 'later'])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+  })
+
+  it('keeps an unconfirmed pause visible and writes a repeat without a duplicate event', async () => {
+    const { ctx, lead } = await setup([])
+    const marked: string[] = []
+    const receipt = {
+      begin: () => { marked.push('begin') },
+      recordUnconfirmed: (error: Error) => { marked.push(error.message); return true },
+    }
+    vi.spyOn(ctx.sessions, 'flush').mockRejectedValueOnce(new Error('storage unavailable'))
+    await expect(ctx.agentTeams.setPausedForTool(lead, { paused: true, note: 'hold' }, SIGNAL, receipt))
+      .rejects.toMatchObject({
+        code: 'TEAM_PAUSE_PERSISTENCE_UNCONFIRMED',
+        message: 'the Team pause is visible, but persistence was not confirmed; read it before retrying',
+        cause: new Error('storage unavailable'),
+      })
+    expect(marked).toEqual(['begin', 'the Team pause is visible, but persistence was not confirmed; read it before retrying'])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    // The repeat of the same stored value flushes without appending a duplicate.
+    await expect(ctx.agentTeams.setPausedForTool(lead, { paused: true, note: 'hold' }, SIGNAL, receipt)).resolves.toEqual({ paused: true, note: 'hold' })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    // A changed value appends and acts immediately even while its flush stays unconfirmed:
+    // the appended fact is visible and governs, the unknown outcome is about durability only.
+    vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(false)
+    await expect(ctx.agentTeams.setPaused(lead, { paused: false })).rejects.toMatchObject({ code: 'TEAM_PAUSE_PERSISTENCE_UNCONFIRMED' })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(false)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause').map(event => event.data))
+      .toEqual([{ version: 1, paused: true, note: 'hold' }, { version: 1, paused: false }])
+  })
+})
+
 describe('Team shared task DAG', () => {
   it('fails loudly when the durable numeric task id space is exhausted', async () => {
     const { ctx, lead } = await setup([])
