@@ -91,7 +91,9 @@ interface TeamEffectReceipt {
 
 The task owner submits an immutable bounded snapshot of the exact inputs, result, and evidence through `team_draft_submit`; the snapshot binds to the exact task revision and previous draft revision, and `snapshot` stays within 16384 UTF-16 code units. Each submission appends a `team/draft` fact and confirms only that event through the strict writer checkpoint of the exact live root Session; the mutation response carries `confirmed: true` only from that checkpoint, and an unconfirmed event reports `TEAM_DRAFT_PERSISTENCE_UNCONFIRMED` after the append.
 
-Only the Lead assigns or replaces the independent reviewer through `team_draft_assign_reviewer`; the reviewer must be a live member of the same tree and must differ from the draft author. The assignment binds to the recorded task revision, draft revision, and assignment revision. Only the assigned reviewer records a preliminary review through `team_draft_review`, bound to the same three revisions; any task revision or assignment change made after the assignment makes it stale, and the Lead assigns again — possibly the same member — for the new combination. A preliminary review never carries a final acceptance, and this slice provides no acceptance operation.
+Only the Lead assigns or replaces the independent reviewer through `team_draft_assign_reviewer`; the reviewer must be a live member of the same tree and must differ from the draft author. The assignment binds to the recorded task revision, draft revision, and assignment revision. Only the assigned reviewer records a preliminary review through `team_draft_review`, bound to the same three revisions and carrying optional unresolved blocking findings; any task revision or assignment change made after the assignment makes it stale, and the Lead assigns again — possibly the same member — for the new combination.
+
+Only the Lead records the version decision through `team_draft_accept`; the decision binds to the exact task revision, draft revision, and assignment revision, `accept` requires that combination's review to carry no unresolved blocking findings, and `rework` stays available with any findings. Any task or draft revision change afterwards makes the decision historical: `team_draft_get` reports the superseded decision with `stale: true`, and the new combination needs a fresh assignment, review, and decision. The decision never completes the task and never performs external actions.
 
 `team_draft_get` returns the authoritative facts with staleness marks. Reading never confirms the chain: `confirmed` stays false even when earlier mutation responses carried strict receipts, because neither readback nor flush is a receipt.
 
@@ -149,6 +151,34 @@ interface TeamDraftReview {
   readonly reviewerName?: string
   /** Bounded conclusion text. */
   readonly verdict: string
+  /** Unresolved blocking findings; absent on reviews recorded before this field existed. */
+  readonly blocking?: string[]
+}
+```
+
+```ts type-equiv
+/**
+ * Coordinator's durable version decision for one exact draft combination. The
+ * decision answers the review bound to the same task revision, draft revision,
+ * and assignment revision; a later task or draft revision makes it a
+ * historical record that no longer applies to the new version. It never
+ * completes the task and never performs external actions.
+ */
+interface TeamDraftAcceptance {
+  readonly taskId: TeamTaskId
+  /** Task revision the decision binds to. */
+  readonly taskRevision: number
+  /** Decided draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision whose review the decision answers. */
+  readonly assignmentRevision: number
+  /** Recorded disposition for the bound combination. */
+  readonly decision: 'accept' | 'rework'
+  readonly acceptedBy: SessionId
+  /** Immutable agent path captured at decision; absent on unnamed Leads. */
+  readonly acceptedByName?: string
+  /** Bounded decision text. */
+  readonly summary: string
 }
 ```
 
@@ -158,6 +188,7 @@ type TeamDraftFact =
   | { readonly kind: 'submit'; readonly draft: TeamDraftSnapshot }
   | { readonly kind: 'assign'; readonly assignment: TeamDraftAssignment }
   | { readonly kind: 'review'; readonly review: TeamDraftReview }
+  | { readonly kind: 'accept'; readonly acceptance: TeamDraftAcceptance }
 ```
 
 ```ts type-equiv
@@ -167,6 +198,7 @@ interface TeamDraftFacts {
   readonly draft?: TeamDraftSnapshot
   readonly assignment?: TeamDraftAssignment
   readonly review?: TeamDraftReview
+  readonly acceptance?: TeamDraftAcceptance
 }
 ```
 
@@ -345,6 +377,25 @@ async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewer
  * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
  */
 async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult>
+
+/**
+ * Record the Lead's version decision over one exact draft combination. Only
+ * the Lead decides; the decision answers the review bound to the exact task
+ * revision, draft revision, and assignment revision, `accept` requires that
+ * review to carry no unresolved blocking findings, and any task or draft
+ * revision change afterwards makes the decision historical. It never
+ * completes the task and never performs external actions.
+ * @param caller - exact live Team member recording the decision.
+ * @param request - task identity, expected revisions, disposition, and the bounded summary text.
+ * @param signal - cancellation before the decision event is appended; omitted means no cancellation.
+ * @returns the committed decision with its own receipt.
+ * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+ * @throws TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.
+ * @throws TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.
+ * @param receipt - invocation-owned effect receipt.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ */
+async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult>
 
 /**
  * Read the authoritative draft facts of one task. Reading never confirms the

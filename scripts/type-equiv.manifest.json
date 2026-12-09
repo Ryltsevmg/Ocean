@@ -359,6 +359,11 @@
     },
     {
       "doc": "docs/subsystems/agent-team.md",
+      "symbol": "TeamDraftAcceptance",
+      "source": "packages/team/agent-team/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/agent-team.md",
       "symbol": "TeamDraftFacts",
       "source": "packages/team/agent-team/src/types.ts"
     },

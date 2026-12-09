@@ -3,14 +3,14 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/team/tool-agent-team/README.md
 /:
-  en: ca1947ba4777c2a0
-  zh: bed18854b761aae4
+  en: 8be85006d93fe024
+  zh: fe61ba78c5dfd09e
 /ocean-ocean-tool-agent-team:
   en: 7a4a66da864b718d
   zh: a3f2d0853f0c7d0c
 /ocean-ocean-tool-agent-team/summary:
-  en: 3cfb2bbd5dd3b89e
-  zh: 070007c2ee2cec11
+  en: 05dcb8f19ba938c7
+  zh: 0f67351cce3da452
 /ocean-ocean-tool-agent-team/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
@@ -24,11 +24,11 @@
   en: 92320969e293ffe2
   zh: f71ddc9b91f78634
 /ocean-ocean-tool-agent-team/use-this-package/what-the-model-can-do:
-  en: fc538392aac785b6
-  zh: 69690cd803cdb0c1
+  en: 8fa89df3c8b71bb6
+  zh: 14382ea336dcf48d
 /ocean-ocean-tool-agent-team/use-this-package/what-success-and-failure-look-like:
-  en: b05f61fce9222ccb
-  zh: 40c2051c4ae67d03
+  en: 20536f266fa4922a
+  zh: 2184ce98e1ee187d
 /ocean-ocean-tool-agent-team/understand-the-implementation:
   en: 3952eb1d9de1f988
   zh: 789d51b88f41b710
@@ -36,11 +36,11 @@
   en: 3cbed45999a5e668
   zh: 3f3b4854d65154be
 /ocean-ocean-tool-agent-team/understand-the-implementation/source-map:
-  en: 3b906bae9ec19393
-  zh: 42c8dd145c704cb3
+  en: b054b8ea7dad152e
+  zh: 3744493dbdcf6595
 /ocean-ocean-tool-agent-team/understand-the-implementation/policy-and-tools:
-  en: 626e866a8e26d0e6
-  zh: 6ee9739f767a38e6
+  en: b8d1942c117c657e
+  zh: d170d7b0f89e8565
 /ocean-ocean-tool-agent-team/understand-the-implementation/scoped-registration-and-teardown:
   en: ee8db166c0bc8a9b
   zh: 6bfe192220e931a6
@@ -69,11 +69,11 @@
   en: d6918434714cf05a
   zh: eef799d16e0c8f4b
 /ocean-ocean-tool-agent-team/model-experience/task-tool-schemas/what-the-model-sees:
-  en: bc5b0342f1d482d2
-  zh: 0fd2e718b88dcd31
+  en: b30193ca53e4998b
+  zh: 9e8e734931132c7d
 /ocean-ocean-tool-agent-team/model-experience/task-tool-schemas/token-effect:
-  en: 36eef5d7c07ed17c
-  zh: 1e85f1118a5a8277
+  en: 9a398a6bfd7e1981
+  zh: 7fb40f3e3a7be6ba
 /ocean-ocean-tool-agent-team/model-experience/task-tool-schemas/kv-cache-effect:
   en: 41bfcd6adb8058f5
   zh: 73363ee21021a96a

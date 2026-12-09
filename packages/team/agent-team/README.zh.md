@@ -78,7 +78,7 @@ kind: "package-reference"
 
 ### 结果草稿
 
-当前任务 owner 通过 `team_draft_submit` 提交输入、结果与证据的不可变快照；快照绑定确切的 task 与 draft 修订号，且不超过 16384 个字符。只有 Lead 通过 `team_draft_assign_reviewer` 指派独立评审人，且只有该评审人通过 `team_draft_review` 记录初步评审。任何 task 修订或指派变更都会使先前评审失效；Lead 需要为新组合重新指派——可以是同一名成员。`team_draft_get` 报告当前事实与失效标记，从不报告已确认的链条：每条变更响应只通过严格 writer checkpoint 确认自身事件，本切片不提供最终验收。
+当前任务 owner 通过 `team_draft_submit` 提交输入、结果与证据的不可变快照；快照绑定确切的 task 与 draft 修订号，且不超过 16384 个字符。只有 Lead 通过 `team_draft_assign_reviewer` 指派独立评审人，且只有该评审人通过 `team_draft_review` 记录初步评审，并可列出未解决的阻塞发现。任何 task 修订或指派变更都会使先前评审失效；Lead 需要为新组合重新指派——可以是同一名成员。只有 Lead 通过 `team_draft_accept` 记录版本决定：`accept` 要求评审不携带未解决的阻塞发现，`rework` 在任何发现下都可用，之后的 task 或 draft 修订变更会取代已记录的决定。决定从不完成任务，也不执行外部动作。`team_draft_get` 报告当前事实与失效标记，从不报告已确认的链条：每条变更响应只通过严格 writer checkpoint 确认自身事件。
 
 ### 等待与中断
 
@@ -117,7 +117,7 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口、配置校验和任务服务注册 |
 | [`src/task-board.ts`](src/task-board.ts) | 任务 CAS 命令、DAG 校验与派生视图 |
-| [`src/draft-board.ts`](src/draft-board.ts) | 结果草稿命令：owner 提交、Lead 指派与初步评审 |
+| [`src/draft-board.ts`](src/draft-board.ts) | 结果草稿命令：owner 提交、Lead 指派、初步评审与 Lead 版本决定 |
 | [`src/journal.ts`](src/journal.ts) | 串行化的 Lead 日志事务与提交通知 |
 | [`src/projection.ts`](src/projection.ts) | 回放保存的模式与任务记录，发布 `agentTeam` 客户端视图 |
 | [`src/task-view.ts`](src/task-view.ts) | 任务板与客户端视图共用的纯任务就绪性和写入重叠推导 |
@@ -144,9 +144,9 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 
 任务修改在向当前在线根 Session 追加 `team/task` 前响应取消，随后等待刷盘完成。取消不能撤回已追加的记录。刷盘失败或没有监听器参与时，以 `TEAM_TASK_PERSISTENCE_UNCONFIRMED` 报告任务 id 和修订号：任务已可见，但持久性未知。重试前先读取该任务。任务记录仅保留在日志中。不重写已提交任务或历史载荷代次。`createTaskForTool` 与 `updateTaskForTool` 以相同的权限与修订检查为受保护的任务工具服务；其回执在追加前立即标记，刷盘失败会把确切失败记录到回执上。已关闭或已取消的调用会拒绝标记，因此不会追加修订。
 
-草稿修改向当前在线根 Session 追加一条 `team/draft` fact，并通过严格 writer checkpoint 只确认该事件。回执覆盖单条 fact，从不覆盖整条链条；刷盘或 checkpoint 失败时以 `TEAM_DRAFT_PERSISTENCE_UNCONFIRMED` 报告，且该 fact 已可见，调用者重试前先读取草稿。`submitDraftForTool`、`assignDraftReviewerForTool` 与 `reviewDraftForTool` 在追加前立即标记回执，`getDraft` 从不报告已确认的链条。
+草稿修改向当前在线根 Session 追加一条 `team/draft` fact，并通过严格 writer checkpoint 只确认该事件。回执覆盖单条 fact，从不覆盖整条链条；刷盘或 checkpoint 失败时以 `TEAM_DRAFT_PERSISTENCE_UNCONFIRMED` 报告，且该 fact 已可见，调用者重试前先读取草稿。`submitDraftForTool`、`assignDraftReviewerForTool`、`reviewDraftForTool` 与 `acceptDraftForTool` 在追加前立即标记回执，`getDraft` 从不报告已确认的链条。
 
-投影忽略历史名册与邮箱记录，不校验或保留其载荷。投影保存任务板、草稿事实、模式选择和恢复元数据。第 8 版检查点携带草稿事实；更早的检查点从未改写的 Session 日志重建，不回填；参见[升级指南](../../../docs/upgrade-guide/v0.2.1-rc.3/team-projection/guide.zh.md)了解此前的投影变更。
+投影忽略历史名册与邮箱记录，不校验或保留其载荷。投影保存任务板、草稿事实、模式选择和恢复元数据。第 9 版检查点携带草稿事实，包括 Lead 的版本决定；更早的检查点从未改写的 Session 日志重建，不回填；参见[升级指南](../../../docs/upgrade-guide/v0.2.1-rc.3/team-projection/guide.zh.md)了解此前的投影变更。
 
 ### Dispose
 
@@ -185,7 +185,7 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 
 #### Token 影响
 
-每个任务结果增加一个紧凑任务视图。草稿结果增加一条紧凑 fact 记录；大的快照或结论可在其单条工具结果中追加最多 16384 个字符。任务与草稿更新不增加收件箱文本。
+每个任务结果增加一个紧凑任务视图。草稿结果增加一条紧凑 fact 记录；大的快照、结论、决定 summary 或阻塞列表可在其单条工具结果中按每段受限文本最多追加 16384 个字符。任务与草稿更新不增加收件箱文本。
 
 #### KV Cache 影响
 
@@ -207,7 +207,7 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 - **成员关系需要在线 Team 根**——中间创建者完成或释放后，成员保留 Team 身份；根缺失时不再属于活动 Team。
 - **不会自动释放 owner**——成员不活动、interrupt、进程退出与工作失败都不会释放任务 owner。
 - **历史排队消息保持未投递**——没有对应投递记录的 `team/message/queued` 记录仍可在 Lead 日志中读取，但不会有成员收到它们。
-- **结果草稿没有最终验收**——提交、评审人指派与初步评审保持初步性质；没有操作接受结果，读取从不报告已确认的链条。
+- **验收不带来已确认读取或任务完成**——`team_draft_accept` 记录 Lead 的版本决定，但读取从不报告已确认的链条，决定从不完成其任务，也不执行外部动作；被取代的决定只作为历史保留。
 
 <a id="dev-note"></a>
 ### 开发备注

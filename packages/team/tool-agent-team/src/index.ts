@@ -6,6 +6,7 @@ import type { Agent } from '@ocean/ocean-agent'
 import { SubagentError } from '@ocean/ocean-subagent'
 import { TeamTaskId } from '@ocean/ocean-agent-team'
 import type {
+  TeamDraftAcceptance,
   TeamDraftAssignment,
   TeamDraftReview,
   TeamDraftSnapshot,
@@ -90,6 +91,18 @@ type NamedDraftReview = {
   readonly assignmentRevision: number
   readonly reviewer: string
   readonly verdict: string
+  readonly blocking?: string[]
+}
+
+/** One Lead version decision as the model sees it: the Lead is named. */
+type NamedDraftAcceptance = {
+  readonly taskId: string
+  readonly taskRevision: number
+  readonly draftRevision: number
+  readonly assignmentRevision: number
+  readonly decision: 'accept' | 'rework'
+  readonly acceptedBy: string
+  readonly summary: string
 }
 
 /** One named draft snapshot in the tool output schema. */
@@ -129,6 +142,22 @@ const DRAFT_REVIEW_SCHEMA = {
     assignmentRevision: { type: 'integer', required: true },
     reviewer: { type: 'string', required: true },
     verdict: { type: 'string', required: true },
+    blocking: { type: 'array', items: { type: 'string' } },
+  },
+} as const
+
+/** One named Lead version decision in the tool output schema. */
+const DRAFT_ACCEPTANCE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    taskId: { type: 'string', required: true },
+    taskRevision: { type: 'integer', required: true },
+    draftRevision: { type: 'integer', required: true },
+    assignmentRevision: { type: 'integer', required: true },
+    decision: { type: 'string', required: true, enum: ['accept', 'rework'] },
+    acceptedBy: { type: 'string', required: true },
+    summary: { type: 'string', required: true },
   },
 } as const
 
@@ -141,6 +170,7 @@ const DRAFT_MUTATION_VALUE_SCHEMA = {
     draft: { ...DRAFT_SNAPSHOT_SCHEMA },
     assignment: { ...DRAFT_ASSIGNMENT_SCHEMA },
     review: { ...DRAFT_REVIEW_SCHEMA },
+    acceptance: { ...DRAFT_ACCEPTANCE_SCHEMA },
   },
 } as const
 
@@ -160,6 +190,10 @@ const DRAFT_FACTS_VALUE_SCHEMA = {
       ...DRAFT_REVIEW_SCHEMA,
       properties: { ...DRAFT_REVIEW_SCHEMA.properties, stale: { type: 'boolean', required: true } },
     },
+    acceptance: {
+      ...DRAFT_ACCEPTANCE_SCHEMA,
+      properties: { ...DRAFT_ACCEPTANCE_SCHEMA.properties, stale: { type: 'boolean', required: true } },
+    },
     confirmed: { type: 'boolean', required: true },
   },
 } as const
@@ -170,6 +204,7 @@ type NamedDraftValue = {
   readonly draft?: NamedDraftSnapshot
   readonly assignment?: NamedDraftAssignment
   readonly review?: NamedDraftReview
+  readonly acceptance?: NamedDraftAcceptance
 }
 
 /** Full draft facts view of team_draft_get as the model sees it. */
@@ -179,6 +214,7 @@ type NamedDraftFactsValue = {
   readonly draft?: NamedDraftSnapshot
   readonly assignment?: NamedDraftAssignment & { readonly stale: boolean }
   readonly review?: NamedDraftReview & { readonly stale: boolean }
+  readonly acceptance?: NamedDraftAcceptance & { readonly stale: boolean }
   readonly confirmed: boolean
 }
 
@@ -224,18 +260,25 @@ function namedReview({ reviewerId, reviewerName, stale: _stale, ...review }: Tea
   return { ...review, reviewer: reviewerName ?? reviewerId }
 }
 
+/** Replace the decision Lead's Session id with its agent name. */
+function namedAcceptance({ acceptedBy, acceptedByName, stale: _stale, ...acceptance }: TeamDraftAcceptance & { stale?: boolean }): NamedDraftAcceptance {
+  return { ...acceptance, acceptedBy: acceptedByName ?? acceptedBy }
+}
+
 /** Report one draft mutation value with named participants. */
 function namedDraftValue(value: {
   confirmed: boolean
   draft?: TeamDraftSnapshot
   assignment?: TeamDraftAssignment
   review?: TeamDraftReview
+  acceptance?: TeamDraftAcceptance
 }): NamedDraftValue {
   return {
     confirmed: value.confirmed,
     ...value.draft === undefined ? {} : { draft: namedDraft(value.draft) },
     ...value.assignment === undefined ? {} : { assignment: namedAssignment(value.assignment) },
     ...value.review === undefined ? {} : { review: namedReview(value.review) },
+    ...value.acceptance === undefined ? {} : { acceptance: namedAcceptance(value.acceptance) },
   }
 }
 
@@ -461,6 +504,11 @@ export function apply(ctx: Context, config: Config = {}): void {
         required: true,
         description: 'Bounded review conclusion of at most 16384 characters; not a final acceptance.',
       },
+      blocking: {
+        type: 'array',
+        items: { type: 'string' },
+        description: 'Unresolved blocking findings; while any remain, the Lead cannot decide accept for this combination.',
+      },
     },
     output: jsonOutput(DRAFT_MUTATION_VALUE_SCHEMA),
     async execute(args, exec, receipt) {
@@ -471,6 +519,42 @@ export function apply(ctx: Context, config: Config = {}): void {
         expectedDraftRevision: args.expected_draft_revision,
         expectedAssignmentRevision: args.expected_assignment_revision,
         verdict: args.verdict,
+        ...args.blocking === undefined ? {} : { blocking: args.blocking },
+      }, exec.signal, receipt)
+      return namedDraftValue(result)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_draft_accept',
+    description: 'Record the version decision for one exact draft combination as the Team Lead; accept requires a review without unresolved blocking findings, and the decision never completes the task.',
+    parameters: {
+      task_id: { type: 'string', required: true, description: 'Shared task id.' },
+      expected_task_revision: { type: 'integer', required: true, description: 'Current task revision the decision binds to.' },
+      expected_draft_revision: { type: 'integer', required: true, description: 'Decided draft revision.' },
+      expected_assignment_revision: { type: 'integer', required: true, description: 'Assignment revision whose review the decision answers.' },
+      decision: {
+        type: 'string',
+        required: true,
+        enum: ['accept', 'rework'],
+        description: 'Recorded disposition for the bound combination.',
+      },
+      summary: {
+        type: 'string',
+        required: true,
+        description: 'Bounded decision text of at most 16384 characters.',
+      },
+    },
+    output: jsonOutput(DRAFT_MUTATION_VALUE_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_draft_accept')
+      const result = await ctx.agentTeams.acceptDraftForTool(caller, {
+        taskId: TeamTaskId(args.task_id),
+        expectedTaskRevision: args.expected_task_revision,
+        expectedDraftRevision: args.expected_draft_revision,
+        expectedAssignmentRevision: args.expected_assignment_revision,
+        decision: args.decision,
+        summary: args.summary,
       }, exec.signal, receipt)
       return namedDraftValue(result)
     },
@@ -494,6 +578,7 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...view.draft === undefined ? {} : { draft: namedDraft(view.draft) },
         ...view.assignment === undefined ? {} : { assignment: { ...namedAssignment(view.assignment), stale: view.assignment.stale } },
         ...view.review === undefined ? {} : { review: { ...namedReview(view.review), stale: view.review.stale } },
+        ...view.acceptance === undefined ? {} : { acceptance: { ...namedAcceptance(view.acceptance), stale: view.acceptance.stale } },
         confirmed: view.confirmed,
       } satisfies NamedDraftFactsValue)
     },

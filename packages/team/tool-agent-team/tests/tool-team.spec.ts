@@ -39,6 +39,7 @@ function runtimeContextText(request: GenerateOptions) {
 
 const SIGNAL = new AbortController().signal
 const TEAM_TOOLS = [
+  'team_draft_accept',
   'team_draft_assign_reviewer',
   'team_draft_get',
   'team_draft_review',
@@ -1183,6 +1184,172 @@ describe('ocean-tool-team', () => {
     await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
     const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
     expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review'])
+    await Promise.all([workerActivation.dispose(), checkerActivation.dispose()])
+    await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
+  })
+
+  it('decides one exact combination through the native accept tool', async () => {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'decided work', description: 'draft chain' })
+    const claimed = await execute(ctx, worker, 'team_task_update', {
+      task_id: task.id, expected_revision: task.revision, action: 'claim',
+    })
+    expect(claimed.isError).toBe(false)
+    const submitted = await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0,
+      snapshot: 'exact inputs, result, and evidence',
+    })
+    expect(submitted.isError).toBe(false)
+    const assigned = await execute(ctx, lead, 'team_draft_assign_reviewer', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 0, reviewer: checkerActivation.name,
+    })
+    expect(assigned.isError).toBe(false)
+    const reviewed = await execute(ctx, checker, 'team_draft_review', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, verdict: 'independent conclusion',
+    })
+    expect(reviewed.isError).toBe(false)
+
+    const decided = await execute(ctx, lead, 'team_draft_accept', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, decision: 'accept', summary: 'accepted for this version',
+    })
+    expect(decided.isError).toBe(false)
+    expect(JSON.parse(text(decided))).toStrictEqual({
+      confirmed: true,
+      acceptance: {
+        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+        decision: 'accept', acceptedBy: 'lead', summary: 'accepted for this version',
+      },
+    })
+
+    const read = await execute(ctx, worker, 'team_draft_get', { task_id: task.id })
+    expect(read.isError).toBe(false)
+    expect(JSON.parse(text(read))).toMatchObject({
+      taskId: task.id,
+      taskRevision: task.revision + 1,
+      acceptance: { decision: 'accept', acceptedBy: 'lead', stale: false },
+      confirmed: false,
+    })
+    // The decision changed no task field and the read appended nothing.
+    expect(ctx.agentTeams.getTask(worker, task.id)).toMatchObject({ status: 'in_progress', revision: task.revision + 1 })
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+    expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review', 'accept'])
+    await Promise.all([workerActivation.dispose(), checkerActivation.dispose()])
+    await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
+  })
+
+  it('refuses a native accept over blocking findings before append without marking an effect', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'blocked work', description: 'blocking findings' })
+    const claimed = await execute(ctx, worker, 'team_task_update', { task_id: task.id, expected_revision: task.revision, action: 'claim' })
+    expect(claimed.isError).toBe(false)
+    const submitted = await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0, snapshot: 'first version',
+    })
+    expect(submitted.isError).toBe(false)
+    const assigned = await execute(ctx, lead, 'team_draft_assign_reviewer', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 0, reviewer: checkerActivation.name,
+    })
+    expect(assigned.isError).toBe(false)
+    const reviewed = await execute(ctx, checker, 'team_draft_review', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, verdict: 'findings remain', blocking: ['empty evidence section'],
+    })
+    expect(reviewed.isError).toBe(false)
+    expect(JSON.parse(text(reviewed))).toStrictEqual({
+      confirmed: true,
+      review: {
+        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+        reviewer: checkerActivation.name, verdict: 'findings remain', blocking: ['empty evidence section'],
+      },
+    })
+
+    const refused = await execute(ctx, lead, 'team_draft_accept', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, decision: 'accept', summary: 'premature accept',
+    })
+    expect(refused.isError).toBe(true)
+    expect(refused.error).toMatchObject({ info: { name: 'TeamError', code: 'TEAM_DRAFT_BLOCKING_FINDINGS' } })
+    expect(text(refused)).toContain('unresolved blocking findings')
+    // A pre-append refusal leaves no effect marker: the result keeps its exact failure.
+    expect(JSON.stringify(refused)).not.toContain('Outcome unknown')
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+    expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review'])
+    await Promise.all([workerActivation.dispose(), checkerActivation.dispose()])
+    await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
+  })
+
+  it('keeps a native accept visible and unconfirmed after a failed flush', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'unconfirmed decision', description: 'draft chain' })
+    const claimed = await execute(ctx, worker, 'team_task_update', { task_id: task.id, expected_revision: task.revision, action: 'claim' })
+    expect(claimed.isError).toBe(false)
+    const submitted = await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0, snapshot: 'exact inputs',
+    })
+    expect(submitted.isError).toBe(false)
+    const assigned = await execute(ctx, lead, 'team_draft_assign_reviewer', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 0, reviewer: checkerActivation.name,
+    })
+    expect(assigned.isError).toBe(false)
+    const reviewed = await execute(ctx, checker, 'team_draft_review', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, verdict: 'independent conclusion',
+    })
+    expect(reviewed.isError).toBe(false)
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    let faults = 0
+    const fault = vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
+      if (session === lead.session && faults === 0 && session.snapshotEvents().some(event => event.type === 'team/draft' && event.data.fact.kind === 'accept')) {
+        faults++
+        throw new Error('private storage failure')
+      }
+      return flush(session)
+    })
+    let result: Awaited<ReturnType<typeof execute>>
+    try {
+      result = await execute(ctx, lead, 'team_draft_accept', {
+        task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+        expected_assignment_revision: 1, decision: 'accept', summary: 'unconfirmed decision',
+      })
+    } finally {
+      fault.mockRestore()
+    }
+    expect(faults).toBe(1)
+    expect(result.isError).toBe(true)
+    expect(result.error).toMatchObject({
+      message: `draft fact for task "${task.id}" is visible, but persistence was not confirmed; read the draft before retrying`,
+      info: { name: 'TeamError', code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' },
+    })
+    expect(JSON.stringify(result)).not.toContain('private storage failure')
+    expect(JSON.stringify(result)).not.toContain('Outcome unknown')
+    // The decision is visible in the in-memory projection and the read stays unconfirmed.
+    expect(ctx.agentTeams.getDraft(worker, task.id)).toMatchObject({
+      acceptance: { decision: 'accept', stale: false }, confirmed: false,
+    })
+    await flush(lead.session)
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+    expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review', 'accept'])
+    expect(facts[3]?.data.fact).toMatchObject({ kind: 'accept', acceptance: { decision: 'accept', draftRevision: 1 } })
     await Promise.all([workerActivation.dispose(), checkerActivation.dispose()])
     await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
   })

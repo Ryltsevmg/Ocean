@@ -99,7 +99,7 @@ export class TeamJournal {
   async appendDraftAndConfirm(root: Agent, fact: TeamDraftFact, receipt: TeamEffectReceipt): Promise<void> {
     receipt.begin()
     const event = root.session.append('team/draft', { version: 1, teamId: TeamId(root.id), fact })
-    const taskLabel = fact.kind === 'submit' ? fact.draft.taskId : fact.kind === 'assign' ? fact.assignment.taskId : fact.review.taskId
+    const taskLabel = fact.kind === 'submit' ? fact.draft.taskId : fact.kind === 'assign' ? fact.assignment.taskId : fact.kind === 'review' ? fact.review.taskId : fact.acceptance.taskId
     try {
       const participated = await this.ctx.sessions.flush(root.session)
       if (!participated) throw new Error('No session durability listener participated')

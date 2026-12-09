@@ -5,6 +5,7 @@ import { brandString } from '@ocean/ocean-brand'
 import type { SessionEvent, SessionEventMap, SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import type { ProjectionDefinition } from '@ocean/ocean-session-projection'
 import type {
+  TeamDraftAcceptance,
   TeamDraftAssignment,
   TeamDraftFact,
   TeamDraftFacts,
@@ -82,12 +83,25 @@ const teamDraftReviewSchema = z.object({
   reviewerId: sessionIdSchema,
   reviewerName: z.string().min(1).optional(),
   verdict: z.string(),
+  blocking: z.array(z.string()).optional(),
 }).strict() as z.ZodType<TeamDraftReview>
+
+const teamDraftAcceptanceSchema = z.object({
+  taskId: teamTaskIdSchema,
+  taskRevision: positiveSafeInteger,
+  draftRevision: positiveSafeInteger,
+  assignmentRevision: positiveSafeInteger,
+  decision: z.enum(['accept', 'rework']),
+  acceptedBy: sessionIdSchema,
+  acceptedByName: z.string().min(1).optional(),
+  summary: z.string(),
+}).strict() as z.ZodType<TeamDraftAcceptance>
 
 const teamDraftFactSchema = z.union([
   z.object({ kind: z.literal('submit'), draft: teamDraftSnapshotSchema }).strict(),
   z.object({ kind: z.literal('assign'), assignment: teamDraftAssignmentSchema }).strict(),
   z.object({ kind: z.literal('review'), review: teamDraftReviewSchema }).strict(),
+  z.object({ kind: z.literal('accept'), acceptance: teamDraftAcceptanceSchema }).strict(),
 ]) as z.ZodType<TeamDraftFact>
 
 const teamDraftEventSchema = z.object({
@@ -101,6 +115,7 @@ const teamDraftFactsSchema = z.object({
   draft: teamDraftSnapshotSchema.optional(),
   assignment: teamDraftAssignmentSchema.optional(),
   review: teamDraftReviewSchema.optional(),
+  acceptance: teamDraftAcceptanceSchema.optional(),
 }).strict() as z.ZodType<TeamDraftFacts>
 
 /**
@@ -220,7 +235,7 @@ function replaceDrafts(state: TeamProjectionState, index: number, facts: TeamDra
 
 /** Fold one committed draft fact into the per-task facts, rejecting a damaged fact order. */
 function applyDraftFact(state: TeamProjectionState, fact: TeamDraftFact): TeamProjectionState {
-  const record = fact.kind === 'submit' ? fact.draft : fact.kind === 'assign' ? fact.assignment : fact.review
+  const record = fact.kind === 'submit' ? fact.draft : fact.kind === 'assign' ? fact.assignment : fact.kind === 'review' ? fact.review : fact.acceptance
   const index = state.drafts.findIndex(entry => entry.taskId === record.taskId)
   const facts = state.drafts[index] ?? { taskId: record.taskId }
   if (!state.tasks.some(task => task.id === record.taskId)) {
@@ -251,14 +266,31 @@ function applyDraftFact(state: TeamProjectionState, fact: TeamDraftFact): TeamPr
     }
     return replaceDrafts(state, index, { ...facts, assignment })
   }
-  const review = fact.review
-  if (facts.draft === undefined || review.draftRevision !== facts.draft.revision) {
-    throw new Error(`team draft review does not match the current draft revision of task "${review.taskId}"`)
+  if (fact.kind === 'review') {
+    const review = fact.review
+    if (facts.draft === undefined || review.draftRevision !== facts.draft.revision) {
+      throw new Error(`team draft review does not match the current draft revision of task "${review.taskId}"`)
+    }
+    if (facts.assignment === undefined || review.assignmentRevision !== facts.assignment.revision) {
+      throw new Error(`team draft review does not match the current assignment revision of task "${review.taskId}"`)
+    }
+    return replaceDrafts(state, index, { ...facts, review })
   }
-  if (facts.assignment === undefined || review.assignmentRevision !== facts.assignment.revision) {
-    throw new Error(`team draft review does not match the current assignment revision of task "${review.taskId}"`)
+  const acceptance = fact.acceptance
+  if (facts.draft === undefined || acceptance.draftRevision !== facts.draft.revision) {
+    throw new Error(`team draft acceptance does not match the current draft revision of task "${acceptance.taskId}"`)
   }
-  return replaceDrafts(state, index, { ...facts, review })
+  if (facts.assignment === undefined || acceptance.taskRevision !== facts.assignment.taskRevision
+    || acceptance.draftRevision !== facts.assignment.draftRevision
+    || acceptance.assignmentRevision !== facts.assignment.revision) {
+    throw new Error(`team draft acceptance does not match the current assignment of task "${acceptance.taskId}"`)
+  }
+  if (facts.review === undefined || acceptance.taskRevision !== facts.review.taskRevision
+    || acceptance.draftRevision !== facts.review.draftRevision
+    || acceptance.assignmentRevision !== facts.review.assignmentRevision) {
+    throw new Error(`team draft acceptance does not match the current review of task "${acceptance.taskId}"`)
+  }
+  return replaceDrafts(state, index, { ...facts, acceptance })
 }
 
 const teamTaskViewSchema = z.object({
@@ -314,12 +346,13 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  * Team projection selected by the projected Session identity; the wire view
  * carries the selection and task board. Current subagents are
  * supplied separately by the existing `subagentCatalog` projection.
- * Version-8 adds the draft facts. Version-7 checkpoints without draft facts
- * and owner names rebuild from the Session log without backfilling.
+ * Version-9 adds draft acceptances. Version-8 checkpoints without acceptance
+ * facts rebuild from the Session log without backfilling. Version-7
+ * checkpoints without draft facts and owner names rebuild the same way.
  */
 export const teamProjectionDefinition = {
   key: 'agentTeam',
-  stateVersion: 8,
+  stateVersion: 9,
   stateSchema: teamProjectionEntrySchema,
   init: (header, inheritedEventCount: SessionLogOffset) => emptyTeamState(header.id, inheritedEventCount),
   apply: applyProjectionEvent,

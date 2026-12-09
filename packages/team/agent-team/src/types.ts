@@ -166,6 +166,32 @@ export interface TeamDraftReview {
   readonly reviewerName?: string
   /** Bounded conclusion text. */
   readonly verdict: string
+  /** Unresolved blocking findings; absent on reviews recorded before this field existed. */
+  readonly blocking?: string[]
+}
+
+/**
+ * Coordinator's durable version decision for one exact draft combination. The
+ * decision answers the review bound to the same task revision, draft revision,
+ * and assignment revision; a later task or draft revision makes it a
+ * historical record that no longer applies to the new version. It never
+ * completes the task and never performs external actions.
+ */
+export interface TeamDraftAcceptance {
+  readonly taskId: TeamTaskId
+  /** Task revision the decision binds to. */
+  readonly taskRevision: number
+  /** Decided draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision whose review the decision answers. */
+  readonly assignmentRevision: number
+  /** Recorded disposition for the bound combination. */
+  readonly decision: 'accept' | 'rework'
+  readonly acceptedBy: SessionId
+  /** Immutable agent path captured at decision; absent on unnamed Leads. */
+  readonly acceptedByName?: string
+  /** Bounded decision text. */
+  readonly summary: string
 }
 
 /** One committed `team/draft` fact. */
@@ -173,6 +199,7 @@ export type TeamDraftFact =
   | { readonly kind: 'submit'; readonly draft: TeamDraftSnapshot }
   | { readonly kind: 'assign'; readonly assignment: TeamDraftAssignment }
   | { readonly kind: 'review'; readonly review: TeamDraftReview }
+  | { readonly kind: 'accept'; readonly acceptance: TeamDraftAcceptance }
 
 /** Current durable draft facts for one task; superseded values stay in the journal. */
 export interface TeamDraftFacts {
@@ -180,6 +207,7 @@ export interface TeamDraftFacts {
   readonly draft?: TeamDraftSnapshot
   readonly assignment?: TeamDraftAssignment
   readonly review?: TeamDraftReview
+  readonly acceptance?: TeamDraftAcceptance
 }
 
 /** Authoritative draft facts and staleness for one task. */
@@ -192,6 +220,8 @@ export interface TeamDraftView {
   readonly assignment?: TeamDraftAssignment & { readonly stale: boolean }
   /** Latest review; `stale` marks a review whose bound combination no longer matches. */
   readonly review?: TeamDraftReview & { readonly stale: boolean }
+  /** Latest version decision; `stale` marks a decision whose bound combination no longer matches. */
+  readonly acceptance?: TeamDraftAcceptance & { readonly stale: boolean }
   /**
    * Always false in this slice: reading never confirms the chain, even after a
    * mutation response reported its own strict receipt.
@@ -218,6 +248,13 @@ export interface TeamDraftReviewResult {
   /** Strict receipt of the review event only, from the exact live writer checkpoint. */
   readonly confirmed: true
   readonly review: TeamDraftReview
+}
+
+/** Response of one committed Lead version decision. */
+export interface TeamDraftAcceptResult {
+  /** Strict receipt of the decision event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly acceptance: TeamDraftAcceptance
 }
 
 /** Input for submitting one new draft version as the current task owner. */
@@ -249,6 +286,21 @@ export interface ReviewTeamDraftRequest {
   readonly expectedAssignmentRevision: number
   /** Bounded conclusion text. */
   readonly verdict: string
+  /** Unresolved blocking findings; omit or leave empty to keep `accept` available. */
+  readonly blocking?: string[]
+}
+
+/** Input for one Lead version decision over one exact draft combination. */
+export interface AcceptTeamDraftRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  readonly expectedDraftRevision: number
+  /** Assignment revision whose review the decision answers. */
+  readonly expectedAssignmentRevision: number
+  /** Recorded disposition for the bound combination. */
+  readonly decision: 'accept' | 'rework'
+  /** Bounded decision text. */
+  readonly summary: string
 }
 
 /** Source recorded by a target Session for one historical Team mailbox delivery. */
@@ -315,8 +367,9 @@ declare module '@ocean/ocean-session/types' {
     'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot }
     /**
      * One result-draft fact of the Team Lead Session: a submitted snapshot, a
-     * reviewer assignment, or a preliminary review. Required on read; readers
-     * that skip it would rebuild the draft chain incorrectly.
+     * reviewer assignment, a preliminary review, or the Lead's version
+     * decision. Required on read; readers that skip it would rebuild the draft
+     * chain incorrectly.
      */
     'team/draft': { version: 1; teamId: TeamId; fact: TeamDraftFact }
     /** Historical mailbox enqueue; new sends use the target Agent inbox. */

@@ -12,6 +12,7 @@ import SubagentService from '@ocean/ocean-subagent'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { PtcRuntime, type PtcRunRequest, type PtcRunResult, type PtcRunSpec } from '@ocean/ocean-ptc-runtime'
 import { MockAdapter } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import TeamService from '../../agent-team/src/index.ts'
 import * as toolTeam from '../src/index.ts'
@@ -468,5 +469,78 @@ it('reports an unknown outer outcome after a submitted draft and caller cancella
   const result = await f.execute(caller.signal)
   expect(delivered).toBe(true)
   await assertDraftSaved(f, snapshot)
+  expect(result).toStrictEqual(expected)
+})
+
+/** One owned task whose submitted draft the Lead reviewed, ready for the program's decision. */
+async function reviewedDraftTask(f: Awaited<ReturnType<typeof setup>>, subject: string) {
+  const worker = (await f.ctx.agents.create({
+    sessionId: SessionId('ptc-accept-worker'), agentOptions: { provider: 'mock', model: 'mock' },
+    meta: { origin: 'subagent', parentSession: f.lead.id },
+    setup: (_ctx, agent) => { bindSubagentActivation(f.ctx, agent, f.lead) },
+  })).agent
+  const task = await f.ctx.agentTeams.createTask(f.lead, { subject, description: 'private draft chain' })
+  const owned = await f.ctx.agentTeams.updateTask(worker, {
+    taskId: task.id, expectedRevision: task.revision, action: 'claim',
+  })
+  const signal = new AbortController().signal
+  const receipt = { begin() {}, recordUnconfirmed: () => false }
+  await f.ctx.agentTeams.submitDraftForTool(worker, {
+    taskId: task.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 0, snapshot: 'exact inputs and result',
+  }, signal, receipt)
+  await f.ctx.agentTeams.assignDraftReviewerForTool(f.lead, {
+    taskId: task.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+    reviewer: f.lead.id,
+  }, signal, receipt)
+  await f.ctx.agentTeams.reviewDraftForTool(f.lead, {
+    taskId: task.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+    verdict: 'independent conclusion',
+  }, signal, receipt)
+  return { taskId: task.id, taskRevision: owned.revision }
+}
+
+it('keeps a program result when its draft decision completes normally', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await reviewedDraftTask(f, 'decided draft result')
+  let read: unknown
+  f.runtime.behavior = async (spec) => {
+    const decided = await spec.bindings[0]!.functions.team_draft_accept!({
+      task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 1,
+      expected_assignment_revision: 1, decision: 'accept', summary: 'accepted for this version',
+    })
+    expect(decided).toMatchObject({ confirmed: true, acceptance: { decision: 'accept', acceptedBy: 'lead' } })
+    read = await spec.bindings[0]!.functions.team_draft_get!({ task_id: task.taskId })
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(read).toMatchObject({ confirmed: false, acceptance: { decision: 'accept', stale: false } })
+  await using stored = await f.ctx.sessionPersistence.open(f.lead.id, 'read')
+  const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+  expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review', 'accept'])
+  expect(result).toMatchObject({ isError: false, value: { logs: ['private program result'] } })
+})
+
+it('reports an unknown outer outcome when a program catches a hidden draft decision', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await reviewedDraftTask(f, 'hidden draft decision')
+  let caught = false
+  f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'team_draft_accept'
+    ? { kind: 'block', feedback: [] } : next())
+  f.runtime.behavior = async (spec) => {
+    try {
+      await spec.bindings[0]!.functions.team_draft_accept!({
+        task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 1,
+        expected_assignment_revision: 1, decision: 'accept', summary: 'accepted for this version',
+      })
+    } catch { caught = true }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(caught).toBe(true)
+  await using stored = await f.ctx.sessionPersistence.open(f.lead.id, 'read')
+  const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+  expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review', 'accept'])
   expect(result).toStrictEqual(expected)
 })

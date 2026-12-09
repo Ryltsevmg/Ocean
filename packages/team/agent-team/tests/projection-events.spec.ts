@@ -7,6 +7,7 @@ import { teamProjectionDefinition, teamProjectionView } from '../src/projection.
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
 import { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
 import type {
+  TeamDraftAcceptance,
   TeamDraftAssignment,
   TeamDraftFact,
   TeamDraftReview,
@@ -106,6 +107,20 @@ function draftReview(overrides: Partial<TeamDraftReview> = {}): TeamDraftReview 
     reviewerId: SessionId('reviewer-b'),
     reviewerName: 'reviewer-b',
     verdict: 'independent conclusion',
+    ...overrides,
+  }
+}
+
+function draftAcceptance(overrides: Partial<TeamDraftAcceptance> = {}): TeamDraftAcceptance {
+  return {
+    taskId: TeamTaskId('task-1'),
+    taskRevision: 1,
+    draftRevision: 1,
+    assignmentRevision: 1,
+    decision: 'accept',
+    acceptedBy: ROOT,
+    acceptedByName: 'lead',
+    summary: 'accepted for this version',
     ...overrides,
   }
 }
@@ -385,11 +400,11 @@ describe('Agent Teams projection events', () => {
       id: TEAM, inheritedEventCount: 0, enabled: false, nextTaskNumber: 2, drafts: [],
       tasks: [task({ revision: 2, status: 'completed', ownerId: CHILD, ownerName: 'reviewer/checker' })],
     })
-    expect(full.checkpoint['agentTeam']!.ver).toBe(8)
+    expect(full.checkpoint['agentTeam']!.ver).toBe(9)
     expect(teamProjectionView(state)).toMatchObject({ enabled: false, tasks: [{ status: 'completed' }] })
   })
 
-  it('rebuilds version-7 checkpoints and reuses version-8 checkpoints without owner names', async () => {
+  it('rebuilds version-7 and version-8 checkpoints and reuses version-9 checkpoints without owner names', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionProjectionRegistry)
@@ -412,10 +427,18 @@ describe('Agent Teams projection events', () => {
     )
     const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
     expect(rebuilt).toEqual(full)
-    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(8)
-    // A version-8 checkpoint without owner names reuses without backfilling; the
+    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(9)
+    // A version-8 checkpoint without acceptance facts rebuilds to version 9 without backfilling.
+    const stale = ctx.sessionProjections.restore(
+      { agentTeam: { ver: 8, seq: SessionSeq(1), val: {
+        id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
+      } } },
+      records, SessionLogOffset(0), header, SessionLogOffset(0),
+    )
+    expect(stale).toEqual(full)
+    // A version-9 checkpoint without owner names reuses without backfilling; the
     // wire view carries ownerName only when the stored task recorded it.
-    const checkpoint = { agentTeam: { ver: 8, seq: SessionSeq(1), val: {
+    const checkpoint = { agentTeam: { ver: 9, seq: SessionSeq(1), val: {
       id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
     } } }
     expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(1)
@@ -440,6 +463,7 @@ describe('Agent Teams projection events', () => {
       draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)),
       draftEvent({ kind: 'assign', assignment: draftAssignment() }, SessionSeq(2)),
       draftEvent({ kind: 'review', review: draftReview() }, SessionSeq(3)),
+      draftEvent({ kind: 'accept', acceptance: draftAcceptance() }, SessionSeq(4)),
     ]
     const current = teamState(project(ROOT, base))
     expect(current.drafts).toEqual([{
@@ -447,29 +471,33 @@ describe('Agent Teams projection events', () => {
       draft: draftSnapshot(),
       assignment: draftAssignment(),
       review: draftReview(),
+      acceptance: draftAcceptance(),
     }])
     const resubmitted = teamState(project(ROOT, [
       ...base,
-      event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed', ownerId: CHILD }) }, SessionSeq(4)),
-      draftEvent({ kind: 'submit', draft: draftSnapshot({ revision: 2, taskRevision: 2 }) }, SessionSeq(5)),
+      event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed', ownerId: CHILD }) }, SessionSeq(5)),
+      draftEvent({ kind: 'submit', draft: draftSnapshot({ revision: 2, taskRevision: 2 }) }, SessionSeq(6)),
     ]))
     expect(resubmitted.drafts[0]).toEqual({
       taskId: 'task-1',
       draft: draftSnapshot({ revision: 2, taskRevision: 2 }),
       assignment: draftAssignment(),
       review: draftReview(),
+      // The decision stays as history; it no longer applies to the new version.
+      acceptance: draftAcceptance(),
     })
     const reassigned = teamState(project(ROOT, [
       ...base,
-      event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed', ownerId: CHILD }) }, SessionSeq(4)),
-      draftEvent({ kind: 'submit', draft: draftSnapshot({ revision: 2, taskRevision: 2 }) }, SessionSeq(5)),
-      draftEvent({ kind: 'assign', assignment: draftAssignment({ revision: 2, taskRevision: 2, draftRevision: 2 }) }, SessionSeq(6)),
+      event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed', ownerId: CHILD }) }, SessionSeq(5)),
+      draftEvent({ kind: 'submit', draft: draftSnapshot({ revision: 2, taskRevision: 2 }) }, SessionSeq(6)),
+      draftEvent({ kind: 'assign', assignment: draftAssignment({ revision: 2, taskRevision: 2, draftRevision: 2 }) }, SessionSeq(7)),
     ]))
     expect(reassigned.drafts[0]).toEqual({
       taskId: 'task-1',
       draft: draftSnapshot({ revision: 2, taskRevision: 2 }),
       assignment: draftAssignment({ revision: 2, taskRevision: 2, draftRevision: 2 }),
       review: draftReview(),
+      acceptance: draftAcceptance(),
     })
   })
 
@@ -503,6 +531,29 @@ describe('Agent Teams projection events', () => {
         message: /team draft review does not match the current (draft|assignment) revision of task "task-1"/,
       },
       {
+        records: [...base, draftEvent({ kind: 'accept', acceptance: draftAcceptance() }, SessionSeq(1))],
+        message: /team draft acceptance does not match the current draft revision of task "task-1"/,
+      },
+      {
+        records: [...base, draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)), draftEvent({ kind: 'accept', acceptance: draftAcceptance() }, SessionSeq(2))],
+        message: /team draft acceptance does not match the current assignment of task "task-1"/,
+      },
+      {
+        records: [...base, draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)), draftEvent({ kind: 'assign', assignment: draftAssignment() }, SessionSeq(2)), draftEvent({ kind: 'accept', acceptance: draftAcceptance() }, SessionSeq(3))],
+        message: /team draft acceptance does not match the current review of task "task-1"/,
+      },
+      {
+        records: [
+          ...base,
+          draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)),
+          draftEvent({ kind: 'assign', assignment: draftAssignment() }, SessionSeq(2)),
+          draftEvent({ kind: 'review', review: draftReview() }, SessionSeq(3)),
+          draftEvent({ kind: 'submit', draft: draftSnapshot({ revision: 2 }) }, SessionSeq(4)),
+          draftEvent({ kind: 'accept', acceptance: draftAcceptance() }, SessionSeq(5)),
+        ],
+        message: /team draft acceptance does not match the current draft revision of task "task-1"/,
+      },
+      {
         records: [...base, draftEvent({ kind: 'submit', draft: draftSnapshot({ taskId: TeamTaskId('missing') }) }, SessionSeq(1))],
         message: /team draft fact names missing task "missing"/,
       },
@@ -517,6 +568,8 @@ describe('Agent Teams projection events', () => {
     { version: 2, teamId: TEAM, fact: { kind: 'submit', draft: draftSnapshot() } },
     { version: 1, teamId: TEAM, fact: { kind: 'submit', draft: { ...draftSnapshot(), authorName: '' } } },
     { version: 1, teamId: TEAM, fact: { kind: 'unknown', draft: draftSnapshot() } },
+    { version: 1, teamId: TEAM, fact: { kind: 'accept', acceptance: { ...draftAcceptance(), decision: 'maybe' } } },
+    { version: 1, teamId: TEAM, fact: { kind: 'accept', acceptance: { ...draftAcceptance(), extra: true } } },
   ])('rejects malformed draft payloads: %j', (data) => {
     const record = JSON.parse(JSON.stringify({ type: 'team/draft', seq: 0, time: 0, data })) as SessionEvent
     const state = project(ROOT, [event('team/task', { version: 2, teamId: TEAM, task: task() }, SessionSeq(0)), record])

@@ -639,6 +639,51 @@
       }
     },
     {
+      "name": "team_draft_accept",
+      "description": "Record the version decision for one exact draft combination as the Team Lead; accept requires a review without unresolved blocking findings, and the decision never completes the task.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "description": "Shared task id."
+          },
+          "expected_task_revision": {
+            "type": "integer",
+            "description": "Current task revision the decision binds to."
+          },
+          "expected_draft_revision": {
+            "type": "integer",
+            "description": "Decided draft revision."
+          },
+          "expected_assignment_revision": {
+            "type": "integer",
+            "description": "Assignment revision whose review the decision answers."
+          },
+          "decision": {
+            "type": "string",
+            "description": "Recorded disposition for the bound combination.",
+            "enum": [
+              "accept",
+              "rework"
+            ]
+          },
+          "summary": {
+            "type": "string",
+            "description": "Bounded decision text of at most 16384 characters."
+          }
+        },
+        "required": [
+          "task_id",
+          "expected_task_revision",
+          "expected_draft_revision",
+          "expected_assignment_revision",
+          "decision",
+          "summary"
+        ]
+      }
+    },
+    {
       "name": "team_draft_assign_reviewer",
       "description": "Assign or replace the independent reviewer of one exact draft version; only the Team Lead calls it.",
       "parameters": {
@@ -715,6 +760,13 @@
           "verdict": {
             "type": "string",
             "description": "Bounded review conclusion of at most 16384 characters; not a final acceptance."
+          },
+          "blocking": {
+            "type": "array",
+            "description": "Unresolved blocking findings; while any remain, the Lead cannot decide accept for this combination.",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [

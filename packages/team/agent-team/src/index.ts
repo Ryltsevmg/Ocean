@@ -15,11 +15,13 @@ import { teamProjectionDefinition, type TeamProjectionState } from './projection
 import { TeamTaskBoard } from './task-board.ts'
 import { TeamTaskId } from './types.ts'
 import type {
+  AcceptTeamDraftRequest,
   AssignTeamDraftReviewerRequest,
   Config,
   CreateTeamTaskRequest,
   ReviewTeamDraftRequest,
   SubmitTeamDraftRequest,
+  TeamDraftAcceptResult,
   TeamDraftAssignResult,
   TeamDraftReviewResult,
   TeamDraftSubmitResult,
@@ -246,6 +248,28 @@ export class TeamService extends TypertRemoteService {
   // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
   async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult> {
     return await this.drafts.review(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
+  }
+
+  /**
+   * Record the Lead's version decision over one exact draft combination. Only
+   * the Lead decides; the decision answers the review bound to the exact task
+   * revision, draft revision, and assignment revision, `accept` requires that
+   * review to carry no unresolved blocking findings, and any task or draft
+   * revision change afterwards makes the decision historical. It never
+   * completes the task and never performs external actions.
+   * @param caller - exact live Team member recording the decision.
+   * @param request - task identity, expected revisions, disposition, and the bounded summary text.
+   * @param signal - cancellation before the decision event is appended; omitted means no cancellation.
+   * @returns the committed decision with its own receipt.
+   * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+   * @throws TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.
+   * @throws TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.
+   * @param receipt - invocation-owned effect receipt.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult> {
+    return await this.drafts.accept(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
   }
 
   /**

@@ -51,7 +51,7 @@ Ask the Lead to start a subagent to review the diff, add a review task, and wait
 The task tools complement the ordinary subagent controls:
 
 - **Manage the task board** — `team_task_create`, `team_task_list`, `team_task_get`, and `team_task_update` add, browse, read, and update shared tasks.
-- **Carry a result through review** — `team_draft_submit` records the owner's immutable result snapshot, `team_draft_assign_reviewer` lets the Lead assign an independent reviewer, `team_draft_review` records the reviewer's preliminary conclusion, and `team_draft_get` reads the current facts with staleness marks.
+- **Carry a result through review** — `team_draft_submit` records the owner's immutable result snapshot, `team_draft_assign_reviewer` lets the Lead assign an independent reviewer, `team_draft_review` records the reviewer's preliminary conclusion and optional blocking findings, `team_draft_accept` records the Lead's version decision for one exact combination, and `team_draft_get` reads the current facts with staleness marks.
 - **Wait for inbox input** — `wait_agent` belongs to `@ocean/ocean-tool-subagent-control` and remains available without this package.
 - **Create and reach teammates** — `subagent`, `subagent_fork`, `send_message`, `list_agents`, and `interrupt_agent` come from the subagent tool packages and are unchanged by this package.
 
@@ -61,7 +61,7 @@ Task `owner` arguments accept the names that `list_agents` shows: `lead`, a full
 
 Task and draft tools return compact JSON views. Stale revisions, unauthorized actions, and unready tasks return errors.
 
-`team_task_create`, `team_task_update`, `team_draft_submit`, `team_draft_assign_reviewer`, and `team_draft_review` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged.
+`team_task_create`, `team_task_update`, `team_draft_submit`, `team_draft_assign_reviewer`, `team_draft_review`, and `team_draft_accept` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged.
 
 -----
 
@@ -147,11 +147,11 @@ The text is identical for the Lead and every descendant and does not change whil
 
 #### What the model sees
 
-Every member receives the same task and draft schemas in the [generated tool catalog](../../../docs/tool-catalog.md#oceanocean-tool-agent-team). Results are compact JSON views. Root-only reviewer assignment is enforced at execution, not through different schemas.
+Every member receives the same task and draft schemas in the [generated tool catalog](../../../docs/tool-catalog.md#oceanocean-tool-agent-team). Results are compact JSON views. Root-only reviewer assignment and root-only version decisions are enforced at execution, not through different schemas.
 
 #### Token effect
 
-The schemas are a fixed cost per request. Tool results add compact JSON; `team_task_list` returns at most 100 tasks per page, and a draft snapshot or verdict can add up to 16384 characters to its single result. An owner name is usually shorter than the 36-character Session id it replaces.
+The schemas are a fixed cost per request. Tool results add compact JSON; `team_task_list` returns at most 100 tasks per page, and a draft snapshot, verdict, decision summary, or blocking list can add up to 16384 characters per bounded text to its single result. An owner name is usually shorter than the 36-character Session id it replaces.
 
 #### KV Cache effect
 

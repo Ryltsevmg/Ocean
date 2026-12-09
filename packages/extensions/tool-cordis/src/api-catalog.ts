@@ -401,6 +401,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['TEAM_DRAFT_UNAUTHORIZED when the caller is not the assigned reviewer.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
       },
       {
+        signature: 'async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult>',
+        description: 'Record the Lead\'s version decision over one exact draft combination. Only the Lead decides; the decision answers the review bound to the exact task revision, draft revision, and assignment revision, `accept` requires that review to carry no unresolved blocking findings, and any task or draft revision change afterwards makes the decision historical. It never completes the task and never performs external actions.',
+        parameters: [{ name: 'caller', description: 'exact live Team member recording the decision.' }, { name: 'request', description: 'task identity, expected revisions, disposition, and the bounded summary text.' }, { name: 'signal', description: 'cancellation before the decision event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed decision with its own receipt.',
+        throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.', 'TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+      },
+      {
         signature: 'getDraft(caller: Agent, taskId: TeamTaskId): TeamDraftView',
         description: 'Read the authoritative draft facts of one task. Reading never confirms the draft chain: `confirmed` stays false even when earlier mutation responses carried strict receipts. Staleness marks name facts whose bound task revision, draft revision, or assignment no longer matches the current combination.',
         parameters: [{ name: 'caller', description: 'exact live Team member reading the draft.' }, { name: 'taskId', description: 'Team-local task identity.' }],
@@ -5069,6 +5076,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AcceptTeamDraftRequest',
+    declaration: 'export interface AcceptTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly summary: string;\n}',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -7254,7 +7265,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ReviewTeamDraftRequest',
-    declaration: 'export interface ReviewTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly verdict: string;\n}',
+    declaration: 'export interface ReviewTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly verdict: string;\n    readonly blocking?: string[];\n}',
   },
   {
     name: 'RpcId',
@@ -8465,6 +8476,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TeamDraftAcceptance',
+    declaration: 'export interface TeamDraftAcceptance {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly acceptedBy: SessionId;\n    readonly acceptedByName?: string;\n    readonly summary: string;\n}',
+  },
+  {
+    name: 'TeamDraftAcceptResult',
+    declaration: 'export interface TeamDraftAcceptResult {\n    readonly confirmed: true;\n    readonly acceptance: TeamDraftAcceptance;\n}',
+  },
+  {
     name: 'TeamDraftAssignment',
     declaration: 'export interface TeamDraftAssignment {\n    readonly revision: number;\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly reviewerId: SessionId;\n    readonly reviewerName?: string;\n}',
   },
@@ -8474,7 +8493,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TeamDraftReview',
-    declaration: 'export interface TeamDraftReview {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly reviewerId: SessionId;\n    readonly reviewerName?: string;\n    readonly verdict: string;\n}',
+    declaration: 'export interface TeamDraftReview {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly reviewerId: SessionId;\n    readonly reviewerName?: string;\n    readonly verdict: string;\n    readonly blocking?: string[];\n}',
   },
   {
     name: 'TeamDraftReviewResult',
@@ -8490,7 +8509,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TeamDraftView',
-    declaration: 'export interface TeamDraftView {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draft?: TeamDraftSnapshot;\n    readonly assignment?: TeamDraftAssignment & {\n        readonly stale: boolean;\n    };\n    readonly review?: TeamDraftReview & {\n        readonly stale: boolean;\n    };\n    readonly confirmed: false;\n}',
+    declaration: 'export interface TeamDraftView {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draft?: TeamDraftSnapshot;\n    readonly assignment?: TeamDraftAssignment & {\n        readonly stale: boolean;\n    };\n    readonly review?: TeamDraftReview & {\n        readonly stale: boolean;\n    };\n    readonly acceptance?: TeamDraftAcceptance & {\n        readonly stale: boolean;\n    };\n    readonly confirmed: false;\n}',
   },
   {
     name: 'TeamEffectReceipt',
