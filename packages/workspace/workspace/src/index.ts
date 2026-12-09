@@ -16,8 +16,8 @@ import type { WorkspaceEntityHost } from './entity.ts'
 
 export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
-import { workspaceDomainSpec } from './spec.ts'
-import type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+import { workspaceDomainSpec, workspacePresetDomainSpec } from './spec.ts'
+import type { WorkspaceDomainState, WorkspacePresetRecord, WorkspaceRecord } from './spec.ts'
 import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
 
 export type {
@@ -25,6 +25,8 @@ export type {
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
+export { workspacePresetRecord, workspacePresetDomainSpec } from './spec.ts'
+export type { WorkspacePresetRecord } from './spec.ts'
 export { realpathNormalize } from './paths.ts'
 
 /** Identifies one workspace record (see `src/types.ts` for the brand rationale). */
@@ -99,6 +101,15 @@ export class WorkspaceTitleConflictError extends Error {
   constructor(readonly title: string) {
     super(`Workspace name '${title}' is already in use`)
     this.name = 'WorkspaceTitleConflictError'
+  }
+}
+
+/** A project-preset write named a workspace that is not registered; nothing was written. */
+export class WorkspacePresetTargetError extends Error {
+  /** @param workspaceId - The unregistered workspace the operation named. */
+  constructor(readonly workspaceId: WorkspaceId) {
+    super(`cannot change the project preset of workspace '${workspaceId}': no registered workspace carries this id`)
+    this.name = 'WorkspacePresetTargetError'
   }
 }
 
@@ -201,7 +212,9 @@ export class WorkspaceRegistry extends Service {
   static inject = ['storageDomain', 'sessionPersistence']
 
   private domain?: Domain<typeof workspaceDomainSpec>
+  private presetDomain?: Domain<typeof workspacePresetDomainSpec>
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
+  private presetTable?: KvTable<WorkspaceId, WorkspacePresetRecord>
   private global?: DomainGlobal<WorkspaceDomainState>
   private state?: WorkspaceDomainState
   private readonly entities = new Map<WorkspaceId, WorkspaceEntity>()
@@ -230,17 +243,27 @@ export class WorkspaceRegistry extends Service {
     super(ctx, 'workspaceRegistry')
   }
 
-  /** Open the domain, finish bootstrap when required, and rebuild the ordered cache. */
+  /** Open both domains, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
+    let presetDomain: Domain<typeof workspacePresetDomainSpec>
+    try {
+      presetDomain = await this.ctx.storageDomain.open(workspacePresetDomainSpec)
+    } catch (error) {
+      await domain.close()
+      throw error
+    }
     this.domain = domain
+    this.presetDomain = presetDomain
     this.ctx.effect(() => async () => {
       this.closing = true
       await Promise.all(this.archiveTransitions.values())
       await this.operationTail
+      await presetDomain.close()
       await domain.close()
     }, 'workspace.domainClose')
     this.table = domain.table('workspaces')
+    this.presetTable = presetDomain.table('presets')
     this.global = domain.global
 
     const initialized = domain.withWriterLock(async () => {
@@ -412,6 +435,79 @@ export class WorkspaceRegistry extends Service {
       await this.setState({ ...state, workspaceIds })
       return workspaceIds
     })
+  }
+
+  /**
+   * The project default agent preset stored for one registered workspace.
+   * Synchronous read of the last imported committed state, like {@link get}.
+   * The global default is not consulted; resolving explicit, project, and
+   * global defaults is the caller's decision.
+   * @param id - Workspace id; an empty id rejects.
+   * @returns the stored preset reference, or `undefined` when the workspace
+   * is unknown or carries no project default.
+   */
+  getDefaultAgentPreset(id: WorkspaceId): string | undefined {
+    this.requirePresetId(id)
+    if (this.entities.get(id) === undefined) return undefined
+    return this.requirePresetTable().get(id)?.defaultAgentPreset
+  }
+
+  /**
+   * Store one registered workspace's project default agent preset durably,
+   * through the registry's guarded write: the workspace writer lock is held
+   * across the preset-unit write, so no create, delete, or rename interleaves.
+   * The reference is stored as given; validating it against the preset
+   * catalog belongs to consumers. An unregistered workspace rejects without
+   * writing; storing the already-stored value resolves without writing.
+   * @param id - Workspace id; an empty id rejects.
+   * @param preset - Agent preset reference; an empty string rejects.
+   * @returns resolution after durability.
+   */
+  setDefaultAgentPreset(id: WorkspaceId, preset: string): Promise<void> {
+    return this.enqueueOperation(() => {
+      this.requirePresetId(id)
+      if (preset === '') throw new TypeError('workspace project default preset must be a non-empty string')
+      return this.writePreset(async () => {
+        if (this.entities.get(id) === undefined) throw new WorkspacePresetTargetError(id)
+        if (this.requirePresetTable().get(id)?.defaultAgentPreset === preset) return
+        await this.requirePresetTable().put(id, { defaultAgentPreset: preset })
+      })
+    })
+  }
+
+  /**
+   * Remove one registered workspace's project default agent preset durably,
+   * through the same guarded write as {@link setDefaultAgentPreset}. An
+   * unregistered workspace rejects without writing; clearing a workspace
+   * without a stored preset resolves without writing.
+   * @param id - Workspace id; an empty id rejects.
+   * @returns resolution after durability.
+   */
+  clearDefaultAgentPreset(id: WorkspaceId): Promise<void> {
+    return this.enqueueOperation(() => {
+      this.requirePresetId(id)
+      return this.writePreset(async () => {
+        if (this.entities.get(id) === undefined) throw new WorkspacePresetTargetError(id)
+        await this.requirePresetTable().delete(id)
+      })
+    })
+  }
+
+  /** An empty workspace id names no record; reject it before any read or write. */
+  private requirePresetId(id: WorkspaceId): void {
+    if (id === '') throw new TypeError('workspace id must be a non-empty string')
+  }
+
+  /**
+   * Run one preset-unit operation under its own writer lock while the
+   * workspace guard from `enqueueOperation` is held: the imported committed
+   * workspace state decides existence, and cooperating writers of the preset
+   * unit serialize behind the same lock order (workspace, then preset).
+   */
+  private writePreset<T>(operation: () => Promise<T>): Promise<T> {
+    const presetDomain = this.presetDomain
+    if (presetDomain === undefined) throw new Error('workspace registry is not started yet')
+    return presetDomain.withWriterLock(operation)
   }
 
   /**
@@ -713,6 +809,15 @@ export class WorkspaceRegistry extends Service {
         `workspace '${id}' was deleted but its pending marker could not be cleared: ${String(error)}`,
       )
     }
+    try {
+      await this.writePreset(() => this.requirePresetTable().delete(id))
+    } catch (error) {
+      // The deleted identity owns this row; a recreated workspace gets a new
+      // id and can never observe it, so a failed cleanup is logged, not fatal.
+      this.ctx.logger.warn(
+        `workspace '${id}' was deleted but its project preset row could not be removed: ${String(error)}`,
+      )
+    }
     return true
   }
 
@@ -978,6 +1083,11 @@ export class WorkspaceRegistry extends Service {
   private requireTable(): KvTable<WorkspaceId, WorkspaceRecord> {
     if (this.table === undefined) throw new Error('workspace registry is not started yet')
     return this.table
+  }
+
+  private requirePresetTable(): KvTable<WorkspaceId, WorkspacePresetRecord> {
+    if (this.presetTable === undefined) throw new Error('workspace registry is not started yet')
+    return this.presetTable
   }
 
   private requireState(): WorkspaceDomainState {

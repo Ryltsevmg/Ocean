@@ -1,7 +1,8 @@
 /**
- * The workspace domain declaration: record schema and the `defineDomain` spec
- * the registry opens. The zod schema validates the shipped format at the
- * durability boundary and is the direct source of a future RPC wire projection.
+ * The workspace domain declarations: record schemas and the `defineDomain`
+ * specs the registry opens. The zod schemas validate the shipped formats at
+ * the durability boundary and are the direct source of a future RPC wire
+ * projection.
  * @module @ocean/ocean-workspace/src/spec
  */
 
@@ -66,6 +67,32 @@ export const workspaceDomainState = z.object({
 
 /** Durable registry state inferred from {@link workspaceDomainState}. */
 export type WorkspaceDomainState = z.infer<typeof workspaceDomainState>
+
+/**
+ * Durable shape of one workspace's preset row. `defaultAgentPreset` is the
+ * workspace-scoped agent preset reference, stored as given: validating it
+ * against the preset catalog belongs to consumers, not to this storage owner.
+ */
+export const workspacePresetRecord = z.object({
+  defaultAgentPreset: z.string(),
+})
+
+/** One stored workspace preset row, inferred from {@link workspacePresetRecord}. */
+export type WorkspacePresetRecord = z.infer<typeof workspacePresetRecord>
+
+/**
+ * The workspace preset domain spec: one `presets` table keyed by
+ * {@link WorkspaceId}. It is a unit separate from the `workspace` domain so a
+ * downgraded reader that rewrites workspace records (rename, attach)
+ * publishes only its own unit and never drops preset rows. The registry is
+ * the only writer and holds the `workspace` writer lock across each write to
+ * this unit.
+ */
+export const workspacePresetDomainSpec = defineDomain({
+  name: 'workspace_preset',
+  version: 1,
+  tables: { presets: domainTable<WorkspaceId, WorkspacePresetRecord>(workspacePresetRecord) },
+})
 
 /**
  * The workspace domain spec: one `workspaces` table keyed by

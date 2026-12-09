@@ -4319,6 +4319,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete committed workspace order.',
       },
       {
+        signature: 'getDefaultAgentPreset(id: WorkspaceId): string | undefined',
+        description: 'The project default agent preset stored for one registered workspace. Synchronous read of the last imported committed state, like get. The global default is not consulted; resolving explicit, project, and global defaults is the caller\'s decision.',
+        parameters: [{ name: 'id', description: 'Workspace id; an empty id rejects.' }],
+        returns: 'the stored preset reference, or `undefined` when the workspace is unknown or carries no project default.',
+      },
+      {
+        signature: 'setDefaultAgentPreset(id: WorkspaceId, preset: string): Promise<void>',
+        description: 'Store one registered workspace\'s project default agent preset durably, through the registry\'s guarded write: the workspace writer lock is held across the preset-unit write, so no create, delete, or rename interleaves. The reference is stored as given; validating it against the preset catalog belongs to consumers. An unregistered workspace rejects without writing; storing the already-stored value resolves without writing.',
+        parameters: [{ name: 'id', description: 'Workspace id; an empty id rejects.' }, { name: 'preset', description: 'Agent preset reference; an empty string rejects.' }],
+        returns: 'resolution after durability.',
+      },
+      {
+        signature: 'clearDefaultAgentPreset(id: WorkspaceId): Promise<void>',
+        description: 'Remove one registered workspace\'s project default agent preset durably, through the same guarded write as setDefaultAgentPreset. An unregistered workspace rejects without writing; clearing a workspace without a stored preset resolves without writing.',
+        parameters: [{ name: 'id', description: 'Workspace id; an empty id rejects.' }],
+        returns: 'resolution after durability.',
+      },
+      {
         signature: 'archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promise<void>',
         description: 'Archive one session durably. The session must exist (live or in session persistence); its workspace accounting — or lack of one — is irrelevant. Without `stopActivity` the session must also be inactive: the `workspace/session-activity` waterfall is asked once, and any reported activity rejects with WorkspaceActiveSessionError before anything is written. With `stopActivity` the archive is written without an activity check, and the `workspace/session-stop` providers are then asked to stop the session\'s work: the durable archive set is what a provider\'s `agent/pre-step` gate reads, so every wake the stops induce is already blocked. Archiving drops the session\'s pin in the same durable write (pinning and archival are mutually exclusive). An already archived id resolves without writing, asking, or stopping.',
         parameters: [{ name: 'sessionId', description: 'The session to archive.' }, { name: 'options', description: 'Whether running work is stopped instead of refusing.' }],
