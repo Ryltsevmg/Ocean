@@ -284,11 +284,11 @@ describe('mcp-manager', () => {
   })
 
   it('refuses a contract approval for a server that is unknown or already retired', async () => {
-    const { ctx, manager } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
+    const { ctx, manager, managerFiber } = await mountWorld({ withSettings: false, managerConfig: { servers: { srv: stdioEntry() } } })
     await waitForState(manager, 'srv', 'connected')
     const owner = reviewCaller(ctx)
     await expect(owner.approveToolContract('missing', 'rev')).rejects.toThrow('No live MCP contract review for this server')
-    manager.stop()
+    await managerFiber.dispose()
     await expect(owner.approveToolContract('srv', 'rev')).rejects.toThrow('No live MCP contract review for this server')
   })
 
