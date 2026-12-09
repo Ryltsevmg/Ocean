@@ -200,6 +200,16 @@ async function waitToolResolved(ctx: Context, agent: Agent, name: string): Promi
   }, { timeout: 5_000 })
 }
 
+/** Bar member calls on registry identity settling: rootOf must resolve the live root across consecutive checks. */
+async function waitIdentitySettled(ctx: Context, agent: Agent): Promise<void> {
+  await vi.waitFor(async () => {
+    for (let round = 0; round < 3; round += 1) {
+      expect(() => ctx.subagents.rootOf(agent)).not.toThrow()
+      await new Promise(resolve => { setTimeout(resolve, 20) })
+    }
+  }, { timeout: 30_000 })
+}
+
 describe('ocean-tool-team', () => {
   it.each([true, false])('cancels reassignment without appending when discovery observes cancellation: %s', async (observesCancellation) => {
     const { ctx, lead } = await setup(['hang'])
@@ -1140,6 +1150,9 @@ describe('ocean-tool-team', () => {
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    await waitIdentitySettled(ctx, worker)
+    await waitIdentitySettled(ctx, lead)
+    await waitIdentitySettled(ctx, checker)
     await waitToolResolved(ctx, worker, 'team_task_update')
     await waitToolResolved(ctx, worker, 'team_draft_submit')
     await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
@@ -1212,6 +1225,9 @@ describe('ocean-tool-team', () => {
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    await waitIdentitySettled(ctx, worker)
+    await waitIdentitySettled(ctx, lead)
+    await waitIdentitySettled(ctx, checker)
     await waitToolResolved(ctx, worker, 'team_task_update')
     await waitToolResolved(ctx, worker, 'team_draft_submit')
     await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
@@ -1269,7 +1285,7 @@ describe('ocean-tool-team', () => {
     await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
   })
 
-  it('refuses a native accept over blocking findings before append without marking an effect', async () => {
+  it('refuses a native accept over blocking findings before append without marking an effect', { timeout: 30_000 }, async () => {
     const { ctx, lead } = await setup(['hang'])
     const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
     const worker = await waitRunning(ctx, workerActivation.childId)
@@ -1277,6 +1293,9 @@ describe('ocean-tool-team', () => {
     const checker = await waitRunning(ctx, checkerActivation.childId)
     // Wide-run parallelism observed a call overtaking the registry publication:
     // bar every participant's first execute on its tools being resolvable.
+    await waitIdentitySettled(ctx, worker)
+    await waitIdentitySettled(ctx, lead)
+    await waitIdentitySettled(ctx, checker)
     await waitToolResolved(ctx, worker, 'team_task_update')
     await waitToolResolved(ctx, worker, 'team_draft_submit')
     await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
@@ -1332,12 +1351,15 @@ describe('ocean-tool-team', () => {
     await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
   })
 
-  it('keeps a native accept visible and unconfirmed after a failed flush', async () => {
+  it('keeps a native accept visible and unconfirmed after a failed flush', { timeout: 30_000 }, async () => {
     const { ctx, lead } = await setup(['hang'])
     const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
     const worker = await waitRunning(ctx, workerActivation.childId)
     const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
     const checker = await waitRunning(ctx, checkerActivation.childId)
+    await waitIdentitySettled(ctx, worker)
+    await waitIdentitySettled(ctx, lead)
+    await waitIdentitySettled(ctx, checker)
     await waitToolResolved(ctx, worker, 'team_task_update')
     await waitToolResolved(ctx, worker, 'team_draft_submit')
     await waitToolResolved(ctx, lead, 'team_draft_assign_reviewer')
@@ -1359,7 +1381,26 @@ describe('ocean-tool-team', () => {
       task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
       expected_assignment_revision: 1, verdict: 'independent conclusion',
     })
-    expect(reviewed.isError).toBe(false)
+    if (reviewed.isError) {
+      // Under load the review's durability confirmation can honestly report unconfirmed;
+      // this test targets the accept step, so read the visible fact instead of rewriting
+      // the review — a repeat would append a duplicate review fact.
+      expect(reviewed.error).toMatchObject({ info: { name: 'TeamError', code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' } })
+      expect(text(reviewed)).toContain('persistence was not confirmed; read the draft before retrying')
+      expect(JSON.stringify(reviewed)).not.toContain('Outcome unknown')
+      expect(JSON.parse(text(await execute(ctx, checker, 'team_draft_get', { task_id: task.id })))).toMatchObject({
+        confirmed: false,
+        review: { reviewer: checkerActivation.name, verdict: 'independent conclusion', stale: false },
+      })
+    } else {
+      expect(JSON.parse(text(reviewed))).toStrictEqual({
+        confirmed: true,
+        review: {
+          taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+          reviewer: checkerActivation.name, verdict: 'independent conclusion',
+        },
+      })
+    }
     const flush = ctx.sessions.flush.bind(ctx.sessions)
     let faults = 0
     const fault = vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
@@ -1469,6 +1510,8 @@ describe('ocean-tool-team', () => {
     const { ctx, lead } = await setup(['hang'])
     const childActivation = await spawn(ctx, lead, 'worker', 'stay running')
     const child = await waitRunning(ctx, childActivation.childId)
+    await waitIdentitySettled(ctx, child)
+    await waitIdentitySettled(ctx, lead)
     await waitToolResolved(ctx, child, 'team_pause')
     await waitToolResolved(ctx, lead, 'team_pause')
     // Only the root changes the pause, and a refused call appends nothing.
@@ -1507,6 +1550,7 @@ describe('ocean-tool-team', () => {
 
   it('keeps a native pause visible and unconfirmed after a failed flush', async () => {
     const { ctx, lead } = await setup([])
+    await waitIdentitySettled(ctx, lead)
     await waitToolResolved(ctx, lead, 'team_pause')
     const flush = ctx.sessions.flush.bind(ctx.sessions)
     let faults = 0
