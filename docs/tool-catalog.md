@@ -38,7 +38,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@ocean/ocean-tool-subagent` | `list_agent_presets`, `list_subagent_models`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.llm for model discovery and selected-route validation`, `ctx.agentPresets for preset discovery` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. `presetDiscovery` defaults off, requires `allowedAgentPresets` and `presetDiscoveryMaxBytes`, and registers `list_agent_presets`, which names its owning tool and lists that allowlist's declared names and descriptions without an activation audit; a result above the byte limit is refused. Its description names the owning instance's `toolName`; the harvest-only name `preset_discovery` below stands for the deployment's delegation tool. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically. |
 | `@ocean/ocean-tool-subagent-control` | `interrupt_agent`, `list_agents`, `send_message`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools. |
 | `@ocean/ocean-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
-| `@ocean/ocean-tool-agent-team` | `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
+| `@ocean/ocean-tool-agent-team` | `team_draft_assign_reviewer`, `team_draft_get`, `team_draft_review`, `team_draft_submit`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
 | `@ocean/ocean-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
 | `@ocean/ocean-tool-working-directory` | `working_directory` | `ctx.tools`, `ctx.workingDirectory` | `tool/call`, `working-directory/change`, `user context for directory changes`, `tool/result` | - | Reads or changes the calling Session directory. Existing shells and processes retain their own directories; origin metadata and permission roots stay fixed. |
 | `@ocean/ocean-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
@@ -1988,6 +1988,145 @@ The kind-agnostic background-job controller: background bash commands and PTY se
 <a id="oceanocean-tool-agent-team"></a>
 
 ## `@ocean/ocean-tool-agent-team`
+
+### `team_draft_assign_reviewer`
+
+Assign or replace the independent reviewer of one exact draft version; only the Team Lead calls it.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision the assignment binds to."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Draft revision to review."
+    },
+    "expected_assignment_revision": {
+      "type": "integer",
+      "description": "Current assignment revision this assignment replaces; use 0 for the first reviewer."
+    },
+    "reviewer": {
+      "type": "string",
+      "description": "Agent name of the root or any continuable descendant; must differ from the draft author."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "expected_assignment_revision",
+    "reviewer"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_get`
+
+Read the current draft facts of one task; reading never confirms the draft chain.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    }
+  },
+  "required": [
+    "task_id"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_review`
+
+Record a preliminary review of one exact draft version as the assigned reviewer; a task or assignment change after the assignment invalidates it.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision the review binds to."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Reviewed draft revision."
+    },
+    "expected_assignment_revision": {
+      "type": "integer",
+      "description": "Assignment revision this review answers."
+    },
+    "verdict": {
+      "type": "string",
+      "description": "Bounded review conclusion of at most 16384 characters; not a final acceptance."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "expected_assignment_revision",
+    "verdict"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_submit`
+
+Submit one immutable snapshot of the task result as the current task owner; the snapshot binds to the exact task and draft revisions.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision from team_task_get or team_task_list; the snapshot binds to it."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Current draft revision this submission replaces; use 0 for the first version of the task result."
+    },
+    "snapshot": {
+      "type": "string",
+      "description": "Immutable bounded snapshot of at most 16384 characters with the exact inputs, result, and evidence."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "snapshot"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
 
 ### `team_task_create`
 

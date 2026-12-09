@@ -39,6 +39,10 @@ function runtimeContextText(request: GenerateOptions) {
 
 const SIGNAL = new AbortController().signal
 const TEAM_TOOLS = [
+  'team_draft_assign_reviewer',
+  'team_draft_get',
+  'team_draft_review',
+  'team_draft_submit',
   'team_task_create',
   'team_task_get',
   'team_task_list',
@@ -1114,6 +1118,139 @@ describe('ocean-tool-team', () => {
     await ctx.agentTeams.setEnabled(lead, false)
     expect(teamTools(await assembly(ctx, orphan.agent))).toEqual([])
     await orphan.dispose()
+  })
+
+  it('runs the draft chain through native tools and keeps reads unconfirmed', async () => {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const checkerActivation = await spawn(ctx, lead, 'checker', 'stay running')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'result work', description: 'draft chain' })
+    const claimed = await execute(ctx, worker, 'team_task_update', {
+      task_id: task.id, expected_revision: task.revision, action: 'claim',
+    })
+    expect(claimed.isError).toBe(false)
+
+    const submitted = await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0,
+      snapshot: 'exact inputs, result, and evidence',
+    })
+    expect(submitted.isError).toBe(false)
+    expect(JSON.parse(text(submitted))).toStrictEqual({
+      confirmed: true,
+      draft: {
+        revision: 1, taskId: task.id, taskRevision: task.revision + 1,
+        author: workerActivation.name, snapshot: 'exact inputs, result, and evidence',
+      },
+    })
+
+    const assigned = await execute(ctx, lead, 'team_draft_assign_reviewer', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 0, reviewer: checkerActivation.name,
+    })
+    expect(assigned.isError).toBe(false)
+    // The mutation result carries the committed fact without staleness marks; team_draft_get owns those.
+    expect(JSON.parse(text(assigned))).toStrictEqual({
+      confirmed: true,
+      assignment: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, reviewer: checkerActivation.name },
+    })
+
+    const reviewed = await execute(ctx, checker, 'team_draft_review', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, verdict: 'independent conclusion',
+    })
+    expect(reviewed.isError).toBe(false)
+    expect(JSON.parse(text(reviewed))).toStrictEqual({
+      confirmed: true,
+      review: {
+        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+        reviewer: checkerActivation.name, verdict: 'independent conclusion',
+      },
+    })
+
+    const read = await execute(ctx, worker, 'team_draft_get', { task_id: task.id })
+    expect(read.isError).toBe(false)
+    expect(JSON.parse(text(read))).toStrictEqual({
+      taskId: task.id,
+      taskRevision: task.revision + 1,
+      draft: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, author: workerActivation.name, snapshot: 'exact inputs, result, and evidence' },
+      assignment: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, reviewer: checkerActivation.name, stale: false },
+      review: { taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1, reviewer: checkerActivation.name, verdict: 'independent conclusion', stale: false },
+      confirmed: false,
+    })
+    // The read appended nothing: exactly the three mutation facts are stored.
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+    expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review'])
+    await Promise.all([workerActivation.dispose(), checkerActivation.dispose()])
+    await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
+  })
+
+  it('rejects a draft mutation before append without marking an effect', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'stale draft', description: 'reject before append' })
+    await execute(ctx, worker, 'team_task_update', {
+      task_id: task.id, expected_revision: task.revision, action: 'claim',
+    })
+    await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0, snapshot: 'first version',
+    })
+    const stale = await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0, snapshot: 'second version',
+    })
+    expect(stale.isError).toBe(true)
+    expect(stale.error).toMatchObject({ info: { name: 'TeamError', code: 'TEAM_DRAFT_STALE_REVISION' } })
+    expect(text(stale)).toContain('stale team draft')
+    // A pre-append refusal leaves no effect marker: the result keeps its exact failure.
+    expect(JSON.stringify(stale)).not.toContain('Outcome unknown')
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+    expect(facts.map(event => event.data.fact.kind === 'submit' ? event.data.fact.draft.snapshot : undefined)).toEqual(['first version'])
+    await workerActivation.dispose()
+    await waitNoAgent(ctx, workerActivation.childId)
+  })
+
+  it('keeps a native draft submission visible and unconfirmed after a failed flush', async () => {
+    const { ctx, lead } = await setup([])
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'unconfirmed draft', description: 'owned result' })
+    await ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    let faults = 0
+    const fault = vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
+      if (session === lead.session && faults === 0 && session.snapshotEvents().some(event => event.type === 'team/draft')) {
+        faults++
+        throw new Error('private storage failure')
+      }
+      return flush(session)
+    })
+    let result: Awaited<ReturnType<typeof execute>>
+    try {
+      result = await execute(ctx, lead, 'team_draft_submit', {
+        task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0, snapshot: 'unconfirmed result',
+      })
+    } finally {
+      fault.mockRestore()
+    }
+    expect(faults).toBe(1)
+    expect(result.isError).toBe(true)
+    expect(result.error).toMatchObject({
+      message: `draft fact for task "${task.id}" is visible, but persistence was not confirmed; read the draft before retrying`,
+      info: { name: 'TeamError', code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' },
+    })
+    expect(JSON.stringify(result)).not.toContain('private storage failure')
+    expect(JSON.stringify(result)).not.toContain('Outcome unknown')
+    // The fact is visible in the in-memory projection and the read stays unconfirmed.
+    expect(ctx.agentTeams.getDraft(lead, task.id)).toMatchObject({
+      draft: { revision: 1, snapshot: 'unconfirmed result' }, confirmed: false,
+    })
+    await flush(lead.session)
+    await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
+    const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+    expect(facts).toHaveLength(1)
+    expect(facts[0]?.data.fact).toMatchObject({ kind: 'submit', draft: { revision: 1 } })
   })
 
   it.each([

@@ -5,7 +5,12 @@ import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@ocean/ocean-agent'
 import { SubagentError } from '@ocean/ocean-subagent'
 import { TeamTaskId } from '@ocean/ocean-agent-team'
-import type { TeamTaskView } from '@ocean/ocean-agent-team'
+import type {
+  TeamDraftAssignment,
+  TeamDraftReview,
+  TeamDraftSnapshot,
+  TeamTaskView,
+} from '@ocean/ocean-agent-team'
 import { defineEffectTool, defineTool } from '@ocean/ocean-tools'
 import type { InferValue, ValueSchemaSpec } from '@ocean/ocean-tools'
 
@@ -59,6 +64,124 @@ const TASK_LIST_VALUE_SCHEMA = {
   },
 } as const
 
+/** One immutable result-draft snapshot as the model sees it: the author is named. */
+type NamedDraftSnapshot = {
+  readonly revision: number
+  readonly taskId: string
+  readonly taskRevision: number
+  readonly author: string
+  readonly snapshot: string
+}
+
+/** One reviewer assignment as the model sees it: the reviewer is named. */
+type NamedDraftAssignment = {
+  readonly revision: number
+  readonly taskId: string
+  readonly taskRevision: number
+  readonly draftRevision: number
+  readonly reviewer: string
+}
+
+/** One preliminary review as the model sees it: the reviewer is named. */
+type NamedDraftReview = {
+  readonly taskId: string
+  readonly taskRevision: number
+  readonly draftRevision: number
+  readonly assignmentRevision: number
+  readonly reviewer: string
+  readonly verdict: string
+}
+
+/** One named draft snapshot in the tool output schema. */
+const DRAFT_SNAPSHOT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    revision: { type: 'integer', required: true },
+    taskId: { type: 'string', required: true },
+    taskRevision: { type: 'integer', required: true },
+    author: { type: 'string', required: true },
+    snapshot: { type: 'string', required: true },
+  },
+} as const
+
+/** One named reviewer assignment in the tool output schema. */
+const DRAFT_ASSIGNMENT_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    revision: { type: 'integer', required: true },
+    taskId: { type: 'string', required: true },
+    taskRevision: { type: 'integer', required: true },
+    draftRevision: { type: 'integer', required: true },
+    reviewer: { type: 'string', required: true },
+  },
+} as const
+
+/** One named preliminary review in the tool output schema. */
+const DRAFT_REVIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    taskId: { type: 'string', required: true },
+    taskRevision: { type: 'integer', required: true },
+    draftRevision: { type: 'integer', required: true },
+    assignmentRevision: { type: 'integer', required: true },
+    reviewer: { type: 'string', required: true },
+    verdict: { type: 'string', required: true },
+  },
+} as const
+
+/** Result of one draft mutation: its committed fact plus its own strict receipt. */
+const DRAFT_MUTATION_VALUE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    confirmed: { type: 'boolean', required: true },
+    draft: { ...DRAFT_SNAPSHOT_SCHEMA },
+    assignment: { ...DRAFT_ASSIGNMENT_SCHEMA },
+    review: { ...DRAFT_REVIEW_SCHEMA },
+  },
+} as const
+
+/** Current draft facts returned by team_draft_get; confirmed stays false and stale marks name facts whose bound combination no longer matches. */
+const DRAFT_FACTS_VALUE_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    taskId: { type: 'string', required: true },
+    taskRevision: { type: 'integer', required: true },
+    draft: { ...DRAFT_SNAPSHOT_SCHEMA },
+    assignment: {
+      ...DRAFT_ASSIGNMENT_SCHEMA,
+      properties: { ...DRAFT_ASSIGNMENT_SCHEMA.properties, stale: { type: 'boolean', required: true } },
+    },
+    review: {
+      ...DRAFT_REVIEW_SCHEMA,
+      properties: { ...DRAFT_REVIEW_SCHEMA.properties, stale: { type: 'boolean', required: true } },
+    },
+    confirmed: { type: 'boolean', required: true },
+  },
+} as const
+
+/** Result of one draft mutation as the model sees it. */
+type NamedDraftValue = {
+  readonly confirmed: boolean
+  readonly draft?: NamedDraftSnapshot
+  readonly assignment?: NamedDraftAssignment
+  readonly review?: NamedDraftReview
+}
+
+/** Full draft facts view of team_draft_get as the model sees it. */
+type NamedDraftFactsValue = {
+  readonly taskId: string
+  readonly taskRevision: number
+  readonly draft?: NamedDraftSnapshot
+  readonly assignment?: NamedDraftAssignment & { readonly stale: boolean }
+  readonly review?: NamedDraftReview & { readonly stale: boolean }
+  readonly confirmed: boolean
+}
+
 /**
  * Declare one canonical output schema with compact model-facing JSON. Every
  * Team result is a fixed record, so the declared schema is what makes the
@@ -84,6 +207,36 @@ function callingAgent(agent: Agent | undefined, toolName: string): Agent {
   /* v8 ignore next 2 -- The Team condition rejects callers without an Agent before execution. */
   if (agent === undefined) throw new Error(`${toolName} requires a calling Agent`)
   return agent
+}
+
+/** Replace the draft author's Session id with its agent name. */
+function namedDraft({ authorId, authorName, ...draft }: TeamDraftSnapshot): NamedDraftSnapshot {
+  return { ...draft, author: authorName ?? authorId }
+}
+
+/** Replace the assignment reviewer's Session id with its agent name. */
+function namedAssignment({ reviewerId, reviewerName, stale: _stale, ...assignment }: TeamDraftAssignment & { stale?: boolean }): NamedDraftAssignment {
+  return { ...assignment, reviewer: reviewerName ?? reviewerId }
+}
+
+/** Replace the review reviewer's Session id with its agent name. */
+function namedReview({ reviewerId, reviewerName, stale: _stale, ...review }: TeamDraftReview & { stale?: boolean }): NamedDraftReview {
+  return { ...review, reviewer: reviewerName ?? reviewerId }
+}
+
+/** Report one draft mutation value with named participants. */
+function namedDraftValue(value: {
+  confirmed: boolean
+  draft?: TeamDraftSnapshot
+  assignment?: TeamDraftAssignment
+  review?: TeamDraftReview
+}): NamedDraftValue {
+  return {
+    confirmed: value.confirmed,
+    ...value.draft === undefined ? {} : { draft: namedDraft(value.draft) },
+    ...value.assignment === undefined ? {} : { assignment: namedAssignment(value.assignment) },
+    ...value.review === undefined ? {} : { review: namedReview(value.review) },
+  }
 }
 
 /**
@@ -230,6 +383,119 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...args.owner === undefined ? {} : { owner: await ctx.subagents.resolveName(caller, args.owner, exec.signal) },
       }, exec.signal, receipt)
       return withOwnerName(task)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_draft_submit',
+    description: 'Submit one immutable snapshot of the task result as the current task owner; the snapshot binds to the exact task and draft revisions.',
+    parameters: {
+      task_id: { type: 'string', required: true, description: 'Shared task id.' },
+      expected_task_revision: { type: 'integer', required: true, description: 'Current task revision from team_task_get or team_task_list; the snapshot binds to it.' },
+      expected_draft_revision: {
+        type: 'integer',
+        required: true,
+        description: 'Current draft revision this submission replaces; use 0 for the first version of the task result.',
+      },
+      snapshot: {
+        type: 'string',
+        required: true,
+        description: 'Immutable bounded snapshot of at most 16384 characters with the exact inputs, result, and evidence.',
+      },
+    },
+    output: jsonOutput(DRAFT_MUTATION_VALUE_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_draft_submit')
+      const result = await ctx.agentTeams.submitDraftForTool(caller, {
+        taskId: TeamTaskId(args.task_id),
+        expectedTaskRevision: args.expected_task_revision,
+        expectedDraftRevision: args.expected_draft_revision,
+        snapshot: args.snapshot,
+      }, exec.signal, receipt)
+      return namedDraftValue(result)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_draft_assign_reviewer',
+    description: 'Assign or replace the independent reviewer of one exact draft version; only the Team Lead calls it.',
+    parameters: {
+      task_id: { type: 'string', required: true, description: 'Shared task id.' },
+      expected_task_revision: { type: 'integer', required: true, description: 'Current task revision the assignment binds to.' },
+      expected_draft_revision: { type: 'integer', required: true, description: 'Draft revision to review.' },
+      expected_assignment_revision: {
+        type: 'integer',
+        required: true,
+        description: 'Current assignment revision this assignment replaces; use 0 for the first reviewer.',
+      },
+      reviewer: {
+        type: 'string',
+        required: true,
+        description: 'Agent name of the root or any continuable descendant; must differ from the draft author.',
+      },
+    },
+    output: jsonOutput(DRAFT_MUTATION_VALUE_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_draft_assign_reviewer')
+      const result = await ctx.agentTeams.assignDraftReviewerForTool(caller, {
+        taskId: TeamTaskId(args.task_id),
+        expectedTaskRevision: args.expected_task_revision,
+        expectedDraftRevision: args.expected_draft_revision,
+        expectedAssignmentRevision: args.expected_assignment_revision,
+        reviewer: await ctx.subagents.resolveName(caller, args.reviewer, exec.signal),
+      }, exec.signal, receipt)
+      return namedDraftValue(result)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_draft_review',
+    description: 'Record a preliminary review of one exact draft version as the assigned reviewer; a task or assignment change after the assignment invalidates it.',
+    parameters: {
+      task_id: { type: 'string', required: true, description: 'Shared task id.' },
+      expected_task_revision: { type: 'integer', required: true, description: 'Current task revision the review binds to.' },
+      expected_draft_revision: { type: 'integer', required: true, description: 'Reviewed draft revision.' },
+      expected_assignment_revision: { type: 'integer', required: true, description: 'Assignment revision this review answers.' },
+      verdict: {
+        type: 'string',
+        required: true,
+        description: 'Bounded review conclusion of at most 16384 characters; not a final acceptance.',
+      },
+    },
+    output: jsonOutput(DRAFT_MUTATION_VALUE_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_draft_review')
+      const result = await ctx.agentTeams.reviewDraftForTool(caller, {
+        taskId: TeamTaskId(args.task_id),
+        expectedTaskRevision: args.expected_task_revision,
+        expectedDraftRevision: args.expected_draft_revision,
+        expectedAssignmentRevision: args.expected_assignment_revision,
+        verdict: args.verdict,
+      }, exec.signal, receipt)
+      return namedDraftValue(result)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineTool({
+    name: 'team_draft_get',
+    description: 'Read the current draft facts of one task; reading never confirms the draft chain.',
+    parameters: {
+      task_id: { type: 'string', required: true, description: 'Shared task id.' },
+    },
+    output: jsonOutput(DRAFT_FACTS_VALUE_SCHEMA),
+    // Draft reads project the Team Lead journal without appending to it.
+    isConcurrencySafe: () => true,
+    execute(args, exec) {
+      const caller = callingAgent(exec.agent, 'team_draft_get')
+      const view = ctx.agentTeams.getDraft(caller, TeamTaskId(args.task_id))
+      return Promise.resolve({
+        taskId: view.taskId,
+        taskRevision: view.taskRevision,
+        ...view.draft === undefined ? {} : { draft: namedDraft(view.draft) },
+        ...view.assignment === undefined ? {} : { assignment: { ...namedAssignment(view.assignment), stale: view.assignment.stale } },
+        ...view.review === undefined ? {} : { review: { ...namedReview(view.review), stale: view.review.stale } },
+        confirmed: view.confirmed,
+      } satisfies NamedDraftFactsValue)
     },
   }), { when: ({ agent }) => enabled(agent) })
 }

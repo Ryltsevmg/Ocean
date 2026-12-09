@@ -117,6 +117,140 @@ export interface TeamMessageSnapshot {
   readonly content: ContentBlock[]
 }
 
+/**
+ * Immutable bounded snapshot of one task result, submitted by the current task
+ * owner. `snapshot` carries the exact inputs, result, and evidence; its text is
+ * never truncated or rewritten.
+ */
+export interface TeamDraftSnapshot {
+  /** Draft version inside its task; begins at 1 and increments per submission. */
+  readonly revision: number
+  readonly taskId: TeamTaskId
+  /** Task revision this snapshot binds to. */
+  readonly taskRevision: number
+  readonly authorId: SessionId
+  /** Immutable agent path captured at submission; absent on unnamed authors. */
+  readonly authorName?: string
+  /** Bounded snapshot text with the exact inputs, result, and evidence. */
+  readonly snapshot: string
+}
+
+/** Coordinator's durable reviewer assignment for one exact draft revision. */
+export interface TeamDraftAssignment {
+  /** Assignment version inside its task; replaces invalidate earlier reviews. */
+  readonly revision: number
+  readonly taskId: TeamTaskId
+  /** Task revision the assignment binds to. */
+  readonly taskRevision: number
+  /** Draft revision the assignment binds to. */
+  readonly draftRevision: number
+  readonly reviewerId: SessionId
+  /** Immutable agent path captured at assignment; absent on unnamed reviewers. */
+  readonly reviewerName?: string
+}
+
+/**
+ * Preliminary independent review bound to one exact draft revision and
+ * assignment. It never carries a final acceptance verdict.
+ */
+export interface TeamDraftReview {
+  readonly taskId: TeamTaskId
+  /** Task revision the review binds to. */
+  readonly taskRevision: number
+  /** Reviewed draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision the review answers. */
+  readonly assignmentRevision: number
+  readonly reviewerId: SessionId
+  /** Immutable agent path captured at review; absent on unnamed reviewers. */
+  readonly reviewerName?: string
+  /** Bounded conclusion text. */
+  readonly verdict: string
+}
+
+/** One committed `team/draft` fact. */
+export type TeamDraftFact =
+  | { readonly kind: 'submit'; readonly draft: TeamDraftSnapshot }
+  | { readonly kind: 'assign'; readonly assignment: TeamDraftAssignment }
+  | { readonly kind: 'review'; readonly review: TeamDraftReview }
+
+/** Current durable draft facts for one task; superseded values stay in the journal. */
+export interface TeamDraftFacts {
+  readonly taskId: TeamTaskId
+  readonly draft?: TeamDraftSnapshot
+  readonly assignment?: TeamDraftAssignment
+  readonly review?: TeamDraftReview
+}
+
+/** Authoritative draft facts and staleness for one task. */
+export interface TeamDraftView {
+  readonly taskId: TeamTaskId
+  /** Current task revision the facts are reported against. */
+  readonly taskRevision: number
+  readonly draft?: TeamDraftSnapshot
+  /** Latest assignment; `stale` marks facts that no longer bind the current combination. */
+  readonly assignment?: TeamDraftAssignment & { readonly stale: boolean }
+  /** Latest review; `stale` marks a review whose bound combination no longer matches. */
+  readonly review?: TeamDraftReview & { readonly stale: boolean }
+  /**
+   * Always false in this slice: reading never confirms the chain, even after a
+   * mutation response reported its own strict receipt.
+   */
+  readonly confirmed: false
+}
+
+/** Response of one committed draft submission. */
+export interface TeamDraftSubmitResult {
+  /** Strict receipt of the submission event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly draft: TeamDraftSnapshot
+}
+
+/** Response of one committed reviewer assignment. */
+export interface TeamDraftAssignResult {
+  /** Strict receipt of the assignment event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly assignment: TeamDraftAssignment
+}
+
+/** Response of one committed preliminary review. */
+export interface TeamDraftReviewResult {
+  /** Strict receipt of the review event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly review: TeamDraftReview
+}
+
+/** Input for submitting one new draft version as the current task owner. */
+export interface SubmitTeamDraftRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  /** Expected current draft revision; 0 submits the first version. */
+  readonly expectedDraftRevision: number
+  /** Bounded snapshot text with the exact inputs, result, and evidence. */
+  readonly snapshot: string
+}
+
+/** Input for assigning or replacing the reviewer of one draft version. */
+export interface AssignTeamDraftReviewerRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  readonly expectedDraftRevision: number
+  /** Expected current assignment revision; 0 assigns the first reviewer. */
+  readonly expectedAssignmentRevision: number
+  /** Live root or continuable descendant of the same tree; must differ from the author. */
+  readonly reviewer: SessionId
+}
+
+/** Input for one preliminary review by the assigned reviewer. */
+export interface ReviewTeamDraftRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  readonly expectedDraftRevision: number
+  readonly expectedAssignmentRevision: number
+  /** Bounded conclusion text. */
+  readonly verdict: string
+}
+
 /** Source recorded by a target Session for one historical Team mailbox delivery. */
 export interface TeamMessageSource {
   readonly kind: 'team-message'
@@ -179,6 +313,12 @@ declare module '@ocean/ocean-session/types' {
     'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot }
     /** Whole shared-task value, stored only in the Team Lead Session. */
     'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot }
+    /**
+     * One result-draft fact of the Team Lead Session: a submitted snapshot, a
+     * reviewer assignment, or a preliminary review. Required on read; readers
+     * that skip it would rebuild the draft chain incorrectly.
+     */
+    'team/draft': { version: 1; teamId: TeamId; fact: TeamDraftFact }
     /** Historical mailbox enqueue; new sends use the target Agent inbox. */
     'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot }
     /** Historical acknowledgement that the target Session recorded a queued message. */

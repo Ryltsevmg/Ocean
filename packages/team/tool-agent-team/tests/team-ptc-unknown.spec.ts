@@ -323,3 +323,150 @@ it('keeps the journal failure identity over an unconfirmed nested Team result', 
     })
   } finally { flush.restore() }
 })
+
+/** One owned task ready for the Lead's own draft submissions. */
+async function ownedDraftTask(f: Awaited<ReturnType<typeof setup>>, subject: string) {
+  const task = await f.ctx.agentTeams.createTask(f.lead, { subject, description: 'private draft chain' })
+  await f.ctx.agentTeams.updateTask(f.lead, { taskId: task.id, expectedRevision: task.revision, action: 'claim' })
+  return { taskId: task.id, taskRevision: task.revision + 1 }
+}
+
+/** Assert the stored log carries exactly one submitted draft fact. */
+async function assertDraftSaved(f: Awaited<ReturnType<typeof setup>>, snapshot: string) {
+  await using stored = await f.ctx.sessionPersistence.open(f.lead.id, 'read')
+  const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
+  expect(facts).toHaveLength(1)
+  expect(facts[0]?.data.fact).toMatchObject({ kind: 'submit', draft: { snapshot } })
+}
+
+it('keeps a program result when its draft submission and read complete normally', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await ownedDraftTask(f, 'confirmed draft result')
+  const snapshot = 'exact inputs and result'
+  let read: unknown
+  f.runtime.behavior = async (spec) => {
+    const submitted = await spec.bindings[0]!.functions.team_draft_submit!({
+      task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 0, snapshot,
+    })
+    expect(submitted).toMatchObject({ confirmed: true, draft: { revision: 1 } })
+    read = await spec.bindings[0]!.functions.team_draft_get!({ task_id: task.taskId })
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(read).toMatchObject({ confirmed: false, draft: { revision: 1, snapshot } })
+  await assertDraftSaved(f, snapshot)
+  expect(result).toMatchObject({ isError: false, value: { logs: ['private program result'] } })
+})
+
+it('keeps a program result when its draft submission is refused before the append', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await ownedDraftTask(f, 'refused draft result')
+  await f.ctx.agentTeams.submitDraftForTool(f.lead, {
+    taskId: task.taskId, expectedTaskRevision: task.taskRevision, expectedDraftRevision: 0, snapshot: 'first version',
+  }, new AbortController().signal, { begin() {}, recordUnconfirmed: () => false })
+  let caught: unknown
+  f.runtime.behavior = async (spec) => {
+    try {
+      await spec.bindings[0]!.functions.team_draft_submit!({
+        task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 0, snapshot: 'stale version',
+      })
+    } catch (error: unknown) { caught = error }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(caught).toBeInstanceOf(Error)
+  expect((caught as Error).message).toContain('stale team draft')
+  await assertDraftSaved(f, 'first version')
+  expect(result).toMatchObject({ isError: false, value: { logs: ['private program result'] } })
+})
+
+it('reports an unknown outer outcome when a program hides a submitted draft', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await ownedDraftTask(f, 'hidden draft result')
+  const snapshot = 'hidden result'
+  let caught = false
+  f.ctx.on('tools/post-execute', async (exec, _result, next) => exec.name === 'team_draft_submit'
+    ? { kind: 'block', feedback: [] } : next())
+  f.runtime.behavior = async (spec) => {
+    try {
+      await spec.bindings[0]!.functions.team_draft_submit!({
+        task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 0, snapshot,
+      })
+    } catch { caught = true }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  const result = await f.execute(new AbortController().signal)
+  expect(caught).toBe(true)
+  await assertDraftSaved(f, snapshot)
+  expect(result).toStrictEqual(expected)
+})
+
+it('reports an unknown outer outcome when a program catches unconfirmed draft persistence', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await ownedDraftTask(f, 'unconfirmed draft result')
+  const snapshot = 'unconfirmed result'
+  let caught: unknown
+  let leafCode: string | undefined
+  let leafMessage: string | undefined
+  let faultCount = 0
+  f.ctx.on('tools/result', (exec, result) => {
+    if (exec.name === 'team_draft_submit') {
+      leafCode = result.error?.info?.code
+      leafMessage = result.error?.message
+    }
+  })
+  const originalFlush = f.ctx.sessions.flush.bind(f.ctx.sessions)
+  const flush = vi.spyOn(f.ctx.sessions, 'flush').mockImplementation(async (session) => {
+    if (session === f.lead.session && faultCount === 0 && session.snapshotEvents().some(
+      event => event.type === 'team/draft',
+    )) {
+      faultCount++
+      throw new Error('private storage failure')
+    }
+    return originalFlush(session)
+  })
+  f.runtime.behavior = async (spec) => {
+    try {
+      await spec.bindings[0]!.functions.team_draft_submit!({
+        task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 0, snapshot,
+      })
+    } catch (error: unknown) { caught = error }
+    return { output: [{ type: 'text', text: 'private program result' }] }
+  }
+  try {
+    const result = await f.execute(new AbortController().signal)
+    expect(faultCount).toBe(1)
+    expect(caught).toBeInstanceOf(Error)
+    expect((caught as Error).message).toBe(leafMessage)
+    expect(leafMessage).toContain('persistence was not confirmed; read the draft before retrying')
+    expect(leafCode).toBe('TEAM_DRAFT_PERSISTENCE_UNCONFIRMED')
+    expect(f.lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit'])
+    expect(result).toStrictEqual(expected)
+  } finally { flush.mockRestore() }
+})
+
+it('reports an unknown outer outcome after a submitted draft and caller cancellation', async () => {
+  const f = await setup()
+  onTestFinished(async () => { await f.ctx.fiber.dispose(); await rm(f.root, { recursive: true, force: true }) })
+  const task = await ownedDraftTask(f, 'cancelled draft result')
+  const snapshot = 'cancelled result'
+  const caller = new AbortController()
+  let delivered = false
+  f.runtime.behavior = async (spec) => {
+    await spec.bindings[0]!.functions.team_draft_submit!({
+      task_id: task.taskId, expected_task_revision: task.taskRevision, expected_draft_revision: 0, snapshot,
+    })
+    delivered = true
+    caller.abort()
+    return { output: [], error: { kind: 'abort', message: 'private cancellation detail' } }
+  }
+  const result = await f.execute(caller.signal)
+  expect(delivered).toBe(true)
+  await assertDraftSaved(f, snapshot)
+  expect(result).toStrictEqual(expected)
+})

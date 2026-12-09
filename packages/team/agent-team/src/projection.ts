@@ -5,6 +5,11 @@ import { brandString } from '@ocean/ocean-brand'
 import type { SessionEvent, SessionEventMap, SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import type { ProjectionDefinition } from '@ocean/ocean-session-projection'
 import type {
+  TeamDraftAssignment,
+  TeamDraftFact,
+  TeamDraftFacts,
+  TeamDraftReview,
+  TeamDraftSnapshot,
   TeamId,
   TeamProjection,
   TeamTaskSnapshot,
@@ -51,6 +56,53 @@ const teamTaskEventSchema = z.object({
   task: teamTaskSnapshotSchema,
 }).strict() as z.ZodType<SessionEventMap['team/task']>
 
+const teamDraftSnapshotSchema = z.object({
+  revision: positiveSafeInteger,
+  taskId: teamTaskIdSchema,
+  taskRevision: positiveSafeInteger,
+  authorId: sessionIdSchema,
+  authorName: z.string().min(1).optional(),
+  snapshot: z.string(),
+}).strict() as z.ZodType<TeamDraftSnapshot>
+
+const teamDraftAssignmentSchema = z.object({
+  revision: positiveSafeInteger,
+  taskId: teamTaskIdSchema,
+  taskRevision: positiveSafeInteger,
+  draftRevision: positiveSafeInteger,
+  reviewerId: sessionIdSchema,
+  reviewerName: z.string().min(1).optional(),
+}).strict() as z.ZodType<TeamDraftAssignment>
+
+const teamDraftReviewSchema = z.object({
+  taskId: teamTaskIdSchema,
+  taskRevision: positiveSafeInteger,
+  draftRevision: positiveSafeInteger,
+  assignmentRevision: positiveSafeInteger,
+  reviewerId: sessionIdSchema,
+  reviewerName: z.string().min(1).optional(),
+  verdict: z.string(),
+}).strict() as z.ZodType<TeamDraftReview>
+
+const teamDraftFactSchema = z.union([
+  z.object({ kind: z.literal('submit'), draft: teamDraftSnapshotSchema }).strict(),
+  z.object({ kind: z.literal('assign'), assignment: teamDraftAssignmentSchema }).strict(),
+  z.object({ kind: z.literal('review'), review: teamDraftReviewSchema }).strict(),
+]) as z.ZodType<TeamDraftFact>
+
+const teamDraftEventSchema = z.object({
+  version: z.literal(1),
+  teamId: teamIdSchema,
+  fact: teamDraftFactSchema,
+}).strict() as z.ZodType<SessionEventMap['team/draft']>
+
+const teamDraftFactsSchema = z.object({
+  taskId: teamTaskIdSchema,
+  draft: teamDraftSnapshotSchema.optional(),
+  assignment: teamDraftAssignmentSchema.optional(),
+  review: teamDraftReviewSchema.optional(),
+}).strict() as z.ZodType<TeamDraftFacts>
+
 /**
  * Task board and saved mode selected by durable Team identity. Mode changes
  * preserve the task collection reference.
@@ -60,6 +112,8 @@ export interface TeamState {
   readonly enabled?: boolean
   readonly id: TeamId
   readonly tasks: readonly TeamTaskSnapshot[]
+  /** Latest result-draft facts per task; superseded facts stay in the journal only. */
+  readonly drafts: readonly TeamDraftFacts[]
   readonly nextTaskNumber: number
 }
 
@@ -74,6 +128,7 @@ export function emptyTeamState(rootId: SessionId, inheritedEventCount = 0): Team
     inheritedEventCount,
     id: toTeamId(rootId),
     tasks: [],
+    drafts: [],
     nextTaskNumber: 1,
   }
 }
@@ -91,12 +146,13 @@ const teamProjectionEntrySchema = z.object({
   enabled: z.boolean().optional(),
   id: teamIdSchema,
   tasks: z.array(teamTaskSnapshotSchema),
+  drafts: z.array(teamDraftFactsSchema),
   nextTaskNumber: positiveSafeInteger,
   failure: z.string().optional(),
 }).strict() as z.ZodType<TeamProjectionState>
 
 /** Decode one persisted Team value and retain the schema failure as its cause. */
-function parsePersisted<T>(type: 'team/task' | 'team/mode', schema: z.ZodType<T>, value: unknown): T {
+function parsePersisted<T>(type: 'team/task' | 'team/mode' | 'team/draft', schema: z.ZodType<T>, value: unknown): T {
   try {
     return schema.parse(value)
   } catch (error: unknown) {
@@ -110,13 +166,19 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
       if (event.seq < state.inheritedEventCount) return state
       return { ...state, ...parsePersisted(event.type, teamModeSchema, event.data) }
     }
-    if (state.failure !== undefined || event.type !== 'team/task') return state
+    if (state.failure !== undefined || (event.type !== 'team/task' && event.type !== 'team/draft')) return state
     const selector = parsePersisted(event.type, teamEventSelectorSchema, event.data)
     if (selector.teamId !== state.id) return state
-    if (selector.version !== 2) {
+    if (event.type === 'team/task') {
+      if (selector.version !== 2) {
+        throw new Error(`unsupported Agent Teams event version ${String(selector.version)}`)
+      }
+      return applyTask(state, parsePersisted(event.type, teamTaskEventSchema, event.data).task)
+    }
+    if (selector.version !== 1) {
       throw new Error(`unsupported Agent Teams event version ${String(selector.version)}`)
     }
-    return applyTask(state, parsePersisted(event.type, teamTaskEventSchema, event.data).task)
+    return applyDraftFact(state, parsePersisted(event.type, teamDraftEventSchema, event.data).fact)
   } catch (error: unknown) {
     /* v8 ignore next -- the owned Team transition throws Error instances. */
     return { ...state, failure: state.failure ?? (error instanceof Error ? error.message : String(error)) }
@@ -150,6 +212,53 @@ function applyTask(state: TeamProjectionState, task: TeamTaskSnapshot): TeamProj
     )
   }
   return { ...state, enabled: state.enabled ?? true, tasks: replaceAt(state.tasks, index, task), nextTaskNumber }
+}
+
+function replaceDrafts(state: TeamProjectionState, index: number, facts: TeamDraftFacts): TeamProjectionState {
+  return { ...state, drafts: replaceAt(state.drafts, index, facts) }
+}
+
+/** Fold one committed draft fact into the per-task facts, rejecting a damaged fact order. */
+function applyDraftFact(state: TeamProjectionState, fact: TeamDraftFact): TeamProjectionState {
+  const record = fact.kind === 'submit' ? fact.draft : fact.kind === 'assign' ? fact.assignment : fact.review
+  const index = state.drafts.findIndex(entry => entry.taskId === record.taskId)
+  const facts = state.drafts[index] ?? { taskId: record.taskId }
+  if (!state.tasks.some(task => task.id === record.taskId)) {
+    throw new Error(`team draft fact names missing task "${record.taskId}"`)
+  }
+  if (fact.kind === 'submit') {
+    const draft = fact.draft
+    const prior = facts.draft
+    if (prior === undefined && draft.revision !== 1) {
+      throw new Error(`team draft "${draft.taskId}" must begin at revision 1`)
+    }
+    if (prior !== undefined && draft.revision !== prior.revision + 1) {
+      throw new Error(`team draft "${draft.taskId}" revision is not contiguous`)
+    }
+    return replaceDrafts(state, index, { ...facts, draft })
+  }
+  if (fact.kind === 'assign') {
+    const assignment = fact.assignment
+    if (facts.draft === undefined) {
+      throw new Error(`team draft assignment names missing draft for task "${assignment.taskId}"`)
+    }
+    const prior = facts.assignment
+    if (prior === undefined && assignment.revision !== 1) {
+      throw new Error(`team draft assignment "${assignment.taskId}" must begin at revision 1`)
+    }
+    if (prior !== undefined && assignment.revision !== prior.revision + 1) {
+      throw new Error(`team draft assignment "${assignment.taskId}" revision is not contiguous`)
+    }
+    return replaceDrafts(state, index, { ...facts, assignment })
+  }
+  const review = fact.review
+  if (facts.draft === undefined || review.draftRevision !== facts.draft.revision) {
+    throw new Error(`team draft review does not match the current draft revision of task "${review.taskId}"`)
+  }
+  if (facts.assignment === undefined || review.assignmentRevision !== facts.assignment.revision) {
+    throw new Error(`team draft review does not match the current assignment revision of task "${review.taskId}"`)
+  }
+  return replaceDrafts(state, index, { ...facts, review })
 }
 
 const teamTaskViewSchema = z.object({
@@ -205,11 +314,12 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  * Team projection selected by the projected Session identity; the wire view
  * carries the selection and task board. Current subagents are
  * supplied separately by the existing `subagentCatalog` projection.
- * Version-7 checkpoints without owner names remain usable without backfilling.
+ * Version-8 adds the draft facts. Version-7 checkpoints without draft facts
+ * and owner names rebuild from the Session log without backfilling.
  */
 export const teamProjectionDefinition = {
   key: 'agentTeam',
-  stateVersion: 7,
+  stateVersion: 8,
   stateSchema: teamProjectionEntrySchema,
   init: (header, inheritedEventCount: SessionLogOffset) => emptyTeamState(header.id, inheritedEventCount),
   apply: applyProjectionEvent,

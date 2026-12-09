@@ -1,0 +1,278 @@
+/** Team result draft commands: owner submissions, Lead assignments, and preliminary reviews. */
+
+import type { Agent } from '@ocean/ocean-agent'
+import type { Context } from '@deepseek-ai/cordis'
+import type { SessionId } from '@ocean/ocean-session'
+import type {} from '@ocean/ocean-subagent'
+import { TeamError } from './error.ts'
+import type { TeamEffectReceipt, TeamJournal } from './journal.ts'
+import type { TeamState } from './projection.ts'
+import { TeamTaskId } from './types.ts'
+import type {
+  AssignTeamDraftReviewerRequest,
+  ReviewTeamDraftRequest,
+  SubmitTeamDraftRequest,
+  TeamDraftAssignResult,
+  TeamDraftAssignment,
+  TeamDraftFact,
+  TeamDraftFacts,
+  TeamDraftReview,
+  TeamDraftReviewResult,
+  TeamDraftSubmitResult,
+  TeamDraftView,
+  TeamTaskSnapshot,
+} from './types.ts'
+import { requiredText } from './validation.ts'
+
+/** Owns draft chain authorization, CAS revisions, and committed draft facts. */
+export class TeamDraftBoard {
+  /**
+   * @param ctx - subagent discovery for draft reviewers.
+   * @param journal - authoritative Lead-log transaction owner.
+   */
+  constructor(
+    private readonly ctx: Context,
+    private readonly journal: TeamJournal,
+  ) {}
+
+  private state(root: Agent) {
+    const state = this.journal.state(root)
+    if (state.enabled !== true) throw new TeamError('enable Agent Teams for this Session before using the task board', 'TEAM_DISABLED')
+    return state
+  }
+
+  /** Submit one new draft version as the current task owner.
+   * @param caller - exact live Agent submitting the draft.
+   * @param root - live subagent tree root owning the board.
+   * @param request - task identity, expected revisions, and the bounded snapshot text.
+   * @param signal - cancellation before append; omitted means no cancellation.
+   * @param receipt - tool invocation receipt.
+   * @returns the committed snapshot with its own strict receipt.
+   */
+  async submit(
+    caller: Agent,
+    root: Agent,
+    request: SubmitTeamDraftRequest,
+    signal: AbortSignal | undefined,
+    receipt: TeamEffectReceipt,
+  ): Promise<TeamDraftSubmitResult> {
+    return this.journal.transact(root.id, async () => {
+      signal?.throwIfAborted()
+      const state = this.state(root)
+      const task = this.task(state, request.taskId)
+      if (task.revision !== request.expectedTaskRevision) {
+        throw this.staleTask(task, request.expectedTaskRevision)
+      }
+      if (task.ownerId !== caller.id) {
+        throw new TeamError('only the current task owner can submit a draft', 'TEAM_TASK_UNAUTHORIZED')
+      }
+      const facts = this.facts(state, request.taskId)
+      if (request.expectedDraftRevision !== (facts?.draft?.revision ?? 0)) {
+        throw new TeamError(
+          `stale team draft "${task.id}" revision ${request.expectedDraftRevision}; current revision is ${facts?.draft?.revision ?? 0}`,
+          'TEAM_DRAFT_STALE_REVISION',
+        )
+      }
+      const authorName = this.ctx.subagents.namesOf(caller).self
+      const draft = {
+        revision: request.expectedDraftRevision + 1,
+        taskId: task.id,
+        taskRevision: task.revision,
+        authorId: caller.id,
+        ...authorName === caller.id ? {} : { authorName },
+        snapshot: requiredText(request.snapshot, 'snapshot', 16_384),
+      }
+      await this.appendFact(root, { kind: 'submit', draft }, receipt)
+      return { confirmed: true, draft }
+    })
+  }
+
+  /** Assign or replace the reviewer of one exact draft version.
+   * @param caller - exact live Team Lead.
+   * @param root - live subagent tree root owning the board.
+   * @param request - task identity, expected revisions, and the reviewer identity.
+   * @param signal - cancellation before append; omitted means no cancellation.
+   * @param receipt - tool invocation receipt.
+   * @returns the committed assignment with its own strict receipt.
+   */
+  async assign(
+    caller: Agent,
+    root: Agent,
+    request: AssignTeamDraftReviewerRequest,
+    signal: AbortSignal | undefined,
+    receipt: TeamEffectReceipt,
+  ): Promise<TeamDraftAssignResult> {
+    return this.journal.transact(root.id, async () => {
+      signal?.throwIfAborted()
+      const state = this.state(root)
+      if (caller !== root) throw new TeamError('only the Team Lead can assign draft reviewers', 'TEAM_LEAD_REQUIRED')
+      const task = this.task(state, request.taskId)
+      if (task.revision !== request.expectedTaskRevision) {
+        throw this.staleTask(task, request.expectedTaskRevision)
+      }
+      const facts = this.facts(state, request.taskId)
+      const draft = facts?.draft
+      if (draft === undefined) {
+        throw new TeamError(`team task "${task.id}" has no draft revision to assign`, 'TEAM_DRAFT_NOT_FOUND')
+      }
+      if (request.expectedDraftRevision !== draft.revision) {
+        throw new TeamError(
+          `stale team draft "${task.id}" revision ${request.expectedDraftRevision}; current revision is ${draft.revision}`,
+          'TEAM_DRAFT_STALE_REVISION',
+        )
+      }
+      if (request.expectedAssignmentRevision !== (facts?.assignment?.revision ?? 0)) {
+        throw new TeamError(
+          `stale team draft assignment "${task.id}" revision ${request.expectedAssignmentRevision}; current revision is ${facts?.assignment?.revision ?? 0}`,
+          'TEAM_DRAFT_STALE_REVISION',
+        )
+      }
+      const reviewer = await this.resolveReviewer(root, request.reviewer, signal)
+      if (reviewer.id === draft.authorId) {
+        throw new TeamError('the draft author cannot be assigned to review their own result', 'TEAM_DRAFT_SELF_REVIEW')
+      }
+      const assignment: TeamDraftAssignment = {
+        revision: request.expectedAssignmentRevision + 1,
+        taskId: task.id,
+        taskRevision: task.revision,
+        draftRevision: draft.revision,
+        reviewerId: reviewer.id,
+        ...reviewer.name === undefined ? {} : { reviewerName: reviewer.name },
+      }
+      signal?.throwIfAborted()
+      // Assignee discovery may outlive the caller.
+      this.ctx.subagents.rootOf(caller)
+      await this.appendFact(root, { kind: 'assign', assignment }, receipt)
+      return { confirmed: true, assignment }
+    })
+  }
+
+  /** Record one preliminary review as the assigned reviewer of one exact draft version.
+   * @param caller - exact live assigned reviewer.
+   * @param root - live subagent tree root owning the board.
+   * @param request - task identity, expected revisions, and the bounded verdict text.
+   * @param signal - cancellation before append; omitted means no cancellation.
+   * @param receipt - tool invocation receipt.
+   * @returns the committed review with its own strict receipt.
+   */
+  async review(
+    caller: Agent,
+    root: Agent,
+    request: ReviewTeamDraftRequest,
+    signal: AbortSignal | undefined,
+    receipt: TeamEffectReceipt,
+  ): Promise<TeamDraftReviewResult> {
+    return this.journal.transact(root.id, async () => {
+      signal?.throwIfAborted()
+      const state = this.state(root)
+      const task = this.task(state, request.taskId)
+      if (task.revision !== request.expectedTaskRevision) {
+        throw this.staleTask(task, request.expectedTaskRevision)
+      }
+      const facts = this.facts(state, request.taskId)
+      const assignment = facts?.assignment
+      if (assignment === undefined || assignment.reviewerId !== caller.id) {
+        throw new TeamError('only the assigned reviewer can review this draft', 'TEAM_DRAFT_UNAUTHORIZED')
+      }
+      /* v8 ignore next 3 -- the projection stores an assignment only under an existing draft, and assignment refuses the author. */
+      const draft = facts?.draft
+      if (draft === undefined || draft.authorId === caller.id) {
+        throw new TeamError('the draft author cannot review their own result', 'TEAM_DRAFT_SELF_REVIEW')
+      }
+      // The assignment authorizes only the exact combination the Lead bound it to; a newer
+      // draft or task revision needs a fresh assignment even when both CAS values still match.
+      if (assignment.taskRevision !== task.revision || assignment.draftRevision !== draft.revision) {
+        throw new TeamError(
+          `stale team draft assignment "${task.id}": it binds task revision ${assignment.taskRevision} and draft revision ${assignment.draftRevision}; the Lead must assign again for the current combination`,
+          'TEAM_DRAFT_STALE_REVISION',
+        )
+      }
+      if (request.expectedDraftRevision !== draft.revision) {
+        throw new TeamError(
+          `stale team draft "${task.id}" revision ${request.expectedDraftRevision}; current revision is ${draft.revision}`,
+          'TEAM_DRAFT_STALE_REVISION',
+        )
+      }
+      if (request.expectedAssignmentRevision !== assignment.revision) {
+        throw new TeamError(
+          `stale team draft assignment "${task.id}" revision ${request.expectedAssignmentRevision}; current revision is ${assignment.revision}`,
+          'TEAM_DRAFT_STALE_REVISION',
+        )
+      }
+      const reviewerName = this.ctx.subagents.namesOf(caller).self
+      const review: TeamDraftReview = {
+        taskId: task.id,
+        taskRevision: task.revision,
+        draftRevision: draft.revision,
+        assignmentRevision: assignment.revision,
+        reviewerId: caller.id,
+        ...reviewerName === caller.id ? {} : { reviewerName },
+        verdict: requiredText(request.verdict, 'verdict', 16_384),
+      }
+      await this.appendFact(root, { kind: 'review', review }, receipt)
+      return { confirmed: true, review }
+    })
+  }
+
+  /** Read the authoritative draft facts of one task without appending.
+   * @param root - live subagent tree root owning the board.
+   * @param taskId - Team-local task identity.
+   * @returns the current facts with staleness marks; chain confirmation stays false.
+   */
+  get(root: Agent, taskId: TeamTaskId): TeamDraftView {
+    const state = this.state(root)
+    const task = this.task(state, taskId)
+    const facts = this.facts(state, taskId)
+    const draft = facts?.draft
+    const assignment = facts?.assignment
+    const review = facts?.review
+    const assignmentStale = assignment !== undefined
+      && (draft === undefined || assignment.draftRevision !== draft.revision || assignment.taskRevision !== task.revision)
+    const reviewStale = review !== undefined
+      && (review.taskRevision !== task.revision || draft === undefined || review.draftRevision !== draft.revision
+        || assignment === undefined || review.assignmentRevision !== assignment.revision)
+    return {
+      taskId: task.id,
+      taskRevision: task.revision,
+      ...draft === undefined ? {} : { draft },
+      ...assignment === undefined ? {} : { assignment: { ...assignment, stale: assignmentStale } },
+      ...review === undefined ? {} : { review: { ...review, stale: reviewStale } },
+      confirmed: false,
+    }
+  }
+
+  /** Append one committed draft fact and confirm exactly its event. */
+  private async appendFact(root: Agent, fact: TeamDraftFact, receipt: TeamEffectReceipt): Promise<void> {
+    await this.journal.appendDraftAndConfirm(root, fact, receipt)
+  }
+
+  /** Read one non-deleted task or report the shared not-found and deleted errors. */
+  private task(state: TeamState, taskId: TeamTaskId): TeamTaskSnapshot {
+    const task = state.tasks.find(candidate => candidate.id === taskId)
+    if (task === undefined) throw new TeamError(`team task "${taskId}" not found`, 'TEAM_TASK_NOT_FOUND')
+    if (task.status === 'deleted') throw new TeamError(`team task "${taskId}" is deleted`, 'TEAM_TASK_DELETED')
+    return task
+  }
+
+  /** Build the shared stale-task-revision error. */
+  private staleTask(task: TeamTaskSnapshot, expectedRevision: number): TeamError {
+    return new TeamError(
+      `stale team task "${task.id}" revision ${expectedRevision}; current revision is ${task.revision}`,
+      'TEAM_TASK_STALE_REVISION',
+    )
+  }
+
+  /** Read the current draft facts of one task. */
+  private facts(state: TeamState, taskId: TeamTaskId): TeamDraftFacts | undefined {
+    return state.drafts.find(entry => entry.taskId === taskId)
+  }
+
+  /** Resolve one reviewer through the same durable tree used by task assignment. */
+  private async resolveReviewer(root: Agent, target: SessionId, signal?: AbortSignal): Promise<{ id: SessionId; name?: string }> {
+    if (target === root.id) return { id: target, name: this.ctx.subagents.namesOf(root).self }
+    const descendants = await this.ctx.subagents.listDescendants(root.id, signal)
+    const member = descendants.find(entry => entry.kind !== 'diagnostic' && entry.mode === 'continuable' && entry.id === target)
+    if (member !== undefined) return { id: target, ...member.path === undefined ? {} : { name: member.path } }
+    throw new TeamError(`agent "${target}" is not a continuable descendant of this task board's root`, 'TEAM_MEMBER_NOT_FOUND')
+  }
+}

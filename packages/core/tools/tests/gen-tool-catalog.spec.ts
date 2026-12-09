@@ -40,6 +40,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'office_render', 'plugin_manager', 'present', 'pwsh', 'pwsh', 'read', 'read_image',
       'read_mcp_resource', 'run_code', 'schedule_create', 'schedule_edit', 'schedule_list',
       'schedule_view', 'send_message', 'skill', 'str_replace_editor', 'subagent',
+      'team_draft_assign_reviewer', 'team_draft_get', 'team_draft_review', 'team_draft_submit',
       'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update', 'todo_write',
       'update_goal', 'wait_agent', 'web_fetch', 'web_search', 'workflow', 'working_directory',
       'write',

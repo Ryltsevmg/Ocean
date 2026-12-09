@@ -8,14 +8,22 @@ import type { Agent } from '@ocean/ocean-agent'
 import type {} from '@ocean/ocean-session-persistence'
 import type {} from '@ocean/ocean-subagent'
 import { TeamError } from './error.ts'
+import { TeamDraftBoard } from './draft-board.ts'
 import { TeamJournal } from './journal.ts'
 import type { TeamEffectReceipt } from './journal.ts'
 import { teamProjectionDefinition, type TeamProjectionState } from './projection.ts'
 import { TeamTaskBoard } from './task-board.ts'
 import { TeamTaskId } from './types.ts'
 import type {
+  AssignTeamDraftReviewerRequest,
   Config,
   CreateTeamTaskRequest,
+  ReviewTeamDraftRequest,
+  SubmitTeamDraftRequest,
+  TeamDraftAssignResult,
+  TeamDraftReviewResult,
+  TeamDraftSubmitResult,
+  TeamDraftView,
   TeamTaskView,
   UpdateTeamTaskRequest,
 } from './types.ts'
@@ -57,6 +65,7 @@ export class TeamService extends TypertRemoteService {
   private readonly defaultEnabled: boolean
   private journal!: TeamJournal
   private tasks!: TeamTaskBoard
+  private drafts!: TeamDraftBoard
 
   constructor(ctx: Context, config: Config = {}) {
     super(ctx, 'agentTeams')
@@ -77,6 +86,7 @@ export class TeamService extends TypertRemoteService {
     this.projection = await ctx.sessionProjections.register(teamProjectionDefinition)
     this.journal = new TeamJournal(ctx, this.projection)
     this.tasks = new TeamTaskBoard(ctx, this.journal, this.maxTasks)
+    this.drafts = new TeamDraftBoard(ctx, this.journal)
     if (this.defaultEnabled) {
       ctx.on('agent/created', async ({ agent, source, signal }) => {
         // Child activation ownership is registered after agent/created settles.
@@ -183,6 +193,73 @@ export class TeamService extends TypertRemoteService {
   // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
   async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView> {
     return await this.tasks.update(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
+  }
+
+  /**
+   * Submit one new draft version of the task result as the current task owner.
+   * The submitted snapshot binds to the exact task revision and previous draft
+   * revision. The result reports the strict receipt of its own event only;
+   * reading never confirms the draft chain.
+   * @param caller - exact live Team member submitting the draft.
+   * @param request - task identity, expected revisions, and the bounded snapshot text.
+   * @param signal - cancellation before the draft event is appended; omitted means no cancellation.
+   * @returns the committed snapshot with its own receipt.
+   * @throws TEAM_TASK_UNAUTHORIZED when the caller is not the current task owner.
+   * @param receipt - invocation-owned effect receipt.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftSubmitResult> {
+    return await this.drafts.submit(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
+  }
+
+  /**
+   * Assign or replace the independent reviewer of one exact draft version.
+   * Only the Lead assigns; the reviewer must be a live member of the same tree
+   * and must differ from the draft author.
+   * @param caller - exact live Team member assigning the reviewer.
+   * @param request - task identity, expected revisions, and the reviewer identity.
+   * @param signal - cancellation before the assignment event is appended; omitted means no cancellation.
+   * @returns the committed assignment with its own receipt.
+   * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+   * @param receipt - invocation-owned effect receipt.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewerRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAssignResult> {
+    return await this.drafts.assign(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
+  }
+
+  /**
+   * Record one preliminary review as the assigned reviewer of one exact draft
+   * version. Any task revision or assignment change made after the assignment
+   * makes the review request stale; the Lead assigns again for the new
+   * combination.
+   * @param caller - exact live Team member submitting the review.
+   * @param request - task identity, expected revisions, and the bounded verdict text.
+   * @param signal - cancellation before the review event is appended; omitted means no cancellation.
+   * @returns the committed review with its own receipt.
+   * @throws TEAM_DRAFT_UNAUTHORIZED when the caller is not the assigned reviewer.
+   * @param receipt - invocation-owned effect receipt.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   */
+  // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
+  async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult> {
+    return await this.drafts.review(caller, this.ctx.subagents.rootOf(caller), request, signal, receipt)
+  }
+
+  /**
+   * Read the authoritative draft facts of one task. Reading never confirms the
+   * draft chain: `confirmed` stays false even when earlier mutation responses
+   * carried strict receipts. Staleness marks name facts whose bound task
+   * revision, draft revision, or assignment no longer matches the current
+   * combination.
+   * @param caller - exact live Team member reading the draft.
+   * @param taskId - Team-local task identity.
+   * @returns the current facts and their staleness marks.
+   */
+  getDraft(caller: Agent, taskId: TeamTaskId): TeamDraftView {
+    return this.drafts.get(this.ctx.subagents.rootOf(caller), taskId)
   }
 
 }

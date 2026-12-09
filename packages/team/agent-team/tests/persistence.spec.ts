@@ -217,13 +217,54 @@ for (const backend of backends) {
       expect(history.find(event => event.type === 'team/message/queued')).toMatchObject({ data: { message } })
       const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
-      expect(Object.keys(state).sort()).toEqual(['enabled', 'id', 'inheritedEventCount', 'nextTaskNumber', 'tasks'])
+      expect(Object.keys(state).sort()).toEqual(['drafts', 'enabled', 'id', 'inheritedEventCount', 'nextTaskNumber', 'tasks'])
       await expect(second.ctx.agentTeams.updateTask(rootHandle.agent, {
         taskId: task.id, expectedRevision: 1, action: 'claim',
       })).resolves.toMatchObject({ revision: 2, status: 'in_progress' })
       const projections = second.ctx.sessionProjections.snapshot(rootHandle.agent.session).values
       expect(projections.agentTeam).toMatchObject({ enabled: true, tasks: [{ id: task.id, revision: 2 }] })
       expect(second.ctx.agents.get(childId)).toBeUndefined()
+      expect(second.adapter.requests).toEqual([])
+
+      await rootHandle.dispose()
+      await second.dispose()
+    })
+
+    it('restores draft facts across restart and never reports a confirmed chain from reads', {
+      timeout: PERSISTENCE_TEST_TIMEOUT_MS,
+    }, async () => {
+      const storageRoot = mkdtempSync(join(tmpdir(), `ocean-team-draft-${backend.name.toLowerCase()}-`))
+      roots.push(storageRoot)
+      const rootId = SessionId(`${backend.name.toLowerCase()}-draft-root`)
+
+      const first = await stack(backend, storageRoot, [])
+      const firstLead = await first.ctx.agentLoop.create(rootId, { provider: 'mock', model: 'mock' })
+      await first.ctx.agentTeams.setEnabled(firstLead, true)
+      const task = await first.ctx.agentTeams.createTask(firstLead, { subject: 'drafted result', description: 'owned work' })
+      const owned = await first.ctx.agentTeams.updateTask(firstLead, {
+        taskId: task.id, expectedRevision: task.revision, action: 'claim',
+      })
+      const submit = await first.ctx.agentTeams.submitDraftForTool(firstLead, {
+        taskId: task.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 0, snapshot: 'inputs and result',
+      }, SIGNAL, { begin() {}, recordUnconfirmed: () => false })
+      expect(submit.confirmed).toBe(true)
+      await first.dispose()
+
+      const second = await stack(backend, storageRoot, [])
+      const rootHandle = await second.ctx.agents.resume({
+        resumeSessionId: rootId,
+        agentOptions: { provider: 'mock', model: 'mock' },
+      })
+      const view = second.ctx.agentTeams.getDraft(rootHandle.agent, task.id)
+      expect(view).toMatchObject({
+        taskId: task.id,
+        taskRevision: owned.revision,
+        draft: { revision: 1, authorId: rootId, snapshot: 'inputs and result' },
+        confirmed: false,
+      })
+      const history = rootHandle.agent.session.snapshotEvents().filter(event => event.type === 'team/draft')
+      expect(history).toHaveLength(1)
+      expect(history[0]).toMatchObject({ data: { version: 1, fact: { kind: 'submit', draft: { revision: 1 } } } })
       expect(second.adapter.requests).toEqual([])
 
       await rootHandle.dispose()
