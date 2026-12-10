@@ -9,6 +9,7 @@ import {
   WorkspaceId,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
+  WorkspacePresetTargetError,
   WorkspaceTitleConflictError,
   WorkspaceUnknownSessionError,
 } from '@ocean/ocean-workspace'
@@ -19,6 +20,8 @@ import type {
   WorkspaceArchiveValue,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
+  WorkspaceDefaultAgentPresetRequest,
+  WorkspaceDefaultAgentPresetValue,
   WorkspaceDeleteRequest,
   WorkspaceDeleteValue,
   WorkspaceInsertBeforeRequest,
@@ -27,6 +30,7 @@ import type {
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSetDefaultAgentPresetRequest,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -220,6 +224,53 @@ export class WorkspaceCommands {
   async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
     await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
     return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
+  }
+
+  /**
+   * Read the project default agent preset stored for one Workspace. The
+   * global default is not consulted; resolving explicit, project, and global
+   * defaults belongs to the caller. Like the registry read, an unknown
+   * Workspace reads as absent instead of failing.
+   * @param request - Workspace identity.
+   * @returns the stored preset reference, or none when the Workspace is unknown or carries no project default.
+   */
+  getDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<WorkspaceDefaultAgentPresetValue> {
+    const preset = this.ctx.workspaceRegistry.getDefaultAgentPreset(WorkspaceId(request.workspaceId))
+    return Promise.resolve(preset === undefined ? {} : { agentPreset: preset })
+  }
+
+  /**
+   * Store one Workspace's project default agent preset durably through the
+   * registry's guarded write. The trimmed reference is stored; matching it
+   * against the preset roster belongs to consumers.
+   * @param request - Workspace identity and the preset reference new Sessions in it run by default.
+   */
+  async setDefaultAgentPreset(request: WorkspaceSetDefaultAgentPresetRequest): Promise<void> {
+    const preset = request.agentPreset.trim()
+    if (preset === '') {
+      throw new RemoteError('gateway/bad-request', 'Workspace project default preset requires a non-blank preset reference', {})
+    }
+    try {
+      await this.ctx.workspaceRegistry.setDefaultAgentPreset(WorkspaceId(request.workspaceId), preset)
+    } catch (error) {
+      if (!(error instanceof WorkspacePresetTargetError)) throw error
+      throw workspaceNotFound(error.workspaceId)
+    }
+  }
+
+  /**
+   * Remove one Workspace's project default agent preset durably through the
+   * same guarded write as {@link setDefaultAgentPreset}. Clearing a Workspace
+   * without a stored preset resolves as a no-op.
+   * @param request - Workspace identity.
+   */
+  async clearDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<void> {
+    try {
+      await this.ctx.workspaceRegistry.clearDefaultAgentPreset(WorkspaceId(request.workspaceId))
+    } catch (error) {
+      if (!(error instanceof WorkspacePresetTargetError)) throw error
+      throw workspaceNotFound(error.workspaceId)
+    }
   }
 
   private requireWorkspace(workspaceId: WorkspaceId): Workspace {

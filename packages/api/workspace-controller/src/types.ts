@@ -83,6 +83,24 @@ export interface WorkspaceValue {
   readonly workspace: WorkspaceView
 }
 
+/** Workspace whose project default agent preset is read or cleared. */
+export interface WorkspaceDefaultAgentPresetRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** The project default agent preset stored for a Workspace; absent without one. */
+export interface WorkspaceDefaultAgentPresetValue {
+  /** Preset reference new Sessions in the Workspace run when their request names none. */
+  readonly agentPreset?: string
+}
+
+/** Project default agent preset to store for a Workspace. */
+export interface WorkspaceSetDefaultAgentPresetRequest {
+  readonly workspaceId: WorkspaceId
+  /** Preset reference new Sessions in the Workspace run when their request names none; stored trimmed. */
+  readonly agentPreset: string
+}
+
 /** Workspace registration deletion. */
 export interface WorkspaceDeleteRequest {
   readonly workspaceId: WorkspaceId

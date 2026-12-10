@@ -120,6 +120,8 @@ export class SessionCommandController {
   /**
    * Create one ordinary Session for a new conversation, reusing the named
    * blank Session while it is an unarchived member of the requested Workspace.
+   * A minted Session in a Workspace runs that Workspace's project default
+   * when the request names no preset; reuse and resume never apply it.
    * @param request - optional blank Session to reuse, location, and Agent preset.
    * @returns the created or reused Session identity and its preset when configured.
    */
@@ -137,12 +139,19 @@ export class SessionCommandController {
       }
     }
     const cwd = workspace?.path ?? request.cwd ?? this.defaultCwd
+    // The Workspace project default seeds only minted Sessions; the create
+    // owner keeps it off the reuse and resume paths, so an existing Session
+    // never switches (precedence explicit > project > global).
+    const projectDefault = workspace === undefined || request.agentPreset !== undefined
+      ? undefined
+      : this.ctx.workspaceRegistry.getDefaultAgentPreset(workspace.id)
     let created: ApiSessionCreated
     try {
       created = await this.agents.createSession({
         ...(request.sessionId === undefined ? {} : { sessionId: request.sessionId }),
         cwd,
         ...(request.agentPreset === undefined ? {} : { agentPreset: request.agentPreset }),
+        ...(projectDefault === undefined ? {} : { newSessionAgentPreset: projectDefault }),
         reusable: sessionId => !this.ctx.workspaceRegistry.archivedSessionIds.includes(sessionId)
           && (workspace === undefined || workspace.sessionIds.includes(sessionId)),
       })

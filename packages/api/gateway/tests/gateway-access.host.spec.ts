@@ -327,7 +327,7 @@ it('lists the union of every scope in full and without a repeat', () => {
     'event:api-session/removed', 'event:api-session/status',
     'session/fork', 'session/updateQueue', 'workspace/rename', 'workspace/delete', 'workspace/insertBefore',
     'workspace/insertSessionBefore', 'workspace/archiveSession', 'workspace/unarchiveSession',
-    'workspace/pinSession', 'workspace/unpinSession',
+    'workspace/pinSession', 'workspace/unpinSession', 'workspace/setDefaultAgentPreset', 'workspace/clearDefaultAgentPreset',
     'officeKit/render', 'officeKit/generation', 'directoryPicker/createDirectory',
     'terminal/environment', 'terminal/shells', 'terminal/watch', 'terminal/retain', 'terminal/rename',
     'llm/discoverModels', 'permissionPresets/catalog', 'event:llm/adapters-updated', 'event:credentials/record-updated',
@@ -341,7 +341,7 @@ it('lists the union of every scope in full and without a repeat', () => {
     'event:plugin-manager/update-state',
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
-    'agentTeams/getDraft',
+    'agentTeams/getDraft', 'workspace/getDefaultAgentPreset',
     'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
     'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
@@ -408,7 +408,7 @@ const MAPPED_ACTIONS: ReadonlyArray<readonly [action: RemoteAccessAction, scope:
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
     'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
-    'agentTeams/getDraft',
+    'agentTeams/getDraft', 'workspace/getDefaultAgentPreset',
   ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:read'] as const),
   ...([
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
@@ -416,6 +416,7 @@ const MAPPED_ACTIONS: ReadonlyArray<readonly [action: RemoteAccessAction, scope:
     'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
     'agentTeams/setPaused', 'agentTeams/updateTask', 'agentTeams/sendUserMessage',
     'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
+    'workspace/setDefaultAgentPreset', 'workspace/clearDefaultAgentPreset',
   ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:write'] as const),
 ]
 

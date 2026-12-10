@@ -82,7 +82,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 
 ### 存储项目默认预设
 
-`getDefaultAgentPreset(id)`、`setDefaultAgentPreset(id, preset)` 与 `clearDefaultAgentPreset(id)` 为每个精确的 workspace id 保存一个可选的默认 agent 预设。读取是对最近一次导入的已提交状态的同步访问，对未知 workspace 或不存在的预设返回 `undefined`，并且绝不查询全局默认值；显式、项目与全局优先级的解析由调用方决定。引用按原样存储，因此与预设目录的比对属于消费方。
+`getDefaultAgentPreset(id)`、`setDefaultAgentPreset(id, preset)` 与 `clearDefaultAgentPreset(id)` 为每个精确的 workspace id 保存一个可选的默认 agent 预设。读取是对最近一次导入的已提交状态的同步访问，对未知 workspace 或不存在的预设返回 `undefined`，并且绝不查询全局默认值；显式、项目与全局优先级的解析由调用方决定。引用按原样存储，因此与预设目录的比对属于消费方。当前消费方是 API Session Controller：`session.create` 为该 workspace 新建的 Session 在请求未指明 preset 时运行此预设，复用与恢复从不应用它。
 
 写入在受守卫的链上执行，workspace 写锁横跨对预设单元的写入，因此创建、删除与重命名都无法与预设写入交错。set 与 clear 拒绝空的 workspace id 或空的预设引用，以 `WorkspacePresetTargetError` 拒绝未注册的 workspace，并在已存值相同或本就不存在时不写盘即完成。删除 workspace 会移除其预设行；行移除失败只记日志，删除仍然成功。重新添加被移除的目录会得到全新的 workspace id，不继承任何预设。
 
@@ -182,7 +182,6 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 - **归档与取消归档执行不同的会话校验**——恢复只是从归档集合中移除 id，因此会话已不存在的条目仍能取消归档，也不会留下未知引用；对未归档 id 执行恢复不写盘即完成，而 `archiveSession` 会拒绝既非实时也未持久化的会话。
 - **活动检查与归档写入不是一个原子步骤**——在提供方作答与持久化写入之间开始的回合会在隐藏状态下运行，`agent/pre-step` 先于该写入的每个模型步连同其工具调用照常执行；API Session Controller 的门禁把写入之后提出的第一步以 `blocked` 收口，因此暴露面以该写入的时延为界，实际上是一个模型步。
 - **重新添加目录从空开始**——移除后再次添加同一目录会创建空会话列表的新项目；旧会话不会自动回来。
-- **尚无界面读取项目默认预设**——注册表保存并提供每个 workspace 的取值，而 Remote API、UI 与会话创建均不查询它，已存的引用也不与预设目录核对。
 
 <a id="dev-note"></a>
 ### 开发备注

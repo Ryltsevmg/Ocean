@@ -98,6 +98,7 @@ describe('Session creation failures', () => {
     failed.provide('workspaceRegistry', {
       get: () => workspace,
       list: () => [workspace],
+      getDefaultAgentPreset: () => undefined,
     } as never)
     const failedController = new SessionCommandController(
       failed,

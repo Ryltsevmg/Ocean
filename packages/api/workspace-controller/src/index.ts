@@ -15,6 +15,8 @@ import type {
   WorkspaceBaseline,
   WorkspaceCreateRequest,
   WorkspaceCreateValue,
+  WorkspaceDefaultAgentPresetRequest,
+  WorkspaceDefaultAgentPresetValue,
   WorkspaceDeleteRequest,
   WorkspaceDeleteValue,
   WorkspaceFollowFrame,
@@ -25,6 +27,7 @@ import type {
   WorkspacePinSessionRequest,
   WorkspacePinValue,
   WorkspaceRenameRequest,
+  WorkspaceSetDefaultAgentPresetRequest,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -139,6 +142,41 @@ export class WorkspaceController extends TypertRemoteService {
   @Remote('insertBefore')
   insertBefore(request: WorkspaceInsertBeforeRequest): Promise<WorkspaceOrderValue> {
     return this.commands.insertBefore(request)
+  }
+
+  /**
+   * Read the project default agent preset stored for one Workspace. New
+   * Sessions created for this Workspace run it when their request names no
+   * preset; reuse and resume never apply it. An unknown Workspace reads as
+   * absent, like the registry read.
+   * @param request - Workspace identity.
+   * @returns the stored preset reference, or none without a project default.
+   */
+  @Remote('getDefaultAgentPreset')
+  getDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<WorkspaceDefaultAgentPresetValue> {
+    return this.commands.getDefaultAgentPreset(request)
+  }
+
+  /**
+   * Store one Workspace's project default agent preset durably. The stored
+   * reference is matched against the preset roster when a Session consumes it;
+   * storing an unknown reference fails that Session creation instead.
+   * @param request - Workspace identity and the preset reference new Sessions in it run by default.
+   */
+  @Remote('setDefaultAgentPreset')
+  setDefaultAgentPreset(request: WorkspaceSetDefaultAgentPresetRequest): Promise<void> {
+    return this.commands.setDefaultAgentPreset(request)
+  }
+
+  /**
+   * Remove one Workspace's project default agent preset durably. New Sessions
+   * in the Workspace fall back to the configured default when their request
+   * names no preset.
+   * @param request - Workspace identity.
+   */
+  @Remote('clearDefaultAgentPreset')
+  clearDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<void> {
+    return this.commands.clearDefaultAgentPreset(request)
   }
 
   /**

@@ -156,6 +156,37 @@ describe('WorkspaceController commands', () => {
       .rejects.toMatchObject({ code: 'workspace/not-found' })
   })
 
+  it('stores, reads, and clears the project default agent preset', async () => {
+    const { controller, root } = await harness()
+    const { workspace } = await controller.create({ path: stageDir(root, 'preset-home') })
+    const workspaceId = workspace.workspaceId
+
+    await expect(controller.getDefaultAgentPreset({ workspaceId })).resolves.toEqual({})
+    await controller.setDefaultAgentPreset({ workspaceId, agentPreset: 'pilot/scout' })
+    await expect(controller.getDefaultAgentPreset({ workspaceId })).resolves.toEqual({ agentPreset: 'pilot/scout' })
+    await controller.setDefaultAgentPreset({ workspaceId, agentPreset: ' pilot/scout ' })
+    await expect(controller.getDefaultAgentPreset({ workspaceId })).resolves.toEqual({ agentPreset: 'pilot/scout' })
+    await controller.clearDefaultAgentPreset({ workspaceId })
+    await expect(controller.getDefaultAgentPreset({ workspaceId })).resolves.toEqual({})
+    await expect(controller.clearDefaultAgentPreset({ workspaceId })).resolves.toBeUndefined()
+  })
+
+  it('reads an unknown Workspace as absent and maps blank presets and unknown writes to stable failures', async () => {
+    const { controller, root } = await harness()
+    const { workspace } = await controller.create({ path: stageDir(root, 'preset-fail') })
+    const workspaceId = workspace.workspaceId
+
+    await expect(controller.setDefaultAgentPreset({ workspaceId, agentPreset: '   ' }))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    await expect(controller.getDefaultAgentPreset({ workspaceId: 'missing' as WorkspaceId }))
+      .resolves.toEqual({})
+    await expect(controller.setDefaultAgentPreset({ workspaceId: 'missing' as WorkspaceId, agentPreset: 'pilot/scout' }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+    await expect(controller.clearDefaultAgentPreset({ workspaceId: 'missing' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+    await expect(controller.getDefaultAgentPreset({ workspaceId })).resolves.toEqual({})
+  })
+
   it.each([
     ['write-conflict', /Restart this Host/], ['unit-owned', /Wait for it to finish/],
   ] as const)('reports %s on Workspace creation with a recovery action and the original cause', async (code, action) => {

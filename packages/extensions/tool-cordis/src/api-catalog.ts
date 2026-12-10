@@ -4191,6 +4191,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting Workspace order.',
       },
       {
+        signature: '@Remote(\'getDefaultAgentPreset\') getDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<WorkspaceDefaultAgentPresetValue>',
+        description: 'Read the project default agent preset stored for one Workspace. New Sessions created for this Workspace run it when their request names no preset; reuse and resume never apply it. An unknown Workspace reads as absent, like the registry read.',
+        parameters: [{ name: 'request', description: 'Workspace identity.' }],
+        returns: 'the stored preset reference, or none without a project default.',
+      },
+      {
+        signature: '@Remote(\'setDefaultAgentPreset\') setDefaultAgentPreset(request: WorkspaceSetDefaultAgentPresetRequest): Promise<void>',
+        description: 'Store one Workspace\'s project default agent preset durably. The stored reference is matched against the preset roster when a Session consumes it; storing an unknown reference fails that Session creation instead.',
+        parameters: [{ name: 'request', description: 'Workspace identity and the preset reference new Sessions in it run by default.' }],
+      },
+      {
+        signature: '@Remote(\'clearDefaultAgentPreset\') clearDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<void>',
+        description: 'Remove one Workspace\'s project default agent preset durably. New Sessions in the Workspace fall back to the configured default when their request names no preset.',
+        parameters: [{ name: 'request', description: 'Workspace identity.' }],
+      },
+      {
         signature: '@Remote(\'insertSessionBefore\') insertSessionBefore(request: WorkspaceInsertSessionBeforeRequest): Promise<WorkspaceValue>',
         description: 'Move one accounted Session within a Workspace.',
         parameters: [{ name: 'request', description: 'Workspace, Session, and optional anchor identities.' }],
@@ -9263,6 +9279,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceCreateValue {\n    readonly workspace: WorkspaceView;\n    readonly created: boolean;\n}',
   },
   {
+    name: 'WorkspaceDefaultAgentPresetRequest',
+    declaration: 'export interface WorkspaceDefaultAgentPresetRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+  },
+  {
+    name: 'WorkspaceDefaultAgentPresetValue',
+    declaration: 'export interface WorkspaceDefaultAgentPresetValue {\n    readonly agentPreset?: string;\n}',
+  },
+  {
     name: 'WorkspaceDeleteRequest',
     declaration: 'export interface WorkspaceDeleteRequest {\n    readonly workspaceId: WorkspaceId;\n}',
   },
@@ -9357,6 +9381,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceSetDefaultAgentPresetRequest',
+    declaration: 'export interface WorkspaceSetDefaultAgentPresetRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly agentPreset: string;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

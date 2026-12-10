@@ -82,7 +82,7 @@ Workspace registration does not establish ownership of its directory. A future d
 
 ### Storing a project default preset
 
-`getDefaultAgentPreset(id)`, `setDefaultAgentPreset(id, preset)`, and `clearDefaultAgentPreset(id)` keep one optional default agent preset per exact workspace id. Reads are synchronous over the last imported committed state, return `undefined` for an unknown workspace or an absent preset, and never consult the global default; resolving explicit, project, and global precedence is the caller's decision. The reference is stored as given, so matching it against the preset catalog belongs to consumers.
+`getDefaultAgentPreset(id)`, `setDefaultAgentPreset(id, preset)`, and `clearDefaultAgentPreset(id)` keep one optional default agent preset per exact workspace id. Reads are synchronous over the last imported committed state, return `undefined` for an unknown workspace or an absent preset, and never consult the global default; resolving explicit, project, and global precedence is the caller's decision. The reference is stored as given, so matching it against the preset catalog belongs to consumers. Today's consumer is the API Session Controller: a Session minted by `session.create` for this Workspace runs the preset when its request names none, while reuse and resume never apply it.
 
 Writes run on the guarded chain with the workspace writer lock held across the preset-unit write, so creation, deletion, and renaming cannot interleave with a preset write. Set and clear reject an empty workspace id or an empty preset reference, reject an unregistered workspace with `WorkspacePresetTargetError`, and resolve without writing when the stored value already matches or is already absent. Deleting a workspace removes its preset row; a failed row removal is logged and the deletion still succeeds. Re-adding a removed directory starts a fresh workspace id with no inherited preset.
 
@@ -181,7 +181,6 @@ These limits define when the project list is a poor fit or needs special operati
 - **Archive and unarchive enforce different session checks** — a restore only drops an id from the archive set, so an entry whose session is gone still unarchives and leaves no unknown referent; a restore of an id that is not archived resolves without writing, while `archiveSession` rejects a session that is neither live nor persisted.
 - **The activity check and the archive write are not one atomic step** — a turn that starts between the providers' answer and the durable write is hidden while running, and every model step whose `agent/pre-step` precedes the write still runs with its tool calls; the API Session Controller's gate ends the first step proposed after the write as `blocked`, so the exposure is bounded by that write's latency, in practice one model step.
 - **Re-adding a directory starts fresh** — after removal, adding the same directory again creates a new project with an empty session list; the old sessions do not come back automatically.
-- **No surface reads the project default preset yet** — the registry stores and serves the per-workspace value, while the Remote API, the UI, and session creation never consult it, and stored references are not checked against the preset catalog.
 
 <a id="dev-note"></a>
 ### Dev Note

@@ -61,6 +61,13 @@ export interface ApiSessionCreateRequest {
   /** Preset the Session runs; the configured default when omitted. */
   readonly agentPreset?: string
   /**
+   * Preset for a minted Session when `agentPreset` names none: the caller's
+   * context default, such as a Workspace project default. Only creation
+   * consults it; reuse and resume never do, so an existing Session keeps its
+   * recorded preset.
+   */
+  readonly newSessionAgentPreset?: string
+  /**
    * Placement rule the caller owns, such as Workspace membership and archive state.
    * @param sessionId - existing Session named by the request.
    * @returns whether that Session may be reused.
@@ -214,21 +221,23 @@ export class ApiSessionAgentController {
    * while it is still reusable. A reused Session runs the requested preset, or
    * the configured default when the request names none; the preset it recorded
    * is not resolved, and a change is logged as `agent-preset/selected` before
-   * the Agent is published. A named Session that has started a turn, fails the
-   * caller's placement rule, or is written by another owner stays unchanged,
-   * and a new Session is created instead. Requests naming one identity run in
-   * arrival order, including their preset resolution, and check the named
-   * Session's directory and ownership before resolving the preset.
+   * the Agent is published. A minted Session runs the requested preset, or the
+   * request's `newSessionAgentPreset`, or the configured default. A named
+   * Session that has started a turn, fails the caller's placement rule, or is
+   * written by another owner stays unchanged, and a new Session is created
+   * instead. Requests naming one identity run in arrival order, including
+   * their preset resolution, and check the named Session's directory and
+   * ownership before resolving the preset.
    * @param request - optional Session to reuse, directory, preset, and placement rule.
    * @returns the reused or created Session and the preset it ran when this request finished.
    * @throws ApiSessionCwdConflict when the named Session belongs to another directory.
    * @throws ApiSessionSubagentOwnership when subagent routing owns the named Session.
-   * @throws RemoteError `agent-preset/not-found` or `agent-preset/invalid` for the requested or default preset.
+   * @throws RemoteError `agent-preset/not-found` or `agent-preset/invalid` for the requested, new-session, or default preset.
    * @throws ApiSessionPresetConflict when no roster is composed and the request names a preset for a reused Session.
    */
   async createSession(request: ApiSessionCreateRequest): Promise<ApiSessionCreated> {
     const named = request.sessionId
-    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(request.agentPreset)))
+    if (named === undefined) return this.created(await this.createMinted(request.cwd, await this.composeAgent(this.mintPreset(request))))
     return this.inOrder(named, async () => this.created(await this.claim(named, request)))
   }
 
@@ -271,6 +280,11 @@ export class ApiSessionAgentController {
         await presets.mount(agentCtx, resolvedId)
       },
     }
+  }
+
+  /** The preset a minted Session runs: the explicit choice, else the caller's context default. */
+  private mintPreset(request: ApiSessionCreateRequest): string | undefined {
+    return request.agentPreset ?? request.newSessionAgentPreset
   }
 
   private liveAgent(sessionId: SessionId): ApiSessionAgentResult | undefined {
@@ -340,14 +354,15 @@ export class ApiSessionAgentController {
         throw new ApiSessionCwdConflict(live.id, request.cwd, live.session.header.cwd)
       }
       const composition = await this.composeAgent(request.agentPreset)
-      return await this.reuseLive(live, request, composition) ?? this.createMinted(request.cwd, composition)
+      return await this.reuseLive(live, request, composition)
+        ?? this.createMinted(request.cwd, await this.composeAgent(this.mintPreset(request)))
     }
     let observation: SessionObservation
     try {
       observation = await this.ctx.sessionQuery.observeSession(sessionId)
     } catch (error: unknown) {
       if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND') throw error
-      return this.createAgent(sessionId, request.cwd, await this.composeAgent(request.agentPreset))
+      return this.createAgent(sessionId, request.cwd, await this.composeAgent(this.mintPreset(request)))
     }
     let reusable: boolean
     {
@@ -361,7 +376,7 @@ export class ApiSessionAgentController {
       reusable = request.reusable(sessionId) && !observed.events.some(event => event.type === 'turn/start')
     }
     const composition = await this.composeAgent(request.agentPreset)
-    if (!reusable) return this.createMinted(request.cwd, composition)
+    if (!reusable) return this.createMinted(request.cwd, await this.composeAgent(this.mintPreset(request)))
     this.assertPresetApplicable(sessionId, request.agentPreset)
     try {
       return (await this.ctx.agents.resume({
