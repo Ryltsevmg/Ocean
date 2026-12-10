@@ -4,7 +4,7 @@ import type { Branded } from '@ocean/ocean-brand'
 import type { ContentBlock } from '@ocean/ocean-llm/types'
 import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent'
+import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
 
 /** Identifies the implicit team rooted at one top-level Session. */
 export type TeamId = Branded<'TeamId'>

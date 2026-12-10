@@ -741,7 +741,8 @@ describe('session.create Workspace project default preset', () => {
     const first = await remote.create({ workspaceId: WORKSPACE })
     const second = await remote.create({ workspaceId: WORKSPACE_2 })
 
-    if (!first.ok || !second.ok) throw new Error(`create failed: ${!first.ok ? first.error.message : second.error.message}`)
+    if (!first.ok) throw new Error(`create failed: ${first.error.message}`)
+    if (!second.ok) throw new Error(`create failed: ${second.error.message}`)
     expect(ctx.sessions.get(first.value.sessionId)?.header.agentPreset).toBe('minimal')
     expect(ctx.sessions.get(second.value.sessionId)?.header.agentPreset).toBe('deep')
   })
