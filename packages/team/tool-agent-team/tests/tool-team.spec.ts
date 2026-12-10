@@ -203,7 +203,11 @@ async function waitToolResolved(ctx: Context, agent: Agent, name: string): Promi
   }, { timeout: 5_000 })
 }
 
-/** Bar member calls on registry identity settling: the captured object stays the exact live entry across consecutive checks. A spawned child must also stay running with a resolvable root; a root agent has no resident activation and stays idle. */
+/**
+ * Bar member calls on registry identity settling: the captured object stays the exact live
+ * entry across consecutive checks. A spawned child must also stay running with a resolvable
+ * root; a root agent has no resident activation and stays idle.
+ */
 async function waitIdentitySettled(ctx: Context, agent: Agent): Promise<void> {
   const delegated = agent.session.header.origin === 'subagent'
   await vi.waitFor(async () => {
@@ -213,7 +217,7 @@ async function waitIdentitySettled(ctx: Context, agent: Agent): Promise<void> {
         expect(agent.status).toBe('running')
         expect(() => ctx.subagents.rootOf(agent)).not.toThrow()
       }
-      await new Promise(resolve => { setTimeout(resolve, 20) })
+      await new Promise((resolve) => { setTimeout(resolve, 20) })
     }
   }, { timeout: 30_000 })
 }
@@ -1215,8 +1219,14 @@ describe('ocean-tool-team', () => {
       taskId: task.id,
       taskRevision: task.revision + 1,
       draft: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, author: workerActivation.name, snapshot: 'exact inputs, result, and evidence' },
-      assignment: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, reviewer: checkerActivation.name, stale: false },
-      review: { taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1, reviewer: checkerActivation.name, verdict: 'independent conclusion', stale: false },
+      assignment: {
+        revision: 1, taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1,
+        reviewer: checkerActivation.name, stale: false,
+      },
+      review: {
+        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+        reviewer: checkerActivation.name, verdict: 'independent conclusion', stale: false,
+      },
       confirmed: false,
     })
     // The read appended nothing: exactly the three mutation facts are stored.

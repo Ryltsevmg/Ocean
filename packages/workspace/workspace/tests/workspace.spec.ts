@@ -179,7 +179,7 @@ function storedState(pool: MemoryMediaPool): WorkspaceDomainState {
 
 /** The preset unit's rows keyed by workspace id; empty until a preset write lands. */
 function storedPresets(pool: MemoryMediaPool): Map<string, unknown> {
-  return pool.media.get('workspace_preset')?.tables.get('presets') ?? new Map()
+  return pool.media.get('workspace_preset')?.tables.get('presets') ?? new Map<string, unknown>()
 }
 
 let base: string

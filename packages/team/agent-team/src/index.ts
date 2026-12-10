@@ -280,7 +280,8 @@ export class TeamService extends TypertRemoteService {
    * @returns the committed snapshot with its own receipt.
    * @throws TEAM_TASK_UNAUTHORIZED when the caller is not the current task owner.
    * @param receipt - invocation-owned effect receipt.
-   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+   * does not confirm it; read the draft before retrying.
    */
   // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
   async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftSubmitResult> {
@@ -297,7 +298,8 @@ export class TeamService extends TypertRemoteService {
    * @returns the committed assignment with its own receipt.
    * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
    * @param receipt - invocation-owned effect receipt.
-   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+   * does not confirm it; read the draft before retrying.
    */
   // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
   async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewerRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAssignResult> {
@@ -315,7 +317,8 @@ export class TeamService extends TypertRemoteService {
    * @returns the committed review with its own receipt.
    * @throws TEAM_DRAFT_UNAUTHORIZED when the caller is not the assigned reviewer.
    * @param receipt - invocation-owned effect receipt.
-   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+   * does not confirm it; read the draft before retrying.
    */
   // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
   async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult> {
@@ -337,7 +340,8 @@ export class TeamService extends TypertRemoteService {
    * @throws TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.
    * @throws TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.
    * @param receipt - invocation-owned effect receipt.
-   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+   * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+   * does not confirm it; read the draft before retrying.
    */
   // oxlint-disable-next-line @stylistic/max-len -- The generated Cordis catalog reproduces this signature verbatim.
   async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult> {
@@ -382,13 +386,14 @@ export class TeamService extends TypertRemoteService {
    * @throws TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.
    * @throws TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.
    * @throws TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.
-   * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.
+   * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it;
+   * no delivery starts, and the repeat reuses the operation id.
    */
   @Remote
   async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult> {
     const root = this.ctx.subagents.rootOf(agent)
     if (root !== agent) throw new TeamError('relay a user message from the root Session', 'TEAM_LEAD_REQUIRED')
-    if (this.isEnabled(root) !== true) {
+    if (!this.isEnabled(root)) {
       throw new TeamError('relay a user message only while Team mode is enabled; ordinary sessions use the direct prompt channel', 'TEAM_DISABLED')
     }
     signal?.throwIfAborted()

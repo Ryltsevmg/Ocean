@@ -16,7 +16,8 @@ async function bench() {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   ctx.provide('locale', new LocaleRuntime(ctx))
-  ctx.provide('sidebarRight', { openResource: vi.fn() })
+  const openResource = vi.fn()
+  ctx.provide('sidebarRight', { openResource })
   await ctx.plugin(SlotRegistry).await()
   const collapseHeader = ctx.slots.register({
     name: 'root',
@@ -31,7 +32,7 @@ async function bench() {
   await fiber.await()
   const entry = () => ctx.slots.entries('conversation.session.header.actions.subagent.footer')
     .find(candidate => candidate.component === TeamBoard)
-  return { ctx, fiber, entry, collapseHeader }
+  return { ctx, fiber, entry, collapseHeader, openResource }
 }
 
 describe('task-board browser plugin', () => {
@@ -74,9 +75,9 @@ describe('task-board browser plugin', () => {
     expect(setPaused).toHaveBeenLastCalledWith('chosen-session', { paused: true })
     setPaused.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'connection failed', {}) })
     await expect((stripValue as { pauseTeam: (paused: boolean) => Promise<string | null> }).pauseTeam(false)).resolves.toBe('connection failed')
-    ;(stripValue as { openOwnerChat: (address: { parentSessionId: string; childSessionId: string; mode: 'continuable' }) => void })
-      .openOwnerChat({ parentSessionId: 'chosen-session', childSessionId: 'child-1', mode: 'continuable' })
-    expect(b.ctx.sidebarRight.openResource).toHaveBeenCalledWith(
+    const ownerChat = stripValue as { openOwnerChat: (address: { parentSessionId: string; childSessionId: string; mode: 'continuable' }) => void }
+    ownerChat.openOwnerChat({ parentSessionId: 'chosen-session', childSessionId: 'child-1', mode: 'continuable' })
+    expect(b.openResource).toHaveBeenCalledWith(
       'dsh-resource://subagentchat/session/child-1?parent=chosen-session&mode=continuable',
       { kind: 'subagentchat', preferNewPane: true },
     )

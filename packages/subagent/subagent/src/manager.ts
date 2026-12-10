@@ -1197,7 +1197,9 @@ export class SubagentManager {
         if (activation === undefined) {
           const restored = await this.restoreTarget(root, childId, options.signal)
           const restoredLocal = requireLocalActivation(restored)
-          const offlineDuplicate = this.acceptedRelayMessage(restoredLocal.handle.agent.session, restoredLocal.handle.agent.inbox, options.operationId)
+          const offlineDuplicate = this.acceptedRelayMessage(
+            restoredLocal.handle.agent.session, restoredLocal.handle.agent.inbox, options.operationId,
+          )
           if (offlineDuplicate !== undefined) {
             await this.releaseRestoredDuplicate(restored)
             return { messageId: offlineDuplicate }

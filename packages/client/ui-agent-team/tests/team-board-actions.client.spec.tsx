@@ -60,8 +60,10 @@ function bench(options: {
     },
   })
   const actions = {
-    reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>().mockResolvedValue(null),
-    editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>().mockResolvedValue(null),
+    reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>()
+      .mockResolvedValue(null),
+    editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>()
+      .mockResolvedValue(null),
     readTaskDraft: options.readTaskDraft ?? vi.fn<(taskId: TeamTaskId) => Promise<TeamDraftView | null>>().mockResolvedValue(null),
   }
   const props = {

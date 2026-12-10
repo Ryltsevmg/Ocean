@@ -212,7 +212,7 @@ export function TeamBoard({ sessionId, useProjection, useSessions, reassignTask,
             staleAcceptance={staleAcceptances[task.id] === true}
             expanded={expandedTaskId === task.id}
             actions={{ reassignTask, editTaskCriterion, readTaskDraft }}
-            onToggle={() => toggle(task)}
+            onToggle={() => { toggle(task) }}
             t={t}
           />
         ))}

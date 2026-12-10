@@ -174,7 +174,7 @@ const DRAFT_MUTATION_VALUE_SCHEMA = {
   },
 } as const
 
-/** Current draft facts returned by team_draft_get; confirmed stays false and stale marks name facts whose bound combination no longer matches. */
+/** Current team_draft_get facts: confirmed stays false, and stale marks name facts whose bound combination no longer matches. */
 const DRAFT_FACTS_VALUE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -261,7 +261,9 @@ function namedDraft({ authorId, authorName, ...draft }: TeamDraftSnapshot): Name
 }
 
 /** Replace the assignment reviewer's Session id with its agent name. */
-function namedAssignment({ reviewerId, reviewerName, stale: _stale, ...assignment }: TeamDraftAssignment & { stale?: boolean }): NamedDraftAssignment {
+function namedAssignment(
+  { reviewerId, reviewerName, stale: _stale, ...assignment }: TeamDraftAssignment & { stale?: boolean },
+): NamedDraftAssignment {
   return { ...assignment, reviewer: reviewerName ?? reviewerId }
 }
 
@@ -271,7 +273,9 @@ function namedReview({ reviewerId, reviewerName, stale: _stale, ...review }: Tea
 }
 
 /** Replace the decision Lead's Session id with its agent name. */
-function namedAcceptance({ acceptedBy, acceptedByName, stale: _stale, ...acceptance }: TeamDraftAcceptance & { stale?: boolean }): NamedDraftAcceptance {
+function namedAcceptance(
+  { acceptedBy, acceptedByName, stale: _stale, ...acceptance }: TeamDraftAcceptance & { stale?: boolean },
+): NamedDraftAcceptance {
   return { ...acceptance, acceptedBy: acceptedByName ?? acceptedBy }
 }
 

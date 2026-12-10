@@ -527,7 +527,8 @@ describe('Agent Teams projection events', () => {
     // A version-11 checkpoint without owner names reuses without backfilling; the
     // wire view carries ownerName only when the stored task recorded it.
     const checkpoint = { agentTeam: { ver: 11, seq: SessionSeq(1), val: {
-      id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], intents: [], materializedIntents: [], tasks: [historicalTask],
+      id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2,
+      drafts: [], intents: [], materializedIntents: [], tasks: [historicalTask],
     } } }
     expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(1)
     const cached = ctx.sessionProjections.viewCheckpoint(checkpoint)
@@ -572,7 +573,9 @@ describe('Agent Teams projection events', () => {
     const suffix = ctx.sessionProjections.restore(prefix.checkpoint, records.slice(1), SessionLogOffset(1), header, SessionLogOffset(0))
     expect(suffix).toEqual(full)
     // The stored version-10 checkpoint carries the latest pause and note.
-    const pausedCheckpoint = ctx.sessionProjections.restore({}, records.slice(0, 2), SessionLogOffset(0), header, SessionLogOffset(0)).checkpoint
+    const pausedCheckpoint = ctx.sessionProjections.restore(
+      {}, records.slice(0, 2), SessionLogOffset(0), header, SessionLogOffset(0),
+    ).checkpoint
     expect(pausedCheckpoint['agentTeam']!.ver).toBe(11)
     expect(teamProjectionDefinition.stateSchema.parse(pausedCheckpoint['agentTeam']!.val))
       .toMatchObject({ paused: true, note: 'hold assignments' })

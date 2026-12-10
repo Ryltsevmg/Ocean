@@ -1628,7 +1628,7 @@ describe('User relay', () => {
       kind: 'team-user-intent', form: 'notice', operationId: relayed.operationId, childId: started.childId,
     })
     expect(reconstructions[0]!.data.content).toEqual([
-      expect.objectContaining({ type: 'text', text: expect.stringContaining('switch to plan B') }),
+      expect.objectContaining({ type: 'text', text: expect.stringContaining('switch to plan B') as string }),
     ])
     expect(durable(lead).materializedIntents).toEqual([relayed.operationId])
 

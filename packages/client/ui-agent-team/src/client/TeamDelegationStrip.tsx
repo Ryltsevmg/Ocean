@@ -77,11 +77,11 @@ function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwner
         </Tooltip>
       )}
       {owner !== undefined && <span className={css.activity}>{t(running ? 'owner.running' : 'owner.inactive')}</span>}
-      {chatAvailable && owner !== undefined && (
+      {chatAvailable && (
         <Button
           variant="ghost" size="sm" className={css.chatButton}
           aria-label={t('open.chat.owner', { name: role ?? owner })}
-          onClick={() => openOwnerChat({ parentSessionId: sessionId, childSessionId: owner, mode: 'continuable' })}
+          onClick={() => { openOwnerChat({ parentSessionId: sessionId, childSessionId: owner, mode: 'continuable' }) }}
         >{t('open.chat.owner', { name: role ?? owner })}</Button>
       )}
     </li>
@@ -106,7 +106,7 @@ export function TeamDelegationStrip({
   const [saving, setSaving] = useState(false)
   const [pauseFailure, setPauseFailure] = useState<string | null>(null)
   if (addressedChild || listedChild) return null
-  if (team === undefined || team.enabled !== true) return null
+  if (team === undefined || !team.enabled) return null
   const tasks = team.tasks.filter((task): task is VisibleTask => task.status !== 'deleted')
   const failure = team.failure === undefined ? null : (
     <div className={css.failure} role="alert"><StateDot state="error" />{t('failure', { message: team.failure })}</div>
@@ -136,7 +136,7 @@ export function TeamDelegationStrip({
             )}
           </span>
           <Tooltip label={t('pause.hint')} delayMs={300} maxWidth={300} portal side="top">
-            <Button variant="outline" size="sm" disabled={saving} data-team-pause-toggle onClick={() => setPause(false)}>
+            <Button variant="outline" size="sm" disabled={saving} data-team-pause-toggle onClick={() => { setPause(false) }}>
               {t('pause.resume')}
             </Button>
           </Tooltip>
@@ -145,7 +145,7 @@ export function TeamDelegationStrip({
       {!paused && (
         <div className={css.pauseRow}>
           <Tooltip label={t('pause.hint')} delayMs={300} maxWidth={300} portal side="top">
-            <Button variant="ghost" size="sm" disabled={saving} data-team-pause-toggle onClick={() => setPause(true)}>
+            <Button variant="ghost" size="sm" disabled={saving} data-team-pause-toggle onClick={() => { setPause(true) }}>
               {t('pause.pause')}
             </Button>
           </Tooltip>

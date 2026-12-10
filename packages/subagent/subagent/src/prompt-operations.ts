@@ -52,7 +52,7 @@ export const subagentPromptOperationsProjectionDefinition = {
   apply: (state, event) => {
     if (event.type !== 'user/message') return state
     const { source, id } = event.data
-    if (source.kind !== 'user' || !('operationId' in source) || source.operationId === undefined) return state
+    if (source.kind !== 'user' || !('operationId' in source)) return state
     const prior = state.accepted.find(entry => entry.operationId === source.operationId)
     if (prior !== undefined) {
       if (prior.messageId !== id) {

@@ -66,8 +66,10 @@ function bench(options: {
   const props = {
     sessionId, useProjection,
     useSessions: bindSnapshotSelector(sessions),
-    reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>().mockResolvedValue(null),
-    editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>().mockResolvedValue(null),
+    reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>()
+      .mockResolvedValue(null),
+    editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>()
+      .mockResolvedValue(null),
     readTaskDraft: vi.fn<(taskId: TeamTaskId) => Promise<null>>().mockResolvedValue(null),
     t: makeTranslate(zh, commonZh),
   } as TeamBoardProps

@@ -2,7 +2,7 @@
   min-width: 0;
   margin: 0 0 6px;
   padding: 6px 10px;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
 }
 
