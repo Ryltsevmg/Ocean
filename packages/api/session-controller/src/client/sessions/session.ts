@@ -4,7 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type { InboxState, InboxTarget } from '@ocean/ocean-agent/types'
 import { randomUUID } from '@ocean/ocean-util-crypto'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@ocean/ocean-attachment'
-import type { SubagentAddress } from '@ocean/ocean-subagent/client'
+import type { SubagentAddress, SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
 import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { UserMessage } from '@ocean/ocean-llm/types'
 import { SessionLogOffset, SessionSeq, type SessionId } from '@ocean/ocean-session/types'
@@ -93,6 +93,14 @@ export interface SessionOptions {
    * private store (bare object-layer construction).
    */
   projections?: ProjectionValueStore
+  /**
+   * Live relay route read at send time: returns the Team Lead's session id
+   * when the client's current state proves the addressed child is a continuable
+   * teammate of the Lead's enabled Team, and undefined otherwise. Undefined —
+   * including when the option itself is absent — keeps the direct prompt
+   * channel; the Session never relays on a guessed route.
+   */
+  teamRelayTarget?(address: SubagentAddress): SessionId | undefined
 }
 
 /**
@@ -302,17 +310,14 @@ export class Session implements SessionFace {
         ),
       }
     } else {
-      // The preceding branch rejects file parts before the narrower subagent
-      // wire type is used; this array is not filtered or reordered.
+      // The preceding branches reject file parts before the narrower subagent
+      // wire types are used; this array is not filtered or reordered.
       const routedContent = content as Exclude<PromptContentPart, { readonly type: 'file' }>[]
-      const routed = await this.remote.subagents.prompt({
-        requestId: requestId ?? randomUUID() as SessionRequestId,
-        childSessionId: this.address.childSessionId,
-        delivery: mode,
-        content: routedContent,
-        clientTimeZone: resolvedClientTimeZone(),
-      }, signal)
-      result = routed.ok ? { ok: true, value: { accepted: true } } : routed
+      const address = this.address
+      const relay = this.relayRoute(address, routedContent)
+      result = relay === undefined
+        ? await this.sendSubagentPrompt(address, routedContent, mode, signal, requestId)
+        : await this.relayPrompt({ ...relay, address }, mode, signal, requestId)
     }
     if (!result.ok) {
       // Rejection must leave a first prompt blank and eligible for workspace reuse.
@@ -324,6 +329,84 @@ export class Session implements SessionFace {
     }
     this.acceptPrompt(requestId)
     return result
+  }
+
+  /**
+   * Resolve the Team relay for one text-only continuation send: the addressed
+   * child must be continuable and its manager-proven Lead available. Image
+   * and multi-part sends keep the direct channel — the relay slice carries one
+   * bounded text.
+   * @param address - the child's continuation address, narrowed by the caller.
+   * @param content - the file-free continuation parts.
+   * @returns the Lead and the relay text, or undefined for the direct channel.
+   */
+  private relayRoute(
+    address: SubagentAddress,
+    content: readonly Exclude<PromptContentPart, { readonly type: 'file' }>[],
+  ): { lead: SessionId; text: string } | undefined {
+    if (address.mode === 'one-shot') return undefined
+    const part = content[0]
+    if (content.length !== 1 || part === undefined || part.type !== 'text') return undefined
+    const lead = this.options.teamRelayTarget?.(address)
+    return lead === undefined ? undefined : { lead, text: part.text }
+  }
+
+  /** The direct subagent continuation prompt, unchanged by Team routing. */
+  private async sendSubagentPrompt(
+    address: SubagentAddress,
+    content: readonly Exclude<PromptContentPart, { readonly type: 'file' }>[],
+    mode: 'queue' | 'steer',
+    signal: AbortSignal | undefined,
+    requestId: SessionRequestId | undefined,
+  ): Promise<RemoteResult<{ accepted: true }>> {
+    const routed = await this.remote.subagents.prompt({
+      requestId: requestId ?? randomUUID() as SessionRequestId,
+      childSessionId: address.childSessionId,
+      delivery: mode,
+      content,
+      clientTimeZone: resolvedClientTimeZone(),
+    }, signal)
+    return routed.ok ? { ok: true, value: { accepted: true } } : routed
+  }
+
+  /**
+   * Relay one text-only continuation through the Lead's Team. The echo's
+   * request identity doubles as the relay operation id, so the member's
+   * durable message correlates the echo (identically to the direct channel's
+   * rpcId) and a same-identity repeat after an unknown outcome dedupes at the
+   * member. Failures land in promptError without a direct-channel fallback:
+   * a proven Team route that the Host now refuses is shown as-is. A refused
+   * delivery answers with the direct channel's code for the same condition
+   * and leaves the Lead's intent fact pending.
+   */
+  private async relayPrompt(
+    route: { lead: SessionId; address: SubagentAddress; text: string },
+    mode: 'queue' | 'steer',
+    signal: AbortSignal | undefined,
+    requestId: SessionRequestId | undefined,
+  ): Promise<RemoteResult<{ accepted: true }>> {
+    const operationId = echoOperationId(requestId ?? randomUUID() as SessionRequestId)
+    const routed = await this.remote.agentTeams.sendUserMessage(route.lead, {
+      childId: route.address.childSessionId,
+      text: route.text,
+      delivery: mode,
+      operationId,
+    }, signal)
+    if (!routed.ok) return routed
+    const delivery = routed.value.delivery
+    if (delivery.kind === 'accepted') return { ok: true, value: { accepted: true } }
+    return {
+      ok: false,
+      error: delivery.reason === 'unauthorized'
+        ? new RemoteError('subagent/unauthorized', 'Team member refused the relayed message', {
+          childSessionId: route.address.childSessionId,
+        })
+        : new RemoteError(
+          'subagent/delivery-unavailable',
+          'Team member could not accept the relayed message',
+          { childSessionId: route.address.childSessionId },
+        ),
+    }
   }
 
   private isPromptOutcomeUnknown(error: RemoteFailure): boolean {
@@ -909,30 +992,30 @@ export class Session implements SessionFace {
 
   private observeSubmissionInsertions(target: InboxTarget, messages: readonly UserMessage[], start: number, seq: number): void {
     for (const [index, message] of messages.entries()) {
-      const source = message.source
-      if (source.kind !== 'user' || !('rpcId' in source)) continue
-      const settlement = this.submissionSettlements.get(source.rpcId)
+      const echoId = echoRequestIdOf(message.source)
+      if (echoId === undefined) continue
+      const settlement = this.submissionSettlements.get(echoId)
       if (settlement === undefined || settlement.retiring || (settlement.receipt?.seq ?? -1) > seq) continue
       // Keep the Inbox position for display handoff even if this arrives before
       // the ordinary prompt receipt. Later splices move the recorded position.
       settlement.receipt = { target, seq, index: start + index, attachments: attachmentRefsIn(message.content) }
-      if (this.address !== undefined) this.acceptPrompt(source.rpcId)
+      if (this.address !== undefined) this.acceptPrompt(echoId)
     }
   }
 
   private observeSubmissionMessage(message: UserMessage, admitted: boolean, retireQueued = true): void {
-    const source = message.source
-    if (source.kind !== 'user' || !('rpcId' in source)) return
-    const settlement = this.submissionSettlements.get(source.rpcId)
+    const echoId = echoRequestIdOf(message.source)
+    if (echoId === undefined) return
+    const settlement = this.submissionSettlements.get(echoId)
     if (settlement === undefined || settlement.retiring) return
     if (!admitted) {
       if (settlement.accepted && settlement.placement === 'queued' && retireQueued) {
-        this.scheduleObservedRetirement(source.rpcId, attachmentRefsIn(message.content))
+        this.scheduleObservedRetirement(echoId, attachmentRefsIn(message.content))
       }
       return
     }
     settlement.admitted = attachmentRefsIn(message.content)
-    this.retireAdmittedSubmission(source.rpcId)
+    this.retireAdmittedSubmission(echoId)
   }
 
   /** Retire admitted Chat identities only after stale Inbox rows can no longer reappear. */
@@ -1059,6 +1142,28 @@ export class Session implements SessionFace {
 function scheduleFrame(fn: () => void): void {
   if (typeof requestAnimationFrame === 'function') requestAnimationFrame(() => { fn() })
   else setTimeout(fn, 0)
+}
+
+/**
+ * Brand the client-minted request identity as the relay operation id. The
+ * browser echo identity and the Team relay operation id are the same wire
+ * string; the brand constructor is host-side, so the type-only consumer
+ * applies the brand mechanically like the domain's own constructor.
+ */
+function echoOperationId(requestId: SessionRequestId): SubagentPromptOperationId {
+  return requestId as string as SubagentPromptOperationId
+}
+
+/**
+ * Client correlation id carried by one durable user message: the browser
+ * prompt's rpcId, or the relay operation id the send chose from the same
+ * echo identity. Other user messages carry neither and correlate no echo.
+ */
+function echoRequestIdOf(source: UserMessage['source']): SessionRequestId | undefined {
+  if (source.kind !== 'user') return undefined
+  if ('rpcId' in source) return source.rpcId
+  if ('operationId' in source && source.operationId !== undefined) return source.operationId as string as SessionRequestId
+  return undefined
 }
 
 /** Attachment references in one structurally-read content block list, in block order. */

@@ -5,6 +5,7 @@ import { SessionSeq } from '@ocean/ocean-session/types'
 // Minimal SessionEvent builders for orchestration tests (shape mirrors what the
 // host emits; only the fields the object layer reads).
 import type { ContentBlock } from '@ocean/ocean-llm/types'
+import type { SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
 import type { SessionEvent } from '@ocean/ocean-session/types'
 import type {
   SessionEventEntry,
@@ -37,6 +38,11 @@ export const ev = {
   user: (seq: SessionSeq, body: string): SessionEvent =>
     at(seq, { type: 'user/message', surfaceOp: 'append', data: createUserMessage({
       content: text(body), source: { kind: 'user' },
+    }) }),
+  /** A durable host-relayed user/message whose source carries the relay operation id. */
+  userRelayed: (seq: SessionSeq, body: string, operationId: string): SessionEvent =>
+    at(seq, { type: 'user/message', surfaceOp: 'append', data: createUserMessage({
+      content: text(body), source: { kind: 'user', operationId: operationId as SubagentPromptOperationId },
     }) }),
   stepStart: (seq: SessionSeq, turn: number, step = 0): SessionEvent =>
     at(seq, { type: 'step/start', data: { turn, step } }),

@@ -43,7 +43,7 @@ Rows show the creation description, or an available Session title, above the age
 
 ### Continuing a conversation
 
-A continuable child keeps the ordinary input and independent Stop action regardless of creator availability. Prompts route through `subagents/prompt`, whose runtime validates the creation address and live Team root; failures use ordinary prompt feedback. Stop routes through `subagents/interruptByUser`.
+A continuable child keeps the ordinary input and independent Stop action regardless of creator availability. A text-only prompt routes through `agentTeams/sendUserMessage` when the client's live state proves the addressed child is a continuable teammate of an enabled Team root, and through `subagents/prompt` otherwise; attachments, multi-part sends, one-shot children, and any unprovable route keep the direct channel. A proven route never falls back silently: delivery refusals and Host refusals surface as ordinary prompt feedback. Stop routes through `subagents/interruptByUser`.
 
 ### The `@` reference source
 
@@ -75,7 +75,7 @@ Each visible catalog level advances its own clock while it contains a running ch
 
 ### Composer election
 
-One-shot and unknown-mode children elect a read-only composer. Continuable children route prompts through `subagents/prompt`. This package never receives host context or calls a model-facing tool.
+One-shot and unknown-mode children elect a read-only composer. Continuable children keep the ordinary prompt channel unless the Team relay applies (see Continuing a conversation). This package never receives host context or calls a model-facing tool.
 
 Unknown-mode catalog rows remain visible and clickable, using the child id when no label is available. Their composer is read-only until child history establishes a supported mode; a read failure is reported in the child conversation.
 

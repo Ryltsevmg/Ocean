@@ -32,6 +32,12 @@ function sessionSeqCursor(value: number): SessionSeqCursor {
   return value === -1 ? -1 : SessionSeq(value)
 }
 
+/** Whether one wire `agentTeam` projection value records an enabled Team. The typed projection map cannot name the key in this face without the host-face import chain, so the read stays structural like `attachmentRefsIn`. */
+function isTeamEnabled(value: unknown): boolean {
+  return typeof value === 'object' && value !== null
+    && (value as { readonly enabled?: unknown }).enabled === true
+}
+
 /**
  * List arrival lifecycle, orthogonal to the pull-activity `state` axis:
  * `pending` (no successful pull yet — an empty items array means "nothing
@@ -285,8 +291,38 @@ export class SessionManager {
         }
         this.sessions.get(engaged.sessionId)?.handleBlank(false)
       },
+      teamRelayTarget: (childAddress) => this.teamRelayTargetOf(childAddress),
       projections: this.projectionStore(sessionId),
     })
+  }
+
+  /**
+   * The relay Lead for one addressed child, read from live list and projection
+   * state: the direct parent's summary lineage must reach a non-subagent root,
+   * the child must be continuable (by address mode or its own descriptor
+   * identity), and that root's `agentTeam` projection must prove an enabled
+   * Team. Any unprovable step keeps the direct prompt channel — the client
+   * never relays on partial evidence.
+   * @param address - the child's durable direct-parent address.
+   * @returns the Lead session id, or undefined without a provable route.
+   */
+  private teamRelayTargetOf(address: SubagentAddress): SessionId | undefined {
+    let rootId = address.parentSessionId
+    const walked = new Set<SessionId>([rootId])
+    for (;;) {
+      const row = this.summaries.find(summary => summary.sessionId === rootId)
+      if (row === undefined) return undefined
+      if (row.origin !== 'subagent' || row.parentSessionId === undefined) break
+      if (walked.has(row.parentSessionId)) return undefined
+      walked.add(row.parentSessionId)
+      rootId = row.parentSessionId
+    }
+    const continuable = address.mode === 'continuable'
+      || (address.mode === 'unknown'
+        && this.projectionStores.get(address.childSessionId)?.values().subagent?.mode === 'continuable')
+    if (!continuable) return undefined
+    const rootStore = this.projectionStores.get(rootId)
+    return rootStore !== undefined && isTeamEnabled(rootStore.get('agentTeam')) ? rootId : undefined
   }
 
   private effectiveBlank(summary: SessionSummary): boolean {

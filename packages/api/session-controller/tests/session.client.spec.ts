@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, onTestFinished, vi } from 'vitest'
+import { TeamOperationId } from '@ocean/ocean-agent-team/types'
 import { SessionSeq, type SessionEvent } from '@ocean/ocean-session/types'
 import { AttachmentId } from '@ocean/ocean-attachment'
 import type { SessionId } from '@ocean/ocean-api-remotes/client'
@@ -930,6 +931,7 @@ describe('prompt and cancel errors', () => {
     const session = new Session(SID, {
       session: client.ctx.remote.session,
       subagents: client.ctx.remote.subagents,
+      agentTeams: client.ctx.remote.agentTeams,
       commands: mock.remote.commands,
       $stream: client.ctx.remote.$stream.bind(client.ctx.remote),
     })
@@ -940,6 +942,133 @@ describe('prompt and cancel errors', () => {
     mock.remote.commands.execute.mockResolvedValueOnce(err(failure))
     await expect(session.command('/failed')).resolves.toMatchObject({ ok: false, error: failure })
     expect(mock.log.requests(FOLLOW)).toHaveLength(0)
+  })
+})
+
+describe('Team relay routing', () => {
+  const CHILD = { parentSessionId: PARENT, childSessionId: SID, mode: 'continuable' } as const
+
+  /** Let the frame-delayed retirement (setTimeout fallback in this node environment) run. */
+  async function settleFrames(): Promise<void> {
+    await Promise.resolve()
+    await new Promise(resolve => setTimeout(resolve, 0))
+  }
+
+  it('routes a proven Team send through sendUserMessage with the echo identity as the operation id', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, {
+      address: CHILD,
+      teamRelayTarget: () => PARENT,
+    })
+    await session.open()
+    const echo = session.beginSubmission({ mode: 'queue', text: 'через relay', attachments: [] })
+    const result = await session.prompt([{ type: 'text', text: 'через relay' }], 'queue', undefined, echo.requestId)
+
+    expect(result).toEqual({ ok: true, value: { accepted: true } })
+    expect(mock.log.calls('agentTeams/sendUserMessage').map(call => call.args)).toEqual([
+      [PARENT, {
+        childId: SID,
+        text: 'через relay',
+        delivery: 'queue',
+        operationId: echo.requestId,
+      }, undefined],
+    ])
+    expect(mock.log.requests('subagents/prompt')).toEqual([])
+    // The echo publishes on the Host's acceptance and retires only through durable observation.
+    expect(session.getSnapshot().pendingSubmissions.map(submission => submission.requestId)).toEqual([echo.requestId])
+    expect(session.getSnapshot().promptError).toBeNull()
+  })
+
+  it('retires a relayed echo through the member message carrying the operation id', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, {
+      address: CHILD,
+      teamRelayTarget: () => PARENT,
+    })
+    mock.stream(FOLLOW, followScript(history(plainTurn(SessionSeq(6), 1, 'x', 'y'), true)))
+    await session.open()
+    const echo = session.beginSubmission({ mode: 'queue', text: 'доставка', attachments: [] })
+    expect((await session.prompt([{ type: 'text', text: 'доставка' }], 'queue', undefined, echo.requestId)).ok).toBe(true)
+    expect(session.getSnapshot().pendingSubmissions).toHaveLength(1)
+
+    // The member's durable message carries the relay operation id instead of an rpcId;
+    // the live frame must continue the window's seq contiguity (baseline tail is seq 11).
+    await pushEvent(mock, ev.userRelayed(SessionSeq(12), 'доставка', echo.requestId))
+    await settleFrames()
+
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+  })
+
+  it('keeps the direct channel when the route is unproven, without calling the relay', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, {
+      address: CHILD,
+      teamRelayTarget: () => undefined,
+    })
+    await session.open()
+    const result = await session.prompt([{ type: 'text', text: 'напрямую' }], 'queue')
+
+    expect(result).toEqual({ ok: true, value: { accepted: true } })
+    expect(mock.log.requests('agentTeams/sendUserMessage')).toEqual([])
+    expect(mock.log.requests('subagents/prompt')).toEqual([{
+      requestId: expect.any(String) as unknown as string,
+      childSessionId: SID,
+      delivery: 'queue',
+      content: [{ type: 'text', text: 'напрямую' }],
+      clientTimeZone: TIME_ZONE,
+    }])
+  })
+
+  it('keeps multi-part and one-shot sends on the direct channel without consulting the route', async ({ mock, start }) => {
+    const route = vi.fn(() => PARENT)
+    const session = await sessionBench(mock, start, SID, {
+      address: { ...CHILD, mode: 'one-shot' },
+      teamRelayTarget: route,
+    })
+    await session.open()
+    expect((await session.prompt([{ type: 'text', text: 'первая' }, { type: 'text', text: 'вторая' }], 'queue')).ok).toBe(true)
+
+    expect(route).not.toHaveBeenCalled()
+    expect(mock.log.requests('agentTeams/sendUserMessage')).toEqual([])
+    expect(mock.log.requests('subagents/prompt')).toHaveLength(1)
+  })
+
+  it('lands a refused delivery in promptError with the direct channel code and retires the echo', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, {
+      address: CHILD,
+      teamRelayTarget: () => PARENT,
+    })
+    await session.open()
+    mock.remote.agentTeams.sendUserMessage.mockResolvedValue(
+      ok({ operationId: TeamOperationId('op-1'), delivery: { kind: 'refused', reason: 'unavailable' } }),
+    )
+    const echo = session.beginSubmission({ mode: 'queue', text: 'отказ', attachments: [] })
+    const result = await session.prompt([{ type: 'text', text: 'отказ' }], 'queue', undefined, echo.requestId)
+
+    expect(result).toMatchObject({
+      ok: false,
+      error: { code: 'subagent/delivery-unavailable', details: { childSessionId: SID } },
+    })
+    expect(session.getSnapshot().promptError).toMatchObject({
+      op: 'send', error: { code: 'subagent/delivery-unavailable' },
+    })
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+  })
+
+  it('shows a Host Team refusal as-is instead of falling back to the direct channel', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, {
+      address: CHILD,
+      teamRelayTarget: () => PARENT,
+    })
+    await session.open()
+    mock.remote.agentTeams.sendUserMessage.mockResolvedValue(err(new RemoteError(
+      'gateway/internal', 'relay a user message only while Team mode is enabled; ordinary sessions use the direct prompt channel', {},
+    )))
+    const result = await session.prompt([{ type: 'text', text: 'без команды' }], 'queue')
+
+    expect(result).toMatchObject({ ok: false, error: { code: 'gateway/internal' } })
+    expect(session.getSnapshot().promptError).toMatchObject({
+      op: 'send',
+      error: { code: 'gateway/internal', message: 'relay a user message only while Team mode is enabled; ordinary sessions use the direct prompt channel' },
+    })
+    expect(mock.log.requests('subagents/prompt')).toEqual([])
   })
 })
 

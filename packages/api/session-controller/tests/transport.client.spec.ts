@@ -85,6 +85,9 @@ function sessionClient(remote: SessionTransportRemote): SessionRemotes {
       prompt: () => Promise.reject(new Error('stream tests never prompt a subagent')),
       interruptByUser: () => Promise.reject(new Error('stream tests never interrupt a subagent')),
     },
+    agentTeams: {
+      sendUserMessage: () => Promise.reject(new Error('stream tests never relay a message')),
+    },
   }
 }
 
