@@ -6,8 +6,8 @@
  */
 
 import { describe, expect, onTestFinished, vi } from 'vitest'
-import { TeamOperationId } from '@ocean/ocean-agent-team/types'
 import { SessionSeq, type SessionEvent } from '@ocean/ocean-session/types'
+import type { SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
 import { AttachmentId } from '@ocean/ocean-attachment'
 import type { SessionId } from '@ocean/ocean-api-remotes/client'
 import { RemoteStreamCarrierError } from '@ocean/ocean-api-gateway/client'
@@ -1037,7 +1037,7 @@ describe('Team relay routing', () => {
     })
     await session.open()
     mock.remote.agentTeams.sendUserMessage.mockResolvedValue(
-      ok({ operationId: TeamOperationId('op-1'), delivery: { kind: 'refused', reason: 'unavailable' } }),
+      ok({ operationId: 'op-1' as string as SubagentPromptOperationId, delivery: { kind: 'refused', reason: 'unavailable' } }),
     )
     const echo = session.beginSubmission({ mode: 'queue', text: 'отказ', attachments: [] })
     const result = await session.prompt([{ type: 'text', text: 'отказ' }], 'queue', undefined, echo.requestId)

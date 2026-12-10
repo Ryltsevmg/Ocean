@@ -1522,9 +1522,6 @@ importers:
       '@ocean/ocean-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
-      '@ocean/ocean-agent-team':
-        specifier: workspace:*
-        version: link:../../team/agent-team
       '@ocean/ocean-api-gateway':
         specifier: workspace:*
         version: link:../gateway
