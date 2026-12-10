@@ -2,7 +2,9 @@
 
 import type { Branded } from '@ocean/ocean-brand'
 import type { ContentBlock } from '@ocean/ocean-llm/types'
+import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { SessionId } from '@ocean/ocean-session/types'
+import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent'
 
 /** Identifies the implicit team rooted at one top-level Session. */
 export type TeamId = Branded<'TeamId'>
@@ -38,6 +40,39 @@ export type TeamMessageId = Branded<'TeamMessageId'>
  */
 export function TeamMessageId(id: string): TeamMessageId {
   return id as TeamMessageId
+}
+
+/**
+ * Host-minted identity of one user relay operation. The Team service mints it
+ * before the first delivery attempt; a repeat after an unknown outcome repeats
+ * the same identity, and the delivery target answers it with the message the
+ * operation already produced. Shares the delivery contract's operation brand,
+ * so the target's dedup reads the same value the fact records.
+ */
+export type TeamOperationId = SubagentPromptOperationId
+
+/**
+ * Brand a host-minted relay operation identity.
+ * @param id - Operation identity minted by the Team service.
+ * @returns the same string branded as a relay operation identity.
+ */
+export function TeamOperationId(id: string): TeamOperationId {
+  return id as TeamOperationId
+}
+
+/**
+ * One durable user relay intent toward a Team member: the root-first origin
+ * of a message the user sent to that member from the Lead's team context.
+ */
+export interface TeamUserIntentSnapshot {
+  /** Host-minted identity of the relay operation; delivery dedup repeats it. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+  /** Immutable member path captured at send; absent on unnamed members. */
+  readonly childName?: string
+  /** Bounded user text carried to the member. */
+  readonly text: string
 }
 
 /**
@@ -316,10 +351,63 @@ export interface TeamMessageSource {
   readonly senderName: string
 }
 
+/**
+ * Durable attribution of one coordinator-side reconstruction of a user relay
+ * intent. Deliberately not the plain `user` source: the coordinator's
+ * transcript carries the user text as an account of a relay toward a member,
+ * never as a direct coordinator turn.
+ */
+export interface TeamUserIntentMessageSource {
+  readonly kind: 'team-user-intent'
+  /** A one-off account shown without expanding the row (`notice` context form). */
+  readonly form: 'notice'
+  /** One-line account of the relayed intent. */
+  readonly summary: string
+  /** The fact's host-minted operation identity. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+}
+
 declare module '@ocean/ocean-llm' {
   interface MessageSourceMap {
     'team-message': TeamMessageSource
+    'team-user-intent': TeamUserIntentMessageSource
   }
+}
+
+/** Input for relaying one user message to a Team member. */
+export interface SendTeamUserMessageRequest {
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+  /** Bounded user text carried to the member. */
+  readonly text: string
+  /** Inbox destination at the member. */
+  readonly delivery: SubagentDelivery
+  /**
+   * Operation identity of an earlier attempt whose outcome was unknown;
+   * absent to mint a new one. A repeat must repeat the exact member and text.
+   */
+  readonly operationId?: TeamOperationId
+}
+
+/** Outcome of the delivery step of one user relay. */
+export type TeamUserMessageDelivery =
+  | { readonly kind: 'accepted'; readonly messageId: MessageId }
+  | {
+    readonly kind: 'refused'
+    /**
+     * Why the member refused the delivery. The intent fact stays pending in
+     * the Lead journal either way; a repeat reuses the same operation id.
+     */
+    readonly reason: 'unavailable' | 'unauthorized'
+  }
+
+/** Result of one relayed user message operation. */
+export interface TeamUserMessageResult {
+  /** Host-minted operation identity; a repeat of the operation repeats it. */
+  readonly operationId: TeamOperationId
+  readonly delivery: TeamUserMessageDelivery
 }
 
 /** Team-service defaults and deployment limits. */
@@ -397,6 +485,13 @@ declare module '@ocean/ocean-session/types' {
      * chain incorrectly.
      */
     'team/draft': { version: 1; teamId: TeamId; fact: TeamDraftFact }
+    /**
+     * One user relay intent of the Team Lead Session: the durable origin of a
+     * message the user sent to a Team member from the Lead's team context.
+     * Required on read; a reader that skips it would lose the relay's durable
+     * origin and the coordinator's reconstruction of the user text.
+     */
+    'team/user-intent': { version: 1; teamId: TeamId; intent: TeamUserIntentSnapshot }
     /** Historical mailbox enqueue; new sends use the target Agent inbox. */
     'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot }
     /** Historical acknowledgement that the target Session recorded a queued message. */

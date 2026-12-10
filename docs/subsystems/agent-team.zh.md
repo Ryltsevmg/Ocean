@@ -210,6 +210,32 @@ interface TeamDraftFacts {
 
 暂停只拦截新的 spawn 指派：准入守卫在启动子代理前读取 `isPaused`，teamwork 协调者的 `teamwork_spawn` 守卫是其中一个消费者；已在运行的子代理继续完成，任务变更从不检查暂停。事实在 append 时即生效，早于持久化结果。分支（fork）会过滤继承前缀中的暂停事实，因此 fork 以未暂停状态启动；没有暂停事实的区域读取为 false。
 
+## 用户转发
+
+`sendUserMessage` 把一条用户消息从 Lead 的团队上下文转发给一名可继续成员。该调用仅限根、仅限启用模式，文本不超过 16384 个 UTF-16 代码单元，拒绝以 Lead 自身为目标，并按与任务指派相同的持久树解析目标。转发的持久源头是必需的 `team/user-intent` v1 事实 `{ version: 1; teamId: TeamId; intent: { operationId, childId, childName?, text } }`：`operationId` 由宿主铸造，`childName` 是发送时捕获的成员路径，事实的严格写入 checkpoint 先确认事实，投递才会开始——无法确认的追加报告 `TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED`，且不做任何投递。投递不属于事实的事务：它返回 `{ kind: 'accepted', messageId }` 或 `{ kind: 'refused', reason }`，投递被拒时事实保持 pending。同一 `operationId` 的重复必须重复完全相同的成员与文本，否则报告 `TEAM_OPERATION_MISMATCH`；匹配的重复跳过追加，只重驱投递。
+
+成员收到文本时，它是成员自己的用户输入，来源为 `{ kind: 'user'; operationId }`；对同一操作的重复，成员以它已产生的消息作答——仍在两个收件箱之一或已进入对话——因此重驱在重启之后依然幂等。Lead 在自己的下一步把每个还没有对话标记的 intent 重建为携带下方 typed 来源的 `user/message`，loop 像任何步骤输入一样持久化它，fold 从同一事件把该操作标记为已物化，因此重建恰好发生一次并跨重启成立。fork 会过滤继承前缀中的转发事实与标记。重建不是普通用户轮次：它不进入 `inputMessageIds`，空闲的 Lead 不会被唤醒。本切片只转发文本；在存在附件授权决策之前，非文本内容以 typed 错误拒绝。
+
+```ts type-equiv
+/**
+ * Durable attribution of one coordinator-side reconstruction of a user relay
+ * intent. Deliberately not the plain `user` source: the coordinator's
+ * transcript carries the user text as an account of a relay toward a member,
+ * never as a direct coordinator turn.
+ */
+interface TeamUserIntentMessageSource {
+  readonly kind: 'team-user-intent'
+  /** A one-off account shown without expanding the row (`notice` context form). */
+  readonly form: 'notice'
+  /** One-line account of the relayed intent. */
+  readonly summary: string
+  /** The fact's host-minted operation identity. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+}
+```
+
 <a id="web-projection"></a>
 
 ## Web 投影
@@ -255,7 +281,7 @@ interface TeamProjection {
 
 ## 回放
 
-`agentTeam` 投影重放任务、草稿、暂停与模式记录；任务和草稿记录按 `TeamId` 选择，而模式与暂停选择属于 Session 自身。subagent 发现负责当前树成员关系，不将继承目录作为权限来源。Session 事件的 `seq` 和 `time` 负责排序和时间。已提交的持久化代次保持不变。[包 README](../../packages/team/agent-team/README.zh.md)定义任务操作和限制。
+`agentTeam` 投影重放任务、草稿、暂停、模式与转发记录；任务、草稿与转发记录按 `TeamId` 选择，而模式与暂停选择属于 Session 自身。subagent 发现负责当前树成员关系，不将继承目录作为权限来源。Session 事件的 `seq` 和 `time` 负责排序和时间。已提交的持久化代次保持不变。[包 README](../../packages/team/agent-team/README.zh.md)定义任务操作和限制。
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -455,6 +481,30 @@ async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal:
  * @returns the current facts and their staleness marks.
  */
 @Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView
+
+/**
+ * Relay one user message from the Lead's team context to a Team member. The
+ * relayed text's durable origin is the `team/user-intent` fact in the Lead
+ * journal; delivery to the member starts only after that fact's strict
+ * checkpoint confirms it, so the origin is never younger than the delivered
+ * message. The member accepts the text as its own user input carrying the
+ * operation id, and a repeat of the same operation resolves to the message
+ * the member already produced instead of a second copy. The coordinator sees
+ * the text through the fact's reconstruction at its next step, including
+ * after a restore. Images are not relayed in this slice; the addressed text
+ * is bounded like a pause note.
+ * @param agent - exact live root whose Team receives the relay.
+ * @param request - addressed member, bounded text, inbox destination, and the optional operation id of an unknown-outcome attempt.
+ * @param signal - cancellation checked before appending and before delivery; omitted means no cancellation.
+ * @returns the operation identity and the delivery outcome; a refusal keeps the intent fact pending.
+ * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+ * @throws TEAM_DISABLED when the Team mode is off; ordinary sessions keep the direct prompt channel.
+ * @throws TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.
+ * @throws TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.
+ * @throws TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.
+ * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.
+ */
+@Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>
 ```
 
 Types: [Agent](core.zh.md)

@@ -67,6 +67,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'team/mode',
   'team/pause',
   'team/task',
+  'team/user-intent',
   'todo/write',
   'tool-workflow/agent-end',
   'tool-workflow/agent-start',

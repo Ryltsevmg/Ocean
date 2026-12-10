@@ -1,19 +1,23 @@
 /** Shared task boards owned by subagent tree roots. */
 
+import { randomUUID } from 'node:crypto'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@ocean/ocean-typert-protocol'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import type { Agent } from '@ocean/ocean-agent'
+import type { SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-session-persistence'
-import type {} from '@ocean/ocean-subagent'
+import type { SubagentDelivery } from '@ocean/ocean-subagent'
+import { SubagentError } from '@ocean/ocean-subagent'
 import { TeamError } from './error.ts'
 import { TeamDraftBoard } from './draft-board.ts'
 import { TeamJournal } from './journal.ts'
 import type { TeamEffectReceipt } from './journal.ts'
 import { teamProjectionDefinition, type TeamProjectionState } from './projection.ts'
+import { installIntentReconstruction } from './relay.ts'
 import { TeamTaskBoard } from './task-board.ts'
-import { TeamTaskId } from './types.ts'
+import { TeamOperationId, TeamTaskId } from './types.ts'
 import { requiredText } from './validation.ts'
 import type {
   AcceptTeamDraftRequest,
@@ -21,6 +25,7 @@ import type {
   Config,
   CreateTeamTaskRequest,
   ReviewTeamDraftRequest,
+  SendTeamUserMessageRequest,
   SetTeamPauseRequest,
   SubmitTeamDraftRequest,
   TeamDraftAcceptResult,
@@ -30,13 +35,14 @@ import type {
   TeamDraftView,
   TeamPauseResult,
   TeamTaskView,
+  TeamUserMessageDelivery,
+  TeamUserMessageResult,
   UpdateTeamTaskRequest,
 } from './types.ts'
 
 export type * from './types.ts'
-export { TeamId, TeamMessageId, TeamTaskId } from './types.ts'
+export { TeamId, TeamMessageId, TeamOperationId, TeamTaskId } from './types.ts'
 export { TeamError } from './error.ts'
-
 declare module '@deepseek-ai/cordis' {
   interface Context {
     agentTeams: TeamService
@@ -92,6 +98,7 @@ export class TeamService extends TypertRemoteService {
     this.journal = new TeamJournal(ctx, this.projection)
     this.tasks = new TeamTaskBoard(ctx, this.journal, this.maxTasks)
     this.drafts = new TeamDraftBoard(ctx, this.journal)
+    ctx.effect(() => installIntentReconstruction(ctx, this.projection), 'agentTeams.intentReconstruction()')
     if (this.defaultEnabled) {
       ctx.on('agent/created', async ({ agent, source, signal }) => {
         // Child activation ownership is registered after agent/created settles.
@@ -353,6 +360,99 @@ export class TeamService extends TypertRemoteService {
   @Remote
   getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView {
     return this.drafts.get(this.ctx.subagents.rootOf(agent), taskId)
+  }
+
+  /**
+   * Relay one user message from the Lead's team context to a Team member. The
+   * relayed text's durable origin is the `team/user-intent` fact in the Lead
+   * journal; delivery to the member starts only after that fact's strict
+   * checkpoint confirms it, so the origin is never younger than the delivered
+   * message. The member accepts the text as its own user input carrying the
+   * operation id, and a repeat of the same operation resolves to the message
+   * the member already produced instead of a second copy. The coordinator sees
+   * the text through the fact's reconstruction at its next step, including
+   * after a restore. Images are not relayed in this slice; the addressed text
+   * is bounded like a pause note.
+   * @param agent - exact live root whose Team receives the relay.
+   * @param request - addressed member, bounded text, inbox destination, and the optional operation id of an unknown-outcome attempt.
+   * @param signal - cancellation checked before appending and before delivery; omitted means no cancellation.
+   * @returns the operation identity and the delivery outcome; a refusal keeps the intent fact pending.
+   * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+   * @throws TEAM_DISABLED when the Team mode is off; ordinary sessions keep the direct prompt channel.
+   * @throws TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.
+   * @throws TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.
+   * @throws TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.
+   * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.
+   */
+  @Remote
+  async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult> {
+    const root = this.ctx.subagents.rootOf(agent)
+    if (root !== agent) throw new TeamError('relay a user message from the root Session', 'TEAM_LEAD_REQUIRED')
+    if (this.isEnabled(root) !== true) {
+      throw new TeamError('relay a user message only while Team mode is enabled; ordinary sessions use the direct prompt channel', 'TEAM_DISABLED')
+    }
+    signal?.throwIfAborted()
+    const text = requiredText(request.text, 'text', 16_384)
+    if (request.childId === root.id) {
+      throw new TeamError('the Lead is not a relay target; prompt the root Session directly', 'TEAM_INVALID_ARGUMENT')
+    }
+    const childName = await this.resolveRelayTarget(root, request.childId, signal)
+    const operationId = request.operationId ?? TeamOperationId(randomUUID())
+    await this.journal.transact(root.id, async () => {
+      const recorded = this.journal.state(root).intents.find(intent => intent.operationId === operationId)
+      if (recorded !== undefined) {
+        if (recorded.childId !== request.childId || recorded.text !== text) {
+          throw new TeamError(`relay operation "${operationId}" recorded a different member or text`, 'TEAM_OPERATION_MISMATCH')
+        }
+        return
+      }
+      await this.journal.appendIntentAndConfirm(root, {
+        operationId,
+        childId: request.childId,
+        ...childName === undefined ? {} : { childName },
+        text,
+      })
+    })
+    signal?.throwIfAborted()
+    return {
+      operationId,
+      delivery: await this.deliverRelay(request.childId, text, operationId, request.delivery, signal),
+    }
+  }
+
+  /** Resolve a relay target through the same durable tree used by task assignment. */
+  private async resolveRelayTarget(root: Agent, target: SessionId, signal?: AbortSignal): Promise<string | undefined> {
+    const descendants = await this.ctx.subagents.listDescendants(root.id, signal)
+    const member = descendants.find(entry => entry.kind !== 'diagnostic' && entry.mode === 'continuable' && entry.id === target)
+    if (member !== undefined) return member.path
+    throw new TeamError(`agent "${target}" is not a continuable descendant of this Team's root`, 'TEAM_MEMBER_NOT_FOUND')
+  }
+
+  /** Drive the delivery step of one relayed message; the intent fact stays pending on a refusal. */
+  private async deliverRelay(
+    childId: SessionId,
+    text: string,
+    operationId: TeamOperationId,
+    delivery: SubagentDelivery,
+    signal: AbortSignal | undefined,
+  ): Promise<TeamUserMessageDelivery> {
+    try {
+      const { messageId } = await this.ctx.subagents.relayPrompt(
+        childId,
+        [{ type: 'text', text }],
+        operationId,
+        delivery,
+        signal ?? new AbortController().signal,
+      )
+      return { kind: 'accepted', messageId }
+    } catch (error: unknown) {
+      if (error instanceof SubagentError && error.code !== 'CANCELLED') {
+        return error.code === 'UNAUTHORIZED'
+          ? { kind: 'refused', reason: 'unauthorized' }
+          : { kind: 'refused', reason: 'unavailable' }
+      }
+      throw error
+    }
   }
 
 }

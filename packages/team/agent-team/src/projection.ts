@@ -12,12 +12,15 @@ import type {
   TeamDraftReview,
   TeamDraftSnapshot,
   TeamId,
+  TeamOperationId,
   TeamProjection,
   TeamTaskSnapshot,
   TeamTaskView,
+  TeamUserIntentSnapshot,
 } from './types.ts'
 import {
   TeamId as toTeamId,
+  TeamOperationId as toTeamOperationId,
   TeamTaskId as toTeamTaskId,
 } from './types.ts'
 import { assertTaskGraphCandidate } from './task-graph.ts'
@@ -110,6 +113,22 @@ const teamDraftEventSchema = z.object({
   fact: teamDraftFactSchema,
 }).strict() as z.ZodType<SessionEventMap['team/draft']>
 
+const relayOperationIdSchema = z.string().min(1)
+  .transform(value => toTeamOperationId(value))
+
+const teamUserIntentSchema = z.object({
+  operationId: relayOperationIdSchema,
+  childId: sessionIdSchema,
+  childName: z.string().min(1).optional(),
+  text: z.string(),
+}).strict() as z.ZodType<TeamUserIntentSnapshot>
+
+const teamUserIntentEventSchema = z.object({
+  version: z.literal(1),
+  teamId: teamIdSchema,
+  intent: teamUserIntentSchema,
+}).strict() as z.ZodType<SessionEventMap['team/user-intent']>
+
 const teamDraftFactsSchema = z.object({
   taskId: teamTaskIdSchema,
   draft: teamDraftSnapshotSchema.optional(),
@@ -133,6 +152,10 @@ export interface TeamState {
   readonly tasks: readonly TeamTaskSnapshot[]
   /** Latest result-draft facts per task; superseded facts stay in the journal only. */
   readonly drafts: readonly TeamDraftFacts[]
+  /** Durable user relay intents toward members, in journal order. */
+  readonly intents: readonly TeamUserIntentSnapshot[]
+  /** Relay operation ids already reconstructed into this Session's conversation. */
+  readonly materializedIntents: readonly TeamOperationId[]
   readonly nextTaskNumber: number
 }
 
@@ -148,6 +171,8 @@ export function emptyTeamState(rootId: SessionId, inheritedEventCount = 0): Team
     id: toTeamId(rootId),
     tasks: [],
     drafts: [],
+    intents: [],
+    materializedIntents: [],
     nextTaskNumber: 1,
   }
 }
@@ -174,13 +199,15 @@ const teamProjectionEntrySchema = z.object({
   id: teamIdSchema,
   tasks: z.array(teamTaskSnapshotSchema),
   drafts: z.array(teamDraftFactsSchema),
+  intents: z.array(teamUserIntentSchema),
+  materializedIntents: z.array(relayOperationIdSchema),
   nextTaskNumber: positiveSafeInteger,
   failure: z.string().optional(),
 }).strict() as z.ZodType<TeamProjectionState>
 
 /** Decode one persisted Team value and retain the schema failure as its cause. */
 function parsePersisted<T>(
-  type: 'team/task' | 'team/mode' | 'team/draft' | 'team/pause',
+  type: 'team/task' | 'team/mode' | 'team/draft' | 'team/pause' | 'team/user-intent',
   schema: z.ZodType<T>,
   value: unknown,
 ): T {
@@ -202,6 +229,22 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
       if (event.seq < state.inheritedEventCount) return state
       const pause = parsePersisted(event.type, teamPauseSchema, event.data)
       return { ...state, paused: pause.paused, note: pause.note }
+    }
+    if (event.type === 'team/user-intent') {
+      // Like team/mode, a fork never inherits the parent area's relay intents.
+      if (event.seq < state.inheritedEventCount) return state
+      const selector = parsePersisted(event.type, teamEventSelectorSchema, event.data)
+      if (selector.teamId !== state.id) return state
+      if (selector.version !== 1) {
+        throw new Error(`unsupported Agent Teams event version ${String(selector.version)}`)
+      }
+      return applyIntent(state, parsePersisted(event.type, teamUserIntentEventSchema, event.data).intent)
+    }
+    if (event.type === 'user/message') {
+      if (event.seq < state.inheritedEventCount) return state
+      const { source } = event.data
+      if (source.kind !== 'team-user-intent') return state
+      return materializeIntent(state, source.operationId)
     }
     if (state.failure !== undefined || (event.type !== 'team/task' && event.type !== 'team/draft')) return state
     const selector = parsePersisted(event.type, teamEventSelectorSchema, event.data)
@@ -227,6 +270,23 @@ function replaceAt<T>(items: readonly T[], index: number, item: T): T[] {
   if (index < 0) next.push(item)
   else next[index] = item
   return next
+}
+
+/** Record one relay intent, rejecting a repeated operation id. */
+function applyIntent(state: TeamProjectionState, intent: TeamUserIntentSnapshot): TeamProjectionState {
+  if (state.intents.some(prior => prior.operationId === intent.operationId)) {
+    throw new Error(`relay operation "${intent.operationId}" is recorded twice`)
+  }
+  return { ...state, intents: [...state.intents, intent] }
+}
+
+/** Mark one relay intent reconstructed into the conversation, rejecting an unknown operation. */
+function materializeIntent(state: TeamProjectionState, operationId: TeamOperationId): TeamProjectionState {
+  if (!state.intents.some(intent => intent.operationId === operationId)) {
+    throw new Error(`relay materialization names missing operation "${operationId}"`)
+  }
+  if (state.materializedIntents.includes(operationId)) return state
+  return { ...state, materializedIntents: [...state.materializedIntents, operationId] }
 }
 
 function applyTask(state: TeamProjectionState, task: TeamTaskSnapshot): TeamProjectionState {
@@ -375,7 +435,9 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  * carries the selection, task board, and latest pause with its note. Current
  * subagents are supplied separately by the existing `subagentCatalog`
  * projection.
- * Version-10 adds the Team-level pause with its latest note. Version-9
+ * Version-11 adds the user relay intents and their reconstruction markers;
+ * version-10 checkpoints rebuild from the Session log without backfilling.
+ * Version-10 added the Team-level pause with its latest note. Version-9
  * checkpoints without pause facts rebuild from the Session log without
  * backfilling. Version-8 checkpoints without acceptance facts rebuild the same
  * way. Version-7 checkpoints without draft facts and owner names rebuild the
@@ -383,7 +445,7 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  */
 export const teamProjectionDefinition = {
   key: 'agentTeam',
-  stateVersion: 10,
+  stateVersion: 11,
   stateSchema: teamProjectionEntrySchema,
   init: (header, inheritedEventCount: SessionLogOffset) => emptyTeamState(header.id, inheritedEventCount),
   apply: applyProjectionEvent,

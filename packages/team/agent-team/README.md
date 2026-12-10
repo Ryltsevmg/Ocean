@@ -70,6 +70,10 @@ Every root agent and its descendants form one Team. Task assignment accepts the 
 
 Members use standard `list_agents` to discover the tree and `send_message` to contact another member by name. The subagent runtime owns routing, sender attribution, and cold restoration.
 
+### Relay a user message
+
+The browser sends the user's message to one teammate with `agentTeams/sendUserMessage`: the root-only endpoint records the required `team/user-intent` fact in the Lead journal, confirms it through the strict writer checkpoint, and only then delivers the text to the member as that member's own user input carrying the host-minted operation id. A repeat of the same operation — after an unknown persistence outcome or a refused delivery — resolves to the message the member already produced instead of a second copy; changing the member or the text reports `TEAM_OPERATION_MISMATCH`. The Lead reconstructs an unmaterialized intent at its next step as a notice attributed to the new `team-user-intent` source, so the coordinator sees the relayed text after restarts without a second durable copy. An idle Lead is not woken: the reconstruction appears on its next turn.
+
 ### Shared task board
 
 Any member can add a task with a title, details, optional dependencies on other tasks, and optional hints about which files it will touch. A task is claimable only when everything it depends on is complete.
@@ -209,6 +213,7 @@ These limits describe what a team cannot do yet or what needs special operationa
 - **Membership needs a live Team root** — members keep their Team role when an intermediate creator finishes or is released; a missing root leaves them without an active Team.
 - **No automatic ownership release** — inactivity, interruption, process exit, and failed work do not release a task owner.
 - **Historical queued messages stay undelivered** — `team/message/queued` records without a matching delivery remain readable in the Lead log, but no member receives them.
+- **Relayed user text is text-only and does not wake an idle Lead** — non-text content is refused with a typed error until an attachment-authorization decision exists, and the reconstruction waits for the Lead's next turn; delivery to the member is unaffected.
 - **No confirmed reads or task completion from acceptance** — `team_draft_accept` records the Lead's version decision, but reads never report a confirmed chain, the decision never completes its task, and it performs no external actions; a superseded decision stays visible only as history.
 
 <a id="dev-note"></a>

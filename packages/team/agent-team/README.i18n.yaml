@@ -29,6 +29,9 @@
 /ocean-ocean-agent-team/use-this-package/messages-between-teammates:
   en: 55235dedfdc54998
   zh: f0746747507e291e
+/ocean-ocean-agent-team/use-this-package/relay-a-user-message:
+  en: dccc6a4ef79fba50
+  zh: 835dea8075bfd900
 /ocean-ocean-agent-team/use-this-package/shared-task-board:
   en: 27e822116b00ca32
   zh: b49fa665c72692bf
@@ -90,8 +93,8 @@
   en: 2b6842dc044d70ce
   zh: 9f120fb4eb656f5f
 /ocean-ocean-agent-team/known-limitations-and-deferred-work:
-  en: 2fd830be572f941c
-  zh: 13b4cf66f3424c0f
+  en: 1e541999110ecd53
+  zh: 17347054a17364cd
 /ocean-ocean-agent-team/known-limitations-and-deferred-work/dev-note:
   en: 498e4cf9fe5741a7
   zh: 9d2bab630e655c99

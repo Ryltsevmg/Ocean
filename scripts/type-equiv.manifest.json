@@ -334,6 +334,11 @@
     },
     {
       "doc": "docs/subsystems/agent-team.md",
+      "symbol": "TeamUserIntentMessageSource",
+      "source": "packages/team/agent-team/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/agent-team.md",
       "symbol": "TeamTaskSnapshot",
       "source": "packages/team/agent-team/src/types.ts"
     },

@@ -432,6 +432,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'agent', description: 'exact live Team member reading the draft.' }, { name: 'taskId', description: 'Team-local task identity.' }],
         returns: 'the current facts and their staleness marks.',
       },
+      {
+        signature: '@Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>',
+        description: 'Relay one user message from the Lead\'s team context to a Team member. The relayed text\'s durable origin is the `team/user-intent` fact in the Lead journal; delivery to the member starts only after that fact\'s strict checkpoint confirms it, so the origin is never younger than the delivered message. The member accepts the text as its own user input carrying the operation id, and a repeat of the same operation resolves to the message the member already produced instead of a second copy. The coordinator sees the text through the fact\'s reconstruction at its next step, including after a restore. Images are not relayed in this slice; the addressed text is bounded like a pause note.',
+        parameters: [{ name: 'agent', description: 'exact live root whose Team receives the relay.' }, { name: 'request', description: 'addressed member, bounded text, inbox destination, and the optional operation id of an unknown-outcome attempt.' }, { name: 'signal', description: 'cancellation checked before appending and before delivery; omitted means no cancellation.' }],
+        returns: 'the operation identity and the delivery outcome; a refusal keeps the intent fact pending.',
+        throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DISABLED when the Team mode is off; ordinary sessions keep the direct prompt channel.', 'TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.', 'TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.', 'TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.', 'TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.'],
+      },
     ],
   },
   {
@@ -3385,6 +3392,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'request', description: 'target id, delivery, minted identity, content, and optional browser zone.' }, { name: 'signal', description: 'carrier cancellation, owning the call until inbox acceptance.' }],
         returns: 'the accepted message\'s inbox identity.',
         throws: ['{RemoteError} `gateway/bad-request`, `subagent/attachment-invalid`, `subagent/invalid-time-zone`, `subagent/not-resumable`, `subagent/unauthorized`, `subagent/delivery-unavailable`, `gateway/cancelled`, or `gateway/internal`.'],
+      },
+      {
+        signature: 'async relayPrompt( childSessionId: SessionId, content: ContentBlock[], operationId: SubagentPromptOperationId, delivery: SubagentDelivery, signal: AbortSignal, ): Promise<SubagentPromptReceipt>',
+        description: 'Deliver one host-relayed human prompt through the target\'s live subagent tree root with operation dedup. The caller mints the operation id before the first attempt and repeats it unchanged when it re-drives the same operation after an unknown outcome; the target answers a repeat with the message the operation already produced — pending or consumed — instead of accepting a second copy. Content must be admitted before this call.',
+        parameters: [{ name: 'childSessionId', description: 'durable continuable subagent session id.' }, { name: 'content', description: 'model-visible prompt blocks admitted by the caller.' }, { name: 'operationId', description: 'host-minted identity of the delivery operation.' }, { name: 'delivery', description: 'inbox destination.' }, { name: 'signal', description: 'cancellation owning the call until inbox acceptance.' }],
+        returns: 'the identity of the message the operation produced.',
+        throws: ['{SubagentError} when the target cannot be restored or refuses input.'],
       },
       {
         signature: '@Remote({ name: \'interruptByUser\', resources: { session: childSessionId => childSessionId } }) interruptByUser(childSessionId: SessionId): SubagentInterruptReceipt',
@@ -7493,6 +7507,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SearchResultView = SearchMatchesResultView | SearchPathsResultView;',
   },
   {
+    name: 'SendTeamUserMessageRequest',
+    declaration: 'export interface SendTeamUserMessageRequest {\n    readonly childId: SessionId;\n    readonly text: string;\n    readonly delivery: SubagentDelivery;\n    readonly operationId?: TeamOperationId;\n}',
+  },
+  {
     name: 'ServerResponse',
     declaration: 'export interface ServerResponse {\n    readonly type: \'server-response\';\n    readonly rpcId: RpcId;\n    readonly result: ConnectionRpcResult<unknown>;\n}',
   },
@@ -8353,12 +8371,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SubagentMemberNames {\n    readonly self: string;\n    readonly parent?: string;\n}',
   },
   {
+    name: 'SubagentPromptOperationId',
+    declaration: 'export type SubagentPromptOperationId = Branded<\'subagent-prompt-operation\'>;',
+  },
+  {
     name: 'SubagentPromptReceipt',
     declaration: 'export interface SubagentPromptReceipt {\n    readonly messageId: MessageId;\n}',
   },
   {
     name: 'SubagentPromptRequest',
-    declaration: 'export interface SubagentPromptRequest {\n    readonly requestId: SubagentPromptRequestId;\n    readonly childSessionId: SessionId;\n    readonly delivery: SubagentDelivery;\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}',
+    declaration: 'export interface SubagentPromptRequest {\n    readonly requestId: SubagentPromptRequestId;\n    readonly childSessionId: SessionId;\n    readonly delivery: SubagentDelivery;\n    readonly operationId?: SubagentPromptOperationId;\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}',
   },
   {
     name: 'SubagentPromptRequestId',
@@ -8390,7 +8412,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentRuntime',
-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    @Remote({ name: \'interruptByUser\', resources: { session: childSessionId => childSessionId } })\n    interruptByUser(childSessionId: SessionId): SubagentInterruptReceipt;\n  /* …truncated — full shape in source */',
+    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    async relayPrompt(childSessionId: SessionId, content: ContentBlock[], operationId: SubagentPromptOperationId, delivery: SubagentDelivery, signal: AbortSignal): Promise<Su /* …truncated — full shape in source */',
   },
   {
     name: 'SubagentSendMessageOptions',
@@ -8557,6 +8579,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TeamEffectReceipt {\n    begin(): void;\n    recordUnconfirmed(error: Error): boolean;\n}',
   },
   {
+    name: 'TeamOperationId',
+    declaration: 'export type TeamOperationId = SubagentPromptOperationId;',
+  },
+  {
     name: 'TeamPauseResult',
     declaration: 'export interface TeamPauseResult {\n    readonly paused: boolean;\n    readonly note?: string;\n}',
   },
@@ -8575,6 +8601,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TeamTaskView',
     declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerId?: SessionId;\n    readonly ownerName?: string;\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n}',
+  },
+  {
+    name: 'TeamUserMessageDelivery',
+    declaration: 'export type TeamUserMessageDelivery = {\n    readonly kind: \'accepted\';\n    readonly messageId: MessageId;\n} | {\n    readonly kind: \'refused\';\n    readonly reason: \'unavailable\' | \'unauthorized\';\n};',
+  },
+  {
+    name: 'TeamUserMessageResult',
+    declaration: 'export interface TeamUserMessageResult {\n    readonly operationId: TeamOperationId;\n    readonly delivery: TeamUserMessageDelivery;\n}',
   },
   {
     name: 'TerminalBackend',

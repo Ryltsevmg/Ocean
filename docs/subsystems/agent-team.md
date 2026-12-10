@@ -212,6 +212,32 @@ The root records the Team-level pause as the required `team/pause` v1 fact `{ ve
 
 The pause gates only new spawn assignments: an admission guard reads `isPaused` before starting a child, the teamwork coordinator's `teamwork_spawn` guard is one consumer, running children finish, and task mutations never consult the pause. The fact acts on append, before persistence resolves. Forks filter pause facts inside the inherited prefix, so a fork starts unpaused; an area without a pause fact reads false.
 
+## User relay
+
+`sendUserMessage` relays one user message from the Lead's team context to one continuable member. The root-only, enabled-mode-only call bounds the text at 16384 UTF-16 code units, refuses the Lead itself as the target, and resolves the target through the same durable tree as task assignment. The relay's durable origin is the required `team/user-intent` v1 fact `{ version: 1; teamId: TeamId; intent: { operationId, childId, childName?, text } }`: `operationId` is host-minted, `childName` is the member path captured at send, and the fact's strict writer checkpoint confirms it before any delivery starts — an unconfirmed append reports `TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED` and delivers nothing. Delivery is not part of the fact's transaction: it returns `{ kind: 'accepted', messageId }` or `{ kind: 'refused', reason }`, and a refusal keeps the fact pending. A repeat of the same `operationId` must repeat the exact member and text or reports `TEAM_OPERATION_MISMATCH`; a matching repeat skips the append and re-drives only the delivery.
+
+The member receives the text as its own user input with source `{ kind: 'user'; operationId }`, and answers a repeat of the operation with the message it already produced — pending in either inbox or consumed into the conversation — so re-drives stay idempotent across restarts. The Lead reconstructs each intent without a conversation marker at its next step as a `user/message` carrying the typed source below, the loop persists it like any step input, and the fold marks the operation materialized from that same event, so reconstruction happens exactly once and survives restarts. Forks filter relay facts and markers inside the inherited prefix. The reconstruction is not a plain user turn: it carries no `inputMessageIds` membership, and an idle Lead is not woken. This slice relays text only; non-text content is refused with a typed error until an attachment-authorization decision exists.
+
+```ts type-equiv
+/**
+ * Durable attribution of one coordinator-side reconstruction of a user relay
+ * intent. Deliberately not the plain `user` source: the coordinator's
+ * transcript carries the user text as an account of a relay toward a member,
+ * never as a direct coordinator turn.
+ */
+interface TeamUserIntentMessageSource {
+  readonly kind: 'team-user-intent'
+  /** A one-off account shown without expanding the row (`notice` context form). */
+  readonly form: 'notice'
+  /** One-line account of the relayed intent. */
+  readonly summary: string
+  /** The fact's host-minted operation identity. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+}
+```
+
 ## Web projection
 
 `agentTeam.enabled` exposes the root Session’s saved selection. New Sessions default to false; `team/mode` records explicit selections. Historical tasks imply enabled until an explicit selection. Only the root can call `setEnabled`; descendants share that mode. The Web menu calls the same method through `remote.agentTeams.setEnabled`, with the root Session id resolved to its live Agent by the Gateway. `remote.agentTeams.setPaused`, `updateTask`, and `getDraft` carry the Web pause toggle, board edits, and draft reads the same way; `getDraft` is a read and appends nothing. Mode writes take effect before awaiting persistence. Tools resolve availability at step preparation; prompt providers read the selection when evaluated. Task mutations check the current mode when their queued operation starts; admitted mutations may finish. Mode changes do not end inbox waits. A failed flush leaves the appended selection active; retrying the same selection flushes it without a duplicate event.
@@ -255,7 +281,7 @@ interface TeamProjection {
 
 ## Replay
 
-The `agentTeam` projection replays task, draft, pause, and mode records; task and draft records are selected by `TeamId`, while mode and pause selections belong to the Session itself. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
+The `agentTeam` projection replays task, draft, pause, mode, and relay records; task, draft, and relay records are selected by `TeamId`, while mode and pause selections belong to the Session itself. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -455,6 +481,30 @@ async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal:
  * @returns the current facts and their staleness marks.
  */
 @Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView
+
+/**
+ * Relay one user message from the Lead's team context to a Team member. The
+ * relayed text's durable origin is the `team/user-intent` fact in the Lead
+ * journal; delivery to the member starts only after that fact's strict
+ * checkpoint confirms it, so the origin is never younger than the delivered
+ * message. The member accepts the text as its own user input carrying the
+ * operation id, and a repeat of the same operation resolves to the message
+ * the member already produced instead of a second copy. The coordinator sees
+ * the text through the fact's reconstruction at its next step, including
+ * after a restore. Images are not relayed in this slice; the addressed text
+ * is bounded like a pause note.
+ * @param agent - exact live root whose Team receives the relay.
+ * @param request - addressed member, bounded text, inbox destination, and the optional operation id of an unknown-outcome attempt.
+ * @param signal - cancellation checked before appending and before delivery; omitted means no cancellation.
+ * @returns the operation identity and the delivery outcome; a refusal keeps the intent fact pending.
+ * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+ * @throws TEAM_DISABLED when the Team mode is off; ordinary sessions keep the direct prompt channel.
+ * @throws TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.
+ * @throws TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.
+ * @throws TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.
+ * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.
+ */
+@Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>
 ```
 
 Types: [Agent](core.md)

@@ -28,6 +28,8 @@ import {
   createAgentMessage, createSettlementMessage, withResultDeliveryGuidance,
 } from './continuation-messages.ts'
 import { installSubagentArchiveAdmission } from './archive-admission.ts'
+import type { SubagentPromptOperationId } from './control-types.ts'
+import type { AcceptedPromptOperation } from './prompt-operations.ts'
 import { foldSubagentDescriptor, snapshotSubagentDescriptor } from './descriptor.ts'
 import type { SubagentDescriptorData } from './descriptor.ts'
 import { catalogNames, establishCatalogChild, establishExternalCatalogChild } from './catalog.ts'
@@ -53,6 +55,13 @@ type ChildDeliveryOptions = {
   readonly delivery: SubagentDelivery
   readonly source: MessageSource
   readonly signal: AbortSignal
+  /**
+   * Host-minted identity of one relayed prompt operation. When present, the
+   * target returns the message the operation already produced — pending in
+   * the inbox or consumed into the conversation — instead of accepting a
+   * second message.
+   */
+  readonly operationId?: SubagentPromptOperationId
   /** Recheck the original model caller at final inbox admission. */
   readonly authorize?: () => void
   /** Record successful inbox admission before another asynchronous operation can intervene. */
@@ -65,6 +74,8 @@ interface SubagentHost {
   identityOf(session: Session): SubagentIdentityProjection | undefined
   /** Read a live Session's direct-child catalog through the service-owned projection. */
   catalogOf(session: Session): readonly SubagentCatalogEntry[]
+  /** Read a Session's consumed host-relayed prompt operations through the service-owned projection. */
+  promptOperationsOf(session: Session): readonly AcceptedPromptOperation[]
   /** Publish lifecycle events through the owning service's scoped dispatcher. */
   readonly emitLifecycle: LifecycleEmitter
 }
@@ -629,7 +640,7 @@ export class SubagentManager {
   async deliverPrompt(
     childId: SessionId,
     content: ContentBlock[],
-    options: Pick<ChildDeliveryOptions, 'delivery' | 'source' | 'signal'>,
+    options: Pick<ChildDeliveryOptions, 'delivery' | 'source' | 'signal' | 'operationId'>,
   ): Promise<MessageId> {
     options.signal.throwIfAborted()
     let root = this.resident.get(childId)?.root
@@ -1171,6 +1182,8 @@ export class SubagentManager {
       options.signal.throwIfAborted()
       const result = await this.locks.run(childId, async () => {
         if (childId === root.id) {
+          const duplicate = this.acceptedRelayMessage(root.session, root.inbox, options.operationId)
+          if (duplicate !== undefined) return { messageId: duplicate }
           if (contentHasImage(content)) await this.assertImageCapable(root, options.signal)
           options.signal.throwIfAborted()
           options.authorize?.()
@@ -1183,6 +1196,12 @@ export class SubagentManager {
         const activation = this.resident.get(childId)
         if (activation === undefined) {
           const restored = await this.restoreTarget(root, childId, options.signal)
+          const restoredLocal = requireLocalActivation(restored)
+          const offlineDuplicate = this.acceptedRelayMessage(restoredLocal.handle.agent.session, restoredLocal.handle.agent.inbox, options.operationId)
+          if (offlineDuplicate !== undefined) {
+            await this.releaseRestoredDuplicate(restored)
+            return { messageId: offlineDuplicate }
+          }
           return { messageId: await this.submitMaterialized(restored, content, options, root) }
         }
         if (activation.root !== root) throw new SubagentError('target belongs to another subagent tree', 'UNAUTHORIZED')
@@ -1191,11 +1210,45 @@ export class SubagentManager {
           await this.assertImageCapable(requireLocalActivation(activation).handle.agent, options.signal)
         }
         if (activation.closing !== undefined) return { closing: activation.closing }
+        const local = requireLocalActivation(activation)
+        const duplicate = this.acceptedRelayMessage(local.handle.agent.session, local.handle.agent.inbox, options.operationId)
+        if (duplicate !== undefined) return { messageId: duplicate }
         const messageId = this.submitAdmitted(activation, content, options, root)
         return { messageId }
       })
       if ('messageId' in result) return result.messageId
       await Promise.allSettled([result.closing])
+    }
+  }
+
+  /**
+   * Return the message identity a prior delivery already produced for this
+   * operation on one live Agent: pending in either inbox list or consumed
+   * into the conversation. `undefined` means the operation has no live or
+   * consumed message here and delivery may admit a new one.
+   */
+  private acceptedRelayMessage(
+    session: Session,
+    inbox: { nextTurn: readonly UserMessage[]; nextStep: readonly UserMessage[] },
+    operationId: SubagentPromptOperationId | undefined,
+  ): MessageId | undefined {
+    if (operationId === undefined) return undefined
+    for (const message of [...inbox.nextTurn, ...inbox.nextStep]) {
+      const { source } = message
+      if (source.kind === 'user' && 'operationId' in source && source.operationId === operationId) return message.id
+    }
+    return this.host.promptOperationsOf(session)
+      .find(entry => entry.operationId === operationId)?.messageId
+  }
+
+  /** Release one restored-but-undelivered activation without committing its creation fact. */
+  private async releaseRestoredDuplicate(activation: Activation): Promise<void> {
+    try {
+      await this.dispose(activation)
+    } catch (cleanupError: unknown) {
+      this.ctx.logger.warn(
+        `subagent continuation: disposal after relay dedup also failed: ${String(cleanupError)}`,
+      )
     }
   }
 

@@ -50,6 +50,8 @@ import type {
   SubagentPromptReceipt,
   SubagentPromptRequest,
   SubagentPromptRequestId,
+  SubagentPromptOperationId,
+  SubagentDelivery,
 } from './control-types.ts'
 import type {
   SubagentCapabilities,
@@ -71,6 +73,7 @@ import SubagentManager from './manager.ts'
 import { listDescendants as listSubagentDescendants, resolveAgentPath } from './list-children.ts'
 import type { SubagentDescendantListEntry } from './list-children.ts'
 import { subagentIdentityProjectionDefinition, subagentTimingProjectionDefinition } from './projection.ts'
+import { subagentPromptOperationsProjectionDefinition } from './prompt-operations.ts'
 import { subagentCatalogProjectionDefinition } from './catalog.ts'
 import { ROOT_AGENT_NAME } from './names.ts'
 
@@ -216,11 +219,13 @@ export class SubagentRuntime extends TypertRemoteService {
     const catalogProjection = await ctx.sessionProjections.register(subagentCatalogProjectionDefinition)
     await ctx.sessionProjections.register(subagentTimingProjectionDefinition)
     const identityProjection = await ctx.sessionProjections.register(subagentIdentityProjectionDefinition)
+    const promptOperationsProjection = await ctx.sessionProjections.register(subagentPromptOperationsProjectionDefinition)
     if (ctx.fiber.uid === null) return
     ctx.inject(['agents'], (childCtx: Context) => {
       const manager = new SubagentManager(childCtx, {
         identityOf: session => identityProjection.stateOf(session).identity,
         catalogOf: session => subagentCatalogProjectionDefinition.wire.view(catalogProjection.stateOf(session)),
+        promptOperationsOf: session => promptOperationsProjection.stateOf(session).accepted,
         emitLifecycle: this.emitLifecycle,
       }, () => this.config.maxActiveSubagents.get())
       this.manager = manager
@@ -451,6 +456,13 @@ export class SubagentRuntime extends TypertRemoteService {
   async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt> {
     const { childSessionId, clientTimeZone, delivery } = request
     validateControlRequest('subagent.prompt', request)
+    if (request.operationId !== undefined) {
+      throw new RemoteError(
+        'gateway/bad-request',
+        'operationId is host-minted; browser prompts identify themselves with requestId',
+        {},
+      )
+    }
     const canonicalTimeZone = clientTimeZone === undefined
       ? undefined
       : canonicalClientTimeZone(clientTimeZone)
@@ -488,6 +500,38 @@ export class SubagentRuntime extends TypertRemoteService {
       }
     } catch (error: unknown) {
       return rejectPrompt(error, childSessionId, signal)
+    }
+  }
+
+  /**
+   * Deliver one host-relayed human prompt through the target's live subagent
+   * tree root with operation dedup. The caller mints the operation id before
+   * the first attempt and repeats it unchanged when it re-drives the same
+   * operation after an unknown outcome; the target answers a repeat with the
+   * message the operation already produced — pending or consumed — instead of
+   * accepting a second copy. Content must be admitted before this call.
+   * @param childSessionId - durable continuable subagent session id.
+   * @param content - model-visible prompt blocks admitted by the caller.
+   * @param operationId - host-minted identity of the delivery operation.
+   * @param delivery - inbox destination.
+   * @param signal - cancellation owning the call until inbox acceptance.
+   * @returns the identity of the message the operation produced.
+   * @throws {SubagentError} when the target cannot be restored or refuses input.
+   */
+  async relayPrompt(
+    childSessionId: SessionId,
+    content: ContentBlock[],
+    operationId: SubagentPromptOperationId,
+    delivery: SubagentDelivery,
+    signal: AbortSignal,
+  ): Promise<SubagentPromptReceipt> {
+    return {
+      messageId: await this.requireManager().deliverPrompt(childSessionId, content, {
+        delivery,
+        source: { kind: 'user', operationId },
+        signal,
+        operationId,
+      }),
     }
   }
 

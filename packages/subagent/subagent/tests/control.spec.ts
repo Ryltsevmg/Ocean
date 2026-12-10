@@ -10,6 +10,7 @@ import type { MessageId } from '@ocean/ocean-llm'
 import { SessionId } from '@ocean/ocean-session'
 import SubagentRuntime, {
   SubagentError,
+  type SubagentPromptOperationId,
   type SubagentPromptRequestId,
 } from '@ocean/ocean-subagent'
 import { subagentManager } from './manager-internals.ts'
@@ -98,6 +99,18 @@ describe('subagent prompt Remote', () => {
 
     await expect(subagents.prompt({ ...promptRequest(), delivery: 'later' as 'queue' }, signal))
       .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    expect(delivery).not.toHaveBeenCalled()
+  })
+
+  it('refuses a browser-supplied operation id before delivery', async () => {
+    const { ctx, subagents } = await bench({ [PARENT]: { status: 'idle' } })
+    const delivery = promptDelivery(ctx)
+
+    await expect(subagents.prompt({ ...promptRequest(), operationId: 'op-1' as SubagentPromptOperationId }, signal))
+      .rejects.toMatchObject({
+        code: 'gateway/bad-request',
+        message: 'operationId is host-minted; browser prompts identify themselves with requestId',
+      })
     expect(delivery).not.toHaveBeenCalled()
   })
 

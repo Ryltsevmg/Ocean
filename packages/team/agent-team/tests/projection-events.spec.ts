@@ -5,7 +5,7 @@ import type { SessionEvent, SessionEventMap, SessionEventType, SessionHeader } f
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
-import { TeamId, TeamMessageId, TeamTaskId } from '../src/types.ts'
+import { TeamId, TeamMessageId, TeamOperationId, TeamTaskId } from '../src/types.ts'
 import type {
   TeamDraftAcceptance,
   TeamDraftAssignment,
@@ -15,6 +15,7 @@ import type {
   TeamMemberSnapshot,
   TeamMessageSnapshot,
   TeamTaskSnapshot,
+  TeamUserIntentSnapshot,
 } from '../src/types.ts'
 
 const ROOT = SessionId('team-root')
@@ -435,7 +436,7 @@ describe('Agent Teams projection events', () => {
       }
     }
     expect(Object.keys(teamProjectionDefinition.stateSchema.parse(state)).sort()).toEqual([
-      'drafts', 'enabled', 'id', 'inheritedEventCount', 'nextTaskNumber', 'tasks',
+      'drafts', 'enabled', 'id', 'inheritedEventCount', 'intents', 'materializedIntents', 'nextTaskNumber', 'tasks',
     ])
   })
 
@@ -468,14 +469,14 @@ describe('Agent Teams projection events', () => {
     expect(suffix).toEqual(full)
     const state = teamProjectionDefinition.stateSchema.parse(full.checkpoint['agentTeam']!.val)
     expect(state).toEqual({
-      id: TEAM, inheritedEventCount: 0, enabled: false, nextTaskNumber: 2, drafts: [],
+      id: TEAM, inheritedEventCount: 0, enabled: false, nextTaskNumber: 2, drafts: [], intents: [], materializedIntents: [],
       tasks: [task({ revision: 2, status: 'completed', ownerId: CHILD, ownerName: 'reviewer/checker' })],
     })
-    expect(full.checkpoint['agentTeam']!.ver).toBe(10)
+    expect(full.checkpoint['agentTeam']!.ver).toBe(11)
     expect(teamProjectionView(state)).toMatchObject({ enabled: false, tasks: [{ status: 'completed' }] })
   })
 
-  it('rebuilds version-7 through version-9 checkpoints and reuses version-10 checkpoints without owner names', async () => {
+  it('rebuilds version-7 through version-10 checkpoints and reuses version-11 checkpoints without owner names', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionProjectionRegistry)
@@ -498,7 +499,7 @@ describe('Agent Teams projection events', () => {
     )
     const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
     expect(rebuilt).toEqual(full)
-    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(10)
+    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(11)
     // A version-8 checkpoint without acceptance facts rebuilds to version 10 without backfilling.
     const stale = ctx.sessionProjections.restore(
       { agentTeam: { ver: 8, seq: SessionSeq(1), val: {
@@ -515,10 +516,18 @@ describe('Agent Teams projection events', () => {
       records, SessionLogOffset(0), header, SessionLogOffset(0),
     )
     expect(ninth).toEqual(full)
-    // A version-10 checkpoint without owner names reuses without backfilling; the
+    // A version-10 checkpoint without relay facts rebuilds to version 11 without backfilling.
+    const tenth = ctx.sessionProjections.restore(
+      { agentTeam: { ver: 10, seq: SessionSeq(1), val: {
+        id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
+      } } },
+      records, SessionLogOffset(0), header, SessionLogOffset(0),
+    )
+    expect(tenth).toEqual(full)
+    // A version-11 checkpoint without owner names reuses without backfilling; the
     // wire view carries ownerName only when the stored task recorded it.
-    const checkpoint = { agentTeam: { ver: 10, seq: SessionSeq(1), val: {
-      id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], tasks: [historicalTask],
+    const checkpoint = { agentTeam: { ver: 11, seq: SessionSeq(1), val: {
+      id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2, drafts: [], intents: [], materializedIntents: [], tasks: [historicalTask],
     } } }
     expect(ctx.sessionProjections.restoreFloor(checkpoint)).toBe(1)
     const cached = ctx.sessionProjections.viewCheckpoint(checkpoint)
@@ -564,7 +573,7 @@ describe('Agent Teams projection events', () => {
     expect(suffix).toEqual(full)
     // The stored version-10 checkpoint carries the latest pause and note.
     const pausedCheckpoint = ctx.sessionProjections.restore({}, records.slice(0, 2), SessionLogOffset(0), header, SessionLogOffset(0)).checkpoint
-    expect(pausedCheckpoint['agentTeam']!.ver).toBe(10)
+    expect(pausedCheckpoint['agentTeam']!.ver).toBe(11)
     expect(teamProjectionDefinition.stateSchema.parse(pausedCheckpoint['agentTeam']!.val))
       .toMatchObject({ paused: true, note: 'hold assignments' })
     const resumed = ctx.sessionProjections.restore(pausedCheckpoint, records.slice(2), SessionLogOffset(2), header, SessionLogOffset(0))
@@ -872,4 +881,102 @@ it('rejects a persisted owner name without an owner id', () => {
   }, SessionSeq(0))])
   expect(state.failure).toContain('payload is invalid')
   expect(state.tasks).toEqual([])
+})
+
+describe('User relay intents', () => {
+  const intent = (overrides: Partial<TeamUserIntentSnapshot> = {}): TeamUserIntentSnapshot => ({
+    operationId: TeamOperationId('op-1'),
+    childId: CHILD,
+    childName: 'worker-a',
+    text: 'fix the flake first',
+    ...overrides,
+  })
+
+  function marker(operationId: TeamOperationId, seq: SessionSeq): SessionEvent {
+    return {
+      type: 'user/message',
+      data: {
+        id: `m-${seq}`,
+        content: [{ type: 'text' as const, text: 'User sent teammate worker-a a message: fix the flake first' }],
+        source: {
+          kind: 'team-user-intent',
+          form: 'notice',
+          summary: 'User sent teammate worker-a a message',
+          operationId,
+          childId: CHILD,
+        },
+      },
+      seq,
+      time: seq,
+    } as unknown as SessionEvent
+  }
+
+  it('records intents in journal order and marks their reconstruction markers', () => {
+    const state = projectTeam(ROOT, [
+      event('team/mode', { enabled: true }, SessionSeq(0)),
+      event('team/user-intent', { version: 1, teamId: TEAM, intent: intent() }, SessionSeq(1)),
+      marker(TeamOperationId('op-1'), SessionSeq(2)),
+    ])
+    expect(state.intents).toEqual([intent()])
+    expect(state.materializedIntents).toEqual([TeamOperationId('op-1')])
+    // The wire view stays free of relay state.
+    expect(teamProjectionView(projectionState(state))).not.toHaveProperty('intents')
+  })
+
+  it('rejects a repeated operation id and a marker for an unknown operation loudly', () => {
+    const duplicated = project(ROOT, [
+      event('team/user-intent', { version: 1, teamId: TEAM, intent: intent() }, SessionSeq(0)),
+      event('team/user-intent', { version: 1, teamId: TEAM, intent: intent() }, SessionSeq(1)),
+    ])
+    expect(duplicated.failure).toContain('recorded twice')
+    const orphan = project(ROOT, [marker(TeamOperationId('op-9'), SessionSeq(0))])
+    expect(orphan.failure).toContain('missing operation')
+  })
+
+  it('tolerates a repeated reconstruction marker as idempotent', () => {
+    const state = projectTeam(ROOT, [
+      event('team/user-intent', { version: 1, teamId: TEAM, intent: intent() }, SessionSeq(0)),
+      marker(TeamOperationId('op-1'), SessionSeq(1)),
+      marker(TeamOperationId('op-1'), SessionSeq(2)),
+    ])
+    expect(state.materializedIntents).toEqual([TeamOperationId('op-1')])
+  })
+
+  it('filters inherited intents and markers from a fork prefix and applies its own suffix', () => {
+    const inherited = [
+      event('team/user-intent', { version: 1, teamId: TEAM, intent: intent() }, SessionSeq(0)),
+      marker(TeamOperationId('op-1'), SessionSeq(1)),
+    ]
+    const forked = teamState(project(ROOT, [...inherited, event('team/user-intent', {
+      version: 1, teamId: TEAM, intent: intent({ operationId: TeamOperationId('op-2') }),
+    }, SessionSeq(2))], 2))
+    expect(forked.intents.map(intent => intent.operationId)).toEqual([TeamOperationId('op-2')])
+    expect(forked.materializedIntents).toEqual([])
+  })
+
+  it('ignores relay intents of another Team and plain user messages', () => {
+    const state = projectTeam(ROOT, [
+      event('team/user-intent', { version: 1, teamId: TeamId(SessionId('other-root')), intent: intent() }, SessionSeq(0)),
+      {
+        type: 'user/message',
+        data: { id: 'm-1', content: [{ type: 'text' as const, text: 'direct input' }], source: { kind: 'user' } },
+        seq: SessionSeq(1),
+        time: 1,
+      } as unknown as SessionEvent,
+    ])
+    expect(state.intents).toEqual([])
+    expect(state.materializedIntents).toEqual([])
+  })
+
+  it('rejects a malformed intent payload and an unsupported version without aborting recovery', () => {
+    const malformed = project(ROOT, [
+      { type: 'team/user-intent', seq: 1, time: 1, data: { version: 1, teamId: TEAM, intent: { operationId: 'op-1', text: 'no child' } } } as unknown as SessionEvent,
+    ])
+    expect(malformed.failure).toContain('payload is invalid')
+    expect(malformed.tasks).toEqual([])
+    const unsupported = project(ROOT, [
+      { type: 'team/user-intent', seq: 1, time: 1, data: { version: 2, teamId: TEAM, intent: intent() } } as unknown as SessionEvent,
+    ])
+    expect(unsupported.failure).toContain('unsupported Agent Teams event version 2')
+  })
 })

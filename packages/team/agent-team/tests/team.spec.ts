@@ -10,13 +10,13 @@ import { createUserMessage } from '@ocean/ocean-llm'
 import { SessionLogOffset, SessionId } from '@ocean/ocean-session'
 import * as JsonlSessionPersistence from '@ocean/ocean-session-persistence-jsonl'
 import Commands from '@ocean/ocean-commands'
-import SubagentService, { type SubagentActivation } from '@ocean/ocean-subagent'
+import SubagentService, { SubagentError, type SubagentActivation } from '@ocean/ocean-subagent'
 import * as SubagentFork from '@ocean/ocean-subagent-fork-in-process'
 import * as SubagentSpawn from '@ocean/ocean-subagent-spawn-in-process'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
-import TeamService, { TeamId, TeamTaskId } from '../src/index.ts'
+import TeamService, { TeamError, TeamId, TeamTaskId } from '../src/index.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamProjectionState } from '../src/projection.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -1491,5 +1491,187 @@ describe('Draft acceptance', () => {
     }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_TASK_NOT_FOUND' })
     expect(() => ctx.agentTeams.getDraft(stranger, owned.id)).toThrow(/team task "task-1" not found/)
     await finish()
+  })
+})
+
+describe('User relay', () => {
+  it('relays to a continuable member, records the fact, and dedups repeats by the operation id', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const first = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'check the queue', delivery: 'queue' })
+    expect(first.delivery.kind).toBe('accepted')
+    expect(first.delivery.kind === 'accepted' ? first.delivery.messageId : undefined).toBeDefined()
+    expect(durable(lead).intents).toEqual([
+      expect.objectContaining({ operationId: first.operationId, childId: started.childId, text: 'check the queue' }),
+    ])
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    const pending = child.inbox.nextTurn
+    expect(pending).toHaveLength(1)
+    const relayedSource = pending[0] !== undefined && pending[0].source.kind === 'user' && 'operationId' in pending[0].source
+      ? pending[0].source
+      : undefined
+    expect(relayedSource?.operationId).toBe(first.operationId)
+
+    // The repeat resolves to the message the operation already produced.
+    const repeat = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'check the queue', delivery: 'queue', operationId: first.operationId,
+    })
+    expect(repeat).toEqual(first)
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    expect(child.inbox.nextTurn).toHaveLength(1)
+    // A repeat must repeat the exact member and text.
+    await expect(ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'changed text', delivery: 'queue', operationId: first.operationId,
+    })).rejects.toMatchObject({ code: 'TEAM_OPERATION_MISMATCH' })
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('refuses non-root callers, disabled mode, self targets, unknown members, and out-of-bounds text', async () => {
+    const { ctx, lead } = await setup([])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    await expect(ctx.agentTeams.sendUserMessage(child, { childId: started.childId, text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    await ctx.agentTeams.setEnabled(lead, false)
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_DISABLED' })
+    await ctx.agentTeams.setEnabled(lead, true)
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: lead.id, text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: SessionId('missing-child'), text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_MEMBER_NOT_FOUND' })
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: '   ', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'x'.repeat(16_385), delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    expect(durable(lead).intents).toEqual([])
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toEqual([])
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('keeps the intent pending on a refused delivery and re-drives it with the same operation id', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const relay = vi.spyOn(ctx.subagents, 'relayPrompt')
+    relay.mockRejectedValueOnce(new SubagentError('child is closing', 'ACTIVATION_CLOSING'))
+    const refused = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'ping', delivery: 'queue' })
+    expect(refused.delivery).toEqual({ kind: 'refused', reason: 'unavailable' })
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(child.inbox.nextTurn).toHaveLength(0)
+    relay.mockRejectedValueOnce(new SubagentError('foreign tree', 'UNAUTHORIZED'))
+    const unauthorized = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'ping', delivery: 'queue', operationId: refused.operationId,
+    })
+    expect(unauthorized.delivery).toEqual({ kind: 'refused', reason: 'unauthorized' })
+    // A non-delivery failure is not a refusal: it propagates.
+    relay.mockRejectedValueOnce(new Error('internal relay failure'))
+    await expect(ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'ping', delivery: 'queue', operationId: refused.operationId,
+    })).rejects.toThrow('internal relay failure')
+    relay.mockRestore()
+    const redriven = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'ping', delivery: 'queue', operationId: refused.operationId,
+    })
+    expect(redriven.delivery.kind).toBe('accepted')
+    expect(child.inbox.nextTurn).toHaveLength(1)
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('answers an unconfirmed intent without delivery and re-drives the recorded operation id', async () => {
+    const { ctx, lead } = await setup([])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const relay = vi.spyOn(ctx.subagents, 'relayPrompt')
+    vi.spyOn(ctx.sessions, 'flush').mockRejectedValueOnce(new Error('storage unavailable'))
+    const failure = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'hold', delivery: 'queue' })
+      .catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(TeamError)
+    expect(relay).not.toHaveBeenCalled()
+    // The fact is visible; the repeat reads its operation id before re-driving.
+    const recorded = durable(lead).intents[0]!
+    expect(recorded).toMatchObject({ childId: started.childId, text: 'hold' })
+    expect((failure as TeamError).code).toBe('TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED')
+    expect((failure as TeamError).message).toBe(`relay intent "${recorded.operationId}" is visible, but persistence was not confirmed; repeat the operation before re-driving delivery`)
+    relay.mockRestore()
+    const repeat = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'hold', delivery: 'queue', operationId: recorded.operationId,
+    })
+    expect(repeat.operationId).toBe(recorded.operationId)
+    expect(repeat.delivery.kind).toBe('accepted')
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('reconstructs the relay for the coordinator exactly once and never repeats it', async () => {
+    const { ctx, lead } = await setup([textResponse('worker ack'), textResponse('status answer'), textResponse('again answer')])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const relayed = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'switch to plan B', delivery: 'queue' })
+    const markersBefore = lead.session.ownEvents().filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'team-user-intent')
+    expect(markersBefore).toEqual([])
+
+    lead.followup(createUserMessage({ content: content('status?'), source: { kind: 'user' } }))
+    await lead.whenIdle()
+    const reconstructions = lead.session.ownEvents().filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'team-user-intent')
+    expect(reconstructions).toHaveLength(1)
+    expect(reconstructions[0]!.data.source).toMatchObject({
+      kind: 'team-user-intent', form: 'notice', operationId: relayed.operationId, childId: started.childId,
+    })
+    expect(reconstructions[0]!.data.content).toEqual([
+      expect.objectContaining({ type: 'text', text: expect.stringContaining('switch to plan B') }),
+    ])
+    expect(durable(lead).materializedIntents).toEqual([relayed.operationId])
+
+    // The next turn offers no second reconstruction.
+    lead.followup(createUserMessage({ content: content('again'), source: { kind: 'user' } }))
+    await lead.whenIdle()
+    expect(lead.session.ownEvents().filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'team-user-intent')).toHaveLength(1)
+    expect(durable(lead).materializedIntents).toEqual([relayed.operationId])
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('starts a fork without inherited relay intents and keeps a re-rooted replay isolated from them', async () => {
+    const { ctx, lead } = await setup([
+      textResponse('worker ack'), textResponse('settlement answer'),
+      textResponse('relayed answer'), textResponse('second settlement answer'),
+    ])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'prepare handoff', delivery: 'queue' })
+    const journal = lead.session.snapshotEvents()
+
+    const fork = await ctx.agents.create({
+      sessionId: SessionId('relay-fork'),
+      seed: journal,
+      meta: { parentSession: lead.id, isSeeded: true },
+      inheritedEventCount: SessionLogOffset(lead.session.seq),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(durable(fork.agent).intents).toEqual([])
+    expect(durable(fork.agent).materializedIntents).toEqual([])
+
+    const replay = await ctx.agents.create({
+      sessionId: SessionId('relay-replay'),
+      seed: journal,
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(durable(replay.agent).intents).toEqual([])
+    expect(durable(replay.agent).materializedIntents).toEqual([])
+    // The facts stay with the original Lead team; same-id restart recovery is covered in persistence.spec.
+    expect(durable(lead).intents).toHaveLength(1)
+    await Promise.all([fork.dispose(), replay.dispose()])
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
   })
 })

@@ -346,7 +346,7 @@ it('lists the union of every scope in full and without a repeat', () => {
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
     'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
     'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
-    'agentTeams/setPaused', 'agentTeams/updateTask',
+    'agentTeams/setPaused', 'agentTeams/updateTask', 'agentTeams/sendUserMessage',
     'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
   ].sort())
   expect(actionsOfScopes(['files:write']).has('fileUploads/upload')).toBe(true)
@@ -414,7 +414,7 @@ const MAPPED_ACTIONS: ReadonlyArray<readonly [action: RemoteAccessAction, scope:
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
     'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
     'agentPresets/select', 'subagents/prompt', 'subagents/interruptByUser', 'agentTeams/setEnabled',
-    'agentTeams/setPaused', 'agentTeams/updateTask',
+    'agentTeams/setPaused', 'agentTeams/updateTask', 'agentTeams/sendUserMessage',
     'messageFeedback/put', 'messageFeedback/delete', 'sessionFeedback/record',
   ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:write'] as const),
 ]
