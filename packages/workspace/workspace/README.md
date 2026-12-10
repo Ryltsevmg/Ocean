@@ -80,6 +80,12 @@ Hide a session from the grouping when it should stop appearing there: it disappe
 
 Workspace registration does not establish ownership of its directory. A future destructive filesystem action must be separately named, explicitly confirmed, and enforce ownership and safety checks.
 
+### Storing a project default preset
+
+`getDefaultAgentPreset(id)`, `setDefaultAgentPreset(id, preset)`, and `clearDefaultAgentPreset(id)` keep one optional default agent preset per exact workspace id. Reads are synchronous over the last imported committed state, return `undefined` for an unknown workspace or an absent preset, and never consult the global default; resolving explicit, project, and global precedence is the caller's decision. The reference is stored as given, so matching it against the preset catalog belongs to consumers. Today's consumer is the API Session Controller: a Session minted by `session.create` for this Workspace runs the preset when its request names none, while reuse and resume never apply it.
+
+Writes run on the guarded chain with the workspace writer lock held across the preset-unit write, so creation, deletion, and renaming cannot interleave with a preset write. Set and clear reject an empty workspace id or an empty preset reference, reject an unregistered workspace with `WorkspacePresetTargetError`, and resolve without writing when the stored value already matches or is already absent. Deleting a workspace removes its preset row; a failed row removal is logged and the deletion still succeeds. Re-adding a removed directory starts a fresh workspace id with no inherited preset.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -100,7 +106,7 @@ This section explains the design decisions behind the feature and points at the 
 
 ### API behavior
 
-The API has two owners: `WorkspaceRegistry` creates, orders, and deletes projects, manages their Session accounting, and pins, unpins, archives, or restores Sessions; the `Workspace` entity exposes the display title, directory status, and Session projection. Pinning requires a known, unarchived Session; archiving clears its pin in the same durable write, and restoring does not restore that pin. Per-method contracts live in [src/index.ts](src/index.ts) and [src/entity.ts](src/entity.ts).
+The API has two owners: `WorkspaceRegistry` creates, orders, and deletes projects, manages their Session accounting, pins, unpins, archives, or restores Sessions, and stores each project's default agent preset; the `Workspace` entity exposes the display title, directory status, and Session projection. Pinning requires a known, unarchived Session; archiving clears its pin in the same durable write, and restoring does not restore that pin. Per-method contracts live in [src/index.ts](src/index.ts) and [src/entity.ts](src/entity.ts).
 
 Archive admission is a capability seam over two Host events this package declares and dispatches: `workspace/session-activity` (waterfall) asks the composed providers what still runs for a Session, and `workspace/session-stop` (parallel) asks them to stop it. `archiveSession(sessionId)` asks the activity waterfall once and rejects a non-empty answer with `WorkspaceActiveSessionError`, whose `activity` lists each family with its items — the keys are the providers' own, merged into `SessionActivityKindMap`, which this package leaves empty; `archiveSession(sessionId, { stopActivity: true })` skips the activity check, writes the archive, and then dispatches the stop event, so the durable archive set already gates every wake the stops induce; a rejecting provider is logged and the archive stays. The call resolves after stop requests and archive follow-up admission; the stopped work settles independently. Both questions come after the existence check and never for an already archived id. The shipped providers are the Agent registry (the running turn), the job registry seam (owned jobs), the Subagent runtime (running descendants), and the Schedule plugin (active reminders); a composition without providers archives freely.
 
@@ -112,13 +118,15 @@ Archive admission is a capability seam over two Host events this package declare
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `WorkspaceRegistry` service, header index, bootstrap, operation serialization |
 | [`src/entity.ts`](src/entity.ts) | Package-private `Workspace` implementation and its single `mutate` write path |
-| [`src/spec.ts`](src/spec.ts) | Domain declaration: record schema, registry state, `defineDomain` spec |
+| [`src/spec.ts`](src/spec.ts) | Domain declarations: record schemas, registry state, `defineDomain` specs |
 | [`src/types.ts`](src/types.ts) | Public `Workspace` interface and `WorkspaceId` brand |
 | [`src/paths.ts`](src/paths.ts) | The `realpath` uniqueness canon |
 
 ### Durable shape
 
 The registry opens the `workspace` domain (version 2): a `workspaces` table keyed by `WorkspaceId` plus one global state holding `workspaceIds` (the authoritative display order), `archivedSessionIds`, `pinnedSessionIds`, the optional `defaultWorkspaceId` first-use identity, and the optional `pendingMutation` marker. Archive and pin sets contain Session id strings, default to empty, and carry no per-entry objects or timestamps; the pin array keeps the most recently pinned id first. Archiving clears the pin in the same global-state write without changing Workspace membership. Unarchive runs no session-existence probe, because dropping an id from the set cannot introduce an unknown one, while archive verifies the session before adding it.
+
+Preset rows live in a separate unit, the `workspace_preset` domain (version 1): one `presets` table keyed by `WorkspaceId` with `{ defaultAgentPreset }` records. The separation means a downgraded reader that rewrites a workspace record publishes only the `workspace` unit, so preset rows survive a rename or attach made by an older version.
 
 ### Lifecycle
 

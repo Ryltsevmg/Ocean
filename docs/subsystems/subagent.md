@@ -587,6 +587,23 @@ listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<Subagen
 @Remote({ name: 'prompt', resources: { session: request => request.childSessionId } }) async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>
 
 /**
+ * Deliver one host-relayed human prompt through the target's live subagent
+ * tree root with operation dedup. The caller mints the operation id before
+ * the first attempt and repeats it unchanged when it re-drives the same
+ * operation after an unknown outcome; the target answers a repeat with the
+ * message the operation already produced — pending or consumed — instead of
+ * accepting a second copy. Content must be admitted before this call.
+ * @param childSessionId - durable continuable subagent session id.
+ * @param content - model-visible prompt blocks admitted by the caller.
+ * @param operationId - host-minted identity of the delivery operation.
+ * @param delivery - inbox destination.
+ * @param signal - cancellation owning the call until inbox acceptance.
+ * @returns the identity of the message the operation produced.
+ * @throws {SubagentError} when the target cannot be restored or refuses input.
+ */
+async relayPrompt( childSessionId: SessionId, content: ContentBlock[], operationId: SubagentPromptOperationId, delivery: SubagentDelivery, signal: AbortSignal, ): Promise<SubagentPromptReceipt>
+
+/**
  * Remote face of {@link interrupt}, authorized on the target Session by the Gateway.
  * No catalog, history, persistence, or parent Agent lookup runs.
  * Absent, idle, and already-completed targets are accepted no-ops there.

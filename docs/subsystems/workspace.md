@@ -390,6 +390,32 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('insertBefore') insertBefore(request: WorkspaceInsertBeforeRequest): Promise<WorkspaceOrderValue>
 
 /**
+ * Read the project default agent preset stored for one Workspace. New
+ * Sessions created for this Workspace run it when their request names no
+ * preset; reuse and resume never apply it. An unknown Workspace reads as
+ * absent, like the registry read.
+ * @param request - Workspace identity.
+ * @returns the stored preset reference, or none without a project default.
+ */
+@Remote('getDefaultAgentPreset') getDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<WorkspaceDefaultAgentPresetValue>
+
+/**
+ * Store one Workspace's project default agent preset durably. The stored
+ * reference is matched against the preset roster when a Session consumes it;
+ * storing an unknown reference fails that Session creation instead.
+ * @param request - Workspace identity and the preset reference new Sessions in it run by default.
+ */
+@Remote('setDefaultAgentPreset') setDefaultAgentPreset(request: WorkspaceSetDefaultAgentPresetRequest): Promise<void>
+
+/**
+ * Remove one Workspace's project default agent preset durably. New Sessions
+ * in the Workspace fall back to the configured default when their request
+ * names no preset.
+ * @param request - Workspace identity.
+ */
+@Remote('clearDefaultAgentPreset') clearDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<void>
+
+/**
  * Move one accounted Session within a Workspace.
  * @param request - Workspace, Session, and optional anchor identities.
  * @returns the updated Workspace projection.
@@ -604,6 +630,40 @@ rename(id: WorkspaceId, title: string): Promise<Workspace | undefined>
  * @returns the complete committed workspace order.
  */
 insertBefore(id: WorkspaceId, beforeId?: WorkspaceId): Promise<readonly WorkspaceId[]>
+
+/**
+ * The project default agent preset stored for one registered workspace.
+ * Synchronous read of the last imported committed state, like {@link get}.
+ * The global default is not consulted; resolving explicit, project, and
+ * global defaults is the caller's decision.
+ * @param id - Workspace id; an empty id rejects.
+ * @returns the stored preset reference, or `undefined` when the workspace
+ * is unknown or carries no project default.
+ */
+getDefaultAgentPreset(id: WorkspaceId): string | undefined
+
+/**
+ * Store one registered workspace's project default agent preset durably,
+ * through the registry's guarded write: the workspace writer lock is held
+ * across the preset-unit write, so no create, delete, or rename interleaves.
+ * The reference is stored as given; validating it against the preset
+ * catalog belongs to consumers. An unregistered workspace rejects without
+ * writing; storing the already-stored value resolves without writing.
+ * @param id - Workspace id; an empty id rejects.
+ * @param preset - Agent preset reference; an empty string rejects.
+ * @returns resolution after durability.
+ */
+setDefaultAgentPreset(id: WorkspaceId, preset: string): Promise<void>
+
+/**
+ * Remove one registered workspace's project default agent preset durably,
+ * through the same guarded write as {@link setDefaultAgentPreset}. An
+ * unregistered workspace rejects without writing; clearing a workspace
+ * without a stored preset resolves without writing.
+ * @param id - Workspace id; an empty id rejects.
+ * @returns resolution after durability.
+ */
+clearDefaultAgentPreset(id: WorkspaceId): Promise<void>
 
 /**
  * Archive one session durably. The session must exist (live or in session

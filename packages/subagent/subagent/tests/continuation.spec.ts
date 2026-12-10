@@ -18,6 +18,7 @@ import * as SubagentSpawn from '@ocean/ocean-subagent-spawn-in-process'
 import * as SubagentFork from '@ocean/ocean-subagent-fork-in-process'
 import * as SubagentControl from '@ocean/ocean-tool-subagent-control'
 import type { ContentBlock, GenerateOptions, MessageId, StreamChunk } from '@ocean/ocean-llm'
+import { brandString } from '@ocean/ocean-brand'
 import { ToolCallId, createUserMessage, LlmAdapter, ReasoningEffortId } from '@ocean/ocean-llm'
 import { defineTool } from '@ocean/ocean-tools'
 import { MockAdapter, maxTokensResponse, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -26,7 +27,7 @@ import SubagentRuntime, {
   SUBAGENT_DESCRIPTOR_VERSION,
 } from '../src/index.ts'
 import type { SubagentRunEndInfo, SubagentRunInfo } from '../src/index.ts'
-import type { SubagentPromptRequestId } from '../src/control-types.ts'
+import type { SubagentPromptOperationId, SubagentPromptRequestId } from '../src/control-types.ts'
 import * as activationResults from '../src/activation.ts'
 import { requireLocalActivation } from '../src/activation.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -643,6 +644,56 @@ describe('SubagentRuntime.startActivation', () => {
     await queuePrompt(ctx, started.childId, message('resume selected reasoning'))
     await waitNoActivation(ctx, started.childId)
     expect(childEfforts).toEqual(['max', 'max'])
+  })
+
+  it('answers a repeated relay operation with the pending message instead of a second copy', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const adapter = new GatedAdapter([{ chunks: textResponse('busy'), gate: release.promise }])
+    const { ctx, parent } = await setupWith(adapter)
+    parkParent(ctx, parent)
+    const operationId = brandString<SubagentPromptOperationId>('relay-op-1')
+    try {
+      const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+      const first = await ctx.subagents.relayPrompt(
+        started.childId, message('relay one'), operationId, 'queue', testSignal)
+      expect(childLocks(ctx).resident.get(started.childId)).toBeDefined()
+      const pending = requireLocalActivation(managerState(ctx).resident.get(started.childId)!).handle.agent.inbox.nextTurn
+      expect(pending).toHaveLength(1)
+      expect(first.messageId).toBe(pending[0]!.id)
+
+      const repeat = await ctx.subagents.relayPrompt(
+        started.childId, message('relay one'), operationId, 'queue', testSignal)
+      expect(repeat.messageId).toBe(first.messageId)
+      expect(requireLocalActivation(managerState(ctx).resident.get(started.childId)!).handle.agent.inbox.nextTurn)
+        .toHaveLength(1)
+      release.resolve(undefined)
+      await waitNoActivation(ctx, started.childId)
+    } finally {
+      release.resolve(undefined)
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('answers a repeated relay operation with the consumed message after a cold resume', async () => {
+    const { ctx, parent } = await setup([textResponse('resumed answer'), textResponse('consumed answer')])
+    parkParent(ctx, parent)
+    const operationId = brandString<SubagentPromptOperationId>('relay-op-2')
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, started.childId)
+
+    const first = await ctx.subagents.relayPrompt(
+      started.childId, message('relay one'), operationId, 'queue', testSignal)
+    await waitNoActivation(ctx, started.childId)
+    const consumed = await loadStoredSession(ctx.sessionPersistence, started.childId)
+    expect(userTexts(consumed.events)).toEqual(['child task', 'relay one'])
+
+    const repeat = await ctx.subagents.relayPrompt(
+      started.childId, message('relay one'), operationId, 'queue', testSignal)
+    expect(repeat.messageId).toBe(first.messageId)
+    await waitNoActivation(ctx, started.childId)
+    const reloaded = await loadStoredSession(ctx.sessionPersistence, started.childId)
+    expect(userTexts(reloaded.events)).toEqual(['child task', 'relay one'])
   })
 
   it('rolls the child back completely when the caller signal aborts before acceptance', async () => {

@@ -43,7 +43,7 @@ kind: "package-reference"
 
 ### 续接对话
 
-可继续 child 保留普通输入和独立 Stop 操作，不受创建者在线状态影响。提示词经由 `subagents/prompt` 路由，由运行时校验创建地址和在线 Team 根；失败使用普通提示词错误反馈。Stop 经由 `subagents/interruptByUser` 路由。
+可继续 child 保留普通输入和独立 Stop 操作，不受创建者在线状态影响。纯文本提示词在客户端活跃状态证明目标 child 是已启用 Team 根的可继续队友时经由 `agentTeams/sendUserMessage` 路由，否则经由 `subagents/prompt` 路由；附件、多段发送、one-shot child 以及任何无法证明的路径都保留直连通道。已证明的路径绝不静默回退：投递拒绝和宿主拒绝以普通提示词反馈呈现。Stop 经由 `subagents/interruptByUser` 路由。
 
 ### `@` 引用 source
 
@@ -75,7 +75,7 @@ kind: "package-reference"
 
 ### 编辑器选举
 
-one-shot 和模式未知的 child 选用只读编辑器。可继续 child 经由 `subagents/prompt` 路由提示词。本包绝不接收宿主上下文，也不调用面向模型的工具。
+one-shot 和模式未知的 child 选用只读编辑器。可继续 child 保留普通提示词通道，除非适用 Team 中继（见续接对话）。本包绝不接收宿主上下文，也不调用面向模型的工具。
 
 模式未知的目录项仍可见、可点击，没有标签时显示子会话 id。读取子历史并确认受支持模式前，输入区保持只读；读取失败在该子会话中报告。
 

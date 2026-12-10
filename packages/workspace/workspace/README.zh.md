@@ -80,6 +80,12 @@ ctx.workspaceRegistry.list() // shows the project, newest first
 
 Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操作必须单独命名、获得明确确认，并执行所有权与安全检查。
 
+### 存储项目默认预设
+
+`getDefaultAgentPreset(id)`、`setDefaultAgentPreset(id, preset)` 与 `clearDefaultAgentPreset(id)` 为每个精确的 workspace id 保存一个可选的默认 agent 预设。读取是对最近一次导入的已提交状态的同步访问，对未知 workspace 或不存在的预设返回 `undefined`，并且绝不查询全局默认值；显式、项目与全局优先级的解析由调用方决定。引用按原样存储，因此与预设目录的比对属于消费方。当前消费方是 API Session Controller：`session.create` 为该 workspace 新建的 Session 在请求未指明 preset 时运行此预设，复用与恢复从不应用它。
+
+写入在受守卫的链上执行，workspace 写锁横跨对预设单元的写入，因此创建、删除与重命名都无法与预设写入交错。set 与 clear 拒绝空的 workspace id 或空的预设引用，以 `WorkspacePresetTargetError` 拒绝未注册的 workspace，并在已存值相同或本就不存在时不写盘即完成。删除 workspace 会移除其预设行；行移除失败只记日志，删除仍然成功。重新添加被移除的目录会得到全新的 workspace id，不继承任何预设。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -101,7 +107,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 <a id="api-behavior"></a>
 ### API 行为
 
-该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目，管理会话记账，并置顶、取消置顶、归档或恢复会话；`Workspace` 实体暴露显示标题、目录状态与会话投影。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
+该 API 由两个对象负责：`WorkspaceRegistry` 创建、排序与删除项目，管理会话记账，置顶、取消置顶、归档或恢复会话，并存储每个项目的默认 agent 预设；`Workspace` 实体暴露显示标题、目录状态与会话投影。置顶要求会话已知且未归档；归档在同一次持久化写入中清除置顶，恢复会话不会恢复置顶。各方法的精确约定见 [src/index.ts](src/index.ts) 与 [src/entity.ts](src/entity.ts)。
 
 归档准入是本包声明并派发的两个宿主事件之上的能力接缝：`workspace/session-activity`（waterfall）向已组合的提供方询问某会话还有什么在跑，`workspace/session-stop`（parallel）请它们停止这些工作。`archiveSession(sessionId)` 只询问一次活动 waterfall，对非空答案以 `WorkspaceActiveSessionError` 拒绝，其 `activity` 按族列出各项——键由各提供方自己合并进本包留空的 `SessionActivityKindMap`；`archiveSession(sessionId, { stopActivity: true })` 跳过活动检查，先写入归档，再派发停止事件，因此持久化的归档集合已经拦住停止所引发的每一次唤醒；提供方抛错只记日志，归档保留。调用在每个提供方的停止请求都已发出后返回，被停止的工作自行收敛。两种询问都在存在性检查之后进行，对已归档 id 从不发生。随附的提供方是 Agent 注册表（运行中的回合）、任务注册表接缝（所属任务）、Subagent runtime（运行中的子孙）与 Schedule 插件（活跃提醒）；没有提供方的组合可自由归档。
 
@@ -120,6 +126,8 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 ### 持久形态
 
 注册表打开 `workspace` 领域（版本 2）：一张以 `WorkspaceId` 为键的 `workspaces` 表，加上一个持有 `workspaceIds`（权威显示顺序）、`archivedSessionIds`、`pinnedSessionIds`、可选的首次使用身份 `defaultWorkspaceId` 与可选 `pendingMutation` 标记的全局状态。归档与置顶集合存储会话 id 字符串，默认值为空，不包含逐项对象或时间戳；置顶数组把最近置顶的 id 放在前面。归档在同一次全局状态写入中清除置顶，但不改变 Workspace 成员关系。取消归档不做会话存在性探测，因为从集合中移除 id 不可能引入未知 id，而归档会在加入前校验会话。
+
+预设行保存在独立的单元，即 `workspace_preset` 领域（版本 1）：一张以 `WorkspaceId` 为键的 `presets` 表，记录为 `{ defaultAgentPreset }`。这种分离意味着降级后的读取方重写 workspace 记录时只发布 `workspace` 单元本身，因此旧版本执行的重命名或挂载不会丢失预设行。
 
 ### 生命周期
 

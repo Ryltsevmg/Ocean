@@ -35,6 +35,7 @@ type SummaryOver = Partial<{
   cwd: string
   parentSessionId: SessionId
   origin: 'subagent'
+  projections: SessionProjectionHints
 }>
 
 function summary(sessionId: SessionId, over: SummaryOver = {}) {
@@ -1627,5 +1628,93 @@ describe('Session summary projection replacement', () => {
     const entry = manager.getListSnapshot().items[0]
     expect(entry?.projectionValues).toEqual({ title: 'fresh' })
     expect(entry?.title).toBe('fresh')
+  })
+})
+
+describe('Team relay route', () => {
+  const CONTINUABLE = { parentSessionId: S1, childSessionId: S2, mode: 'continuable' } as const
+
+  /** A summary row carrying an enabled Team projection for the root. */
+  function teamRoot(sessionId: SessionId): ReturnType<typeof summary> {
+    return summary(sessionId, {
+      projections: { kind: 'sequenced', asOfSeq: 4, values: { agentTeam: { enabled: true, tasks: [] } } },
+    })
+  }
+
+  it('relays a continuable child of the enabled Team root to that root', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(teamRoot(S1))
+    manager.handleSessionAdded(summary(S2, { parentSessionId: S1, origin: 'subagent' }))
+    manager.resolveTarget(CONTINUABLE)
+    const result = await manager.get(S2).prompt([{ type: 'text', text: 'вопрос' }], 'queue')
+
+    expect(result.ok).toBe(true)
+    // The manager tests call the fixture remote's mock fns directly, so the
+    // call record lives on the mock fn, not the carrier log.
+    expect(remote.agentTeams.sendUserMessage.mock.calls).toEqual([
+      [S1, { childId: S2, text: 'вопрос', delivery: 'queue', operationId: expect.any(String) }, undefined],
+    ])
+    expect(remote.subagents.prompt.mock.calls).toEqual([])
+  })
+
+  it('relays a nested descendant through the walked root', async ({ mock, remote }) => {
+    const grandchild = 'fk-grand' as SessionId
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(teamRoot(S1))
+    manager.handleSessionAdded(summary(S2, { parentSessionId: S1, origin: 'subagent' }))
+    manager.handleSessionAdded(summary(grandchild, { parentSessionId: S2, origin: 'subagent' }))
+    manager.resolveTarget({ parentSessionId: S2, childSessionId: grandchild, mode: 'continuable' })
+    const result = await manager.get(grandchild).prompt([{ type: 'text', text: 'вопрос' }], 'queue')
+
+    expect(result.ok).toBe(true)
+    expect(remote.agentTeams.sendUserMessage.mock.calls).toEqual([
+      [S1, { childId: grandchild, text: 'вопрос', delivery: 'queue', operationId: expect.any(String) }, undefined],
+    ])
+  })
+
+  it('resolves an unknown mode through the child descriptor identity', async ({ mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    manager.handleSessionAdded(teamRoot(S1))
+    manager.handleSessionAdded(summary(S2, { parentSessionId: S1, origin: 'subagent' }))
+    manager.handleControlFrame({
+      type: 'projection', sessionId: S2, seq: 2,
+      changes: [{ key: 'subagent', val: { mode: 'continuable', label: 'worker', seq: 2 } }],
+    })
+    manager.resolveTarget({ parentSessionId: S1, childSessionId: S2, mode: 'unknown' })
+    const result = await manager.get(S2).prompt([{ type: 'text', text: 'вопрос' }], 'queue')
+
+    expect(result.ok).toBe(true)
+    expect(remote.agentTeams.sendUserMessage.mock.calls).toHaveLength(1)
+  })
+
+  it.for([
+    ['Team disabled', 'continuable', (manager: SessionManager, root: SessionId) => {
+      manager.handleSessionAdded(teamRoot(root))
+      manager.handleSessionAdded(summary(S2, { parentSessionId: root, origin: 'subagent' }))
+      manager.handleControlFrame({
+        type: 'projection', sessionId: root, seq: 5,
+        changes: [{ key: 'agentTeam', val: { enabled: false, tasks: [] } }],
+      })
+    }],
+    ['parent absent from the list', 'continuable', (_manager: SessionManager, _root: SessionId) => {
+      // No summaries at all: the lineage walk cannot name a root.
+    }],
+    ['one-shot child', 'one-shot', (manager: SessionManager, root: SessionId) => {
+      manager.handleSessionAdded(teamRoot(root))
+      manager.handleSessionAdded(summary(S2, { parentSessionId: root, origin: 'subagent' }))
+    }],
+  ] as const)('keeps the direct channel for %s', async ([, mode, setupTree], { mock, remote }) => {
+    const manager = makeManager(mock, remote)
+    onTestFinished(() => manager.dispose())
+    setupTree(manager, S1)
+    manager.resolveTarget({ parentSessionId: S1, childSessionId: S2, mode })
+    const result = await manager.get(S2).prompt([{ type: 'text', text: 'вопрос' }], 'queue')
+
+    expect(result.ok).toBe(true)
+    expect(remote.agentTeams.sendUserMessage.mock.calls).toEqual([])
+    expect(remote.subagents.prompt.mock.calls).toHaveLength(1)
   })
 })

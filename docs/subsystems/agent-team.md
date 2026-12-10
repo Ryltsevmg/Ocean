@@ -85,13 +85,164 @@ interface TeamEffectReceipt {
 }
 ```
 
+<a id="result-drafts"></a>
+
+## Result drafts
+
+The task owner submits an immutable bounded snapshot of the exact inputs, result, and evidence through `team_draft_submit`; the snapshot binds to the exact task revision and previous draft revision, and `snapshot` stays within 16384 UTF-16 code units. Each submission appends a `team/draft` fact and confirms only that event through the strict writer checkpoint of the exact live root Session; the mutation response carries `confirmed: true` only from that checkpoint, and an unconfirmed event reports `TEAM_DRAFT_PERSISTENCE_UNCONFIRMED` after the append.
+
+Only the Lead assigns or replaces the independent reviewer through `team_draft_assign_reviewer`; the reviewer must be a live member of the same tree and must differ from the draft author. The assignment binds to the recorded task revision, draft revision, and assignment revision. Only the assigned reviewer records a preliminary review through `team_draft_review`, bound to the same three revisions and carrying optional unresolved blocking findings; any task revision or assignment change made after the assignment makes it stale, and the Lead assigns again — possibly the same member — for the new combination.
+
+Only the Lead records the version decision through `team_draft_accept`; the decision binds to the exact task revision, draft revision, and assignment revision, `accept` requires that combination's review to carry no unresolved blocking findings, and `rework` stays available with any findings. Any task or draft revision change afterwards makes the decision historical: `team_draft_get` reports the superseded decision with `stale: true`, and the new combination needs a fresh assignment, review, and decision. The decision never completes the task and never performs external actions.
+
+`team_draft_get` returns the authoritative facts with staleness marks. Reading never confirms the chain: `confirmed` stays false even when earlier mutation responses carried strict receipts, because neither readback nor flush is a receipt.
+
+```ts type-equiv
+/**
+ * Immutable bounded snapshot of one task result, submitted by the current task
+ * owner. `snapshot` carries the exact inputs, result, and evidence; its text is
+ * never truncated or rewritten.
+ */
+interface TeamDraftSnapshot {
+  /** Draft version inside its task; begins at 1 and increments per submission. */
+  readonly revision: number
+  readonly taskId: TeamTaskId
+  /** Task revision this snapshot binds to. */
+  readonly taskRevision: number
+  readonly authorId: SessionId
+  /** Immutable agent path captured at submission; absent on unnamed authors. */
+  readonly authorName?: string
+  /** Bounded snapshot text with the exact inputs, result, and evidence. */
+  readonly snapshot: string
+}
+```
+
+```ts type-equiv
+/** Coordinator's durable reviewer assignment for one exact draft revision. */
+interface TeamDraftAssignment {
+  /** Assignment version inside its task; replaces invalidate earlier reviews. */
+  readonly revision: number
+  readonly taskId: TeamTaskId
+  /** Task revision the assignment binds to. */
+  readonly taskRevision: number
+  /** Draft revision the assignment binds to. */
+  readonly draftRevision: number
+  readonly reviewerId: SessionId
+  /** Immutable agent path captured at assignment; absent on unnamed reviewers. */
+  readonly reviewerName?: string
+}
+```
+
+```ts type-equiv
+/**
+ * Preliminary independent review bound to one exact draft revision and
+ * assignment. It never carries a final acceptance verdict.
+ */
+interface TeamDraftReview {
+  readonly taskId: TeamTaskId
+  /** Task revision the review binds to. */
+  readonly taskRevision: number
+  /** Reviewed draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision the review answers. */
+  readonly assignmentRevision: number
+  readonly reviewerId: SessionId
+  /** Immutable agent path captured at review; absent on unnamed reviewers. */
+  readonly reviewerName?: string
+  /** Bounded conclusion text. */
+  readonly verdict: string
+  /** Unresolved blocking findings; absent on reviews recorded before this field existed. */
+  readonly blocking?: string[]
+}
+```
+
+```ts type-equiv
+/**
+ * Coordinator's durable version decision for one exact draft combination. The
+ * decision answers the review bound to the same task revision, draft revision,
+ * and assignment revision; a later task or draft revision makes it a
+ * historical record that no longer applies to the new version. It never
+ * completes the task and never performs external actions.
+ */
+interface TeamDraftAcceptance {
+  readonly taskId: TeamTaskId
+  /** Task revision the decision binds to. */
+  readonly taskRevision: number
+  /** Decided draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision whose review the decision answers. */
+  readonly assignmentRevision: number
+  /** Recorded disposition for the bound combination. */
+  readonly decision: 'accept' | 'rework'
+  readonly acceptedBy: SessionId
+  /** Immutable agent path captured at decision; absent on unnamed Leads. */
+  readonly acceptedByName?: string
+  /** Bounded decision text. */
+  readonly summary: string
+}
+```
+
+```ts type-equiv
+/** One committed `team/draft` fact. */
+type TeamDraftFact =
+  | { readonly kind: 'submit'; readonly draft: TeamDraftSnapshot }
+  | { readonly kind: 'assign'; readonly assignment: TeamDraftAssignment }
+  | { readonly kind: 'review'; readonly review: TeamDraftReview }
+  | { readonly kind: 'accept'; readonly acceptance: TeamDraftAcceptance }
+```
+
+```ts type-equiv
+/** Current durable draft facts for one task; superseded values stay in the journal. */
+interface TeamDraftFacts {
+  readonly taskId: TeamTaskId
+  readonly draft?: TeamDraftSnapshot
+  readonly assignment?: TeamDraftAssignment
+  readonly review?: TeamDraftReview
+  readonly acceptance?: TeamDraftAcceptance
+}
+```
+
 <a id="web-projection"></a>
+
+<a id="team-pause"></a>
+
+## Team pause
+
+The root records the Team-level pause as the required `team/pause` v1 fact `{ version: 1; paused: boolean; note?: string }`; the optional intention note stays within 16384 UTF-16 code units. `setPaused` — or the protected `setPausedForTool` behind the `team_pause` tool — is root-only, runs outside the task queue, and works independently of the enabled selection: the pause holds while the board is off, and enabling the board never clears it. A repeat of the exact stored value flushes without a duplicate event; an unconfirmed flush reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` while the appended value already acts, with the same honesty level as `setEnabled` — no strict checkpoint is used or promised.
+
+The pause gates only new spawn assignments: an admission guard reads `isPaused` before starting a child, the teamwork coordinator's `teamwork_spawn` guard is one consumer, running children finish, and task mutations never consult the pause. The fact acts on append, before persistence resolves. Forks filter pause facts inside the inherited prefix, so a fork starts unpaused; an area without a pause fact reads false.
+
+## User relay
+
+`sendUserMessage` relays one user message from the Lead's team context to one continuable member. The root-only, enabled-mode-only call bounds the text at 16384 UTF-16 code units, refuses the Lead itself as the target, and resolves the target through the same durable tree as task assignment. The relay's durable origin is the required `team/user-intent` v1 fact `{ version: 1; teamId: TeamId; intent: { operationId, childId, childName?, text } }`: `operationId` is host-minted, `childName` is the member path captured at send, and the fact's strict writer checkpoint confirms it before any delivery starts — an unconfirmed append reports `TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED` and delivers nothing. Delivery is not part of the fact's transaction: it returns `{ kind: 'accepted', messageId }` or `{ kind: 'refused', reason }`, and a refusal keeps the fact pending. A repeat of the same `operationId` must repeat the exact member and text or reports `TEAM_OPERATION_MISMATCH`; a matching repeat skips the append and re-drives only the delivery.
+
+The member receives the text as its own user input with source `{ kind: 'user'; operationId }`, and answers a repeat of the operation with the message it already produced — pending in either inbox or consumed into the conversation — so re-drives stay idempotent across restarts. The Lead reconstructs each intent without a conversation marker at its next step as a `user/message` carrying the typed source below, the loop persists it like any step input, and the fold marks the operation materialized from that same event, so reconstruction happens exactly once and survives restarts. Forks filter relay facts and markers inside the inherited prefix. The reconstruction is not a plain user turn: it carries no `inputMessageIds` membership, and an idle Lead is not woken. This slice relays text only; non-text content is refused with a typed error until an attachment-authorization decision exists.
+
+```ts type-equiv
+/**
+ * Durable attribution of one coordinator-side reconstruction of a user relay
+ * intent. Deliberately not the plain `user` source: the coordinator's
+ * transcript carries the user text as an account of a relay toward a member,
+ * never as a direct coordinator turn.
+ */
+interface TeamUserIntentMessageSource {
+  readonly kind: 'team-user-intent'
+  /** A one-off account shown without expanding the row (`notice` context form). */
+  readonly form: 'notice'
+  /** One-line account of the relayed intent. */
+  readonly summary: string
+  /** The fact's host-minted operation identity. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+}
+```
 
 ## Web projection
 
-`agentTeam.enabled` exposes the root Session’s saved selection. New Sessions default to false; `team/mode` records explicit selections. Historical tasks imply enabled until an explicit selection. Only the root can call `setEnabled`; descendants share that mode. The Web menu calls the same method through `remote.agentTeams.setEnabled`, with the root Session id resolved to its live Agent by the Gateway. Mode writes take effect before awaiting persistence. Tools resolve availability at step preparation; prompt providers read the selection when evaluated. Task mutations check the current mode when their queued operation starts; admitted mutations may finish. Mode changes do not end inbox waits. A failed flush leaves the appended selection active; retrying the same selection flushes it without a duplicate event.
+`agentTeam.enabled` exposes the root Session’s saved selection. New Sessions default to false; `team/mode` records explicit selections. Historical tasks imply enabled until an explicit selection. Only the root can call `setEnabled`; descendants share that mode. The Web menu calls the same method through `remote.agentTeams.setEnabled`, with the root Session id resolved to its live Agent by the Gateway. `remote.agentTeams.setPaused`, `updateTask`, and `getDraft` carry the Web pause toggle, board edits, and draft reads the same way; `getDraft` is a read and appends nothing. Mode writes take effect before awaiting persistence. Tools resolve availability at step preparation; prompt providers read the selection when evaluated. Task mutations check the current mode when their queued operation starts; admitted mutations may finish. Mode changes do not end inbox waits. A failed flush leaves the appended selection active; retrying the same selection flushes it without a duplicate event.
 
-The root Session publishes non-deleted task views through `SessionProjectionMap.agentTeam`. `failure` reports a rejected persisted task or mode record beside the last valid state. Historical roster and mailbox records are not projected. Views identify every owner by its Session id; the task panel and task tools display the owner's agent name, or the Session id when the owner has no name.
+The root Session publishes non-deleted task views through `SessionProjectionMap.agentTeam`. The wire view repeats the latest pause value and note so the Web status strip reads the team-level pause from the same projection; the fields are absent until a `team/pause` fact applies to this area, and the derived view changes without a checkpoint change. `failure` reports a rejected persisted task or mode record beside the last valid state. Historical roster and mailbox records are not projected. Views identify every owner by its Session id; the task panel and task tools display the owner's agent name, or the Session id when the owner has no name.
 
 ```ts type-equiv
 /** Runtime-enriched task view returned to tools and hosts. */
@@ -115,18 +266,22 @@ interface TeamTaskView {
 /**
  * Durable Team state published to browser clients through the Lead Session's
  * `agentTeam` projection. `failure` names the first rejected persisted Team
- * record; tasks then stay at the last valid state.
+ * record; tasks then stay at the last valid state. `paused`/`note` repeat the
+ * fold's latest `team/pause` value and stay absent until a pause fact applies
+ * to this area.
  */
 interface TeamProjection {
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  readonly paused?: boolean
+  readonly note?: string
   readonly failure?: string
 }
 ```
 
 ## Replay
 
-The `agentTeam` projection replays task records selected by `TeamId` and the Session’s own mode selections. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
+The `agentTeam` projection replays task, draft, pause, mode, and relay records; task, draft, and relay records are selected by `TeamId`, while mode and pause selections belong to the Session itself. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 
@@ -165,6 +320,38 @@ isEnabled(caller: Agent): boolean
 @Remote async setEnabled(agent: Agent, enabled: boolean, signal?: AbortSignal): Promise<void>
 
 /**
+ * Read whether the caller's Team refuses new spawn assignments.
+ * @param caller - exact live root or descendant.
+ * @returns whether the Team-level pause is set; an area without a pause fact reads false.
+ */
+isPaused(caller: Agent): boolean
+
+/**
+ * Set or clear the Team-level pause without touching the Team on/off selection,
+ * running children, or the task queue. Only the root sets it; the change works
+ * whether the board is enabled or disabled. A repeat of the exact current value
+ * flushes without a duplicate event. The pause takes effect before awaiting
+ * persistence: spawn guards read it from the projection. Task mutations never
+ * check the pause; admitted spawn assignments and admitted board operations
+ * finish after the append.
+ * @param agent - exact live root whose area receives the pause.
+ * @param request - the pause selection and an optional bounded intention note.
+ * @param signal - cancellation checked before appending; omitted means no cancellation.
+ * @returns the committed pause value and its latest note.
+ * @throws TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.
+ */
+@Remote async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>
+
+/** Set or clear the Team-level pause on behalf of a protected tool invocation.
+ * @param agent - exact live Team member.
+ * @param request - the pause selection and an optional bounded intention note.
+ * @param signal - invocation cancellation.
+ * @param receipt - invocation-owned effect receipt.
+ * @returns the committed pause value and its latest note.
+ */
+async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamPauseResult>
+
+/**
  * Create one unowned pending task in the Team Lead log.
  * @param caller - exact live Team member creating the task.
  * @param request - task text, blockers, and advisory write scopes.
@@ -200,13 +387,13 @@ listTasks(caller: Agent): TeamTaskView[]
 
 /**
  * Compare-and-set one authorized task transition.
- * @param caller - exact live Team member authorizing the mutation.
+ * @param agent - exact live Team member authorizing the mutation.
  * @param request - task identity, expected revision, action, and action fields.
  * @param signal - cancellation before the task event is appended; omitted means no cancellation.
  * @returns the committed next task revision.
  * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.
  */
-async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
+@Remote async updateTask(agent: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
 
 /** Update a task on behalf of a protected tool invocation.
  * @param caller - exact live Team member.
@@ -216,6 +403,108 @@ async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSi
  * @returns the updated task view.
  */
 async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>
+
+/**
+ * Submit one new draft version of the task result as the current task owner.
+ * The submitted snapshot binds to the exact task revision and previous draft
+ * revision. The result reports the strict receipt of its own event only;
+ * reading never confirms the draft chain.
+ * @param caller - exact live Team member submitting the draft.
+ * @param request - task identity, expected revisions, and the bounded snapshot text.
+ * @param signal - cancellation before the draft event is appended; omitted means no cancellation.
+ * @returns the committed snapshot with its own receipt.
+ * @throws TEAM_TASK_UNAUTHORIZED when the caller is not the current task owner.
+ * @param receipt - invocation-owned effect receipt.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ */
+async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftSubmitResult>
+
+/**
+ * Assign or replace the independent reviewer of one exact draft version.
+ * Only the Lead assigns; the reviewer must be a live member of the same tree
+ * and must differ from the draft author.
+ * @param caller - exact live Team member assigning the reviewer.
+ * @param request - task identity, expected revisions, and the reviewer identity.
+ * @param signal - cancellation before the assignment event is appended; omitted means no cancellation.
+ * @returns the committed assignment with its own receipt.
+ * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+ * @param receipt - invocation-owned effect receipt.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ */
+async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewerRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAssignResult>
+
+/**
+ * Record one preliminary review as the assigned reviewer of one exact draft
+ * version. Any task revision or assignment change made after the assignment
+ * makes the review request stale; the Lead assigns again for the new
+ * combination.
+ * @param caller - exact live Team member submitting the review.
+ * @param request - task identity, expected revisions, and the bounded verdict text.
+ * @param signal - cancellation before the review event is appended; omitted means no cancellation.
+ * @returns the committed review with its own receipt.
+ * @throws TEAM_DRAFT_UNAUTHORIZED when the caller is not the assigned reviewer.
+ * @param receipt - invocation-owned effect receipt.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ */
+async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult>
+
+/**
+ * Record the Lead's version decision over one exact draft combination. Only
+ * the Lead decides; the decision answers the review bound to the exact task
+ * revision, draft revision, and assignment revision, `accept` requires that
+ * review to carry no unresolved blocking findings, and any task or draft
+ * revision change afterwards makes the decision historical. It never
+ * completes the task and never performs external actions.
+ * @param caller - exact live Team member recording the decision.
+ * @param request - task identity, expected revisions, disposition, and the bounded summary text.
+ * @param signal - cancellation before the decision event is appended; omitted means no cancellation.
+ * @returns the committed decision with its own receipt.
+ * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+ * @throws TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.
+ * @throws TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.
+ * @param receipt - invocation-owned effect receipt.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ */
+async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult>
+
+/**
+ * Read the authoritative draft facts of one task. Reading never confirms the
+ * draft chain: `confirmed` stays false even when earlier mutation responses
+ * carried strict receipts. Staleness marks name facts whose bound task
+ * revision, draft revision, or assignment no longer matches the current
+ * combination.
+ *
+ * Non-mutating: the read appends no event, flushes nothing, and never marks
+ * an effect receipt.
+ * @param agent - exact live Team member reading the draft.
+ * @param taskId - Team-local task identity.
+ * @returns the current facts and their staleness marks.
+ */
+@Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView
+
+/**
+ * Relay one user message from the Lead's team context to a Team member. The
+ * relayed text's durable origin is the `team/user-intent` fact in the Lead
+ * journal; delivery to the member starts only after that fact's strict
+ * checkpoint confirms it, so the origin is never younger than the delivered
+ * message. The member accepts the text as its own user input carrying the
+ * operation id, and a repeat of the same operation resolves to the message
+ * the member already produced instead of a second copy. The coordinator sees
+ * the text through the fact's reconstruction at its next step, including
+ * after a restore. Images are not relayed in this slice; the addressed text
+ * is bounded like a pause note.
+ * @param agent - exact live root whose Team receives the relay.
+ * @param request - addressed member, bounded text, inbox destination, and the optional operation id of an unknown-outcome attempt.
+ * @param signal - cancellation checked before appending and before delivery; omitted means no cancellation.
+ * @returns the operation identity and the delivery outcome; a refusal keeps the intent fact pending.
+ * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
+ * @throws TEAM_DISABLED when the Team mode is off; ordinary sessions keep the direct prompt channel.
+ * @throws TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.
+ * @throws TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.
+ * @throws TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.
+ * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.
+ */
+@Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>
 ```
 
 Types: [Agent](core.md)

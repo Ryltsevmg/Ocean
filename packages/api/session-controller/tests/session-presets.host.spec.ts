@@ -54,9 +54,14 @@ interface HarnessOptions {
   readonly resolving?: ReadonlyMap<string, Promise<void>>
   /** Workspace placement served to `workspaceId` requests. */
   readonly workspace?: { readonly members: readonly SessionId[]; readonly archived: readonly SessionId[] }
+  /** Project default agent presets by Workspace id, served by the stub registry. */
+  readonly projectDefaults?: Readonly<Record<string, string>>
+  /** Extra Workspace identities the stub registry serves beside `WORKSPACE`. */
+  readonly extraWorkspaceIds?: readonly WorkspaceId[]
 }
 
 const WORKSPACE = 'workspace-1' as WorkspaceId
+const WORKSPACE_2 = 'workspace-2' as WorkspaceId
 
 async function harness(options: HarnessOptions = {}) {
   const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'ocean-session-preset-')))
@@ -116,10 +121,14 @@ async function harness(options: HarnessOptions = {}) {
   }) as never)
   const { members, archived } = options.workspace ?? { members: [], archived: [] }
   const workspace = { id: WORKSPACE, path: cwd, sessionIds: members, attachSession: () => Promise.resolve() }
+  const extraWorkspaces = (options.extraWorkspaceIds ?? []).map(id => ({
+    id, path: cwd, sessionIds: [] as SessionId[], attachSession: () => Promise.resolve(),
+  }))
   ctx.provide('workspaceRegistry', {
-    get: (id: WorkspaceId) => id === WORKSPACE ? workspace : undefined,
-    list: () => [workspace],
+    get: (id: WorkspaceId) => id === WORKSPACE ? workspace : extraWorkspaces.find(entry => entry.id === id),
+    list: () => [workspace, ...extraWorkspaces],
     archivedSessionIds: archived,
+    getDefaultAgentPreset: (id: WorkspaceId) => options.projectDefaults?.[id],
   } as never)
 
   /** Enter the Session for setup, then announce creation as the Agent factory does. */
@@ -675,5 +684,115 @@ describe('session.create Workspace placement', () => {
     expect(created.value.sessionId).not.toBe('placed-draft')
     expect(selections).toEqual([])
     expect(presetOf(draft)).toBe('minimal')
+  })
+})
+
+describe('session.create Workspace project default preset', () => {
+  it('runs a minted Session under the Workspace project default', async () => {
+    const { ctx, remote } = await harness({
+      presets: ['standard', 'minimal'],
+      projectDefaults: { [WORKSPACE]: 'minimal' },
+    })
+
+    const created = await remote.create({ workspaceId: WORKSPACE })
+
+    if (!created.ok) throw new Error(`create failed: ${created.error.message}`)
+    expect(created.value.agentPreset).toBe('minimal')
+    expect(ctx.sessions.get(created.value.sessionId)?.header.agentPreset).toBe('minimal')
+  })
+
+  it('runs a minted Session under the requested preset over the project default', async () => {
+    const { ctx, remote } = await harness({
+      presets: ['standard', 'minimal'],
+      projectDefaults: { [WORKSPACE]: 'minimal' },
+    })
+
+    const created = await remote.create({ workspaceId: WORKSPACE, agentPreset: 'standard' })
+
+    if (!created.ok) throw new Error(`create failed: ${created.error.message}`)
+    expect(created.value.agentPreset).toBe('standard')
+    expect(ctx.sessions.get(created.value.sessionId)?.header.agentPreset).toBe('standard')
+  })
+
+  it('keeps a reused blank member under the configured default instead of the project default', async () => {
+    const draft = SessionId('member-draft')
+    const { remote, selections, presetOf, selectedEvents } = await harness({
+      presets: ['standard', 'minimal'],
+      projectDefaults: { [WORKSPACE]: 'minimal' },
+      workspace: { members: [draft], archived: [] },
+    })
+    await remote.create({ sessionId: draft, agentPreset: 'standard' })
+
+    const reused = await remote.create({ sessionId: draft, workspaceId: WORKSPACE })
+
+    expect(reused).toMatchObject({ ok: true, value: { sessionId: 'member-draft', agentPreset: 'standard' } })
+    expect(selections).toEqual([])
+    expect(presetOf(draft)).toBe('standard')
+    expect(selectedEvents(draft)).toEqual([])
+  })
+
+  it('applies each Workspace project default to its own minted Sessions', async () => {
+    const { ctx, remote } = await harness({
+      presets: ['standard', 'minimal', 'deep'],
+      projectDefaults: { [WORKSPACE]: 'minimal', [WORKSPACE_2]: 'deep' },
+      extraWorkspaceIds: [WORKSPACE_2],
+    })
+
+    const first = await remote.create({ workspaceId: WORKSPACE })
+    const second = await remote.create({ workspaceId: WORKSPACE_2 })
+
+    if (!first.ok || !second.ok) throw new Error(`create failed: ${!first.ok ? first.error.message : second.error.message}`)
+    expect(ctx.sessions.get(first.value.sessionId)?.header.agentPreset).toBe('minimal')
+    expect(ctx.sessions.get(second.value.sessionId)?.header.agentPreset).toBe('deep')
+  })
+
+  it('runs a minted Session in a Workspace without a project default under the configured default', async () => {
+    const { ctx, remote } = await harness({
+      presets: ['standard', 'minimal'],
+      projectDefaults: { [WORKSPACE]: 'minimal' },
+      extraWorkspaceIds: [WORKSPACE_2],
+    })
+
+    const created = await remote.create({ workspaceId: WORKSPACE_2 })
+
+    if (!created.ok) throw new Error(`create failed: ${created.error.message}`)
+    expect(ctx.sessions.get(created.value.sessionId)?.header.agentPreset).toBe('standard')
+  })
+
+  it('runs the minted replacement of a started member under the project default and leaves the member unchanged', async () => {
+    const talk = SessionId('member-talk')
+    const { ctx, remote, selections, presetOf, selectedEvents } = await harness({
+      presets: ['standard', 'minimal'],
+      projectDefaults: { [WORKSPACE]: 'minimal' },
+      workspace: { members: [talk], archived: [] },
+    })
+    await remote.create({ sessionId: talk, agentPreset: 'standard' })
+    const stored = ctx.sessions.get(talk)
+    stored?.append('turn/start', { turn: 1 })
+    stored?.append('turn/end', { turn: 1, reason: { kind: 'completed' } })
+
+    const created = await remote.create({ sessionId: talk, workspaceId: WORKSPACE })
+
+    if (!created.ok) throw new Error(`create failed: ${created.error.message}`)
+    expect(created.value.sessionId).not.toBe('member-talk')
+    expect(created.value.agentPreset).toBe('minimal')
+    expect(selections).toEqual([])
+    expect(presetOf(talk)).toBe('standard')
+    expect(selectedEvents(talk)).toEqual([])
+  })
+
+  it('fails the creation when the project default names an unknown preset', async () => {
+    const { ctx, remote } = await harness({
+      presets: ['standard'],
+      projectDefaults: { [WORKSPACE]: 'deleted' },
+    })
+
+    const response = await remote.create({ workspaceId: WORKSPACE })
+
+    expect(response).toMatchObject({
+      ok: false,
+      error: { code: 'agent-preset/not-found', details: { agentPreset: 'deleted', available: ['standard'] } },
+    })
+    expect(ctx.agents.list()).toEqual([])
   })
 })

@@ -20,7 +20,7 @@
     },
     "./client": {
       "types": "./lib/types/client.d.ts",
-      "default": "./lib/types/client.js"
+      "default": "./lib/client.js"
     },
     "./typert": {
       "types": "./lib/typert.host.d.ts",
@@ -46,7 +46,8 @@
     "lib/typert.remote-client.js",
     "lib/typert.remote-client.d.ts",
     "lib/typert.remote-client.d.ts.map",
-    "src"
+    "src",
+    "lib/client.js"
   ],
   "license": "MIT",
   "dependencies": {

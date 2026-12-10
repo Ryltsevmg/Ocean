@@ -1,0 +1,32 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:team/draft","kind":"event","event":"team/draft","surface":false,"digest":"66a75d1b65dc6f8020c00cdfd55ac6c88f09118467881f08a09bd84e13c92fb9"}
+  ],
+  "types": [],
+  "nodes": {
+    "02e87a7cab0c5105": {"kind":"literal","value":"rework"},
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "0e0c2e4d3cc973c3": {"kind":"literal","value":"review"},
+    "12f91bfde10755d8": {"kind":"object","properties":[{"name":"kind","type":"0e0c2e4d3cc973c3","optional":false},{"name":"review","type":"292745d326a2fca5","optional":false}],"indices":[]},
+    "292745d326a2fca5": {"kind":"object","properties":[{"name":"assignmentRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"blocking","type":"93c33d9687613293","optional":true},{"name":"draftRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"reviewerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"reviewerName","type":"4cd48f3e5108bd6e","optional":true},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"verdict","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "4b87fe757f55f7eb": {"kind":"object","properties":[{"name":"fact","type":"974b9751657b5d95","optional":false},{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "66a75d1b65dc6f80": {"kind":"object","properties":[{"name":"data","type":"4b87fe757f55f7eb","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"f8f994cb3330b452","optional":false}],"indices":[]},
+    "6a04bdf050e7deea": {"kind":"literal","value":"accept"},
+    "83dfc590f9083fe4": {"kind":"object","properties":[{"name":"draft","type":"8cf513804381e796","optional":false},{"name":"kind","type":"b7e98a2655bfe193","optional":false}],"indices":[]},
+    "85d0be83f954e7cd": {"kind":"object","properties":[{"name":"acceptedBy","type":"4cd48f3e5108bd6e","optional":false},{"name":"acceptedByName","type":"4cd48f3e5108bd6e","optional":true},{"name":"assignmentRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"decision","type":"a696da0133878727","optional":false},{"name":"draftRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"summary","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "8cf513804381e796": {"kind":"object","properties":[{"name":"authorId","type":"4cd48f3e5108bd6e","optional":false},{"name":"authorName","type":"4cd48f3e5108bd6e","optional":true},{"name":"revision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"snapshot","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "93c33d9687613293": {"kind":"array","element":"4cd48f3e5108bd6e"},
+    "974b9751657b5d95": {"kind":"union","types":["12f91bfde10755d8","83dfc590f9083fe4","bbd82fca267a5c4e","dd5e994ed9ac7189"]},
+    "a696da0133878727": {"kind":"union","types":["02e87a7cab0c5105","6a04bdf050e7deea"]},
+    "b7e98a2655bfe193": {"kind":"literal","value":"submit"},
+    "bbd82fca267a5c4e": {"kind":"object","properties":[{"name":"acceptance","type":"85d0be83f954e7cd","optional":false},{"name":"kind","type":"6a04bdf050e7deea","optional":false}],"indices":[]},
+    "be58c9b8d18cd5ba": {"kind":"literal","value":"assign"},
+    "cb0e05ba49229b07": {"kind":"object","properties":[{"name":"draftRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"reviewerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"reviewerName","type":"4cd48f3e5108bd6e","optional":true},{"name":"revision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "dd5e994ed9ac7189": {"kind":"object","properties":[{"name":"assignment","type":"cb0e05ba49229b07","optional":false},{"name":"kind","type":"be58c9b8d18cd5ba","optional":false}],"indices":[]},
+    "f88f1b7b6bb733f6": {"kind":"literal","value":1},
+    "f8f994cb3330b452": {"kind":"literal","value":"team/draft"}
+  }
+}

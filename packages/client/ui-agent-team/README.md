@@ -39,6 +39,12 @@ Ready pending tasks use idle, blocked pending tasks use warning, in-progress tas
 
 The noncollapsible Shared tasks header uses a Checklist icon and completed, in-progress, and pending counts, with zero counts omitted and wording and separators matching the input task list. Compact read-only rows show the subject, status, and a chevron, with 13px primary titles and hover geometry aligned to subagent rows; expanded details use 12px text. Task rows use 7px vertical padding, 6px horizontal padding, and 7px gaps to align their clickable content with subagent rows. All task details start closed; opening one closes the previous task. Details show only the full description when present, followed by a single-line owner label and owner name in the same color with a 4px gap. Long owner names are ellipsized and reveal their full text in a tooltip only when clipped. Task-text and owner tooltips appear after 500ms of hover. Owners display the task's saved `ownerName`, such as `lead` or `reviewer/checker`, independently of loaded subagent catalogs. A task without `ownerName` displays its `ownerId`; a task without either field displays the localized unowned label. The shared menu is 360px wide with 6px outer padding, constrained to fit the viewport. Shared tasks have a 4px top margin rather than a divider. Both section headers keep a 7px icon/title gap and an additional 4px before their counts. Only the menu scrolls; task lists and details have no nested scrolling. Agents mutate tasks through tools; the panel provides no mutation controls. A projection failure appears separately above any retained tasks and remains visible when no tasks exist.
 
+### Status strip and card actions
+
+The composer dock hosts a Team status strip on root conversations only. The pause row shows the honest caption — pausing accepts no new team assignments while running children and board edits continue — beside the latest intention note, and its button toggles `remote.agentTeams.setPaused`. Each task row shows the status glyph, the subject, the owner role taken from the subagent catalog name or label or from the saved owner name, the owner's live activity, and an Open chat link only for continuable catalog owners; one-shot and external owners get no link. The strip hides when Team is off, when no tasks and no failure exist, and on child conversations. Every control is a button with an accessible name and tooltips work from keyboard focus as well as hover.
+
+The task-board card reads `team_draft_get` when it opens and shows an acceptance-stale marker whenever the recorded chain no longer binds the current combination; a read never reports a confirmed chain. Refine criterion saves a new task description on the displayed revision, and Change assignee lists the continuable catalog members for `remote.agentTeams.updateTask` reassign. Changing the assignee only rewrites the board owner: it never starts a successor or hands over a workspace, which stays the coordinator's duty. A refused operation keeps its localized failure visible beside the card actions until the next attempt; Escape closes the criterion editor and the assignee list.
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -55,8 +61,9 @@ The [Chat visibility policy](../ui-chat/src/client/contract/chat-visibility.ts) 
 
 | File | Role |
 |---|---|
-| [`src/client/mount.ts`](src/client/mount.ts) | Locale, catalog-section, and model-menu registrations |
-| [`src/client/TeamBoard.tsx`](src/client/TeamBoard.tsx) | Projection-derived task section |
+| [`src/client/mount.ts`](src/client/mount.ts) | Locale, dock, catalog-section, and model-menu registrations |
+| [`src/client/TeamDelegationStrip.tsx`](src/client/TeamDelegationStrip.tsx) | Composer-dock status strip with the pause and chat links |
+| [`src/client/TeamBoard.tsx`](src/client/TeamBoard.tsx) | Projection-derived task section with card actions |
 | [`src/client/locales.ts`](src/client/locales.ts) | Panel and command copy in eight languages |
 | [`src/index.ts`](src/index.ts) | Inert Host entry |
 

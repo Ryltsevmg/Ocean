@@ -55,6 +55,11 @@ const LINK_MAP: Record<string, string> = {
   TeamMemberSnapshot: 'subsystems/agent-team.md',
   TeamMessageId: 'subsystems/agent-team.md',
   TeamMessageSnapshot: 'subsystems/agent-team.md',
+  TeamDraftFact: 'subsystems/agent-team.md',
+  TeamDraftSnapshot: 'subsystems/agent-team.md',
+  TeamDraftAssignment: 'subsystems/agent-team.md',
+  TeamDraftReview: 'subsystems/agent-team.md',
+  TeamDraftAcceptance: 'subsystems/agent-team.md',
   TeamTaskSnapshot: 'subsystems/agent-team.md',
 }
 

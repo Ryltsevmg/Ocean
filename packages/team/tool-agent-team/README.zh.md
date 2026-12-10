@@ -1,5 +1,5 @@
 ---
-description: "为开启 Team 的 Session提供四个任务板工具和共享任务指导。"
+description: "为开启 Team 的 Session提供任务板与结果草稿工具及共享任务指导。"
 kind: "package-reference"
 ---
 
@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-此包让 subagent（子智能体）树中的每个 agent 创建、认领并完成共享任务。它添加四个任务 schema 和共享任务板指导。普通 subagent 控制工具负责发现、通信、中断和收件箱等待。基础 bundle 加载服务与工具；新 Session 默认关闭 Team 模式。
+此包让 subagent（子智能体）树中的每个 agent 创建、认领并完成共享任务，并让任务结果经过 owner 提交、评审人指派与初步评审。它添加任务与草稿 schema 以及共享任务板指导。普通 subagent 控制工具负责发现、通信、中断和收件箱等待。基础 bundle 加载服务与工具；新 Session 默认关闭 Team 模式。
 
 ## 目录
 
@@ -51,6 +51,8 @@ kind: "package-reference"
 任务工具补充普通 subagent 控制工具：
 
 - **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。
+- **暂停 Team**——`team_pause` 让根以持久事实停止或恢复新的子代理指派；已在运行的子代理与任务板变更继续，恢复需要显式以 `paused: false` 调用。
+- **让结果经过评审**——`team_draft_submit` 记录 owner 的不可变结果快照，`team_draft_assign_reviewer` 让 Lead 指派独立评审人，`team_draft_review` 记录评审人的初步结论与可选阻塞发现，`team_draft_accept` 为一个确切组合记录 Lead 的版本决定，`team_draft_get` 读取当前事实与失效标记。
 - **等待收件箱输入** — `wait_agent` 属于 `@ocean/ocean-tool-subagent-control`，无需此包即可使用。
 - **创建和联系队友**——`subagent`、`subagent_fork`、`send_message`、`list_agents` 和 `interrupt_agent` 来自子代理工具包，本包不修改它们。
 
@@ -58,9 +60,9 @@ kind: "package-reference"
 
 ### 成功与失败的表现
 
-任务工具返回紧凑的 JSON 任务视图或分页。过期修订、未授权操作和未就绪任务返回错误。
+任务与草稿工具返回紧凑的 JSON 视图。过期修订、未授权操作和未就绪任务返回错误。
 
-`team_task_create` 与 `team_task_update` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。
+`team_task_create`、`team_task_update`、`team_pause`、`team_draft_submit`、`team_draft_assign_reviewer`、`team_draft_review` 与 `team_draft_accept` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。`team_pause` 对已追加但持久性未知的暂停报告 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`；暂停此时已经生效，重复写入已存值只会 flush，不产生重复事件。
 
 -----
 
@@ -87,11 +89,11 @@ kind: "package-reference"
 
 | 文件 | 职责 |
 |---|---|
-| [`src/index.ts`](src/index.ts) | 插件入口、已移除键拒绝、Team 策略，以及四个条件任务工具 |
+| [`src/index.ts`](src/index.ts) | 插件入口、已移除键拒绝、Team 策略，以及条件任务与草稿工具 |
 
 ### 策略与工具
 
-一次插件注册提供动态的 `team:policy` 段落和四个条件任务工具。各提供方读取调用者根 Session 的选择，包括 fork 子级。根不可用时禁用 Team 工具与指导。树权限从 `ctx.subagents.rootOf(agent)` 派生；在 `ctx.agentTeams` 中任务负责人保留为 Session id。所有者参数通过 `ctx.subagents.resolveName()` 解析，解析不授予权限。结果以 `owner: ownerName ?? ownerId` 取代保存的 `ownerId` 和 `ownerName` 字段。展示任务或编辑其内容无需读取后代目录。身份、发现、通信和等待属于 [subagent 控制工具](../../subagent/tool-subagent-control/README.zh.md)，在切换 Team 模式时保持不变。subagent 运行时负责投递最终结果。
+一次插件注册提供动态的 `team:policy` 段落和条件任务与草稿工具。各提供方读取调用者根 Session 的选择，包括 fork 子级。根不可用时禁用 Team 工具与指导。树权限从 `ctx.subagents.rootOf(agent)` 派生；在 `ctx.agentTeams` 中任务负责人保留为 Session id。所有者参数通过 `ctx.subagents.resolveName()` 解析，解析不授予权限。结果以 `owner: ownerName ?? ownerId` 取代保存的 `ownerId` 和 `ownerName` 字段。展示任务或编辑其内容无需读取后代目录。身份、发现、通信和等待属于 [subagent 控制工具](../../subagent/tool-subagent-control/README.zh.md)，在切换 Team 模式时保持不变。subagent 运行时负责投递最终结果。
 
 ### 按作用域注册与拆除
 
@@ -146,11 +148,11 @@ Task changes do not end wait_agent calls, add inbox messages, or start idle agen
 
 #### 模型看到什么
 
-每个成员接收[生成工具目录](../../../docs/tool-catalog.zh.md#oceanocean-tool-agent-team)中的相同四个任务 schema。结果是紧凑的 JSON 任务视图或分页。仅根可重新分配的限制在执行时实施，而非通过不同 schema 实施。
+每个成员接收[生成工具目录](../../../docs/tool-catalog.zh.md#oceanocean-tool-agent-team)中的相同任务与草稿 schema。结果是紧凑的 JSON 视图。仅根可指派评审人与仅根可记录版本决定的限制在执行时实施，而非通过不同 schema 实施。
 
 #### Token 影响
 
-四个 schema 为每次请求的固定开销。工具结果增加紧凑 JSON；`team_task_list` 每页最多返回 100 个任务。所有者名称通常比其取代的 36 字符 Session id 更短。
+这些 schema 为每次请求的固定开销。工具结果增加紧凑 JSON；`team_task_list` 每页最多返回 100 个任务，草稿快照、结论、决定 summary 或阻塞列表可在其单条结果中按每段受限文本最多追加 16384 个字符。所有者名称通常比其取代的 36 字符 Session id 更短。
 
 #### KV Cache 影响
 

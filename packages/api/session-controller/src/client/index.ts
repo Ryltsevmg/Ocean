@@ -103,6 +103,7 @@ export const inject = [
   'remote.commands',
   'remote.session',
   'remote.subagents',
+  'remote.agentTeams',
 ]
 
 /**

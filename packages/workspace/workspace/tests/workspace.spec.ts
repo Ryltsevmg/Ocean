@@ -18,6 +18,7 @@ import WorkspaceRegistry, {
   type workspaceDomainState,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
+  WorkspacePresetTargetError,
 } from '../src/index.ts'
 import type { WorkspaceDomainState, WorkspaceRecord } from '../src/index.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath } from '../src/paths.ts'
@@ -174,6 +175,11 @@ function storedRecord(pool: MemoryMediaPool, id: string): WorkspaceRecord {
 
 function storedState(pool: MemoryMediaPool): WorkspaceDomainState {
   return pool.media.get('workspace')!.global as WorkspaceDomainState
+}
+
+/** The preset unit's rows keyed by workspace id; empty until a preset write lands. */
+function storedPresets(pool: MemoryMediaPool): Map<string, unknown> {
+  return pool.media.get('workspace_preset')?.tables.get('presets') ?? new Map()
 }
 
 let base: string
@@ -1718,4 +1724,204 @@ describe('WorkspaceRegistry peer commits and shutdown', () => {
     } finally { await disposing }
   })
 
+})
+
+describe('workspace project default preset storage', () => {
+  it('stores a project default durably, keeps it across restarts, and clears it', async () => {
+    const dir = await makeDir('preset-restart')
+    const pool = new MemoryMediaPool()
+    const first = await harness({ pool })
+    const workspace = await first.registry.create(dir)
+    await first.registry.setDefaultAgentPreset(workspace.id, 'pilot/coordinator')
+    expect(first.registry.getDefaultAgentPreset(workspace.id)).toBe('pilot/coordinator')
+    await first.fiber.dispose()
+
+    const second = await harness({ pool })
+    expect(second.registry.getDefaultAgentPreset(workspace.id)).toBe('pilot/coordinator')
+    await second.registry.clearDefaultAgentPreset(workspace.id)
+    expect(second.registry.getDefaultAgentPreset(workspace.id)).toBeUndefined()
+    await second.fiber.dispose()
+
+    const third = await harness({ pool })
+    expect(third.registry.getDefaultAgentPreset(workspace.id)).toBeUndefined()
+    await third.fiber.dispose()
+  })
+
+  it('opens media that predate the preset unit and writes presets without touching the workspace unit', async () => {
+    const dir = await makeDir('preset-legacy')
+    const legacyId = WorkspaceId('00000000-0000-4000-8000-00000000000b')
+    const pool = storedPool(
+      [[legacyId, record(dir, [])]],
+      { initialized: true, workspaceIds: [legacyId] },
+    )
+    const result = await harness({ pool })
+    try {
+      expect(result.registry.get(legacyId)).toBeDefined()
+      expect(result.registry.getDefaultAgentPreset(legacyId)).toBeUndefined()
+      await result.registry.setDefaultAgentPreset(legacyId, 'pilot/scout')
+      expect(result.registry.getDefaultAgentPreset(legacyId)).toBe('pilot/scout')
+      // A read validates the stored document but never restamps it, and the
+      // preset write touches only the preset unit, so the global keeps the
+      // saved pre-field form verbatim; any workspace-domain write would have
+      // republished it with the schema defaults filled in.
+      expect(storedState(pool)).toEqual({ initialized: true, workspaceIds: [legacyId] })
+      expect(storedRecord(pool, legacyId)).toEqual(record(dir, []))
+    } finally { await result.ctx.fiber.dispose() }
+  })
+
+  it('keeps two workspaces isolated, skips the write for the already-stored value, and clears only one', async () => {
+    const h = await harness()
+    try {
+      const first = await h.registry.create(await makeDir('preset-iso-a'))
+      const second = await h.registry.create(await makeDir('preset-iso-b'))
+      await h.registry.setDefaultAgentPreset(first.id, 'pilot/scout')
+      await h.registry.setDefaultAgentPreset(second.id, 'pilot/financier')
+      expect(h.registry.getDefaultAgentPreset(first.id)).toBe('pilot/scout')
+      expect(h.registry.getDefaultAgentPreset(second.id)).toBe('pilot/financier')
+
+      const eventsBefore = h.changes.length
+      await h.registry.setDefaultAgentPreset(first.id, 'pilot/scout')
+      expect(h.changes.length).toBe(eventsBefore)
+
+      await h.registry.clearDefaultAgentPreset(first.id)
+      expect(h.registry.getDefaultAgentPreset(first.id)).toBeUndefined()
+      expect(h.registry.getDefaultAgentPreset(second.id)).toBe('pilot/financier')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('rejects empty workspace ids and empty preset values without writing', async () => {
+    const dir = await makeDir('preset-reject-empty')
+    const h = await harness()
+    try {
+      const workspace = await h.registry.create(dir)
+      await h.registry.setDefaultAgentPreset(workspace.id, 'pilot/scout')
+
+      expect(() => h.registry.getDefaultAgentPreset(WorkspaceId(''))).toThrow(TypeError)
+      await expect(h.registry.setDefaultAgentPreset(WorkspaceId(''), 'pilot/scout')).rejects.toThrow(TypeError)
+      await expect(h.registry.setDefaultAgentPreset(workspace.id, '')).rejects.toThrow(TypeError)
+      await expect(h.registry.clearDefaultAgentPreset(WorkspaceId(''))).rejects.toThrow(TypeError)
+
+      expect(h.registry.getDefaultAgentPreset(workspace.id)).toBe('pilot/scout')
+      expect(storedPresets(h.pool).size).toBe(1)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('rejects set and clear for an unknown workspace without writing', async () => {
+    const dir = await makeDir('preset-reject-unknown')
+    const h = await harness()
+    try {
+      const workspace = await h.registry.create(dir)
+      const ghost = WorkspaceId('00000000-0000-4000-8000-00000000000c')
+
+      await expect(h.registry.setDefaultAgentPreset(ghost, 'pilot/scout'))
+        .rejects.toThrow(WorkspacePresetTargetError)
+      await expect(h.registry.clearDefaultAgentPreset(ghost))
+        .rejects.toThrow(WorkspacePresetTargetError)
+      expect(h.registry.getDefaultAgentPreset(ghost)).toBeUndefined()
+      expect(h.registry.getDefaultAgentPreset(workspace.id)).toBeUndefined()
+      expect(storedPresets(h.pool).size).toBe(0)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('serves a stored row only while its workspace is registered', async () => {
+    const dir = await makeDir('preset-unregistered-row')
+    const pool = new MemoryMediaPool()
+    const ghost = WorkspaceId('00000000-0000-4000-8000-00000000000d')
+    const first = await harness({ pool })
+    const workspace = await first.registry.create(dir)
+    await first.registry.setDefaultAgentPreset(workspace.id, 'pilot/scout')
+    await first.fiber.dispose()
+
+    // A peer Host left a row whose workspace no unit registers; the read must
+    // not surface it as a project default.
+    pool.media.get('workspace_preset')!.tables.get('presets')!.set(ghost, { defaultAgentPreset: 'stale/preset' })
+    const second = await harness({ pool })
+    try {
+      expect(second.registry.getDefaultAgentPreset(ghost)).toBeUndefined()
+      expect(second.registry.getDefaultAgentPreset(workspace.id)).toBe('pilot/scout')
+    } finally { await second.ctx.fiber.dispose() }
+  })
+
+  it('does not inherit a preset across delete and re-add of the same directory', async () => {
+    const dir = await makeDir('preset-recreate')
+    const h = await harness()
+    try {
+      const original = await h.registry.create(dir)
+      await h.registry.setDefaultAgentPreset(original.id, 'pilot/scout')
+
+      await expect(h.registry.delete(original.id)).resolves.toBe(true)
+      expect(h.registry.getDefaultAgentPreset(original.id)).toBeUndefined()
+
+      const recreated = await h.registry.create(dir)
+      expect(recreated.id).not.toBe(original.id)
+      expect(h.registry.getDefaultAgentPreset(recreated.id)).toBeUndefined()
+      expect(storedPresets(h.pool).size).toBe(0)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('keeps a failed preset write off the medium and leaves the registry usable', async () => {
+    const dir = await makeDir('preset-write-failure')
+    const h = await harness()
+    try {
+      const workspace = await h.registry.create(dir)
+
+      h.pool.failNextWrites = 1
+      await expect(h.registry.setDefaultAgentPreset(workspace.id, 'pilot/scout')).rejects.toThrow(/injected/)
+      expect(h.registry.getDefaultAgentPreset(workspace.id)).toBeUndefined()
+      expect(storedPresets(h.pool).size).toBe(0)
+
+      await h.registry.setDefaultAgentPreset(workspace.id, 'pilot/scout')
+      expect(h.registry.getDefaultAgentPreset(workspace.id)).toBe('pilot/scout')
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('serializes preset writes with deletion on the guarded chain in both orders', async () => {
+    const dir = await makeDir('preset-concurrent')
+    const h = await harness()
+    try {
+      const workspace = await h.registry.create(dir)
+      const stored = h.registry.setDefaultAgentPreset(workspace.id, 'pilot/scout')
+      const removal = h.registry.delete(workspace.id)
+      await expect(stored).resolves.toBeUndefined()
+      await expect(removal).resolves.toBe(true)
+      expect(h.registry.get(workspace.id)).toBeUndefined()
+      expect(storedPresets(h.pool).size).toBe(0)
+
+      const recreated = await h.registry.create(dir)
+      const lateRemoval = h.registry.delete(recreated.id)
+      const lateSet = h.registry.setDefaultAgentPreset(recreated.id, 'pilot/financier')
+      await expect(lateRemoval).resolves.toBe(true)
+      await expect(lateSet).rejects.toThrow(WorkspacePresetTargetError)
+      expect(h.registry.get(recreated.id)).toBeUndefined()
+      expect(storedPresets(h.pool).size).toBe(0)
+    } finally { await h.ctx.fiber.dispose() }
+  })
+
+  it('keeps the deletion successful and logs when the preset row cleanup fails', async () => {
+    const dir = await makeDir('preset-cleanup-failure')
+    const pool = new MemoryMediaPool()
+    const h = await harness({ pool, backend: selectiveFailureBackend(pool, { deleteAt: 2 }) })
+    try {
+      const workspace = await h.registry.create(dir)
+      await h.registry.setDefaultAgentPreset(workspace.id, 'pilot/scout')
+      const warning = vi.spyOn(h.ctx.logger, 'warn').mockImplementation(() => {})
+
+      // deleteRecord calls: 1 = the workspace row (commits), 2 = its preset
+      // row (the selected failure); the domain keeps memory and medium in the
+      // failed pre-state, so the ghost row survives both.
+      await expect(h.registry.delete(workspace.id)).resolves.toBe(true)
+      expect(h.registry.get(workspace.id)).toBeUndefined()
+      expect(warning).toHaveBeenCalledWith(expect.stringContaining('project preset row could not be removed'))
+      expect([...storedPresets(pool).keys()]).toEqual([workspace.id])
+
+      // The ghost row is unreachable: a recreated workspace carries a fresh
+      // id, neither reads nor inherits the row, and stores its own.
+      const recreated = await h.registry.create(dir)
+      expect(recreated.id).not.toBe(workspace.id)
+      expect(h.registry.getDefaultAgentPreset(recreated.id)).toBeUndefined()
+      await h.registry.setDefaultAgentPreset(recreated.id, 'pilot/financier')
+      expect(h.registry.getDefaultAgentPreset(recreated.id)).toBe('pilot/financier')
+      expect([...storedPresets(pool).keys()]).toEqual([workspace.id, recreated.id])
+    } finally { await h.ctx.fiber.dispose() }
+  })
 })

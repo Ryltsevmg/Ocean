@@ -10,13 +10,13 @@ import { createUserMessage } from '@ocean/ocean-llm'
 import { SessionLogOffset, SessionId } from '@ocean/ocean-session'
 import * as JsonlSessionPersistence from '@ocean/ocean-session-persistence-jsonl'
 import Commands from '@ocean/ocean-commands'
-import SubagentService, { type SubagentActivation } from '@ocean/ocean-subagent'
+import SubagentService, { SubagentError, type SubagentActivation } from '@ocean/ocean-subagent'
 import * as SubagentFork from '@ocean/ocean-subagent-fork-in-process'
 import * as SubagentSpawn from '@ocean/ocean-subagent-spawn-in-process'
 import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
-import TeamService, { TeamId, TeamTaskId } from '../src/index.ts'
+import TeamService, { TeamError, TeamId, TeamTaskId } from '../src/index.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamProjectionState } from '../src/projection.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -487,6 +487,162 @@ describe('Tree-owned task boards', () => {
   })
 })
 
+describe('Team pause', () => {
+  it('rejects a descendant pause and appends only changed values with the latest note', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    await expect(ctx.agentTeams.setPaused(child, { paused: true })).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toEqual([])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(false)
+
+    const paused = await ctx.agentTeams.setPaused(lead, { paused: true, note: 'holding assignments' })
+    expect(paused).toEqual({ paused: true, note: 'holding assignments' })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    expect(ctx.agentTeams.isPaused(child)).toBe(true)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    // Repeating the exact stored value flushes without a duplicate event.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'holding assignments' })).resolves.toEqual(paused)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    // A new note replaces the stored one; a fact without a note clears it.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'switching writers' }))
+      .resolves.toEqual({ paused: true, note: 'switching writers' })
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true })).resolves.toEqual({ paused: true })
+    expect(durable(lead)).toMatchObject({ paused: true })
+    expect(durable(lead).note).toBeUndefined()
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(3)
+    await expect(ctx.agentTeams.setPaused(lead, { paused: false })).resolves.toEqual({ paused: false })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(false)
+    expect(durable(lead)).toMatchObject({ paused: false })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(4)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('normalizes the note before appending and refuses empty or oversized text', async () => {
+    const { ctx, lead } = await setup([])
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: '  ' })).rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'x'.repeat(16_385) }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toEqual([])
+    const cancelled = new AbortController()
+    cancelled.abort(new Error('cancelled pause'))
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true }, cancelled.signal)).rejects.toThrow('cancelled pause')
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toEqual([])
+    const paused = await ctx.agentTeams.setPaused(lead, { paused: true, note: '  padded note  ' })
+    expect(paused).toEqual({ paused: true, note: 'padded note' })
+    // 8192 astral emoji stay inside the 16384 UTF-16 code unit limit.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: '🌱'.repeat(8_192) }))
+      .resolves.toEqual({ paused: true, note: '🌱'.repeat(8_192) })
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: '🌱'.repeat(8_193) }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+  })
+
+  it('starts an ordinary fork without the inherited pause and applies its own selection', async () => {
+    const { ctx, lead } = await setup([])
+    await ctx.agentTeams.setPaused(lead, { paused: true, note: 'parent paused' })
+    const handle = await ctx.agents.create({
+      sessionId: SessionId('paused-fork'),
+      seed: lead.session.snapshotEvents(),
+      meta: { parentSession: lead.id, isSeeded: true },
+      inheritedEventCount: SessionLogOffset(lead.session.seq),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(ctx.agentTeams.isPaused(handle.agent)).toBe(false)
+    expect(durable(handle.agent).paused).toBeUndefined()
+    await ctx.agentTeams.setPaused(handle.agent, { paused: true })
+    expect(ctx.agentTeams.isPaused(handle.agent)).toBe(true)
+    // Restoring the same journal without an inherited prefix replays the pause.
+    const replayed = await ctx.agents.create({
+      sessionId: SessionId('paused-replay'),
+      seed: handle.agent.session.snapshotEvents(),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(ctx.agentTeams.isPaused(replayed.agent)).toBe(true)
+    expect(durable(replayed.agent)).toMatchObject({ paused: true })
+    await Promise.all([handle.dispose(), replayed.dispose()])
+  })
+
+  it('keeps the pause independent of the Team selection in both orders', async () => {
+    const { ctx, lead } = await setup([], {}, false)
+    // The pause changes while the board is off.
+    await expect(ctx.agentTeams.setPaused(lead, { paused: true, note: 'off and paused' }))
+      .resolves.toEqual({ paused: true, note: 'off and paused' })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    await expect(ctx.agentTeams.createTask(lead, { subject: 'off', description: 'board stays off' }))
+      .rejects.toMatchObject({ code: 'TEAM_DISABLED' })
+    // Enabling does not clear the pause; disabling keeps it.
+    await ctx.agentTeams.setEnabled(lead, true)
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    await ctx.agentTeams.setEnabled(lead, false)
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    // Reverse order: pause appended after the latest off still applies beside it.
+    await ctx.agentTeams.setEnabled(lead, true)
+    await ctx.agentTeams.setPaused(lead, { paused: false })
+    await ctx.agentTeams.setEnabled(lead, false)
+    await ctx.agentTeams.setPaused(lead, { paused: true })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/mode').map(event => event.data.enabled))
+      .toEqual([true, false, true, false])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+  })
+
+  it('lets an admitted task mutation finish and later work start across a pause append', async () => {
+    const { ctx, lead } = await setup([])
+    const entered = Promise.withResolvers<undefined>()
+    const release = Promise.withResolvers<undefined>()
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    vi.spyOn(ctx.sessions, 'flush').mockImplementationOnce(async (session) => {
+      entered.resolve(undefined)
+      await release.promise
+      return await flush(session)
+    })
+    const admitted = ctx.agentTeams.createTask(lead, { subject: 'admitted', description: 'finishes after the pause' })
+    await entered.promise
+    const pausing = ctx.agentTeams.setPaused(lead, { paused: true, note: 'mid-flight' })
+    try {
+      // The appended pause acts immediately, and the admitted operation keeps its queue place.
+      expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+      await pausing
+    } finally {
+      release.resolve(undefined)
+      await Promise.allSettled([admitted, pausing])
+    }
+    await expect(admitted).resolves.toMatchObject({ subject: 'admitted' })
+    // The pause gates only new spawn assignments: board work still starts and commits.
+    await ctx.agentTeams.createTask(lead, { subject: 'later', description: 'board ignores the pause' })
+    expect(ctx.agentTeams.listTasks(lead).map(task => task.subject)).toEqual(['admitted', 'later'])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+  })
+
+  it('keeps an unconfirmed pause visible and writes a repeat without a duplicate event', async () => {
+    const { ctx, lead } = await setup([])
+    const marked: string[] = []
+    const receipt = {
+      begin: () => { marked.push('begin') },
+      recordUnconfirmed: (error: Error) => { marked.push(error.message); return true },
+    }
+    vi.spyOn(ctx.sessions, 'flush').mockRejectedValueOnce(new Error('storage unavailable'))
+    await expect(ctx.agentTeams.setPausedForTool(lead, { paused: true, note: 'hold' }, SIGNAL, receipt))
+      .rejects.toMatchObject({
+        code: 'TEAM_PAUSE_PERSISTENCE_UNCONFIRMED',
+        message: 'the Team pause is visible, but persistence was not confirmed; read it before retrying',
+        cause: new Error('storage unavailable'),
+      })
+    expect(marked).toEqual(['begin', 'the Team pause is visible, but persistence was not confirmed; read it before retrying'])
+    expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+    // The repeat of the same stored value flushes without appending a duplicate.
+    await expect(ctx.agentTeams.setPausedForTool(lead, { paused: true, note: 'hold' }, SIGNAL, receipt)).resolves.toEqual({ paused: true, note: 'hold' })
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause')).toHaveLength(1)
+    // A changed value appends and acts immediately even while its flush stays unconfirmed:
+    // the appended fact is visible and governs, the unknown outcome is about durability only.
+    vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(false)
+    await expect(ctx.agentTeams.setPaused(lead, { paused: false })).rejects.toMatchObject({ code: 'TEAM_PAUSE_PERSISTENCE_UNCONFIRMED' })
+    expect(ctx.agentTeams.isPaused(lead)).toBe(false)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/pause').map(event => event.data))
+      .toEqual([{ version: 1, paused: true, note: 'hold' }, { version: 1, paused: false }])
+  })
+})
+
 describe('Team shared task DAG', () => {
   it('fails loudly when the durable numeric task id space is exhausted', async () => {
     const { ctx, lead } = await setup([])
@@ -899,4 +1055,623 @@ describe('Task-board persistence', () => {
     expect(ctx.agentTeams.getTask(lead, taskId)).toMatchObject({ revision: 2, ownerId: lead.id })
   })
 
+})
+
+describe('Result drafts', () => {
+  const receipt = { begin() {}, recordUnconfirmed: () => false }
+
+  /** Real spawned author and reviewer so durable-catalog discovery can resolve the reviewer. */
+  async function draftFixture() {
+    const { ctx, lead, adapter } = await setup(['hang', 'hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const checkerActivation = await spawn(ctx, lead, 'checker')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'result work', description: 'owned result' })
+    const owned = await ctx.agentTeams.updateTask(worker, {
+      taskId: task.id, expectedRevision: task.revision, action: 'claim',
+    })
+    return {
+      ctx, lead, adapter, worker, checker, task, owned,
+      /** Dispose both hanging activations inside the test body, like the shared-root-mode tests. */
+      finish: async () => {
+        await workerActivation.dispose()
+        await checkerActivation.dispose()
+      },
+    }
+  }
+
+  async function submit(ctx: Context, agent: Agent, owned: { id: TeamTaskId; revision: number }, draftRevision: number, snapshot = 'exact inputs and result') {
+    return ctx.agentTeams.submitDraftForTool(agent, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: draftRevision, snapshot,
+    }, SIGNAL, receipt)
+  }
+
+  it('runs the owner, Lead, and assigned reviewer through one confirmed chain', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    const submitted = await submit(ctx, worker, owned, 0)
+    expect(submitted.confirmed).toBe(true)
+    expect(submitted.draft).toMatchObject({ revision: 1, authorId: worker.id, taskRevision: owned.revision })
+
+    const assigned = await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    expect(assigned.confirmed).toBe(true)
+    expect(assigned.assignment).toMatchObject({ revision: 1, reviewerId: checker.id, draftRevision: 1 })
+
+    const reviewed = await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'independent conclusion',
+    }, SIGNAL, receipt)
+    expect(reviewed.confirmed).toBe(true)
+    expect(reviewed.review).toMatchObject({ reviewerId: checker.id, assignmentRevision: 1 })
+
+    const view = ctx.agentTeams.getDraft(worker, owned.id)
+    expect(view).toMatchObject({
+      taskId: owned.id, taskRevision: owned.revision, confirmed: false,
+      draft: { revision: 1, authorId: worker.id },
+      assignment: { revision: 1, reviewerId: checker.id, stale: false },
+      review: { reviewerId: checker.id, stale: false },
+    })
+
+    const events = lead.session.snapshotEvents().filter(event => event.type === 'team/draft')
+    expect(events.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review'])
+    expect(lead.inbox.nextStep).toHaveLength(0)
+    expect(worker.inbox.nextStep).toHaveLength(0)
+    await finish()
+  })
+
+  it('invalidates assignments and reviews after a new draft version or assignment replacement', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'first conclusion',
+    }, SIGNAL, receipt)
+    await submit(ctx, worker, owned, 1, 'revised result')
+
+    const stale = ctx.agentTeams.getDraft(worker, owned.id)
+    expect(stale.assignment).toMatchObject({ stale: true })
+    expect(stale.review).toMatchObject({ stale: true })
+    // The stale assignment cannot authorize a review of the new version.
+    await expect(ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 1,
+      verdict: 'old review on new draft',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    // The Lead explicitly assigns the same reviewer to the new combination.
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 1,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    const fresh = ctx.agentTeams.getDraft(worker, owned.id)
+    expect(fresh.assignment).toMatchObject({ revision: 2, stale: false })
+    expect(fresh.review).toMatchObject({ stale: true })
+    await expect(ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 2,
+      verdict: 'second conclusion',
+    }, SIGNAL, receipt)).resolves.toMatchObject({ confirmed: true, review: { assignmentRevision: 2 } })
+    await finish()
+  })
+
+  it('rejects draft mutations from the wrong actor with typed errors', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    // The Lead is not the current owner and cannot submit the owner's draft.
+    await expect(ctx.agentTeams.submitDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, snapshot: 'lead takeover',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_TASK_UNAUTHORIZED' })
+    // Only the Lead assigns.
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    // The author cannot be assigned to review their own draft.
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: worker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_SELF_REVIEW' })
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    // The unassigned author is rejected as unauthorized; the author-assignment refusal above owns self-review.
+    await expect(ctx.agentTeams.reviewDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'author review',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_UNAUTHORIZED' })
+    await expect(ctx.agentTeams.reviewDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'unassigned review',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_UNAUTHORIZED' })
+    // A reviewer outside the tree cannot be assigned.
+    const stranger = await ctx.agentLoop.create(SessionId('draft-stranger'), { provider: 'mock', model: 'mock' })
+    await ctx.agentTeams.setEnabled(stranger, true)
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      reviewer: stranger.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_MEMBER_NOT_FOUND' })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit', 'assign'])
+    await finish()
+  })
+
+  it('rejects stale revisions and oversized snapshots before appending', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await expect(submit(ctx, worker, owned, 0)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await expect(submit(ctx, worker, { ...owned, revision: owned.revision + 1 }, 1))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    await expect(ctx.agentTeams.submitDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1,
+      snapshot: 'x'.repeat(16_385),
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    // 8192 astral emoji stay inside the 16384 UTF-16 code unit limit.
+    await expect(submit(ctx, worker, owned, 1, '🌱'.repeat(8_192))).resolves.toMatchObject({ confirmed: true })
+    await expect(submit(ctx, worker, owned, 2, '🌱'.repeat(8_193)))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 9, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft')).toHaveLength(2)
+    await finish()
+  })
+
+  it('serializes concurrent submissions and reports the loser as stale without a second event', async () => {
+    const { ctx, worker, owned, lead, finish } = await draftFixture()
+    const [first, second] = await Promise.allSettled([
+      submit(ctx, worker, owned, 0, 'concurrent one'),
+      submit(ctx, worker, owned, 0, 'concurrent two'),
+    ])
+    expect(first).toMatchObject({ status: 'fulfilled' })
+    expect(second).toMatchObject({ status: 'rejected', reason: { code: 'TEAM_DRAFT_STALE_REVISION' } })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft')).toHaveLength(1)
+    expect(ctx.agentTeams.getDraft(worker, owned.id).draft).toMatchObject({ revision: 1 })
+    await finish()
+  })
+
+  it('reports an unconfirmed draft after append without repeating the write', async () => {
+    const { ctx, worker, owned, lead, finish } = await draftFixture()
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    let faults = 0
+    const fault = vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
+      if (session === lead.session && faults === 0 && session.snapshotEvents().some(event => event.type === 'team/draft')) {
+        faults++
+        throw new Error('private storage failure')
+      }
+      return flush(session)
+    })
+    try {
+      await expect(submit(ctx, worker, owned, 0)).rejects.toMatchObject({
+        code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED',
+        message: 'draft fact for task "task-1" is visible, but persistence was not confirmed; read the draft before retrying',
+      })
+    } finally {
+      fault.mockRestore()
+    }
+    expect(faults).toBe(1)
+    // The fact is visible; reads stay unconfirmed and no retry happened.
+    expect(ctx.agentTeams.getDraft(worker, owned.id).draft).toMatchObject({ revision: 1 })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).confirmed).toBe(false)
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft')).toHaveLength(1)
+    await finish()
+  })
+
+  it('rejects draft reads and mutations while the board is disabled', async () => {
+    const { ctx, lead, worker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.setEnabled(lead, false)
+    await expect(submit(ctx, worker, owned, 1)).rejects.toMatchObject({ code: 'TEAM_DISABLED' })
+    expect(() => ctx.agentTeams.getDraft(worker, owned.id)).toThrow(/enable Agent Teams/)
+    await ctx.agentTeams.setEnabled(lead, true)
+    expect(ctx.agentTeams.getDraft(worker, owned.id)).toMatchObject({ confirmed: false, draft: { revision: 1 } })
+    await finish()
+  })
+
+  it('isolates draft facts from another tree root', async () => {
+    const { ctx, worker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    const stranger = await ctx.agentLoop.create(SessionId('draft-foreign-root'), { provider: 'mock', model: 'mock' })
+    await ctx.agentTeams.setEnabled(stranger, true)
+    await expect(ctx.agentTeams.submitDraftForTool(stranger, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, snapshot: 'foreign submit',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_TASK_NOT_FOUND' })
+    expect(() => ctx.agentTeams.getDraft(stranger, owned.id)).toThrow(/team task "task-1" not found/)
+    await finish()
+  })
+})
+
+describe('Draft acceptance', () => {
+  const receipt = { begin() {}, recordUnconfirmed: () => false }
+
+  /** Real spawned author and reviewer plus the confirmed chain through the review. */
+  async function acceptanceFixture() {
+    const { ctx, lead, adapter } = await setup(['hang', 'hang'])
+    const workerActivation = await spawn(ctx, lead, 'worker')
+    const worker = await waitRunning(ctx, workerActivation.childId)
+    const checkerActivation = await spawn(ctx, lead, 'checker')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'decided result', description: 'owned result' })
+    const owned = await ctx.agentTeams.updateTask(worker, {
+      taskId: task.id, expectedRevision: task.revision, action: 'claim',
+    })
+    await ctx.agentTeams.submitDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 0, snapshot: 'exact inputs and result',
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    const reviewed = await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'independent conclusion',
+    }, SIGNAL, receipt)
+    expect(reviewed.confirmed).toBe(true)
+    return {
+      ctx, lead, adapter, worker, checker, task, owned,
+      /** Dispose both hanging activations inside the test body, like the draft tests. */
+      finish: async () => {
+        await workerActivation.dispose()
+        await checkerActivation.dispose()
+      },
+    }
+  }
+
+  async function decide(ctx: Context, lead: Agent, owned: { id: TeamTaskId; revision: number }, decision: 'accept' | 'rework', assignmentRevision = 1) {
+    return ctx.agentTeams.acceptDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1,
+      expectedAssignmentRevision: assignmentRevision, decision, summary: `${decision} for this version`,
+    }, SIGNAL, receipt)
+  }
+
+  it('confirms a clean accept, keeps the task open, and marks superseded decisions', async () => {
+    const { ctx, lead, worker, owned, finish } = await acceptanceFixture()
+    const decided = await decide(ctx, lead, owned, 'accept')
+    expect(decided.confirmed).toBe(true)
+    expect(decided.acceptance).toMatchObject({
+      taskId: owned.id, taskRevision: owned.revision, draftRevision: 1, assignmentRevision: 1,
+      decision: 'accept', acceptedBy: lead.id, summary: 'accept for this version',
+    })
+    const view = ctx.agentTeams.getDraft(worker, owned.id)
+    expect(view).toMatchObject({
+      taskId: owned.id, taskRevision: owned.revision, confirmed: false,
+      acceptance: { decision: 'accept', acceptedBy: lead.id, stale: false },
+    })
+    // The decision changes no task field and performs no external action.
+    expect(ctx.agentTeams.getTask(worker, owned.id)).toMatchObject({ status: 'in_progress', revision: owned.revision })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit', 'assign', 'review', 'accept'])
+    expect(lead.inbox.nextStep).toHaveLength(0)
+    expect(worker.inbox.nextStep).toHaveLength(0)
+
+    // Any task revision change supersedes the decision for the new version.
+    await ctx.agentTeams.updateTask(lead, { taskId: owned.id, expectedRevision: owned.revision, action: 'edit', subject: 'renamed result' })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).acceptance).toMatchObject({ stale: true })
+    // A new draft version after the decision stays a normal invariant: the decision remains history.
+    await ctx.agentTeams.submitDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision + 1, expectedDraftRevision: 1, snapshot: 'revised result',
+    }, SIGNAL, receipt)
+    const after = ctx.agentTeams.getDraft(worker, owned.id)
+    expect(after.acceptance).toMatchObject({ decision: 'accept', stale: true })
+    expect(after.draft).toMatchObject({ revision: 2 })
+    // The new combination needs a fresh assignment and review before another decision.
+    await expect(decide(ctx, lead, { ...owned, revision: owned.revision + 1 }, 'accept'))
+      .rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit', 'assign', 'review', 'accept', 'submit'])
+    await finish()
+  })
+
+  it('refuses the Lead accepting their own draft without appending a decision', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const checkerActivation = await spawn(ctx, lead, 'checker')
+    const checker = await waitRunning(ctx, checkerActivation.childId)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'own result', description: 'lead-owned work' })
+    const owned = await ctx.agentTeams.updateTask(lead, {
+      taskId: task.id, expectedRevision: task.revision, action: 'claim',
+    })
+    await ctx.agentTeams.submitDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 0, snapshot: 'lead inputs and result',
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'independent conclusion',
+    }, SIGNAL, receipt)
+    await expect(ctx.agentTeams.acceptDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1,
+      expectedAssignmentRevision: 1, decision: 'accept', summary: 'lead accepts own work',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_SELF_ACCEPT' })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit', 'assign', 'review'])
+    await checkerActivation.dispose()
+    await waitNoAgent(ctx, checkerActivation.childId)
+  })
+
+  it('records rework with blocking findings and refuses accept while findings remain', async () => {
+    const { ctx, lead, checker, worker, owned, finish } = await acceptanceFixture()
+    // The reviewer records unresolved blocking findings with the review.
+    const blockingReview = await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'second conclusion', blocking: ['empty evidence section'],
+    }, SIGNAL, receipt)
+    expect(blockingReview.review).toMatchObject({ blocking: ['empty evidence section'] })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).review).toMatchObject({ blocking: ['empty evidence section'] })
+    await expect(decide(ctx, lead, owned, 'accept'))
+      .rejects.toMatchObject({ code: 'TEAM_DRAFT_BLOCKING_FINDINGS' })
+    // Rework stays available with any findings.
+    const decided = await decide(ctx, lead, owned, 'rework')
+    expect(decided.confirmed).toBe(true)
+    expect(decided.acceptance).toMatchObject({ decision: 'rework', assignmentRevision: 1 })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).acceptance).toMatchObject({ decision: 'rework', stale: false })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit', 'assign', 'review', 'review', 'accept'])
+    await finish()
+  })
+
+  it('rejects decisions from the author, the assigned reviewer, and other non-Lead actors', async () => {
+    const { ctx, worker, checker, owned, finish } = await acceptanceFixture()
+    // The draft author and current task owner never decides their own result.
+    await expect(ctx.agentTeams.acceptDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1,
+      expectedAssignmentRevision: 1, decision: 'accept', summary: 'author takeover',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    await expect(ctx.agentTeams.acceptDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1,
+      expectedAssignmentRevision: 1, decision: 'rework', summary: 'reviewer takeover',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).acceptance).toBeUndefined()
+    await finish()
+  })
+
+  it('rejects decisions whose combination lacks the current assignment or review', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await acceptanceFixture()
+    // A stale expected assignment revision refuses before reading the review.
+    await expect(decide(ctx, lead, owned, 'accept', 2))
+      .rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    // A decision without any review of the current combination is a bind refusal.
+    await ctx.agentTeams.submitDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, snapshot: 'second version',
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 1,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(ctx.agentTeams.acceptDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2,
+      expectedAssignmentRevision: 2, decision: 'accept', summary: 'decision without review',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
+      .toEqual(['submit', 'assign', 'review', 'submit', 'assign'])
+    await finish()
+  })
+
+  it('reports an unconfirmed decision after append without repeating the write', async () => {
+    const { ctx, worker, owned, lead, finish } = await acceptanceFixture()
+    const flush = ctx.sessions.flush.bind(ctx.sessions)
+    let faults = 0
+    const fault = vi.spyOn(ctx.sessions, 'flush').mockImplementation(async (session) => {
+      if (session === lead.session && faults === 0 && session.snapshotEvents().some(event => event.type === 'team/draft' && event.data.fact.kind === 'accept')) {
+        faults++
+        throw new Error('private storage failure')
+      }
+      return flush(session)
+    })
+    try {
+      await expect(decide(ctx, lead, owned, 'accept')).rejects.toMatchObject({
+        code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED',
+        message: 'draft fact for task "task-1" is visible, but persistence was not confirmed; read the draft before retrying',
+      })
+    } finally {
+      fault.mockRestore()
+    }
+    expect(faults).toBe(1)
+    // The decision is visible; reads stay unconfirmed and no retry happened.
+    expect(ctx.agentTeams.getDraft(worker, owned.id).acceptance).toMatchObject({ decision: 'accept', stale: false })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).confirmed).toBe(false)
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft' && event.data.fact.kind === 'accept')).toHaveLength(1)
+    await finish()
+  })
+
+  it('isolates decisions from another tree root', async () => {
+    const { ctx, owned, finish } = await acceptanceFixture()
+    const stranger = await ctx.agentLoop.create(SessionId('accept-foreign-root'), { provider: 'mock', model: 'mock' })
+    await ctx.agentTeams.setEnabled(stranger, true)
+    await expect(ctx.agentTeams.acceptDraftForTool(stranger, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1,
+      expectedAssignmentRevision: 1, decision: 'accept', summary: 'foreign decision',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_TASK_NOT_FOUND' })
+    expect(() => ctx.agentTeams.getDraft(stranger, owned.id)).toThrow(/team task "task-1" not found/)
+    await finish()
+  })
+})
+
+describe('User relay', () => {
+  it('relays to a continuable member, records the fact, and dedups repeats by the operation id', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const first = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'check the queue', delivery: 'queue' })
+    expect(first.delivery.kind).toBe('accepted')
+    expect(first.delivery.kind === 'accepted' ? first.delivery.messageId : undefined).toBeDefined()
+    expect(durable(lead).intents).toEqual([
+      expect.objectContaining({ operationId: first.operationId, childId: started.childId, text: 'check the queue' }),
+    ])
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    const pending = child.inbox.nextTurn
+    expect(pending).toHaveLength(1)
+    const relayedSource = pending[0] !== undefined && pending[0].source.kind === 'user' && 'operationId' in pending[0].source
+      ? pending[0].source
+      : undefined
+    expect(relayedSource?.operationId).toBe(first.operationId)
+
+    // The repeat resolves to the message the operation already produced.
+    const repeat = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'check the queue', delivery: 'queue', operationId: first.operationId,
+    })
+    expect(repeat).toEqual(first)
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    expect(child.inbox.nextTurn).toHaveLength(1)
+    // A repeat must repeat the exact member and text.
+    await expect(ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'changed text', delivery: 'queue', operationId: first.operationId,
+    })).rejects.toMatchObject({ code: 'TEAM_OPERATION_MISMATCH' })
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('refuses non-root callers, disabled mode, self targets, unknown members, and out-of-bounds text', async () => {
+    const { ctx, lead } = await setup([])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    await expect(ctx.agentTeams.sendUserMessage(child, { childId: started.childId, text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    await ctx.agentTeams.setEnabled(lead, false)
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_DISABLED' })
+    await ctx.agentTeams.setEnabled(lead, true)
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: lead.id, text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: SessionId('missing-child'), text: 'hi', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_MEMBER_NOT_FOUND' })
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: '   ', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'x'.repeat(16_385), delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_INVALID_ARGUMENT' })
+    expect(durable(lead).intents).toEqual([])
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toEqual([])
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('keeps the intent pending on a refused delivery and re-drives it with the same operation id', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const relay = vi.spyOn(ctx.subagents, 'relayPrompt')
+    relay.mockRejectedValueOnce(new SubagentError('child is closing', 'ACTIVATION_CLOSING'))
+    const refused = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'ping', delivery: 'queue' })
+    expect(refused.delivery).toEqual({ kind: 'refused', reason: 'unavailable' })
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(child.inbox.nextTurn).toHaveLength(0)
+    relay.mockRejectedValueOnce(new SubagentError('foreign tree', 'UNAUTHORIZED'))
+    const unauthorized = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'ping', delivery: 'queue', operationId: refused.operationId,
+    })
+    expect(unauthorized.delivery).toEqual({ kind: 'refused', reason: 'unauthorized' })
+    // A non-delivery failure is not a refusal: it propagates.
+    relay.mockRejectedValueOnce(new Error('internal relay failure'))
+    await expect(ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'ping', delivery: 'queue', operationId: refused.operationId,
+    })).rejects.toThrow('internal relay failure')
+    relay.mockRestore()
+    const redriven = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'ping', delivery: 'queue', operationId: refused.operationId,
+    })
+    expect(redriven.delivery.kind).toBe('accepted')
+    expect(child.inbox.nextTurn).toHaveLength(1)
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('answers an unconfirmed intent without delivery and re-drives the recorded operation id', async () => {
+    const { ctx, lead } = await setup([])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const relay = vi.spyOn(ctx.subagents, 'relayPrompt')
+    vi.spyOn(ctx.sessions, 'flush').mockRejectedValueOnce(new Error('storage unavailable'))
+    const failure = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'hold', delivery: 'queue' })
+      .catch((error: unknown) => error)
+    expect(failure).toBeInstanceOf(TeamError)
+    expect(relay).not.toHaveBeenCalled()
+    // The fact is visible; the repeat reads its operation id before re-driving.
+    const recorded = durable(lead).intents[0]!
+    expect(recorded).toMatchObject({ childId: started.childId, text: 'hold' })
+    expect((failure as TeamError).code).toBe('TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED')
+    expect((failure as TeamError).message).toBe(`relay intent "${recorded.operationId}" is visible, but persistence was not confirmed; repeat the operation before re-driving delivery`)
+    relay.mockRestore()
+    const repeat = await ctx.agentTeams.sendUserMessage(lead, {
+      childId: started.childId, text: 'hold', delivery: 'queue', operationId: recorded.operationId,
+    })
+    expect(repeat.operationId).toBe(recorded.operationId)
+    expect(repeat.delivery.kind).toBe('accepted')
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('reconstructs the relay for the coordinator exactly once and never repeats it', async () => {
+    const { ctx, lead } = await setup([textResponse('worker ack'), textResponse('status answer'), textResponse('again answer')])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const relayed = await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'switch to plan B', delivery: 'queue' })
+    const markersBefore = lead.session.ownEvents().filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'team-user-intent')
+    expect(markersBefore).toEqual([])
+
+    lead.followup(createUserMessage({ content: content('status?'), source: { kind: 'user' } }))
+    await lead.whenIdle()
+    const reconstructions = lead.session.ownEvents().filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'team-user-intent')
+    expect(reconstructions).toHaveLength(1)
+    expect(reconstructions[0]!.data.source).toMatchObject({
+      kind: 'team-user-intent', form: 'notice', operationId: relayed.operationId, childId: started.childId,
+    })
+    expect(reconstructions[0]!.data.content).toEqual([
+      expect.objectContaining({ type: 'text', text: expect.stringContaining('switch to plan B') }),
+    ])
+    expect(durable(lead).materializedIntents).toEqual([relayed.operationId])
+
+    // The next turn offers no second reconstruction.
+    lead.followup(createUserMessage({ content: content('again'), source: { kind: 'user' } }))
+    await lead.whenIdle()
+    expect(lead.session.ownEvents().filter(event => event.type === 'user/message').filter(event => event.data.source.kind === 'team-user-intent')).toHaveLength(1)
+    expect(durable(lead).materializedIntents).toEqual([relayed.operationId])
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('starts a fork without inherited relay intents and keeps a re-rooted replay isolated from them', async () => {
+    const { ctx, lead } = await setup([
+      textResponse('worker ack'), textResponse('settlement answer'),
+      textResponse('relayed answer'), textResponse('second settlement answer'),
+    ])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    await ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'prepare handoff', delivery: 'queue' })
+    const journal = lead.session.snapshotEvents()
+
+    const fork = await ctx.agents.create({
+      sessionId: SessionId('relay-fork'),
+      seed: journal,
+      meta: { parentSession: lead.id, isSeeded: true },
+      inheritedEventCount: SessionLogOffset(lead.session.seq),
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(durable(fork.agent).intents).toEqual([])
+    expect(durable(fork.agent).materializedIntents).toEqual([])
+
+    const replay = await ctx.agents.create({
+      sessionId: SessionId('relay-replay'),
+      seed: journal,
+      agentOptions: { provider: 'mock', model: 'mock' },
+    })
+    expect(durable(replay.agent).intents).toEqual([])
+    expect(durable(replay.agent).materializedIntents).toEqual([])
+    // The facts stay with the original Lead team; same-id restart recovery is covered in persistence.spec.
+    expect(durable(lead).intents).toHaveLength(1)
+    await Promise.all([fork.dispose(), replay.dispose()])
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
 })

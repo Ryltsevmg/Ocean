@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-09-team-draft-acceptance.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-09-team-draft-acceptance.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-09-team-draft-acceptance:
+  en: bb91ed3cb355b25a
+  zh: 63e6f8a380ebf795
+/2026-12-09-team-draft-acceptance/summary:
+  en: 678ca243144de7bd
+  zh: 555c0915e4e3c910
+/2026-12-09-team-draft-acceptance/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-09-team-draft-acceptance/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-09-team-draft-acceptance/compatibility:
+  en: 5eb028c3967ff067
+  zh: 0d42a04c0f4c9898
+/2026-12-09-team-draft-acceptance/verification:
+  en: 54835560ca9cc5c9
+  zh: 449e81bfe646d3a8
+/2026-12-09-team-draft-acceptance/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

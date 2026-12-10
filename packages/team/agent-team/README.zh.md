@@ -31,6 +31,8 @@ kind: "package-reference"
 
 模式切换无需等待排队中的任务修改即可生效。每项修改在开始时检查当前模式：已经进入执行的操作继续完成，仍在排队的操作若开始时 Team 仍关闭则被拒绝。重新开启允许后续操作继续。保存失败时，已经追加的选择仍然有效；重试同一选择会再次保存，不重复记录模式。
 
+只有根能通过 `setPaused`（或 `team_pause` 工具）暂停 Team：必需的 `team/pause` 事实携带不超过 16384 字符的可选意图备注，在看板关闭时依然保持，重启后继续存在；重新启用看板不会清除它，恢复需要显式以 `paused: false` 调用。暂停只拒绝新的 spawn 指派——准入守卫在启动子代理前读取 `isPaused`——而已在运行的子代理、任务修改与读取继续进行。重复写入已存值只做 flush，不产生重复记录；持久化未确认的保存报告 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`，而暂停此时已经生效。普通 fork 无论父级是否暂停都以未暂停状态启动。
+
 当 subagent 需要持久化共享任务归属和依赖关系时，添加此包。与 `@ocean/ocean-tool-agent-team` 一起挂载可提供模型工具。
 
 ### 何时选择
@@ -68,6 +70,10 @@ kind: "package-reference"
 
 成员通过标准 `list_agents` 发现整棵树，并通过 `send_message` 按名称联系另一成员。subagent 运行时负责路由、发送方归属和冷恢复。
 
+### 转发用户消息
+
+浏览器通过 `agentTeams/sendUserMessage` 把用户消息发给一名 teammate：仅限根的端点先在 Lead 日志记录必需的 `team/user-intent` 事实，经严格写入检查点确认后，才把文本作为该成员自己的用户输入投递出去，并携带宿主铸造的操作 id。同一操作的重复——在持久性结果未知或投递被拒之后——以成员已产生的消息作答，而不产生第二个副本；更改成员或文本会报告 `TEAM_OPERATION_MISMATCH`。Lead 在自己的下一步把尚未物化的 intent 重建为归属新 `team-user-intent` 来源的通知，因此重启后协调者仍能看到转发的文本，且无需第二份持久拷贝。空闲的 Lead 不会被唤醒：重建出现在它的下一个轮次。
+
 ### 共享任务板
 
 任何成员都可以添加任务，包含标题、详情、对其他任务的可选依赖，以及可选的文件触及提示。只有其全部依赖完成后，任务才可 claim。
@@ -75,6 +81,10 @@ kind: "package-reference"
 成员可认领任务开始工作、完成任务、释放任务或重新打开任务。根 agent 可将任务重新分配给自身或任意可达的可继续执行后代。其他成员自行认领任务。所有变更均采用比较并交换，过期更新无法覆盖较新的工作。
 
 当两个 in-progress 任务计划触及重叠路径时，文件提示会产生警告——它们绝不阻止任何操作。已删除任务保留在历史中，但从活动列表中消失。
+
+### 结果草稿
+
+当前任务 owner 通过 `team_draft_submit` 提交输入、结果与证据的不可变快照；快照绑定确切的 task 与 draft 修订号，且不超过 16384 个字符。只有 Lead 通过 `team_draft_assign_reviewer` 指派独立评审人，且只有该评审人通过 `team_draft_review` 记录初步评审，并可列出未解决的阻塞发现。任何 task 修订或指派变更都会使先前评审失效；Lead 需要为新组合重新指派——可以是同一名成员。只有 Lead 通过 `team_draft_accept` 记录版本决定：`accept` 要求评审不携带未解决的阻塞发现，`rework` 在任何发现下都可用，之后的 task 或 draft 修订变更会取代已记录的决定。决定从不完成任务，也不执行外部动作。`team_draft_get` 报告当前事实与失效标记，从不报告已确认的链条：每条变更响应只通过严格 writer checkpoint 确认自身事件。
 
 ### 等待与中断
 
@@ -113,6 +123,7 @@ kind: "package-reference"
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口、配置校验和任务服务注册 |
 | [`src/task-board.ts`](src/task-board.ts) | 任务 CAS 命令、DAG 校验与派生视图 |
+| [`src/draft-board.ts`](src/draft-board.ts) | 结果草稿命令：owner 提交、Lead 指派、初步评审与 Lead 版本决定 |
 | [`src/journal.ts`](src/journal.ts) | 串行化的 Lead 日志事务与提交通知 |
 | [`src/projection.ts`](src/projection.ts) | 回放保存的模式与任务记录，发布 `agentTeam` 客户端视图 |
 | [`src/task-view.ts`](src/task-view.ts) | 任务板与客户端视图共用的纯任务就绪性和写入重叠推导 |
@@ -139,7 +150,9 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 
 任务修改在向当前在线根 Session 追加 `team/task` 前响应取消，随后等待刷盘完成。取消不能撤回已追加的记录。刷盘失败或没有监听器参与时，以 `TEAM_TASK_PERSISTENCE_UNCONFIRMED` 报告任务 id 和修订号：任务已可见，但持久性未知。重试前先读取该任务。任务记录仅保留在日志中。不重写已提交任务或历史载荷代次。`createTaskForTool` 与 `updateTaskForTool` 以相同的权限与修订检查为受保护的任务工具服务；其回执在追加前立即标记，刷盘失败会把确切失败记录到回执上。已关闭或已取消的调用会拒绝标记，因此不会追加修订。
 
-投影忽略历史名册与邮箱记录，不校验或保留其载荷。投影仅保存任务板、模式选择和恢复元数据。缺少 `ownerName` 的第 7 版检查点仍可复用；后缀回放从后续任务事件记录名称，不回填历史任务。不兼容的投影检查点从未改写的 Session 日志重建；参见[升级指南](../../../docs/upgrade-guide/v0.2.1-rc.3/team-projection/guide.zh.md)。
+草稿修改向当前在线根 Session 追加一条 `team/draft` fact，并通过严格 writer checkpoint 只确认该事件。回执覆盖单条 fact，从不覆盖整条链条；刷盘或 checkpoint 失败时以 `TEAM_DRAFT_PERSISTENCE_UNCONFIRMED` 报告，且该 fact 已可见，调用者重试前先读取草稿。`submitDraftForTool`、`assignDraftReviewerForTool`、`reviewDraftForTool` 与 `acceptDraftForTool` 在追加前立即标记回执，`getDraft` 从不报告已确认的链条。
+
+投影忽略历史名册与邮箱记录，不校验或保留其载荷。投影保存任务板、草稿事实、模式选择和恢复元数据。第 9 版检查点携带草稿事实，包括 Lead 的版本决定；更早的检查点从未改写的 Session 日志重建，不回填；参见[升级指南](../../../docs/upgrade-guide/v0.2.1-rc.3/team-projection/guide.zh.md)了解此前的投影变更。
 
 ### Dispose
 
@@ -147,9 +160,9 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 
 ### 浏览器投影
 
-`agentTeam` 投影发布未删除任务视图，并在最后有效状态旁报告失败。历史名册与邮箱记录不会导致任务板投影失败。投影失败后，任务读取和修改均报错，不再追加任务事件。模式选择仍可保存并生效，包括关闭 Team；投影错误持续可见。无效模式载荷保留最后有效选择，并发布投影错误。[子系统参考](../../../docs/subsystems/agent-team.zh.md#web-projection)定义线上的类型。
+`agentTeam` 投影发布未删除任务视图、最新的 Team 级暂停及其备注，并在最后有效状态旁报告失败。线视图字段派生自已存储的折叠结果；仅暂停变化时不改变检查点版本。历史名册与邮箱记录不会导致任务板投影失败。投影失败后，任务读取和修改均报错，不再追加任务事件。模式选择仍可保存并生效，包括关闭 Team；投影错误持续可见。无效模式载荷保留最后有效选择，并发布投影错误。[子系统参考](../../../docs/subsystems/agent-team.zh.md#web-projection)定义线上的类型。
 
-[Web UI](../../client/ui-agent-team/README.zh.md)仅展示任务。普通 subagent 导航负责成员列表；任务所有者标签显示所有者的完整名称，所有者没有名称时显示其 Session id。
+[Web UI](../../client/ui-agent-team/README.zh.md)展示任务与输入框旁的暂停状态，并通过 Gateway 调用 `remote.agentTeams.setPaused`、`updateTask` 和 `getDraft`；`getDraft` 是读取。普通 subagent 导航负责成员列表；任务所有者标签显示所有者的完整名称，所有者没有名称时显示其 Session id。
 
 </details>
 
@@ -174,11 +187,11 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 
 #### 模型看到什么
 
-模型通过任务工具结果读取任务视图。host 视图和持久任务记录以 `ownerId`（Session id）标识所有者，并在可选的 `ownerName` 中保留不可变的完整名称。认领与重新分配一起保存两个字段；释放、重新打开和取消分配一起清除两个字段。缺少 `ownerName` 的历史任务显示 `ownerId`；[任务工具](../tool-agent-team/README.zh.md)向模型展示所有者名称。过期更新报告当前修订。任务更新不会结束 `wait_agent`；需要成员处理更新时，发送明确消息。
+模型通过任务工具结果读取任务视图。host 视图和持久任务记录以 `ownerId`（Session id）标识所有者，并在可选的 `ownerName` 中保留不可变的完整名称。认领与重新分配一起保存两个字段；释放、重新打开和取消分配一起清除两个字段。缺少 `ownerName` 的历史任务显示 `ownerId`；[任务工具](../tool-agent-team/README.zh.md)向模型展示所有者名称。草稿工具结果以同样方式命名作者与评审人，并携带 `confirmed` 与失效标记。过期更新报告当前修订。任务更新不会结束 `wait_agent`；需要成员处理更新时，发送明确消息。
 
 #### Token 影响
 
-每个任务结果增加一个紧凑任务视图。任务更新不增加收件箱文本。
+每个任务结果增加一个紧凑任务视图。草稿结果增加一条紧凑 fact 记录；大的快照、结论、决定 summary 或阻塞列表可在其单条工具结果中按每段受限文本最多追加 16384 个字符。任务与草稿更新不增加收件箱文本。
 
 #### KV Cache 影响
 
@@ -200,6 +213,8 @@ Team 在激活前要求 `sessionPersistence` 可用。`Service.init` 等待 `age
 - **成员关系需要在线 Team 根**——中间创建者完成或释放后，成员保留 Team 身份；根缺失时不再属于活动 Team。
 - **不会自动释放 owner**——成员不活动、interrupt、进程退出与工作失败都不会释放任务 owner。
 - **历史排队消息保持未投递**——没有对应投递记录的 `team/message/queued` 记录仍可在 Lead 日志中读取，但不会有成员收到它们。
+- **转发的用户文本仅限文本，且不会唤醒空闲的 Lead**——在存在附件授权决策之前，非文本内容以 typed 错误拒绝；重建等待 Lead 的下一个轮次，对成员的投递不受影响。
+- **验收不带来已确认读取或任务完成**——`team_draft_accept` 记录 Lead 的版本决定，但读取从不报告已确认的链条，决定从不完成其任务，也不执行外部动作；被取代的决定只作为历史保留。
 
 <a id="dev-note"></a>
 ### 开发备注

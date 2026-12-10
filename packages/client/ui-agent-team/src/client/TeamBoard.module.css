@@ -163,3 +163,66 @@
   line-height: 18px;
   overflow-wrap: anywhere;
 }
+
+.stale {
+  margin: 6px 0 0;
+  color: var(--dsw-alias-state-warn-primary);
+  overflow-wrap: anywhere;
+}
+
+.taskActions {
+  margin: 6px 0 4px;
+}
+
+.taskActionRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  min-width: 0;
+}
+
+.taskAction {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dsw-alias-link);
+  font: inherit;
+  font-size: 12px;
+  line-height: 18px;
+  text-align: left;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+.taskAction:focus-visible {
+  outline: none;
+  color: var(--dsw-alias-link);
+}
+
+.criterionEditor {
+  width: 100%;
+  margin: 0 0 4px;
+  font-size: 12px;
+  line-height: 18px;
+}
+
+.assignees {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding: 4px 0 0;
+}
+
+.actionHint {
+  margin: 0;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.actionFailure {
+  margin: 4px 0 0;
+  color: var(--dsw-alias-state-error-primary);
+  overflow-wrap: anywhere;
+}

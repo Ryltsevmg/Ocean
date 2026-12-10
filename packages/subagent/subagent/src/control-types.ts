@@ -22,6 +22,28 @@ import type {} from '@ocean/ocean-workspace/types'
  */
 export type SubagentPromptRequestId = Branded<'session-request-id'>
 
+/**
+ * Host-minted identity of one delivered human prompt operation. The host
+ * mints it before the first delivery attempt and repeats it unchanged when it
+ * re-drives the same operation after an unknown outcome; the target returns
+ * the identity of the message the operation already produced instead of
+ * accepting a second message, including after that message left the inbox.
+ * It never travels through a browser caller: only host-owned relay paths set
+ * it, and the browser remote refuses it.
+ */
+export type SubagentPromptOperationId = Branded<'subagent-prompt-operation'>
+
+declare module '@ocean/ocean-llm' {
+  interface MessageSourceMap {
+    /**
+     * Durable attribution of one host-relayed human prompt. The target
+     * deduplicates deliveries by operationId, so a repeat of the operation
+     * resolves to the message it already produced instead of a second copy.
+     */
+    'user-operation': { kind: 'user'; operationId?: SubagentPromptOperationId }
+  }
+}
+
 /** Shared child fields for recursive catalog listing. */
 export type SubagentCatalogRow =
   & {
@@ -80,6 +102,12 @@ export interface SubagentPromptRequest {
   readonly childSessionId: SessionId
   /** Whether this message queues a later turn or targets the nearest step. */
   readonly delivery: SubagentDelivery
+  /**
+   * Host-minted identity of the delivery operation. Browser callers must omit
+   * it: the browser remote refuses requests that carry it, and only host-owned
+   * relay paths set it to obtain operation dedup on the target.
+   */
+  readonly operationId?: SubagentPromptOperationId
   /**
    * Browser prompt parts delivered as the child's user message. The Host
    * admits and persists image parts before delivery, so the wire never

@@ -12,6 +12,7 @@ export const PLATFORM_MODULES = [
   '@ocean/ocean-client-ui-slots',
   '@ocean/ocean-client-ui-primitives',
   '@ocean/ocean-client-ui-dockkit',
+  '@ocean/ocean-subagent/client',
 ] as const
 
 /** Client-bundle specifiers whose factories the parser preloads before the shell starts. */

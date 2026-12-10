@@ -2,7 +2,9 @@
 
 import type { Branded } from '@ocean/ocean-brand'
 import type { ContentBlock } from '@ocean/ocean-llm/types'
+import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { SessionId } from '@ocean/ocean-session/types'
+import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent'
 
 /** Identifies the implicit team rooted at one top-level Session. */
 export type TeamId = Branded<'TeamId'>
@@ -38,6 +40,39 @@ export type TeamMessageId = Branded<'TeamMessageId'>
  */
 export function TeamMessageId(id: string): TeamMessageId {
   return id as TeamMessageId
+}
+
+/**
+ * Host-minted identity of one user relay operation. The Team service mints it
+ * before the first delivery attempt; a repeat after an unknown outcome repeats
+ * the same identity, and the delivery target answers it with the message the
+ * operation already produced. Shares the delivery contract's operation brand,
+ * so the target's dedup reads the same value the fact records.
+ */
+export type TeamOperationId = SubagentPromptOperationId
+
+/**
+ * Brand a host-minted relay operation identity.
+ * @param id - Operation identity minted by the Team service.
+ * @returns the same string branded as a relay operation identity.
+ */
+export function TeamOperationId(id: string): TeamOperationId {
+  return id as TeamOperationId
+}
+
+/**
+ * One durable user relay intent toward a Team member: the root-first origin
+ * of a message the user sent to that member from the Lead's team context.
+ */
+export interface TeamUserIntentSnapshot {
+  /** Host-minted identity of the relay operation; delivery dedup repeats it. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+  /** Immutable member path captured at send; absent on unnamed members. */
+  readonly childName?: string
+  /** Bounded user text carried to the member. */
+  readonly text: string
 }
 
 /**
@@ -93,11 +128,15 @@ export interface TeamTaskView {
 /**
  * Durable Team state published to browser clients through the Lead Session's
  * `agentTeam` projection. `failure` names the first rejected persisted Team
- * record; tasks then stay at the last valid state.
+ * record; tasks then stay at the last valid state. `paused`/`note` repeat the
+ * fold's latest `team/pause` value and stay absent until a pause fact applies
+ * to this area.
  */
 export interface TeamProjection {
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  readonly paused?: boolean
+  readonly note?: string
   readonly failure?: string
 }
 
@@ -117,6 +156,192 @@ export interface TeamMessageSnapshot {
   readonly content: ContentBlock[]
 }
 
+/**
+ * Immutable bounded snapshot of one task result, submitted by the current task
+ * owner. `snapshot` carries the exact inputs, result, and evidence; its text is
+ * never truncated or rewritten.
+ */
+export interface TeamDraftSnapshot {
+  /** Draft version inside its task; begins at 1 and increments per submission. */
+  readonly revision: number
+  readonly taskId: TeamTaskId
+  /** Task revision this snapshot binds to. */
+  readonly taskRevision: number
+  readonly authorId: SessionId
+  /** Immutable agent path captured at submission; absent on unnamed authors. */
+  readonly authorName?: string
+  /** Bounded snapshot text with the exact inputs, result, and evidence. */
+  readonly snapshot: string
+}
+
+/** Coordinator's durable reviewer assignment for one exact draft revision. */
+export interface TeamDraftAssignment {
+  /** Assignment version inside its task; replaces invalidate earlier reviews. */
+  readonly revision: number
+  readonly taskId: TeamTaskId
+  /** Task revision the assignment binds to. */
+  readonly taskRevision: number
+  /** Draft revision the assignment binds to. */
+  readonly draftRevision: number
+  readonly reviewerId: SessionId
+  /** Immutable agent path captured at assignment; absent on unnamed reviewers. */
+  readonly reviewerName?: string
+}
+
+/**
+ * Preliminary independent review bound to one exact draft revision and
+ * assignment. It never carries a final acceptance verdict.
+ */
+export interface TeamDraftReview {
+  readonly taskId: TeamTaskId
+  /** Task revision the review binds to. */
+  readonly taskRevision: number
+  /** Reviewed draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision the review answers. */
+  readonly assignmentRevision: number
+  readonly reviewerId: SessionId
+  /** Immutable agent path captured at review; absent on unnamed reviewers. */
+  readonly reviewerName?: string
+  /** Bounded conclusion text. */
+  readonly verdict: string
+  /** Unresolved blocking findings; absent on reviews recorded before this field existed. */
+  readonly blocking?: string[]
+}
+
+/**
+ * Coordinator's durable version decision for one exact draft combination. The
+ * decision answers the review bound to the same task revision, draft revision,
+ * and assignment revision; a later task or draft revision makes it a
+ * historical record that no longer applies to the new version. It never
+ * completes the task and never performs external actions.
+ */
+export interface TeamDraftAcceptance {
+  readonly taskId: TeamTaskId
+  /** Task revision the decision binds to. */
+  readonly taskRevision: number
+  /** Decided draft revision. */
+  readonly draftRevision: number
+  /** Assignment revision whose review the decision answers. */
+  readonly assignmentRevision: number
+  /** Recorded disposition for the bound combination. */
+  readonly decision: 'accept' | 'rework'
+  readonly acceptedBy: SessionId
+  /** Immutable agent path captured at decision; absent on unnamed Leads. */
+  readonly acceptedByName?: string
+  /** Bounded decision text. */
+  readonly summary: string
+}
+
+/** One committed `team/draft` fact. */
+export type TeamDraftFact =
+  | { readonly kind: 'submit'; readonly draft: TeamDraftSnapshot }
+  | { readonly kind: 'assign'; readonly assignment: TeamDraftAssignment }
+  | { readonly kind: 'review'; readonly review: TeamDraftReview }
+  | { readonly kind: 'accept'; readonly acceptance: TeamDraftAcceptance }
+
+/** Current durable draft facts for one task; superseded values stay in the journal. */
+export interface TeamDraftFacts {
+  readonly taskId: TeamTaskId
+  readonly draft?: TeamDraftSnapshot
+  readonly assignment?: TeamDraftAssignment
+  readonly review?: TeamDraftReview
+  readonly acceptance?: TeamDraftAcceptance
+}
+
+/** Authoritative draft facts and staleness for one task. */
+export interface TeamDraftView {
+  readonly taskId: TeamTaskId
+  /** Current task revision the facts are reported against. */
+  readonly taskRevision: number
+  readonly draft?: TeamDraftSnapshot
+  /** Latest assignment; `stale` marks facts that no longer bind the current combination. */
+  readonly assignment?: TeamDraftAssignment & { readonly stale: boolean }
+  /** Latest review; `stale` marks a review whose bound combination no longer matches. */
+  readonly review?: TeamDraftReview & { readonly stale: boolean }
+  /** Latest version decision; `stale` marks a decision whose bound combination no longer matches. */
+  readonly acceptance?: TeamDraftAcceptance & { readonly stale: boolean }
+  /**
+   * Always false in this slice: reading never confirms the chain, even after a
+   * mutation response reported its own strict receipt.
+   */
+  readonly confirmed: false
+}
+
+/** Response of one committed draft submission. */
+export interface TeamDraftSubmitResult {
+  /** Strict receipt of the submission event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly draft: TeamDraftSnapshot
+}
+
+/** Response of one committed reviewer assignment. */
+export interface TeamDraftAssignResult {
+  /** Strict receipt of the assignment event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly assignment: TeamDraftAssignment
+}
+
+/** Response of one committed preliminary review. */
+export interface TeamDraftReviewResult {
+  /** Strict receipt of the review event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly review: TeamDraftReview
+}
+
+/** Response of one committed Lead version decision. */
+export interface TeamDraftAcceptResult {
+  /** Strict receipt of the decision event only, from the exact live writer checkpoint. */
+  readonly confirmed: true
+  readonly acceptance: TeamDraftAcceptance
+}
+
+/** Input for submitting one new draft version as the current task owner. */
+export interface SubmitTeamDraftRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  /** Expected current draft revision; 0 submits the first version. */
+  readonly expectedDraftRevision: number
+  /** Bounded snapshot text with the exact inputs, result, and evidence. */
+  readonly snapshot: string
+}
+
+/** Input for assigning or replacing the reviewer of one draft version. */
+export interface AssignTeamDraftReviewerRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  readonly expectedDraftRevision: number
+  /** Expected current assignment revision; 0 assigns the first reviewer. */
+  readonly expectedAssignmentRevision: number
+  /** Live root or continuable descendant of the same tree; must differ from the author. */
+  readonly reviewer: SessionId
+}
+
+/** Input for one preliminary review by the assigned reviewer. */
+export interface ReviewTeamDraftRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  readonly expectedDraftRevision: number
+  readonly expectedAssignmentRevision: number
+  /** Bounded conclusion text. */
+  readonly verdict: string
+  /** Unresolved blocking findings; omit or leave empty to keep `accept` available. */
+  readonly blocking?: string[]
+}
+
+/** Input for one Lead version decision over one exact draft combination. */
+export interface AcceptTeamDraftRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedTaskRevision: number
+  readonly expectedDraftRevision: number
+  /** Assignment revision whose review the decision answers. */
+  readonly expectedAssignmentRevision: number
+  /** Recorded disposition for the bound combination. */
+  readonly decision: 'accept' | 'rework'
+  /** Bounded decision text. */
+  readonly summary: string
+}
+
 /** Source recorded by a target Session for one historical Team mailbox delivery. */
 export interface TeamMessageSource {
   readonly kind: 'team-message'
@@ -126,10 +351,63 @@ export interface TeamMessageSource {
   readonly senderName: string
 }
 
+/**
+ * Durable attribution of one coordinator-side reconstruction of a user relay
+ * intent. Deliberately not the plain `user` source: the coordinator's
+ * transcript carries the user text as an account of a relay toward a member,
+ * never as a direct coordinator turn.
+ */
+export interface TeamUserIntentMessageSource {
+  readonly kind: 'team-user-intent'
+  /** A one-off account shown without expanding the row (`notice` context form). */
+  readonly form: 'notice'
+  /** One-line account of the relayed intent. */
+  readonly summary: string
+  /** The fact's host-minted operation identity. */
+  readonly operationId: TeamOperationId
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+}
+
 declare module '@ocean/ocean-llm' {
   interface MessageSourceMap {
     'team-message': TeamMessageSource
+    'team-user-intent': TeamUserIntentMessageSource
   }
+}
+
+/** Input for relaying one user message to a Team member. */
+export interface SendTeamUserMessageRequest {
+  /** Session id of the addressed Team member. */
+  readonly childId: SessionId
+  /** Bounded user text carried to the member. */
+  readonly text: string
+  /** Inbox destination at the member. */
+  readonly delivery: SubagentDelivery
+  /**
+   * Operation identity of an earlier attempt whose outcome was unknown;
+   * absent to mint a new one. A repeat must repeat the exact member and text.
+   */
+  readonly operationId?: TeamOperationId
+}
+
+/** Outcome of the delivery step of one user relay. */
+export type TeamUserMessageDelivery =
+  | { readonly kind: 'accepted'; readonly messageId: MessageId }
+  | {
+    readonly kind: 'refused'
+    /**
+     * Why the member refused the delivery. The intent fact stays pending in
+     * the Lead journal either way; a repeat reuses the same operation id.
+     */
+    readonly reason: 'unavailable' | 'unauthorized'
+  }
+
+/** Result of one relayed user message operation. */
+export interface TeamUserMessageResult {
+  /** Host-minted operation identity; a repeat of the operation repeats it. */
+  readonly operationId: TeamOperationId
+  readonly delivery: TeamUserMessageDelivery
 }
 
 /** Team-service defaults and deployment limits. */
@@ -171,14 +449,49 @@ export interface UpdateTeamTaskRequest {
   readonly owner?: SessionId
 }
 
+/** Input for setting or clearing the Team-level pause. */
+export interface SetTeamPauseRequest {
+  /** Whether the Team refuses new subagent spawn assignments. */
+  readonly paused: boolean
+  /** Bounded intention note; replaces the stored note of the latest pause fact. */
+  readonly note?: string
+}
+
+/** Committed Team pause state after one pause change. */
+export interface TeamPauseResult {
+  readonly paused: boolean
+  /** Latest bounded intention note; absent when the stored pause fact carries none. */
+  readonly note?: string
+}
+
 declare module '@ocean/ocean-session/types' {
   interface SessionEventMap {
     /** User-selected Team mode; child Agents use the selection of their runtime root. */
     'team/mode': { enabled: boolean }
+    /**
+     * Coordinator's durable Team-level pause of the root Session area: while
+     * paused, new subagent spawn assignments are refused. Required on read;
+     * a reader that skips it would admit spawn assignments on a paused Team.
+     */
+    'team/pause': { version: 1; paused: boolean; note?: string }
     /** Historical teammate lifecycle value; new teammates are continuable entries in the Lead's subagent catalog. */
     'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot }
     /** Whole shared-task value, stored only in the Team Lead Session. */
     'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot }
+    /**
+     * One result-draft fact of the Team Lead Session: a submitted snapshot, a
+     * reviewer assignment, a preliminary review, or the Lead's version
+     * decision. Required on read; readers that skip it would rebuild the draft
+     * chain incorrectly.
+     */
+    'team/draft': { version: 1; teamId: TeamId; fact: TeamDraftFact }
+    /**
+     * One user relay intent of the Team Lead Session: the durable origin of a
+     * message the user sent to a Team member from the Lead's team context.
+     * Required on read; a reader that skips it would lose the relay's durable
+     * origin and the coordinator's reconstruction of the user text.
+     */
+    'team/user-intent': { version: 1; teamId: TeamId; intent: TeamUserIntentSnapshot }
     /** Historical mailbox enqueue; new sends use the target Agent inbox. */
     'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot }
     /** Historical acknowledgement that the target Session recorded a queued message. */

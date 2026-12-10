@@ -39,6 +39,12 @@ Chat 隐藏历史 `/team on` 和 `/team off` 记录中尚未完成或执行成�
 
 不可折叠的“共享任务”标题使用 Checklist 图标，并显示已完成、进行中和待处理数量；省略零值，文案和分隔符与输入区任务列表一致。紧凑只读行显示主题、状态和展开箭头，13px 主标题与悬停区域对齐子智能体行；展开详情使用 12px 文字。任务行使用 7px 垂直内边距、6px 水平内边距和 7px 间距，使可点击内容与 subagent 行对齐。所有任务详情初始关闭，打开一项会关闭上一项。详情仅显示完整描述（如有），下方以单行显示负责人标签和负责人名称，两者使用相同颜色，间距为 4px。过长的负责人名称以省略号截断，仅在被截断时通过工具提示显示完整内容。任务文字和负责人的工具提示在悬停 500ms 后显示。负责人显示任务保存的 `ownerName`，例如 `lead` 或 `reviewer/checker`，不依赖已加载的 subagent 目录。缺少 `ownerName` 时显示 `ownerId`；两个字段都没有时显示本地化的无负责人标签。共享菜单宽度为 360px，外层内边距为 6px，并受视口可用宽度约束。共享任务上方保留 4px 外边距，不显示分隔线。两个区域标题均保留 7px 图标与文字间距，并在统计数量前额外留出 4px。仅菜单本身滚动，任务列表与详情不单独滚动。Agent 通过工具修改任务；面板不提供修改控件。投影失败以独立警告显示在保留的任务上方，即使没有任务也保持可见。
 
+### 状态条与卡片动作
+
+输入框卡片上方仅根对话承载 Team 状态条。暂停行显示如实的说明——暂停后不再接受新的团队任务，已在运行的子智能体和看板编辑不受影响——旁为最新意图备注，按钮切换 `remote.agentTeams.setPaused`。每个任务行显示状态圆点、主题、取自 subagent 目录 name 或 label（缺失时用保存的 ownerName）的负责人角色、负责人的实时活动，以及仅对 continuable 目录记录显示的打开对话链接；one-shot 与 external 负责人不显示链接。Team 关闭、无任务且无失败、或位于子对话时状态条隐藏。每个控件都是带可访问名称的按钮，工具提示对键盘焦点与悬停同样生效。
+
+任务板卡片打开时读取 `team_draft_get`，在已记录链条不再绑定当前组合时显示验收过时标记；读取从不报告已确认的链条。修改任务标准在所示修订上保存新的任务描述，更换执行者列出 continuable 目录成员供 `remote.agentTeams.updateTask` 改派。更换执行者只改写看板记录的负责人：从不启动接替者，也不移交工作区——这仍是协调者的职责。被拒绝的操作将本地化失败信息保留在卡片动作旁，直到下一次尝试；Escape 关闭标准编辑器与执行者列表。
+
 -----
 
 <a id="understand-the-implementation"></a>
@@ -55,8 +61,9 @@ Subagent 目录负责共享面板的滚动、悬停、键盘和关闭交互。�
 
 | 文件 | 职责 |
 |---|---|
-| [`src/client/mount.ts`](src/client/mount.ts) | 语言字典、目录任务区和模型菜单注册 |
-| [`src/client/TeamBoard.tsx`](src/client/TeamBoard.tsx) | 从投影派生的任务区 |
+| [`src/client/mount.ts`](src/client/mount.ts) | 语言字典、输入坞、目录任务区和模型菜单注册 |
+| [`src/client/TeamDelegationStrip.tsx`](src/client/TeamDelegationStrip.tsx) | 输入坞状态条：暂停与对话链接 |
+| [`src/client/TeamBoard.tsx`](src/client/TeamBoard.tsx) | 从投影派生的任务区，含卡片动作 |
 | [`src/client/locales.ts`](src/client/locales.ts) | 八种语言的面板与命令文案 |
 | [`src/index.ts`](src/index.ts) | 不执行行为的 Host entry |
 

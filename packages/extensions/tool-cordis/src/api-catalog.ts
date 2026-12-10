@@ -342,6 +342,25 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when called by a descendant or persistence fails. An appended selection remains active; retrying the same selection flushes without a duplicate event.'],
       },
       {
+        signature: 'isPaused(caller: Agent): boolean',
+        description: 'Read whether the caller\'s Team refuses new spawn assignments.',
+        parameters: [{ name: 'caller', description: 'exact live root or descendant.' }],
+        returns: 'whether the Team-level pause is set; an area without a pause fact reads false.',
+      },
+      {
+        signature: '@Remote async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>',
+        description: 'Set or clear the Team-level pause without touching the Team on/off selection, running children, or the task queue. Only the root sets it; the change works whether the board is enabled or disabled. A repeat of the exact current value flushes without a duplicate event. The pause takes effect before awaiting persistence: spawn guards read it from the projection. Task mutations never check the pause; admitted spawn assignments and admitted board operations finish after the append.',
+        parameters: [{ name: 'agent', description: 'exact live root whose area receives the pause.' }, { name: 'request', description: 'the pause selection and an optional bounded intention note.' }, { name: 'signal', description: 'cancellation checked before appending; omitted means no cancellation.' }],
+        returns: 'the committed pause value and its latest note.',
+        throws: ['TEAM_PAUSE_PERSISTENCE_UNCONFIRMED when the appended pause is visible but durability is unknown; read it before retrying.'],
+      },
+      {
+        signature: 'async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamPauseResult>',
+        description: 'Set or clear the Team-level pause on behalf of a protected tool invocation.',
+        parameters: [{ name: 'agent', description: 'exact live Team member.' }, { name: 'request', description: 'the pause selection and an optional bounded intention note.' }, { name: 'signal', description: 'invocation cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed pause value and its latest note.',
+      },
+      {
         signature: 'async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
         description: 'Create one unowned pending task in the Team Lead log.',
         parameters: [{ name: 'caller', description: 'exact live Team member creating the task.' }, { name: 'request', description: 'task text, blockers, and advisory write scopes.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
@@ -367,9 +386,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'detached current task views.',
       },
       {
-        signature: 'async updateTask(caller: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
+        signature: '@Remote async updateTask(agent: Agent, request: UpdateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
         description: 'Compare-and-set one authorized task transition.',
-        parameters: [{ name: 'caller', description: 'exact live Team member authorizing the mutation.' }, { name: 'request', description: 'task identity, expected revision, action, and action fields.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
+        parameters: [{ name: 'agent', description: 'exact live Team member authorizing the mutation.' }, { name: 'request', description: 'task identity, expected revision, action, and action fields.' }, { name: 'signal', description: 'cancellation before the task event is appended; omitted means no cancellation.' }],
         returns: 'the committed next task revision.',
         throws: ['TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.'],
       },
@@ -378,6 +397,47 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Update a task on behalf of a protected tool invocation.',
         parameters: [{ name: 'caller', description: 'exact live Team member.' }, { name: 'request', description: 'task transition and expected revision.' }, { name: 'signal', description: 'invocation cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
         returns: 'the updated task view.',
+      },
+      {
+        signature: 'async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftSubmitResult>',
+        description: 'Submit one new draft version of the task result as the current task owner. The submitted snapshot binds to the exact task revision and previous draft revision. The result reports the strict receipt of its own event only; reading never confirms the draft chain.',
+        parameters: [{ name: 'caller', description: 'exact live Team member submitting the draft.' }, { name: 'request', description: 'task identity, expected revisions, and the bounded snapshot text.' }, { name: 'signal', description: 'cancellation before the draft event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed snapshot with its own receipt.',
+        throws: ['TEAM_TASK_UNAUTHORIZED when the caller is not the current task owner.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+      },
+      {
+        signature: 'async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewerRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAssignResult>',
+        description: 'Assign or replace the independent reviewer of one exact draft version. Only the Lead assigns; the reviewer must be a live member of the same tree and must differ from the draft author.',
+        parameters: [{ name: 'caller', description: 'exact live Team member assigning the reviewer.' }, { name: 'request', description: 'task identity, expected revisions, and the reviewer identity.' }, { name: 'signal', description: 'cancellation before the assignment event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed assignment with its own receipt.',
+        throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+      },
+      {
+        signature: 'async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult>',
+        description: 'Record one preliminary review as the assigned reviewer of one exact draft version. Any task revision or assignment change made after the assignment makes the review request stale; the Lead assigns again for the new combination.',
+        parameters: [{ name: 'caller', description: 'exact live Team member submitting the review.' }, { name: 'request', description: 'task identity, expected revisions, and the bounded verdict text.' }, { name: 'signal', description: 'cancellation before the review event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed review with its own receipt.',
+        throws: ['TEAM_DRAFT_UNAUTHORIZED when the caller is not the assigned reviewer.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+      },
+      {
+        signature: 'async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult>',
+        description: 'Record the Lead\'s version decision over one exact draft combination. Only the Lead decides; the decision answers the review bound to the exact task revision, draft revision, and assignment revision, `accept` requires that review to carry no unresolved blocking findings, and any task or draft revision change afterwards makes the decision historical. It never completes the task and never performs external actions.',
+        parameters: [{ name: 'caller', description: 'exact live Team member recording the decision.' }, { name: 'request', description: 'task identity, expected revisions, disposition, and the bounded summary text.' }, { name: 'signal', description: 'cancellation before the decision event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
+        returns: 'the committed decision with its own receipt.',
+        throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.', 'TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+      },
+      {
+        signature: '@Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView',
+        description: 'Read the authoritative draft facts of one task. Reading never confirms the draft chain: `confirmed` stays false even when earlier mutation responses carried strict receipts. Staleness marks name facts whose bound task revision, draft revision, or assignment no longer matches the current combination.\n\nNon-mutating: the read appends no event, flushes nothing, and never marks an effect receipt.',
+        parameters: [{ name: 'agent', description: 'exact live Team member reading the draft.' }, { name: 'taskId', description: 'Team-local task identity.' }],
+        returns: 'the current facts and their staleness marks.',
+      },
+      {
+        signature: '@Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>',
+        description: 'Relay one user message from the Lead\'s team context to a Team member. The relayed text\'s durable origin is the `team/user-intent` fact in the Lead journal; delivery to the member starts only after that fact\'s strict checkpoint confirms it, so the origin is never younger than the delivered message. The member accepts the text as its own user input carrying the operation id, and a repeat of the same operation resolves to the message the member already produced instead of a second copy. The coordinator sees the text through the fact\'s reconstruction at its next step, including after a restore. Images are not relayed in this slice; the addressed text is bounded like a pause note.',
+        parameters: [{ name: 'agent', description: 'exact live root whose Team receives the relay.' }, { name: 'request', description: 'addressed member, bounded text, inbox destination, and the optional operation id of an unknown-outcome attempt.' }, { name: 'signal', description: 'cancellation checked before appending and before delivery; omitted means no cancellation.' }],
+        returns: 'the operation identity and the delivery outcome; a refusal keeps the intent fact pending.',
+        throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DISABLED when the Team mode is off; ordinary sessions keep the direct prompt channel.', 'TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.', 'TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.', 'TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.', 'TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.'],
       },
     ],
   },
@@ -3351,6 +3411,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{RemoteError} `gateway/bad-request`, `subagent/attachment-invalid`, `subagent/invalid-time-zone`, `subagent/not-resumable`, `subagent/unauthorized`, `subagent/delivery-unavailable`, `gateway/cancelled`, or `gateway/internal`.'],
       },
       {
+        signature: 'async relayPrompt( childSessionId: SessionId, content: ContentBlock[], operationId: SubagentPromptOperationId, delivery: SubagentDelivery, signal: AbortSignal, ): Promise<SubagentPromptReceipt>',
+        description: 'Deliver one host-relayed human prompt through the target\'s live subagent tree root with operation dedup. The caller mints the operation id before the first attempt and repeats it unchanged when it re-drives the same operation after an unknown outcome; the target answers a repeat with the message the operation already produced — pending or consumed — instead of accepting a second copy. Content must be admitted before this call.',
+        parameters: [{ name: 'childSessionId', description: 'durable continuable subagent session id.' }, { name: 'content', description: 'model-visible prompt blocks admitted by the caller.' }, { name: 'operationId', description: 'host-minted identity of the delivery operation.' }, { name: 'delivery', description: 'inbox destination.' }, { name: 'signal', description: 'cancellation owning the call until inbox acceptance.' }],
+        returns: 'the identity of the message the operation produced.',
+        throws: ['{SubagentError} when the target cannot be restored or refuses input.'],
+      },
+      {
         signature: '@Remote({ name: \'interruptByUser\', resources: { session: childSessionId => childSessionId } }) interruptByUser(childSessionId: SessionId): SubagentInterruptReceipt',
         description: 'Remote face of interrupt, authorized on the target Session by the Gateway. No catalog, history, persistence, or parent Agent lookup runs. Absent, idle, and already-completed targets are accepted no-ops there.',
         parameters: [{ name: 'childSessionId', description: 'durable child session id to interrupt.' }],
@@ -4141,6 +4208,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting Workspace order.',
       },
       {
+        signature: '@Remote(\'getDefaultAgentPreset\') getDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<WorkspaceDefaultAgentPresetValue>',
+        description: 'Read the project default agent preset stored for one Workspace. New Sessions created for this Workspace run it when their request names no preset; reuse and resume never apply it. An unknown Workspace reads as absent, like the registry read.',
+        parameters: [{ name: 'request', description: 'Workspace identity.' }],
+        returns: 'the stored preset reference, or none without a project default.',
+      },
+      {
+        signature: '@Remote(\'setDefaultAgentPreset\') setDefaultAgentPreset(request: WorkspaceSetDefaultAgentPresetRequest): Promise<void>',
+        description: 'Store one Workspace\'s project default agent preset durably. The stored reference is matched against the preset roster when a Session consumes it; storing an unknown reference fails that Session creation instead.',
+        parameters: [{ name: 'request', description: 'Workspace identity and the preset reference new Sessions in it run by default.' }],
+      },
+      {
+        signature: '@Remote(\'clearDefaultAgentPreset\') clearDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<void>',
+        description: 'Remove one Workspace\'s project default agent preset durably. New Sessions in the Workspace fall back to the configured default when their request names no preset.',
+        parameters: [{ name: 'request', description: 'Workspace identity.' }],
+      },
+      {
         signature: '@Remote(\'insertSessionBefore\') insertSessionBefore(request: WorkspaceInsertSessionBeforeRequest): Promise<WorkspaceValue>',
         description: 'Move one accounted Session within a Workspace.',
         parameters: [{ name: 'request', description: 'Workspace, Session, and optional anchor identities.' }],
@@ -4281,6 +4364,24 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Move one workspace within the durable display order, DOM-insertBefore-like. With an anchor it lands before that workspace; without one it appends.',
         parameters: [{ name: 'id', description: 'Workspace to move.' }, { name: 'beforeId', description: 'Workspace anchor; omitted appends.' }],
         returns: 'the complete committed workspace order.',
+      },
+      {
+        signature: 'getDefaultAgentPreset(id: WorkspaceId): string | undefined',
+        description: 'The project default agent preset stored for one registered workspace. Synchronous read of the last imported committed state, like get. The global default is not consulted; resolving explicit, project, and global defaults is the caller\'s decision.',
+        parameters: [{ name: 'id', description: 'Workspace id; an empty id rejects.' }],
+        returns: 'the stored preset reference, or `undefined` when the workspace is unknown or carries no project default.',
+      },
+      {
+        signature: 'setDefaultAgentPreset(id: WorkspaceId, preset: string): Promise<void>',
+        description: 'Store one registered workspace\'s project default agent preset durably, through the registry\'s guarded write: the workspace writer lock is held across the preset-unit write, so no create, delete, or rename interleaves. The reference is stored as given; validating it against the preset catalog belongs to consumers. An unregistered workspace rejects without writing; storing the already-stored value resolves without writing.',
+        parameters: [{ name: 'id', description: 'Workspace id; an empty id rejects.' }, { name: 'preset', description: 'Agent preset reference; an empty string rejects.' }],
+        returns: 'resolution after durability.',
+      },
+      {
+        signature: 'clearDefaultAgentPreset(id: WorkspaceId): Promise<void>',
+        description: 'Remove one registered workspace\'s project default agent preset durably, through the same guarded write as setDefaultAgentPreset. An unregistered workspace rejects without writing; clearing a workspace without a stored preset resolves without writing.',
+        parameters: [{ name: 'id', description: 'Workspace id; an empty id rejects.' }],
+        returns: 'resolution after durability.',
       },
       {
         signature: 'archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promise<void>',
@@ -5059,6 +5160,10 @@ export const EVENT_API: readonly EventApiEntry[] = [
 /** Shapes of every exported type the Service and Event signatures reference (transitively), sorted by name. */
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
+    name: 'AcceptTeamDraftRequest',
+    declaration: 'export interface AcceptTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly summary: string;\n}',
+  },
+  {
     name: 'AccountClientMetadata',
     declaration: 'export interface AccountClientMetadata {\n    readonly version: string;\n    readonly locale: string;\n    readonly timezoneOffsetSeconds: number;\n}',
   },
@@ -5265,6 +5370,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AssembledSection',
     declaration: 'export interface AssembledSection {\n    name: string;\n    text: string;\n    interpolate?: boolean;\n}',
+  },
+  {
+    name: 'AssignTeamDraftReviewerRequest',
+    declaration: 'export interface AssignTeamDraftReviewerRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly reviewer: SessionId;\n}',
   },
   {
     name: 'AssistantMessage',
@@ -7247,6 +7356,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface ResumeAgentOptions {\n    readonly resumeSessionId: SessionId;\n    readonly agentOptions?: AgentOptions;\n    readonly signal?: AbortSignal;\n    readonly setup?: AgentSetup;\n}',
   },
   {
+    name: 'ReviewTeamDraftRequest',
+    declaration: 'export interface ReviewTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly verdict: string;\n    readonly blocking?: string[];\n}',
+  },
+  {
     name: 'RpcId',
     declaration: 'export type RpcId = Branded<\'rpc-id\'>;',
   },
@@ -7433,6 +7546,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SearchResultView',
     declaration: 'export type SearchResultView = SearchMatchesResultView | SearchPathsResultView;',
+  },
+  {
+    name: 'SendTeamUserMessageRequest',
+    declaration: 'export interface SendTeamUserMessageRequest {\n    readonly childId: SessionId;\n    readonly text: string;\n    readonly delivery: SubagentDelivery;\n    readonly operationId?: TeamOperationId;\n}',
   },
   {
     name: 'ServerResponse',
@@ -8059,6 +8176,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type SessionWriterCheckpointResult = {\n    readonly kind: \'confirmed\';\n    readonly throughExclusive: SessionLogOffset;\n} | {\n    readonly kind: \'unavailable\';\n} | {\n    readonly kind: \'unconfirmed\';\n    readonly cause: unknown;\n};',
   },
   {
+    name: 'SetTeamPauseRequest',
+    declaration: 'export interface SetTeamPauseRequest {\n    readonly paused: boolean;\n    readonly note?: string;\n}',
+  },
+  {
     name: 'SettingsDescribeOptions',
     declaration: 'export interface SettingsDescribeOptions {\n    redactSecrets?: boolean;\n}',
   },
@@ -8291,12 +8412,16 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface SubagentMemberNames {\n    readonly self: string;\n    readonly parent?: string;\n}',
   },
   {
+    name: 'SubagentPromptOperationId',
+    declaration: 'export type SubagentPromptOperationId = Branded<\'subagent-prompt-operation\'>;',
+  },
+  {
     name: 'SubagentPromptReceipt',
     declaration: 'export interface SubagentPromptReceipt {\n    readonly messageId: MessageId;\n}',
   },
   {
     name: 'SubagentPromptRequest',
-    declaration: 'export interface SubagentPromptRequest {\n    readonly requestId: SubagentPromptRequestId;\n    readonly childSessionId: SessionId;\n    readonly delivery: SubagentDelivery;\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}',
+    declaration: 'export interface SubagentPromptRequest {\n    readonly requestId: SubagentPromptRequestId;\n    readonly childSessionId: SessionId;\n    readonly delivery: SubagentDelivery;\n    readonly operationId?: SubagentPromptOperationId;\n    readonly content: readonly PromptContentPart[];\n    readonly clientTimeZone?: string;\n}',
   },
   {
     name: 'SubagentPromptRequestId',
@@ -8328,7 +8453,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentRuntime',
-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    @Remote({ name: \'interruptByUser\', resources: { session: childSessionId => childSessionId } })\n    interruptByUser(childSessionId: SessionId): SubagentInterruptReceipt;\n  /* …truncated — full shape in source */',
+    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    async relayPrompt(childSessionId: SessionId, content: ContentBlock[], operationId: SubagentPromptOperationId, delivery: SubagentDelivery, signal: AbortSignal): Promise<Su /* …truncated — full shape in source */',
   },
   {
     name: 'SubagentSendMessageOptions',
@@ -8345,6 +8470,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubagentStopReasonMap',
     declaration: 'export interface SubagentStopReasonMap {\n    completed: \'completed\';\n    aborted: \'aborted\';\n    error: \'error\';\n    \'max-tokens\': \'max-tokens\';\n    refusal: \'refusal\';\n}',
+  },
+  {
+    name: 'SubmitTeamDraftRequest',
+    declaration: 'export interface SubmitTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly snapshot: string;\n}',
   },
   {
     name: 'SubprocessCollect',
@@ -8451,8 +8580,52 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TeamDraftAcceptance',
+    declaration: 'export interface TeamDraftAcceptance {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly acceptedBy: SessionId;\n    readonly acceptedByName?: string;\n    readonly summary: string;\n}',
+  },
+  {
+    name: 'TeamDraftAcceptResult',
+    declaration: 'export interface TeamDraftAcceptResult {\n    readonly confirmed: true;\n    readonly acceptance: TeamDraftAcceptance;\n}',
+  },
+  {
+    name: 'TeamDraftAssignment',
+    declaration: 'export interface TeamDraftAssignment {\n    readonly revision: number;\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly reviewerId: SessionId;\n    readonly reviewerName?: string;\n}',
+  },
+  {
+    name: 'TeamDraftAssignResult',
+    declaration: 'export interface TeamDraftAssignResult {\n    readonly confirmed: true;\n    readonly assignment: TeamDraftAssignment;\n}',
+  },
+  {
+    name: 'TeamDraftReview',
+    declaration: 'export interface TeamDraftReview {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly reviewerId: SessionId;\n    readonly reviewerName?: string;\n    readonly verdict: string;\n    readonly blocking?: string[];\n}',
+  },
+  {
+    name: 'TeamDraftReviewResult',
+    declaration: 'export interface TeamDraftReviewResult {\n    readonly confirmed: true;\n    readonly review: TeamDraftReview;\n}',
+  },
+  {
+    name: 'TeamDraftSnapshot',
+    declaration: 'export interface TeamDraftSnapshot {\n    readonly revision: number;\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly authorId: SessionId;\n    readonly authorName?: string;\n    readonly snapshot: string;\n}',
+  },
+  {
+    name: 'TeamDraftSubmitResult',
+    declaration: 'export interface TeamDraftSubmitResult {\n    readonly confirmed: true;\n    readonly draft: TeamDraftSnapshot;\n}',
+  },
+  {
+    name: 'TeamDraftView',
+    declaration: 'export interface TeamDraftView {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draft?: TeamDraftSnapshot;\n    readonly assignment?: TeamDraftAssignment & {\n        readonly stale: boolean;\n    };\n    readonly review?: TeamDraftReview & {\n        readonly stale: boolean;\n    };\n    readonly acceptance?: TeamDraftAcceptance & {\n        readonly stale: boolean;\n    };\n    readonly confirmed: false;\n}',
+  },
+  {
     name: 'TeamEffectReceipt',
     declaration: 'export interface TeamEffectReceipt {\n    begin(): void;\n    recordUnconfirmed(error: Error): boolean;\n}',
+  },
+  {
+    name: 'TeamOperationId',
+    declaration: 'export type TeamOperationId = SubagentPromptOperationId;',
+  },
+  {
+    name: 'TeamPauseResult',
+    declaration: 'export interface TeamPauseResult {\n    readonly paused: boolean;\n    readonly note?: string;\n}',
   },
   {
     name: 'TeamTaskAction',
@@ -8469,6 +8642,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TeamTaskView',
     declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerId?: SessionId;\n    readonly ownerName?: string;\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n}',
+  },
+  {
+    name: 'TeamUserMessageDelivery',
+    declaration: 'export type TeamUserMessageDelivery = {\n    readonly kind: \'accepted\';\n    readonly messageId: MessageId;\n} | {\n    readonly kind: \'refused\';\n    readonly reason: \'unavailable\' | \'unauthorized\';\n};',
+  },
+  {
+    name: 'TeamUserMessageResult',
+    declaration: 'export interface TeamUserMessageResult {\n    readonly operationId: TeamOperationId;\n    readonly delivery: TeamUserMessageDelivery;\n}',
   },
   {
     name: 'TerminalBackend',
@@ -9123,6 +9304,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceCreateValue {\n    readonly workspace: WorkspaceView;\n    readonly created: boolean;\n}',
   },
   {
+    name: 'WorkspaceDefaultAgentPresetRequest',
+    declaration: 'export interface WorkspaceDefaultAgentPresetRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+  },
+  {
+    name: 'WorkspaceDefaultAgentPresetValue',
+    declaration: 'export interface WorkspaceDefaultAgentPresetValue {\n    readonly agentPreset?: string;\n}',
+  },
+  {
     name: 'WorkspaceDeleteRequest',
     declaration: 'export interface WorkspaceDeleteRequest {\n    readonly workspaceId: WorkspaceId;\n}',
   },
@@ -9217,6 +9406,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceRenameRequest',
     declaration: 'export interface WorkspaceRenameRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly title: string;\n}',
+  },
+  {
+    name: 'WorkspaceSetDefaultAgentPresetRequest',
+    declaration: 'export interface WorkspaceSetDefaultAgentPresetRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly agentPreset: string;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

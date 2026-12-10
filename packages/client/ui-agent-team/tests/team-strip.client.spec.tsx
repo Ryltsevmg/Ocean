@@ -1,0 +1,241 @@
+// @vitest-environment jsdom
+
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import type { SessionId } from '@ocean/ocean-session/types'
+import type { TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
+import type { SessionListState, SessionSnapshot, SessionSummary } from '@ocean/ocean-api-session-controller/client'
+import { createSnapshotStore } from '@ocean/ocean-client-store'
+import { bindSnapshotSelector, makeTranslate, sessionSnapshot } from '@ocean/ocean-client-test-runtime'
+import type { SubagentAddress } from '@ocean/ocean-subagent/client'
+import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
+import { TeamDelegationStrip, type TeamDelegationStripProps, type TeamStripActions } from '../src/client/TeamDelegationStrip.tsx'
+import { en, zh } from '../src/client/locales.ts'
+
+afterEach(() => {
+  cleanup()
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+})
+
+const SESSION = 'root-session-id' as SessionId
+const WORKER = 'worker-id' as SessionId
+const ONESHOT = 'oneshot-id' as SessionId
+const TASK_1 = 'task-1' as TeamTaskId
+const task: TeamTask = {
+  id: TASK_1,
+  revision: 1,
+  subject: 'Implement runtime',
+  description: 'Build the Team runtime',
+  status: 'in_progress',
+  ownerId: WORKER,
+  ownerName: 'worker/checker',
+  blockedBy: [],
+  writeScopes: ['src'],
+  ready: false,
+  writeScopeWarnings: [],
+}
+const unownedTask = (() => {
+  const { ownerId: _ownerId, ownerName: _ownerName, ...rest } = task
+  return rest
+})()
+const team: TeamProjection = { enabled: true, tasks: [task] }
+
+interface BenchOptions {
+  value?: TeamProjection
+  catalog?: SessionListState['projectionsBySession'][SessionId]['values']['subagentCatalog']
+  statuses?: ReadonlyMap<SessionId, { readonly running: boolean | undefined }>
+  running?: boolean
+  child?: SubagentAddress
+  childOrigin?: boolean
+  sessionId?: SessionId
+}
+
+function summary(id: SessionId, running = false, origin?: 'subagent'): SessionSummary {
+  return { id, displayTitle: id, running, retainedBy: {}, blank: false, updatedAt: 0, ...(origin === undefined ? {} : { origin }) }
+}
+
+function bench(options: BenchOptions = {}) {
+  const sessionId = options.sessionId ?? SESSION
+  const byId: Record<SessionId, SessionSummary> = { [SESSION]: summary(SESSION), [WORKER]: summary(WORKER, options.running === true, options.childOrigin === true ? 'subagent' : undefined) }
+  const sessions = createSnapshotStore<SessionListState>({
+    ids: Object.keys(byId) as SessionId[],
+    byId,
+    phase: 'ready',
+    projectionsBySession: {
+      [sessionId]: {
+        state: 'ready', error: null,
+        values: {
+          agentTeam: options.value ?? team,
+          ...(options.catalog === undefined ? {} : { subagentCatalog: options.catalog }),
+        },
+      },
+    },
+  })
+  const snapshot: SessionSnapshot = {
+    ...sessionSnapshot(sessionId),
+    subagent: options.child === undefined ? null : { address: options.child },
+  }
+  const actions: TeamStripActions = {
+    pauseTeam: vi.fn().mockResolvedValue(null),
+    openOwnerChat: vi.fn(),
+  }
+  const props: TeamDelegationStripProps = {
+    sessionId,
+    useSession: ((select: (snapshot: SessionSnapshot) => unknown) => select(snapshot)) as TeamDelegationStripProps['useSession'],
+    useProjection: ((_key: 'agentTeam', selector?: (value: TeamProjection | undefined) => unknown) =>
+      bindSnapshotSelector(sessions)((state) => {
+        const value = state.projectionsBySession[sessionId]?.values.agentTeam
+        return selector === undefined ? value : selector(value)
+      })) as TeamDelegationStripProps['useProjection'],
+    useSessions: bindSnapshotSelector(sessions),
+    useSessionStatus: ((select: (snapshot: ReadonlyMap<SessionId, { readonly running: boolean | undefined }>) => unknown) =>
+      select(options.statuses ?? new Map())) as TeamDelegationStripProps['useSessionStatus'],
+    ...actions,
+    t: makeTranslate(zh, commonZh),
+  } as TeamDelegationStripProps
+  return { props, sessions, actions }
+}
+
+function setProjection(sessions: ReturnType<typeof bench>['sessions'], value: TeamProjection): void {
+  act(() => {
+    const current = sessions.getSnapshot()
+    const target = SESSION
+    sessions.set({ ...current, projectionsBySession: {
+      ...current.projectionsBySession,
+      [target]: { state: 'ready', error: null, values: { ...current.projectionsBySession[target]!.values, agentTeam: value } },
+    } })
+  })
+}
+
+describe('TeamDelegationStrip', () => {
+  it('shows the pause caption with the note and resumes through the callback', async () => {
+    const b = bench({ value: { ...team, paused: true, note: 'hold assignments' } })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    const pausedRow = view.container.querySelector('[data-team-paused]')!
+    expect(pausedRow.getAttribute('role')).toBe('status')
+    expect(pausedRow.textContent).toContain(zh['pause.active'])
+    expect(pausedRow.textContent).toContain('hold assignments')
+    const toggle = screen.getByRole('button', { name: zh['pause.resume'] })
+    fireEvent.click(toggle)
+    expect(b.actions.pauseTeam).toHaveBeenCalledWith(false)
+    await vi.waitFor(() => { expect(screen.queryByRole('alert')).toBeNull() })
+  })
+
+  it('offers the pause action with an honest hint and reports a refused save as an alert', async () => {
+    const b = bench()
+    vi.mocked(b.props.pauseTeam).mockResolvedValueOnce('connection failed')
+    render(<TeamDelegationStrip {...b.props} />)
+    expect(screen.queryByRole('status')).toBeNull()
+    const toggle = screen.getByRole('button', { name: zh['pause.pause'] })
+    fireEvent.click(toggle)
+    await vi.waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(b.props.t('pause.failed', { message: 'connection failed' }))
+    })
+    expect(b.actions.pauseTeam).toHaveBeenCalledWith(true)
+  })
+
+  it('lists tasks with catalog roles, saved name fallback, status glyph, and live activity', () => {
+    const b = bench({
+      catalog: [
+        { id: WORKER, createdAt: 1, mode: 'continuable', label: 'Worker', name: 'worker' },
+      ],
+      statuses: new Map([[WORKER, { running: true }]]),
+      value: { ...team, tasks: [
+        task,
+        { ...unownedTask, id: 'task-2' as TeamTaskId, subject: 'Unowned task', status: 'pending' as const, ready: true },
+      ] },
+    })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    const rows = view.container.querySelectorAll('[data-team-strip-task]')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]!.getAttribute('data-status')).toBe('in_progress')
+    expect(rows[0]!.textContent).toContain('Implement runtime')
+    expect(rows[0]!.textContent).toContain('worker')
+    expect(rows[0]!.textContent).toContain(zh['owner.running'])
+    expect(screen.getByRole('img', { name: zh['status.in_progress'] })).toBeTruthy()
+    expect(screen.getByRole('img', { name: zh['status.pending'] })).toBeTruthy()
+    // An owner with no catalog record falls back to the saved task name.
+    expect(rows[0]!.textContent).not.toContain('worker/checker')
+    // A task without an owner carries neither a role chip, activity, nor a chat link.
+    expect(rows[1]!.textContent).not.toContain(zh['owner.running'])
+    expect(rows[1]!.textContent).not.toContain(zh['owner.inactive'])
+    expect(rows[1]!.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('falls back to the saved owner name and the owner id without catalog records', () => {
+    const b = bench({ statuses: new Map([[WORKER, { running: false }]]) })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    const row = view.container.querySelector('[data-team-strip-task]')!
+    expect(row.textContent).toContain('worker/checker')
+    expect(row.textContent).toContain(zh['owner.inactive'])
+    // The strip builds the role from an owner; a task without an owner shows no role or activity.
+    const historical = bench({
+      value: { ...team, tasks: [{ ...unownedTask }] },
+    })
+    const historicalView = render(<TeamDelegationStrip {...historical.props} />)
+    const historicalRow = historicalView.container.querySelector('[data-team-strip-task]')!
+    expect(historicalRow.textContent).toContain('Implement runtime')
+    expect(historicalRow.textContent).not.toContain(zh['owner.inactive'])
+    expect(historicalRow.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('opens the existing chat only for continuable owners with the canonical resource address', () => {
+    const b = bench({
+      catalog: [
+        { id: WORKER, createdAt: 1, mode: 'continuable', label: 'Worker', name: 'worker' },
+        { id: ONESHOT, createdAt: 2, mode: 'one-shot', label: 'One shot' },
+      ],
+      value: { ...team, tasks: [
+        task,
+        { ...task, id: 'task-3' as TeamTaskId, subject: 'One-shot task', ownerId: ONESHOT, ownerName: 'oneshot' },
+      ] },
+    })
+    render(<TeamDelegationStrip {...b.props} />)
+    const chatButtons = screen.getAllByRole('button', { name: b.props.t('open.chat.owner', { name: 'worker' }) })
+    expect(chatButtons).toHaveLength(1)
+    fireEvent.click(chatButtons[0]!)
+    expect(b.actions.openOwnerChat).toHaveBeenCalledWith({
+      parentSessionId: SESSION, childSessionId: WORKER, mode: 'continuable',
+    })
+    expect(screen.queryByRole('button', { name: b.props.t('open.chat.owner', { name: 'oneshot' }) })).toBeNull()
+    // Without a catalog record for the owner the chat action is hidden, not disabled.
+    const noCatalog = bench()
+    const noCatalogView = render(<TeamDelegationStrip {...noCatalog.props} />)
+    expect(noCatalogView.container.querySelectorAll('button')).toHaveLength(1)
+  })
+
+  it('hides the strip when Team is off, nothing is reportable, or the conversation is a child', () => {
+    const off = bench({ value: { ...team, enabled: false } })
+    const offView = render(<TeamDelegationStrip {...off.props} />)
+    expect(offView.container.childElementCount).toBe(0)
+    const empty = bench({ value: { enabled: true, tasks: [] } })
+    const emptyView = render(<TeamDelegationStrip {...empty.props} />)
+    expect(emptyView.container.childElementCount).toBe(0)
+    const failed = bench({ value: { enabled: true, tasks: [], failure: 'invalid task' } })
+    const failedView = render(<TeamDelegationStrip {...failed.props} />)
+    expect(failedView.container.querySelector('[role="alert"]')!.textContent).toBe(failed.props.t('failure', { message: 'invalid task' }))
+    const child = bench({ child: { parentSessionId: SESSION, childSessionId: WORKER, mode: 'continuable' } })
+    const childView = render(<TeamDelegationStrip {...child.props} />)
+    expect(childView.container.childElementCount).toBe(0)
+    const listedChild = bench({ sessionId: WORKER, childOrigin: true })
+    const listedChildView = render(<TeamDelegationStrip {...listedChild.props} />)
+    expect(listedChildView.container.childElementCount).toBe(0)
+  })
+
+  it('keeps the failure beside live tasks and updates with the projection', () => {
+    const b = bench({ value: { ...team, failure: 'invalid task' } })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    expect(view.container.querySelector('[role="alert"]')!.textContent).toBe(b.props.t('failure', { message: 'invalid task' }))
+    expect(view.container.querySelectorAll('[data-team-strip-task]')).toHaveLength(1)
+    setProjection(b.sessions, { ...team, enabled: false, failure: 'invalid task' })
+    expect(view.container.childElementCount).toBe(0)
+  })
+
+  it('uses translated English copy', () => {
+    const b = bench({ value: { ...team, paused: true } })
+    render(<TeamDelegationStrip {...b.props} t={makeTranslate(en)} />)
+    expect(screen.getByRole('button', { name: en['pause.resume'] })).toBeTruthy()
+    expect(document.querySelector('[data-team-paused]')!.textContent).toContain(en['pause.active'])
+  })
+})

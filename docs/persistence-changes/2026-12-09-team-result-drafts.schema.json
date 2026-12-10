@@ -1,0 +1,26 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:team/draft","kind":"event","event":"team/draft","surface":false,"digest":"5d0cf3fd4e637d166c0c0a39d6c9d065adf8c5d1d1b262c445c1ec5944935b00"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "0e0c2e4d3cc973c3": {"kind":"literal","value":"review"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "5217029f0909d726": {"kind":"object","properties":[{"name":"assignmentRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"draftRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"reviewerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"reviewerName","type":"4cd48f3e5108bd6e","optional":true},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"verdict","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "581fcc723506c5cf": {"kind":"union","types":["79403b32d4f3d17f","83dfc590f9083fe4","dd5e994ed9ac7189"]},
+    "5d0cf3fd4e637d16": {"kind":"object","properties":[{"name":"data","type":"ea3905fdd06c40b5","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"f8f994cb3330b452","optional":false}],"indices":[]},
+    "79403b32d4f3d17f": {"kind":"object","properties":[{"name":"kind","type":"0e0c2e4d3cc973c3","optional":false},{"name":"review","type":"5217029f0909d726","optional":false}],"indices":[]},
+    "83dfc590f9083fe4": {"kind":"object","properties":[{"name":"draft","type":"8cf513804381e796","optional":false},{"name":"kind","type":"b7e98a2655bfe193","optional":false}],"indices":[]},
+    "8cf513804381e796": {"kind":"object","properties":[{"name":"authorId","type":"4cd48f3e5108bd6e","optional":false},{"name":"authorName","type":"4cd48f3e5108bd6e","optional":true},{"name":"revision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"snapshot","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "b7e98a2655bfe193": {"kind":"literal","value":"submit"},
+    "be58c9b8d18cd5ba": {"kind":"literal","value":"assign"},
+    "cb0e05ba49229b07": {"kind":"object","properties":[{"name":"draftRevision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"reviewerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"reviewerName","type":"4cd48f3e5108bd6e","optional":true},{"name":"revision","type":"0657d3ca5ac4e7bf","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "dd5e994ed9ac7189": {"kind":"object","properties":[{"name":"assignment","type":"cb0e05ba49229b07","optional":false},{"name":"kind","type":"be58c9b8d18cd5ba","optional":false}],"indices":[]},
+    "ea3905fdd06c40b5": {"kind":"object","properties":[{"name":"fact","type":"581fcc723506c5cf","optional":false},{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
+    "f88f1b7b6bb733f6": {"kind":"literal","value":1},
+    "f8f994cb3330b452": {"kind":"literal","value":"team/draft"}
+  }
+}
