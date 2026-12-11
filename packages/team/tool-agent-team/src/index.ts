@@ -131,15 +131,20 @@ const DRAFT_ASSIGNMENT_SCHEMA = {
   },
 } as const
 
+/** Revision binding shared by every draft-fact output schema. */
+const DRAFT_FACT_REVISIONS = {
+  taskId: { type: 'string', required: true },
+  taskRevision: { type: 'integer', required: true },
+  draftRevision: { type: 'integer', required: true },
+  assignmentRevision: { type: 'integer', required: true },
+} as const
+
 /** One named preliminary review in the tool output schema. */
 const DRAFT_REVIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    taskId: { type: 'string', required: true },
-    taskRevision: { type: 'integer', required: true },
-    draftRevision: { type: 'integer', required: true },
-    assignmentRevision: { type: 'integer', required: true },
+    ...DRAFT_FACT_REVISIONS,
     reviewer: { type: 'string', required: true },
     verdict: { type: 'string', required: true },
     blocking: { type: 'array', items: { type: 'string' } },
@@ -151,10 +156,7 @@ const DRAFT_ACCEPTANCE_SCHEMA = {
   type: 'object',
   additionalProperties: false,
   properties: {
-    taskId: { type: 'string', required: true },
-    taskRevision: { type: 'integer', required: true },
-    draftRevision: { type: 'integer', required: true },
-    assignmentRevision: { type: 'integer', required: true },
+    ...DRAFT_FACT_REVISIONS,
     decision: { type: 'string', required: true, enum: ['accept', 'rework'] },
     acceptedBy: { type: 'string', required: true },
     summary: { type: 'string', required: true },

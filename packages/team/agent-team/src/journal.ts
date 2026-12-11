@@ -129,14 +129,7 @@ export class TeamJournal {
     const event = root.session.append('team/draft', { version: 1, teamId: TeamId(root.id), fact })
     const taskLabel = fact.kind === 'submit' ? fact.draft.taskId : fact.kind === 'assign' ? fact.assignment.taskId : fact.kind === 'review' ? fact.review.taskId : fact.acceptance.taskId
     try {
-      const participated = await this.ctx.sessions.flush(root.session)
-      if (!participated) throw new Error('No session durability listener participated')
-      const persistence = this.ctx.get('sessionPersistence')
-      if (persistence === undefined) throw new Error('no session persistence service participated')
-      const checkpoint = await persistence.checkpointWriter(root.session)
-      if (checkpoint.kind !== 'confirmed' || checkpoint.throughExclusive <= event.seq) {
-        throw new Error(`strict writer checkpoint did not confirm draft event ${event.seq} (${checkpoint.kind})`)
-      }
+      await this.confirmAppended(root, event, 'draft event')
     } catch (error: unknown) {
       const failure = new TeamError(
         `draft fact for task "${taskLabel}" is visible, but persistence was not confirmed; read the draft before retrying`,
@@ -162,20 +155,33 @@ export class TeamJournal {
   async appendIntentAndConfirm(root: Agent, intent: TeamUserIntentSnapshot): Promise<void> {
     const event = root.session.append('team/user-intent', { version: 1, teamId: TeamId(root.id), intent })
     try {
-      const participated = await this.ctx.sessions.flush(root.session)
-      if (!participated) throw new Error('No session durability listener participated')
-      const persistence = this.ctx.get('sessionPersistence')
-      if (persistence === undefined) throw new Error('no session persistence service participated')
-      const checkpoint = await persistence.checkpointWriter(root.session)
-      if (checkpoint.kind !== 'confirmed' || checkpoint.throughExclusive <= event.seq) {
-        throw new Error(`strict writer checkpoint did not confirm relay event ${event.seq} (${checkpoint.kind})`)
-      }
+      await this.confirmAppended(root, event, 'relay event')
     } catch (error: unknown) {
       throw new TeamError(
         `relay intent "${intent.operationId}" is visible, but persistence was not confirmed; repeat the operation before re-driving delivery`,
         'TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED',
         { cause: error },
       )
+    }
+  }
+
+  /**
+   * Confirm one appended draft fact or relay intent through the strict writer
+   * checkpoint of the exact live root Session.
+   * @param root - live tree root whose Session holds the appended event.
+   * @param event - the appended event that must reach the strict checkpoint.
+   * @param label - event kind named in the confirmation-failure message.
+   * @throws the raw confirmation failure when the flush or the strict checkpoint
+   * does not confirm this event; each caller wraps it in its own visible-fact error.
+   */
+  private async confirmAppended(root: Agent, event: { readonly seq: number }, label: string): Promise<void> {
+    const participated = await this.ctx.sessions.flush(root.session)
+    if (!participated) throw new Error('No session durability listener participated')
+    const persistence = this.ctx.get('sessionPersistence')
+    if (persistence === undefined) throw new Error('no session persistence service participated')
+    const checkpoint = await persistence.checkpointWriter(root.session)
+    if (checkpoint.kind !== 'confirmed' || checkpoint.throughExclusive <= event.seq) {
+      throw new Error(`strict writer checkpoint did not confirm ${label} ${event.seq} (${checkpoint.kind})`)
     }
   }
 }

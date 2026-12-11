@@ -21,6 +21,7 @@ import type {
   TeamDraftFacts,
   TeamDraftReview,
   TeamDraftReviewResult,
+  TeamDraftSnapshot,
   TeamDraftSubmitResult,
   TeamDraftView,
   TeamTaskSnapshot,
@@ -62,10 +63,7 @@ export class TeamDraftBoard {
     return this.journal.transact(root.id, async () => {
       signal?.throwIfAborted()
       const state = this.state(root)
-      const task = this.task(state, request.taskId)
-      if (task.revision !== request.expectedTaskRevision) {
-        throw this.staleTask(task, request.expectedTaskRevision)
-      }
+      const task = this.taskAtRevision(state, request.taskId, request.expectedTaskRevision)
       if (task.ownerId !== caller.id) {
         throw new TeamError('only the current task owner can submit a draft', 'TEAM_TASK_UNAUTHORIZED')
       }
@@ -109,21 +107,9 @@ export class TeamDraftBoard {
       signal?.throwIfAborted()
       const state = this.state(root)
       if (caller !== root) throw new TeamError('only the Team Lead can assign draft reviewers', 'TEAM_LEAD_REQUIRED')
-      const task = this.task(state, request.taskId)
-      if (task.revision !== request.expectedTaskRevision) {
-        throw this.staleTask(task, request.expectedTaskRevision)
-      }
+      const task = this.taskAtRevision(state, request.taskId, request.expectedTaskRevision)
       const facts = this.facts(state, request.taskId)
-      const draft = facts?.draft
-      if (draft === undefined) {
-        throw new TeamError(`team task "${task.id}" has no draft revision to assign`, 'TEAM_DRAFT_NOT_FOUND')
-      }
-      if (request.expectedDraftRevision !== draft.revision) {
-        throw new TeamError(
-          `stale team draft "${task.id}" revision ${request.expectedDraftRevision}; current revision is ${draft.revision}`,
-          'TEAM_DRAFT_STALE_REVISION',
-        )
-      }
+      const draft = this.draftAtRevision(task, facts, request.expectedDraftRevision, 'assign')
       if (request.expectedAssignmentRevision !== (facts?.assignment?.revision ?? 0)) {
         throw new TeamError(
           `stale team draft assignment "${task.id}" revision ${request.expectedAssignmentRevision}; current revision is ${facts?.assignment?.revision ?? 0}`,
@@ -168,10 +154,7 @@ export class TeamDraftBoard {
     return this.journal.transact(root.id, async () => {
       signal?.throwIfAborted()
       const state = this.state(root)
-      const task = this.task(state, request.taskId)
-      if (task.revision !== request.expectedTaskRevision) {
-        throw this.staleTask(task, request.expectedTaskRevision)
-      }
+      const task = this.taskAtRevision(state, request.taskId, request.expectedTaskRevision)
       const facts = this.facts(state, request.taskId)
       const assignment = facts?.assignment
       if (assignment === undefined || assignment.reviewerId !== caller.id) {
@@ -237,21 +220,9 @@ export class TeamDraftBoard {
       signal?.throwIfAborted()
       const state = this.state(root)
       if (caller !== root) throw new TeamError('only the Team Lead can record a draft decision', 'TEAM_LEAD_REQUIRED')
-      const task = this.task(state, request.taskId)
-      if (task.revision !== request.expectedTaskRevision) {
-        throw this.staleTask(task, request.expectedTaskRevision)
-      }
+      const task = this.taskAtRevision(state, request.taskId, request.expectedTaskRevision)
       const facts = this.facts(state, request.taskId)
-      const draft = facts?.draft
-      if (draft === undefined) {
-        throw new TeamError(`team task "${task.id}" has no draft revision to decide`, 'TEAM_DRAFT_NOT_FOUND')
-      }
-      if (request.expectedDraftRevision !== draft.revision) {
-        throw new TeamError(
-          `stale team draft "${task.id}" revision ${request.expectedDraftRevision}; current revision is ${draft.revision}`,
-          'TEAM_DRAFT_STALE_REVISION',
-        )
-      }
+      const draft = this.draftAtRevision(task, facts, request.expectedDraftRevision, 'decide')
       // The decision answers only the exact combination the Lead bound its
       // assignment to; a newer draft or task revision needs a fresh assignment
       // and a fresh review even when both CAS values still match.
@@ -354,6 +325,36 @@ export class TeamDraftBoard {
       `stale team task "${task.id}" revision ${expectedRevision}; current revision is ${task.revision}`,
       'TEAM_TASK_STALE_REVISION',
     )
+  }
+
+  /** Resolve one task on the board and reject a stale expected task revision. */
+  private taskAtRevision(state: TeamState, taskId: TeamTaskId, expectedTaskRevision: number): TeamTaskSnapshot {
+    const task = this.task(state, taskId)
+    if (task.revision !== expectedTaskRevision) {
+      throw this.staleTask(task, expectedTaskRevision)
+    }
+    return task
+  }
+
+  /**
+   * Resolve one task's current draft and reject a stale expected draft revision.
+   * @param action - the operation named in the missing-draft error, identical in
+   * every message the original call sites produced.
+   */
+  private draftAtRevision(
+    task: TeamTaskSnapshot, facts: TeamDraftFacts | undefined, expectedDraftRevision: number, action: string,
+  ): TeamDraftSnapshot {
+    const draft = facts?.draft
+    if (draft === undefined) {
+      throw new TeamError(`team task "${task.id}" has no draft revision to ${action}`, 'TEAM_DRAFT_NOT_FOUND')
+    }
+    if (expectedDraftRevision !== draft.revision) {
+      throw new TeamError(
+        `stale team draft "${task.id}" revision ${expectedDraftRevision}; current revision is ${draft.revision}`,
+        'TEAM_DRAFT_STALE_REVISION',
+      )
+    }
+    return draft
   }
 
   /** Read the current draft facts of one task. */
