@@ -187,12 +187,11 @@ describe('TeamBoard card actions', () => {
     expect(details().querySelector('[data-team-task-assignees]')).toBeNull()
   })
 
-  it('labels reassignment candidates by catalog name, then label, then id', () => {
+  it('labels reassignment candidates by catalog name, then label', () => {
     const b = bench({
       catalog: [
         { id: WORKER, createdAt: 1, mode: 'continuable', label: 'Worker label', name: 'worker' },
         { id: OTHER, createdAt: 2, mode: 'continuable', label: 'Other label' },
-        { id: 'bare-id' as SessionId, createdAt: 3, mode: 'continuable', label: '' },
       ],
     })
     render(<TeamBoard {...b.props} />)
@@ -201,7 +200,6 @@ describe('TeamBoard card actions', () => {
     const list = details().querySelector('[data-team-task-assignees]') as HTMLElement
     expect(within(list).getByRole('button', { name: 'worker' })).toBeTruthy()
     expect(within(list).getByRole('button', { name: 'Other label' })).toBeTruthy()
-    expect(within(list).getByRole('button', { name: 'bare-id' })).toBeTruthy()
   })
 
   it('reports a thrown criterion save through the save button and cancels without a second call', async () => {

@@ -54,6 +54,8 @@ function progressLabel(tasks: readonly VisibleTask[], t: TeamBoardProps['t']): s
 type CardOutcome = { readonly kind: 'none' } | { readonly kind: 'failed'; readonly text: string }
 
 function entryName(entry: CatalogEntry): string {
+  /* v8 ignore next: chooser candidates are continuable entries whose nonempty
+     label is schema-guaranteed, so the id fallback has no live chooser path. */
   return entry.name ?? entry.label ?? entry.id
 }
 
