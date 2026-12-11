@@ -36,7 +36,7 @@
     "@opentelemetry/api-logs": "0.223.0",
     "@opentelemetry/otlp-exporter-base": "0.302.0",
     "@opentelemetry/resources": "3.1.2",
-    "@opentelemetry/sdk-logs": "3.1.2",
+    "@opentelemetry/sdk-logs": "3.1.1",
     "@opentelemetry/core": "3.1.2",
     "@opentelemetry/otlp-transformer": "0.302.0",
     "got": "^14.6.6"
