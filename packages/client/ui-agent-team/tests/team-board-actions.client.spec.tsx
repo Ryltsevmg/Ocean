@@ -187,6 +187,73 @@ describe('TeamBoard card actions', () => {
     expect(details().querySelector('[data-team-task-assignees]')).toBeNull()
   })
 
+  it('labels reassignment candidates by catalog name, then label, then id', () => {
+    const b = bench({
+      catalog: [
+        { id: WORKER, createdAt: 1, mode: 'continuable', label: 'Worker label', name: 'worker' },
+        { id: OTHER, createdAt: 2, mode: 'continuable', label: 'Other label' },
+        { id: 'bare-id' as SessionId, createdAt: 3, mode: 'continuable' },
+      ],
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(within(details()).getByRole('button', { name: zh['reassign.action'] }))
+    const list = details().querySelector('[data-team-task-assignees]') as HTMLElement
+    expect(within(list).getByRole('button', { name: 'worker' })).toBeTruthy()
+    expect(within(list).getByRole('button', { name: 'Other label' })).toBeTruthy()
+    expect(within(list).getByRole('button', { name: 'bare-id' })).toBeTruthy()
+  })
+
+  it('reports a thrown criterion save through the save button and cancels without a second call', async () => {
+    const b = bench()
+    b.actions.editTaskCriterion.mockRejectedValueOnce(new Error('socket closed'))
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.edit'] }))
+    const editor = within(details()).getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'Edited criterion' } })
+    fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.save'] }))
+    await vi.waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(b.props.t('criterion.failed', { message: 'socket closed' }))
+    })
+    expect(b.actions.editTaskCriterion).toHaveBeenCalledWith(TASK_1, 'Edited criterion', task.revision)
+    // The save button closes the editor; reopening clears the reported failure.
+    expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
+    fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.edit'] }))
+    expect(screen.queryByRole('alert')).toBeNull()
+    fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.cancel'] }))
+    expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
+    expect(b.actions.editTaskCriterion).toHaveBeenCalledTimes(1)
+  })
+
+  it('reports a thrown reassignment whose rejection is not an Error by its string form', async () => {
+    const b = bench({
+      catalog: [{ id: OTHER, createdAt: 1, mode: 'continuable', label: 'Other', name: 'other' }],
+    })
+    b.actions.reassignTask.mockRejectedValueOnce('hard refusal')
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(within(details()).getByRole('button', { name: zh['reassign.action'] }))
+    fireEvent.click(within(details().querySelector('[data-team-task-assignees]') as HTMLElement)
+      .getByRole('button', { name: 'other' }))
+    await vi.waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(b.props.t('reassign.failed', { message: 'hard refusal' }))
+    })
+    expect(b.actions.reassignTask).toHaveBeenCalledWith(TASK_1, OTHER, task.revision)
+  })
+
+  it('keeps the reassignment chooser open for keys other than Escape', () => {
+    const b = bench({
+      catalog: [{ id: OTHER, createdAt: 1, mode: 'continuable', label: 'Other', name: 'other' }],
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(within(details()).getByRole('button', { name: zh['reassign.action'] }))
+    const list = details().querySelector('[data-team-task-assignees]')!
+    fireEvent.keyDown(list, { key: 'Tab' })
+    expect(details().querySelector('[data-team-task-assignees]')).not.toBeNull()
+  })
+
   it('shows a refused reassignment as an operation failure', async () => {
     const b = bench({
       catalog: [{ id: OTHER, createdAt: 1, mode: 'continuable', label: 'Other', name: 'other' }],

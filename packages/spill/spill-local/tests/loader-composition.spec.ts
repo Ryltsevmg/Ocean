@@ -31,8 +31,10 @@ describe('spill-local real Loader composition through cordis.yml', () => {
     root = await mkdtemp(join(tmpdir(), 'ocean-spill-loader-'))
     const oldDir = sessionDir(root, 'old-session')
     const freshDir = sessionDir(root, 'fresh-session')
-    await mkdir(oldDir, { recursive: true })
-    await mkdir(freshDir, { recursive: true })
+    // The sweep trusts only owner-only (0700) session directories; an umask like
+    // 0002 would otherwise make these fixtures group-writable and skipped.
+    await mkdir(oldDir, { recursive: true, mode: 0o700 })
+    await mkdir(freshDir, { recursive: true, mode: 0o700 })
     const old = join(oldDir, 'old.txt')
     const fresh = join(freshDir, 'fresh.txt')
     await writeFile(old, 'old')

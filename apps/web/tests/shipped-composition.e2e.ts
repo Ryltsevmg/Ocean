@@ -163,6 +163,7 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
   // Directory and conditional Team tools are global; presets supply the remaining registrations.
   expect(ctx.tools.schemas().map(schema => schema.name)).toEqual([
     'working_directory', 'team_task_create', 'team_task_list', 'team_task_get', 'team_task_update',
+    'team_draft_submit', 'team_draft_assign_reviewer', 'team_draft_review', 'team_draft_accept', 'team_pause', 'team_draft_get',
   ])
   const handle = await ctx.agents.create({
     sessionId: SessionId('shipped-composition'),

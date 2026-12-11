@@ -16,6 +16,7 @@ import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-
 import WorkspaceRegistry, {
   WorkspaceId,
   type workspaceDomainState,
+  workspaceDomainSpec,
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
   WorkspacePresetTargetError,
@@ -199,6 +200,43 @@ afterEach(async () => {
 })
 
 describe('WorkspaceRegistry lifecycle and bootstrap', () => {
+  it('fails to start when the preset domain cannot open and closes the workspace domain', async () => {
+    const pool = new MemoryMediaPool()
+    const ctx = await storageContext(pool)
+    const facility = ctx.storageDomain
+    const realOpen = facility.open.bind(facility)
+    // The registry opens the workspace domain first and the preset domain second;
+    // bootstrap stays pending until sessionPersistence arrives.
+    let domainOpens = 0
+    vi.spyOn(facility, 'open').mockImplementation(async (spec: Parameters<typeof realOpen>[0]) => {
+      domainOpens += 1
+      if (domainOpens === 2) throw new Error('preset domain unavailable')
+      return realOpen(spec)
+    })
+    const list = vi.fn(async () => [])
+    ctx.provide('sessionPersistence', { list } as never)
+    let outcome = 'started'
+    try {
+      await ctx.plugin(WorkspaceRegistry)
+    } catch (error) {
+      outcome = error instanceof Error ? error.message : String(error)
+    }
+    expect(outcome).toContain('preset domain unavailable')
+    expect(ctx.get('workspaceRegistry')).toBeUndefined()
+    // The failed start released the workspace domain, so its name opens cleanly again.
+    const reopened = await facility.open(workspaceDomainSpec)
+    await reopened.close()
+  })
+
+  it('refuses preset writes and reads before the registry has started', async () => {
+    const pool = new MemoryMediaPool()
+    const ctx = await storageContext(pool)
+    const direct = new WorkspaceRegistry(ctx)
+    const workspaceId = WorkspaceId('00000000-0000-4000-8000-000000000010')
+    await expect(direct.setDefaultAgentPreset(workspaceId, 'pilot/scout'))
+      .rejects.toThrow('workspace registry is not started yet')
+  })
+
   it('stays pending without sessionPersistence and never opens or marks the domain', async () => {
     const pool = new MemoryMediaPool()
     const ctx = await storageContext(pool)

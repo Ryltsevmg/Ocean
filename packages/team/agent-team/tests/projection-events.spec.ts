@@ -657,6 +657,18 @@ describe('Agent Teams projection events', () => {
         message: /team draft assignment names missing draft for task "task-1"/,
       },
       {
+        records: [...base, draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)), draftEvent({ kind: 'assign', assignment: draftAssignment({ revision: 2 }) }, SessionSeq(2))],
+        message: /team draft assignment "task-1" must begin at revision 1/,
+      },
+      {
+        records: [...base, draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)), draftEvent({ kind: 'assign', assignment: draftAssignment() }, SessionSeq(2)), draftEvent({ kind: 'assign', assignment: draftAssignment({ revision: 3 }) }, SessionSeq(3))],
+        message: /team draft assignment "task-1" revision is not contiguous/,
+      },
+      {
+        records: [...base, draftEvent({ kind: 'submit', draft: draftSnapshot() }, SessionSeq(1)), draftEvent({ kind: 'assign', assignment: draftAssignment() }, SessionSeq(2)), draftEvent({ kind: 'review', review: draftReview({ assignmentRevision: 2 }) }, SessionSeq(3))],
+        message: /team draft review does not match the current assignment revision of task "task-1"/,
+      },
+      {
         records: [...base, draftEvent({ kind: 'review', review: draftReview() }, SessionSeq(1))],
         message: /team draft review does not match the current (draft|assignment) revision of task "task-1"/,
       },

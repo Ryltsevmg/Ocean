@@ -1262,6 +1262,254 @@ describe('Result drafts', () => {
     await finish()
   })
 
+  it('rejects assign before any draft, on stale revisions, and with a replaced assignment', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 0, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_NOT_FOUND' })
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision + 5, expectedDraftRevision: 0, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    await submit(ctx, worker, owned, 0)
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 9, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await finish()
+  })
+
+  it('assigns an unnamed member as reviewer without a reviewer name', async () => {
+    const { ctx, lead, worker, owned, finish } = await draftFixture()
+    const legacy = await resident(ctx, lead, 'legacy-reviewer')
+    lead.session.append('subagent/catalog', {
+      version: 0, childId: legacy.id, childCreatedAt: legacy.session.header.createdAt,
+      mode: 'continuable', label: 'Historical reviewer',
+    })
+    await submit(ctx, worker, owned, 0)
+    const assigned = await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: legacy.id,
+    }, SIGNAL, receipt)
+    expect(assigned.assignment).toMatchObject({ reviewerId: legacy.id })
+    expect(assigned.assignment).not.toHaveProperty('reviewerName')
+    await finish()
+  })
+
+  it('rejects reviews from the wrong reviewer, on stale revisions, and against replaced assignments', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    const review = (taskRevision: number, draftRevision: number, assignmentRevision: number, actor: Agent = checker) =>
+      ctx.agentTeams.reviewDraftForTool(actor, {
+        taskId: owned.id, expectedTaskRevision: taskRevision, expectedDraftRevision: draftRevision,
+        expectedAssignmentRevision: assignmentRevision, verdict: 'independent conclusion',
+      }, SIGNAL, receipt)
+    await expect(review(owned.revision, 1, 1)).rejects.toMatchObject({ code: 'TEAM_DRAFT_UNAUTHORIZED' })
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(review(owned.revision + 7, 1, 1)).rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    await submit(ctx, worker, owned, 1, 'revised result')
+    await expect(review(owned.revision, 1, 1)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 1,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(review(owned.revision, 1, 2)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await expect(review(owned.revision, 2, 9)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await finish()
+  })
+
+  it('rejects decisions without drafts, on stale revisions, and against replaced combinations', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    const decide = (taskRevision: number, draftRevision: number, assignmentRevision: number, decision: 'accept' | 'rework' = 'accept') =>
+      ctx.agentTeams.acceptDraftForTool(lead, {
+        taskId: owned.id, expectedTaskRevision: taskRevision, expectedDraftRevision: draftRevision,
+        expectedAssignmentRevision: assignmentRevision, decision, summary: 'settled outcome',
+      }, SIGNAL, receipt)
+    await expect(decide(owned.revision, 0, 0)).rejects.toMatchObject({ code: 'TEAM_DRAFT_NOT_FOUND' })
+    await expect(decide(owned.revision + 3, 0, 0)).rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    await submit(ctx, worker, owned, 0)
+    await expect(decide(owned.revision, 1, 0)).rejects.toMatchObject({
+      code: 'TEAM_DRAFT_STALE_REVISION',
+      message: expect.stringContaining('binds task revision none and draft revision none') as string,
+    })
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(decide(owned.revision, 1, 9)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await submit(ctx, worker, owned, 1, 'revised result')
+    await expect(decide(owned.revision, 2, 2)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await expect(decide(owned.revision, 0, 2)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await finish()
+  })
+
+  it('rejects a decision whose review does not bind the current combination', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'review of the first version',
+    }, SIGNAL, receipt)
+    await submit(ctx, worker, owned, 1, 'revised result')
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 1,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(ctx.agentTeams.acceptDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 2, expectedAssignmentRevision: 2,
+      decision: 'accept', summary: 'settled outcome',
+    }, SIGNAL, receipt)).rejects.toMatchObject({
+      code: 'TEAM_DRAFT_STALE_REVISION',
+      message: expect.stringContaining('does not bind task revision') as string,
+    })
+    await finish()
+  })
+
+  it('marks acceptance facts stale in the draft view after a later draft version', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.reviewDraftForTool(checker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'independent conclusion',
+    }, SIGNAL, receipt)
+    await ctx.agentTeams.acceptDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      decision: 'accept', summary: 'settled outcome',
+    }, SIGNAL, receipt)
+    await submit(ctx, worker, owned, 1, 'revised result')
+    const view = ctx.agentTeams.getDraft(worker, owned.id)
+    expect(view.draft).toMatchObject({ revision: 2 })
+    expect(view.acceptance).toMatchObject({ stale: true })
+    expect(view.review).toMatchObject({ stale: true })
+    await finish()
+  })
+
+  it('reports a deleted task to draft reads and submits an unexpected revision against no draft', async () => {
+    const { ctx, lead, worker, owned, finish } = await draftFixture()
+    await expect(submit(ctx, worker, { ...owned, id: TeamTaskId('task-missing') }, 3))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_NOT_FOUND' })
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.updateTask(lead, {
+      taskId: owned.id, expectedRevision: owned.revision, action: 'delete',
+    })
+    await expect(submit(ctx, worker, { ...owned, revision: owned.revision + 1 }, 1))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_DELETED' })
+    expect(() => ctx.agentTeams.getDraft(worker, owned.id)).toThrow(/is deleted/)
+    await finish()
+  })
+
+  it('reports an unexpected draft revision against a task that has no draft yet', async () => {
+    const { ctx, worker, owned, finish } = await draftFixture()
+    await expect(submit(ctx, worker, owned, 3)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await finish()
+  })
+
+  it('rejects an assign with a wrong first-assignment revision and reviews from the Lead', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 5,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(ctx.agentTeams.reviewDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'the Lead cannot review',
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_UNAUTHORIZED' })
+    await finish()
+  })
+
+  it('reviews by an unnamed member without a reviewer name and accepts only after a fresh review', async () => {
+    const { ctx, lead, worker, owned, finish } = await draftFixture()
+    const legacy = await resident(ctx, lead, 'legacy-checker')
+    lead.session.append('subagent/catalog', {
+      version: 0, childId: legacy.id, childCreatedAt: legacy.session.header.createdAt,
+      mode: 'continuable', label: 'Historical checker',
+    })
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: legacy.id,
+    }, SIGNAL, receipt)
+    const reviewed = await ctx.agentTeams.reviewDraftForTool(ctx.agents.get(legacy.id) as Agent, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      verdict: 'historical checker conclusion',
+    }, SIGNAL, receipt)
+    expect(reviewed.review).not.toHaveProperty('reviewerName')
+    await finish()
+  })
+
+  it('rejects a decision before any review exists and marks acceptance stale later', async () => {
+    const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
+    await submit(ctx, worker, owned, 0)
+    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
+      reviewer: checker.id,
+    }, SIGNAL, receipt)
+    await expect(ctx.agentTeams.acceptDraftForTool(lead, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
+      decision: 'accept', summary: 'no review yet',
+    }, SIGNAL, receipt)).rejects.toMatchObject({
+      code: 'TEAM_DRAFT_STALE_REVISION',
+      message: expect.stringContaining('no review') as string,
+    })
+    await finish()
+  })
+
+  it('reports an unconfirmed draft when no flush listener participates', async () => {
+    const { ctx, lead, worker, owned, finish } = await draftFixture()
+    vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(false)
+    await expect(submit(ctx, worker, owned, 0)).rejects.toMatchObject({ code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).confirmed).toBe(false)
+    expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft')).toHaveLength(1)
+    await finish()
+  })
+
+  it('reports a draft that no persistence service confirmed', async () => {
+    const { ctx, worker, owned, finish } = await draftFixture()
+    const real = ctx.get.bind(ctx) as (key: string | symbol) => unknown
+    const getStub = ((key: string | symbol) => key === 'sessionPersistence' ? undefined : real(key)) as typeof ctx.get
+    vi.spyOn(ctx, 'get').mockImplementation(getStub)
+    await expect(submit(ctx, worker, owned, 0)).rejects.toMatchObject({ code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' })
+    vi.restoreAllMocks()
+    expect(ctx.agentTeams.getDraft(worker, owned.id).confirmed).toBe(false)
+    await finish()
+  })
+
+  it('reports an unconfirmed draft when the writer checkpoint stays unconfirmed', async () => {
+    const { ctx, worker, owned, finish } = await draftFixture()
+    const persistence = ctx.get('sessionPersistence') as {
+      checkpointWriter: (session: unknown) => Promise<{ kind: string; throughExclusive: number }>
+    }
+    vi.spyOn(persistence, 'checkpointWriter').mockResolvedValue({ kind: 'unconfirmed', throughExclusive: 0 })
+    await expect(submit(ctx, worker, owned, 0)).rejects.toMatchObject({ code: 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED' })
+    expect(ctx.agentTeams.getDraft(worker, owned.id).confirmed).toBe(false)
+    await finish()
+  })
+
   it('rejects draft reads and mutations while the board is disabled', async () => {
     const { ctx, lead, worker, owned, finish } = await draftFixture()
     await submit(ctx, worker, owned, 0)
@@ -1610,6 +1858,49 @@ describe('User relay', () => {
     expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
     await started.dispose()
     await waitNoAgent(ctx, child.id)
+  })
+
+  it('reports an unconfirmed relay fact when no flush listener participates', async () => {
+    const { ctx, lead } = await setup([])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(false)
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'hold', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED' })
+    expect(durable(lead).intents).toHaveLength(1)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('reports a relay fact that no persistence service confirmed', async () => {
+    const { ctx, lead } = await setup([])
+    const started = await spawn(ctx, lead, 'worker')
+    const child = await waitRunning(ctx, started.childId)
+    const real = ctx.get.bind(ctx) as (key: string | symbol) => unknown
+    const getStub = ((key: string | symbol) => key === 'sessionPersistence' ? undefined : real(key)) as typeof ctx.get
+    vi.spyOn(ctx, 'get').mockImplementation(getStub)
+    await expect(ctx.agentTeams.sendUserMessage(lead, { childId: started.childId, text: 'hold', delivery: 'queue' }))
+      .rejects.toMatchObject({ code: 'TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED' })
+    vi.restoreAllMocks()
+    expect(durable(lead).intents).toHaveLength(1)
+    await started.dispose()
+    await waitNoAgent(ctx, child.id)
+  })
+
+  it('records an unnamed member relay without a captured child name', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const legacy = await resident(ctx, lead, 'legacy-worker')
+    lead.session.append('subagent/catalog', {
+      version: 0, childId: legacy.id, childCreatedAt: legacy.session.header.createdAt,
+      mode: 'continuable', label: 'Historical worker',
+    })
+    const result = await ctx.agentTeams.sendUserMessage(lead, { childId: legacy.id, text: 'ping', delivery: 'queue' })
+    expect(result.delivery.kind).toBe('accepted')
+    const recorded = durable(lead).intents[0]!
+    expect(recorded.childName).toBeUndefined()
+    expect(recorded.childId).toBe(legacy.id)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
   })
 
   it('reconstructs the relay for the coordinator exactly once and never repeats it', async () => {

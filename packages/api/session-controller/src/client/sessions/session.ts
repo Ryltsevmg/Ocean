@@ -1162,7 +1162,7 @@ function echoOperationId(requestId: SessionRequestId): SubagentPromptOperationId
 function echoRequestIdOf(source: UserMessage['source']): SessionRequestId | undefined {
   if (source.kind !== 'user') return undefined
   if ('rpcId' in source) return source.rpcId
-  if ('operationId' in source && source.operationId !== undefined) return source.operationId as string as SessionRequestId
+  if ('operationId' in source) return source.operationId as string as SessionRequestId
   return undefined
 }
 

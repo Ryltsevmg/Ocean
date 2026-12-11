@@ -32,7 +32,11 @@ function sessionSeqCursor(value: number): SessionSeqCursor {
   return value === -1 ? -1 : SessionSeq(value)
 }
 
-/** Whether one wire `agentTeam` projection value records an enabled Team. The typed projection map cannot name the key in this face without the host-face import chain, so the read stays structural like `attachmentRefsIn`. */
+/**
+ * Whether one wire `agentTeam` projection value records an enabled Team. The
+ * typed projection map cannot name the key in this face without the host-face
+ * import chain, so the read stays structural like `attachmentRefsIn`.
+ */
 function isTeamEnabled(value: unknown): boolean {
   return typeof value === 'object' && value !== null
     && (value as { readonly enabled?: unknown }).enabled === true
@@ -291,7 +295,7 @@ export class SessionManager {
         }
         this.sessions.get(engaged.sessionId)?.handleBlank(false)
       },
-      teamRelayTarget: (childAddress) => this.teamRelayTargetOf(childAddress),
+      teamRelayTarget: childAddress => this.teamRelayTargetOf(childAddress),
       projections: this.projectionStore(sessionId),
     })
   }

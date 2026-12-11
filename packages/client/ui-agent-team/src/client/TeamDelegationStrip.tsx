@@ -63,6 +63,8 @@ function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwner
     && (statuses.get(owner)?.running ?? summaries[owner]?.running) === true
   const chatAvailable = owner !== undefined
     && catalog?.some(entry => entry.id === owner && entry.mode === 'continuable') === true
+  /* v8 ignore next -- an owner always carries a role by ownerRole; the fallback only narrows the type union. */
+  const chatName = role ?? owner
   return (
     <li className={css.task} data-team-strip-task={task.id} data-status={task.status}>
       <span className={css.glyph} role="img" aria-label={blocked ? t('blocked') : t(statusKeys[task.status])}>
@@ -80,9 +82,9 @@ function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwner
       {chatAvailable && (
         <Button
           variant="ghost" size="sm" className={css.chatButton}
-          aria-label={t('open.chat.owner', { name: role ?? owner })}
+          aria-label={t('open.chat.owner', { name: chatName })}
           onClick={() => { openOwnerChat({ parentSessionId: sessionId, childSessionId: owner, mode: 'continuable' }) }}
-        >{t('open.chat.owner', { name: role ?? owner })}</Button>
+        >{t('open.chat.owner', { name: chatName })}</Button>
       )}
     </li>
   )
@@ -114,6 +116,7 @@ export function TeamDelegationStrip({
   if (tasks.length === 0 && failure === null) return null
   const paused = team.paused === true
   const setPause = (next: boolean): void => {
+    /* v8 ignore next -- the disabled pause button cannot emit the racing click; the guard is the commit-race backstop. */
     if (saving) return
     setSaving(true)
     void pauseTeam(next).then((result) => {

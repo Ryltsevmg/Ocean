@@ -36,6 +36,8 @@ import {
   managerState,
   subagentManager,
   dropActivation,
+  bindSubagentActivation,
+  failManagerDispose,
 } from './manager-internals.ts'
 
 const subagentConfigs = new WeakMap<Context, Awaited<ReturnType<typeof liveConfig>>>()
@@ -675,6 +677,62 @@ describe('SubagentRuntime.startActivation', () => {
     }
   })
 
+  it('admits a relay whose operation is absent while an unrelated prompt is already pending', async () => {
+    const release = Promise.withResolvers<undefined>()
+    const adapter = new GatedAdapter([
+      { chunks: textResponse('busy'), gate: release.promise },
+      { chunks: textResponse('busy two') },
+      { chunks: textResponse('busy three') },
+    ])
+    const { ctx, parent } = await setupWith(adapter)
+    parkParent(ctx, parent)
+    const operationId = brandString<SubagentPromptOperationId>('relay-op-4')
+    try {
+      const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+      await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+      const resident = requireLocalActivation(managerState(ctx).resident.get(started.childId)!).handle.agent
+      resident.followup(createUserMessage({ content: message('unrelated queue entry'), source: { kind: 'user' } }))
+      const relay = await ctx.subagents.relayPrompt(
+        started.childId, message('relay two'), operationId, 'queue', testSignal)
+      const pending = resident.inbox.nextTurn
+      expect(pending).toHaveLength(2)
+      expect(pending[0]!.id).not.toBe(relay.messageId)
+      expect(pending[1]!.id).toBe(relay.messageId)
+      release.resolve(undefined)
+      await waitNoActivation(ctx, started.childId)
+    } finally {
+      release.resolve(undefined)
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('delivers a root-target relay into the root conversation and answers the repeat by operation id', async () => {
+    const { ctx, parent } = await setup([textResponse('root reply')])
+    // Bind the root as its own subagent activation so the root-target branch of
+    // deliverPrompt resolves without a delegation ancestry walk.
+    bindSubagentActivation(ctx, parent, parent)
+    const operationId = brandString<SubagentPromptOperationId>('relay-root-1')
+    try {
+      const first = await ctx.subagents.relayPrompt(
+        parent.id, message('for the root'), operationId, 'queue', testSignal)
+      // The live root loop admits the relay from its pending inbox and claims it
+      // into the running turn, so the durable session log, not the transient
+      // pending list, carries the delivered identity.
+      await vi.waitFor(async () => {
+        const consumed = await loadStoredSession(ctx.sessionPersistence, parent.id)
+        expect(userTexts(consumed.events)).toEqual(['for the root'])
+      })
+
+      const repeat = await ctx.subagents.relayPrompt(
+        parent.id, message('for the root'), operationId, 'queue', testSignal)
+      expect(repeat.messageId).toBe(first.messageId)
+      const settled = await loadStoredSession(ctx.sessionPersistence, parent.id)
+      expect(userTexts(settled.events)).toEqual(['for the root'])
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
   it('answers a repeated relay operation with the consumed message after a cold resume', async () => {
     const { ctx, parent } = await setup([textResponse('resumed answer'), textResponse('consumed answer')])
     parkParent(ctx, parent)
@@ -694,6 +752,30 @@ describe('SubagentRuntime.startActivation', () => {
     await waitNoActivation(ctx, started.childId)
     const reloaded = await loadStoredSession(ctx.sessionPersistence, started.childId)
     expect(userTexts(reloaded.events)).toEqual(['child task', 'relay one'])
+  })
+
+  it('answers the offline duplicate even when releasing the restored target also fails', async () => {
+    const { ctx, parent } = await setup([textResponse('resumed answer'), textResponse('consumed answer')])
+    parkParent(ctx, parent)
+    const operationId = brandString<SubagentPromptOperationId>('relay-op-3')
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, started.childId)
+
+    const first = await ctx.subagents.relayPrompt(
+      started.childId, message('relay one'), operationId, 'queue', testSignal)
+    await waitNoActivation(ctx, started.childId)
+    const consumed = await loadStoredSession(ctx.sessionPersistence, started.childId)
+    expect(userTexts(consumed.events)).toEqual(['child task', 'relay one'])
+
+    const warnings: string[] = []
+    ctx.logger.warn = (warning: string) => { warnings.push(warning) }
+    failManagerDispose(ctx, new Error('duplicate disposal failed'))
+    const repeat = await ctx.subagents.relayPrompt(
+      started.childId, message('relay one'), operationId, 'queue', testSignal)
+    expect(repeat.messageId).toBe(first.messageId)
+    expect(warnings.some(warning => warning.includes('disposal after relay dedup also failed'))).toBe(true)
+    const settled = await loadStoredSession(ctx.sessionPersistence, started.childId)
+    expect(userTexts(settled.events)).toEqual(['child task', 'relay one'])
   })
 
   it('rolls the child back completely when the caller signal aborts before acceptance', async () => {

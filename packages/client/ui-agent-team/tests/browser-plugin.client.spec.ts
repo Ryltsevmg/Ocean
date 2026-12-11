@@ -115,6 +115,13 @@ describe('task-board browser plugin', () => {
     setEnabled.mockResolvedValueOnce({ ok: true, value: undefined })
     await expect(overlay.disableTeam(SessionId('chosen-session'))).resolves.toBeNull()
     expect(setEnabled).toHaveBeenLastCalledWith('chosen-session', false)
+    // The mode toggle and reassignment actions report each execution outcome too.
+    setEnabled.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'mode refused', {}) })
+    await expect(mode.selectTeamMode(false)).resolves.toBe('mode refused')
+    expect(setEnabled).toHaveBeenLastCalledWith('chosen-session', false)
+    updateTask.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'reassign refused', {}) })
+    await expect(actions.reassignTask('task-1', 'child-2', 3)).resolves.toBe('reassign refused')
+    expect(updateTask).toHaveBeenLastCalledWith('chosen-session', { taskId: 'task-1', expectedRevision: 3, action: 'reassign', owner: 'child-2' })
     overlay.cancelDisable(SessionId('chosen-session'))
     expect(request.getSnapshot()).toBeNull()
     mode.requestDisableConfirmation()

@@ -74,4 +74,21 @@ describe('Subagent prompt operations projection', () => {
     expect(() => apply(once, relayMessage(OP, 'm-2', 2)))
       .toThrow(/recorded with two different messages/)
   })
+
+  it('validates recorded state through the schema, branding raw identities', () => {
+    const parsed = subagentPromptOperationsProjectionDefinition.stateSchema.parse({
+      accepted: [{ operationId: 'raw-op', messageId: 'raw-message' }],
+    })
+    expect(parsed.accepted).toEqual([{ operationId: 'raw-op', messageId: 'raw-message' }])
+    expect(() => subagentPromptOperationsProjectionDefinition.stateSchema.parse({
+      accepted: [{ operationId: 'raw-op', messageId: 'raw-message', extra: true }],
+    })).toThrow()
+    expect(() => subagentPromptOperationsProjectionDefinition.stateSchema.parse({
+      accepted: [{ operationId: '', messageId: 'raw-message' }],
+    })).toThrow()
+    expect(() => subagentPromptOperationsProjectionDefinition.stateSchema.parse({
+      accepted: [{ operationId: 'raw-op', messageId: '' }],
+    })).toThrow()
+    expect(() => subagentPromptOperationsProjectionDefinition.stateSchema.parse({ accepted: [], unexpected: 1 })).toThrow()
+  })
 })

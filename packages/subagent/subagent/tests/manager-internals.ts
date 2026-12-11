@@ -61,3 +61,11 @@ export function bindSubagentActivation(
     if (resident.get(child.id) === activation) resident.delete(child.id)
   }, 'fixture: managed Activation')
 }
+
+/** Make every later manager disposal of an Activation fail after completing its real release. */
+export function failManagerDispose(ctx: Context, failure: Error): void {
+  const manager = subagentManager(ctx)
+  const dispose = manager['dispose'].bind(manager)
+  manager['dispose'] = (activation: Parameters<typeof dispose>[0]) =>
+    dispose(activation).then(() => { throw failure })
+}

@@ -177,8 +177,8 @@ export class TeamDraftBoard {
       if (assignment === undefined || assignment.reviewerId !== caller.id) {
         throw new TeamError('only the assigned reviewer can review this draft', 'TEAM_DRAFT_UNAUTHORIZED')
       }
-      /* v8 ignore next 3 -- the projection stores an assignment only under an existing draft, and assignment refuses the author. */
       const draft = facts?.draft
+      /* v8 ignore next -- the projection stores an assignment only under an existing draft, and assignment refuses the author. */
       if (draft === undefined || draft.authorId === caller.id) {
         throw new TeamError('the draft author cannot review their own result', 'TEAM_DRAFT_SELF_REVIEW')
       }

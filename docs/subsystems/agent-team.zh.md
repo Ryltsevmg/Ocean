@@ -415,7 +415,8 @@ async updateTaskForTool(caller: Agent, request: UpdateTeamTaskRequest, signal: A
  * @returns the committed snapshot with its own receipt.
  * @throws TEAM_TASK_UNAUTHORIZED when the caller is not the current task owner.
  * @param receipt - invocation-owned effect receipt.
- * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+ * does not confirm it; read the draft before retrying.
  */
 async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftSubmitResult>
 
@@ -429,7 +430,8 @@ async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal:
  * @returns the committed assignment with its own receipt.
  * @throws TEAM_LEAD_REQUIRED when the caller is not the Team Lead.
  * @param receipt - invocation-owned effect receipt.
- * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+ * does not confirm it; read the draft before retrying.
  */
 async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewerRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAssignResult>
 
@@ -444,7 +446,8 @@ async assignDraftReviewerForTool(caller: Agent, request: AssignTeamDraftReviewer
  * @returns the committed review with its own receipt.
  * @throws TEAM_DRAFT_UNAUTHORIZED when the caller is not the assigned reviewer.
  * @param receipt - invocation-owned effect receipt.
- * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+ * does not confirm it; read the draft before retrying.
  */
 async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult>
 
@@ -463,7 +466,8 @@ async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal:
  * @throws TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.
  * @throws TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.
  * @param receipt - invocation-owned effect receipt.
- * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.
+ * @throws TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint
+ * does not confirm it; read the draft before retrying.
  */
 async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult>
 
@@ -502,7 +506,8 @@ async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal:
  * @throws TEAM_INVALID_ARGUMENT when the text is empty or over its bound, or the target is the Lead itself.
  * @throws TEAM_MEMBER_NOT_FOUND when the target is not a continuable descendant of the root.
  * @throws TEAM_OPERATION_MISMATCH when a repeat changes the member or the text of a recorded operation.
- * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it; no delivery starts, and the repeat reuses the operation id.
+ * @throws TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED when the fact is visible but its strict checkpoint does not confirm it;
+ * no delivery starts, and the repeat reuses the operation id.
  */
 @Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>
 ```

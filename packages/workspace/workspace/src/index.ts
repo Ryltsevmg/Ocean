@@ -506,6 +506,8 @@ export class WorkspaceRegistry extends Service {
    */
   private writePreset<T>(operation: () => Promise<T>): Promise<T> {
     const presetDomain = this.presetDomain
+    /* v8 ignore next -- Service.init assigns presetDomain before any consumer can hold this
+       registry, and enqueueOperation already rejects unstarted registries. */
     if (presetDomain === undefined) throw new Error('workspace registry is not started yet')
     return presetDomain.withWriterLock(operation)
   }
@@ -1086,6 +1088,9 @@ export class WorkspaceRegistry extends Service {
   }
 
   private requirePresetTable(): KvTable<WorkspaceId, WorkspacePresetRecord> {
+    /* v8 ignore next 2 -- Service.init assigns presetDomain (and then presetTable) before any
+       entity can exist, so no caller reaches this guard with the table unset; the check keeps a
+       partially started registry from touching the preset unit. */
     if (this.presetTable === undefined) throw new Error('workspace registry is not started yet')
     return this.presetTable
   }

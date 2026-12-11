@@ -74,6 +74,8 @@ function TaskRow({ task, rootId, catalog, staleAcceptance, expanded, actions, on
   const blocked = task.status === 'pending' && !task.ready
   const detailsId = `team-task-${rootId}-${task.id}`
   const candidates = catalog.filter(entry => entry.mode === 'continuable')
+  /* v8 ignore next -- the test-environment CSS module proxy resolves every key; the fallback guards a missing export. */
+  const criterionEditorClass = css.criterionEditor ?? ''
   const closePanels = (): void => {
     setEditing(false)
     setChoosingAssignee(false)
@@ -118,7 +120,7 @@ function TaskRow({ task, rootId, catalog, staleAcceptance, expanded, actions, on
             {editing ? (
               <>
                 <InlineEditor
-                  value={draft} label={t('criterion.label')} className={css.criterionEditor ?? ''}
+                  value={draft} label={t('criterion.label')} className={criterionEditorClass}
                   onChange={setDraft}
                   onSave={() => { run(actions.editTaskCriterion(task.id, draft, task.revision), failure => t('criterion.failed', { message: failure })); closePanels() }}
                   onCancel={() => { closePanels(); setOutcome({ kind: 'none' }) }}

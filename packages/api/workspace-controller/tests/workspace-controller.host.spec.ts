@@ -172,7 +172,7 @@ describe('WorkspaceController commands', () => {
   })
 
   it('reads an unknown Workspace as absent and maps blank presets and unknown writes to stable failures', async () => {
-    const { controller, root } = await harness()
+    const { controller, ctx, root } = await harness()
     const { workspace } = await controller.create({ path: stageDir(root, 'preset-fail') })
     const workspaceId = workspace.workspaceId
 
@@ -185,6 +185,14 @@ describe('WorkspaceController commands', () => {
     await expect(controller.clearDefaultAgentPreset({ workspaceId: 'missing' as WorkspaceId }))
       .rejects.toMatchObject({ code: 'workspace/not-found' })
     await expect(controller.getDefaultAgentPreset({ workspaceId })).resolves.toEqual({})
+    const remoteFailure = new RemoteError('fixture/failure', 'already mapped', {})
+    const setPreset = vi.spyOn(ctx.workspaceRegistry, 'setDefaultAgentPreset').mockRejectedValueOnce(remoteFailure)
+    const clearPreset = vi.spyOn(ctx.workspaceRegistry, 'clearDefaultAgentPreset').mockRejectedValueOnce(remoteFailure)
+    await expect(controller.setDefaultAgentPreset({ workspaceId, agentPreset: 'pilot/scout' }))
+      .rejects.toBe(remoteFailure)
+    await expect(controller.clearDefaultAgentPreset({ workspaceId })).rejects.toBe(remoteFailure)
+    setPreset.mockRestore()
+    clearPreset.mockRestore()
   })
 
   it.each([

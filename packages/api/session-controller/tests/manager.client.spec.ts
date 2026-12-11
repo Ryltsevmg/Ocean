@@ -6,7 +6,7 @@
 import { describe, expect, onTestFinished, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@ocean/ocean-api-remotes/client'
-import type { SubagentAddress } from '@ocean/ocean-subagent/client'
+import type { SubagentAddress, SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
 import { SessionSeq } from '@ocean/ocean-session/types'
 import { RemoteError } from '@ocean/ocean-typert-protocol'
 import { ok, type RemoteMock } from '@ocean/ocean-remote-mock'
@@ -1653,7 +1653,7 @@ describe('Team relay route', () => {
     // The manager tests call the fixture remote's mock fns directly, so the
     // call record lives on the mock fn, not the carrier log.
     expect(remote.agentTeams.sendUserMessage.mock.calls).toEqual([
-      [S1, { childId: S2, text: 'вопрос', delivery: 'queue', operationId: expect.any(String) }, undefined],
+      [S1, { childId: S2, text: 'вопрос', delivery: 'queue', operationId: expect.any(String) as SubagentPromptOperationId }, undefined],
     ])
     expect(remote.subagents.prompt.mock.calls).toEqual([])
   })
@@ -1670,7 +1670,7 @@ describe('Team relay route', () => {
 
     expect(result.ok).toBe(true)
     expect(remote.agentTeams.sendUserMessage.mock.calls).toEqual([
-      [S1, { childId: grandchild, text: 'вопрос', delivery: 'queue', operationId: expect.any(String) }, undefined],
+      [S1, { childId: grandchild, text: 'вопрос', delivery: 'queue', operationId: expect.any(String) as SubagentPromptOperationId }, undefined],
     ])
   })
 

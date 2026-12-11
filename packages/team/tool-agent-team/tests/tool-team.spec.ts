@@ -1156,6 +1156,135 @@ describe('ocean-tool-team', () => {
     await orphan.dispose()
   })
 
+  it('renders unnamed draft participants by session id and omits an absent draft on reads', async () => {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    const legacyWorker = (await ctx.agents.create({
+      sessionId: SessionId('tool-legacy-worker'), agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { origin: 'subagent', parentSession: lead.id },
+      setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, lead) },
+    })).agent
+    lead.session.append('subagent/catalog', {
+      version: 0, childId: legacyWorker.id, childCreatedAt: legacyWorker.session.header.createdAt,
+      mode: 'continuable', label: 'Historical worker',
+    })
+    const legacyChecker = (await ctx.agents.create({
+      sessionId: SessionId('tool-legacy-checker'), agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { origin: 'subagent', parentSession: lead.id },
+      setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, lead) },
+    })).agent
+    lead.session.append('subagent/catalog', {
+      version: 0, childId: legacyChecker.id, childCreatedAt: legacyChecker.session.header.createdAt,
+      mode: 'continuable', label: 'Historical checker',
+    })
+    await ctx.agentTeams.setEnabled(lead, true)
+    await waitToolResolved(ctx, legacyWorker, 'team_task_update')
+
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'unnamed chain', description: 'draft chain' })
+    const noDraft = await execute(ctx, legacyWorker, 'team_draft_get', { task_id: task.id })
+    expect(noDraft.isError).toBe(false)
+    expect(JSON.parse(text(noDraft))).toStrictEqual({ taskId: task.id, taskRevision: task.revision, confirmed: false })
+
+    await execute(ctx, legacyWorker, 'team_task_update', {
+      task_id: task.id, expected_revision: task.revision, action: 'claim',
+    })
+    const submitted = await execute(ctx, legacyWorker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0,
+      snapshot: 'unnamed snapshot',
+    })
+    expect(submitted.isError).toBe(false)
+    expect(JSON.parse(text(submitted))).toStrictEqual({
+      confirmed: true,
+      draft: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, author: legacyWorker.id, snapshot: 'unnamed snapshot' },
+    })
+
+    const assigned = await execute(ctx, lead, 'team_draft_assign_reviewer', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 0, reviewer: legacyChecker.id,
+    })
+    expect(assigned.isError).toBe(false)
+    expect(JSON.parse(text(assigned))).toStrictEqual({
+      confirmed: true,
+      assignment: { revision: 1, taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, reviewer: legacyChecker.id },
+    })
+
+    const reviewed = await execute(ctx, legacyChecker, 'team_draft_review', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, verdict: 'unnamed conclusion',
+    })
+    expect(reviewed.isError).toBe(false)
+    expect(JSON.parse(text(reviewed))).toStrictEqual({
+      confirmed: true,
+      review: {
+        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+        reviewer: legacyChecker.id, verdict: 'unnamed conclusion',
+      },
+    })
+  })
+
+  it('omits a decision name that duplicates the root id and renders the acceptance by id', async () => {
+    const { ctx } = await setup(['hang', 'hang'])
+    // A root whose Session id equals its fixed root name makes the deciding
+    // name duplicate `acceptedBy`; the acceptance then omits the redundant name.
+    const root = (await ctx.agents.create({
+      sessionId: SessionId('lead'), agentOptions: { provider: 'mock', model: 'mock' },
+    })).agent
+    const legacyWorker = (await ctx.agents.create({
+      sessionId: SessionId('lead-worker'), agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { origin: 'subagent', parentSession: root.id },
+      setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, root) },
+    })).agent
+    const legacyChecker = (await ctx.agents.create({
+      sessionId: SessionId('lead-checker'), agentOptions: { provider: 'mock', model: 'mock' },
+      meta: { origin: 'subagent', parentSession: root.id },
+      setup: (_ctx, agent) => { bindSubagentActivation(ctx, agent, root) },
+    })).agent
+    root.session.append('subagent/catalog', {
+      version: 0, childId: legacyWorker.id, childCreatedAt: legacyWorker.session.header.createdAt,
+      mode: 'continuable', label: 'Lead worker',
+    })
+    root.session.append('subagent/catalog', {
+      version: 0, childId: legacyChecker.id, childCreatedAt: legacyChecker.session.header.createdAt,
+      mode: 'continuable', label: 'Lead checker',
+    })
+    await ctx.agentTeams.setEnabled(root, true)
+    await waitToolResolved(ctx, legacyWorker, 'team_task_update')
+
+    const task = await ctx.agentTeams.createTask(root, { subject: 'root-named chain', description: 'draft chain' })
+    await execute(ctx, legacyWorker, 'team_task_update', {
+      task_id: task.id, expected_revision: task.revision, action: 'claim',
+    })
+    await execute(ctx, legacyWorker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 0,
+      snapshot: 'root-named snapshot',
+    })
+    await execute(ctx, root, 'team_draft_assign_reviewer', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 0, reviewer: legacyChecker.id,
+    })
+    await execute(ctx, legacyChecker, 'team_draft_review', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, verdict: 'root conclusion',
+    })
+    const accepted = await execute(ctx, root, 'team_draft_accept', {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1, decision: 'accept', summary: 'root decision',
+    })
+    expect(accepted.isError).toBe(false)
+    expect(JSON.parse(text(accepted))).toStrictEqual({
+      confirmed: true,
+      acceptance: {
+        taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+        decision: 'accept', acceptedBy: root.id, summary: 'root decision',
+      },
+    })
+    const read = await execute(ctx, legacyWorker, 'team_draft_get', { task_id: task.id })
+    const view = JSON.parse(text(read)) as { acceptance: Record<string, unknown> }
+    expect(view.acceptance).toStrictEqual({
+      taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
+      decision: 'accept', acceptedBy: root.id, stale: false, summary: 'root decision',
+    })
+  })
+
   it('runs the draft chain through native tools and keeps reads unconfirmed', async () => {
     const { ctx, lead } = await setup(['hang', 'hang'])
     const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')

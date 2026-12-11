@@ -414,7 +414,7 @@ describe('web e2e: agent teamwork panel', () => {
     })).toEqual({ fontSize: '12px', indent: '21px' })
     expect(await row.locator('[data-team-task-details] p, [data-team-task-owner]')
       .evaluateAll(elements => elements.every(element => getComputedStyle(element).fontSize === '12px'))).toBe(true)
-    expect(await row.getByRole('button').getAttribute('aria-expanded')).toBe('true')
+    expect(await row.getByRole('button', { expanded: true }).getAttribute('aria-expanded')).toBe('true')
     expect(await action.evaluate(element => element.getBoundingClientRect().width)).toBe(360)
     await scaffold.ctx.agentTeams.updateTask(agent, {
       taskId: task.id, expectedRevision: task.revision, action: 'claim',

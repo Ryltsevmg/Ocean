@@ -180,6 +180,63 @@ describe('TeamDelegationStrip', () => {
     expect(historicalRow.querySelectorAll('button')).toHaveLength(0)
   })
 
+  it('marks a dependency-blocked pending task with the warning glyph and the blocked label', () => {
+    const b = bench({ statuses: new Map([[WORKER, { running: true }]]) })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    const row = view.container.querySelector('[data-team-strip-task]')!
+    expect(row.getAttribute('data-status')).toBe('in_progress')
+    expect(screen.queryByRole('img', { name: zh['blocked'] })).toBeNull()
+    const blockedBench = bench({
+      value: { ...team, tasks: [{ ...task, status: 'pending' as const, ready: false }] },
+    })
+    const blockedView = render(<TeamDelegationStrip {...blockedBench.props} />)
+    const blockedRow = blockedView.container.querySelector('[data-team-strip-task]')!
+    expect(blockedRow.getAttribute('data-status')).toBe('pending')
+    expect(screen.getByRole('img', { name: zh['blocked'] })).toBeTruthy()
+  })
+
+  it('falls back to the owner id for the role when neither the catalog nor the saved name names the owner', () => {
+    const idOnlyOwnerTask = (() => {
+      const { ownerName: _ownerName, ...rest } = task
+      return rest
+    })()
+    const b = bench({
+      statuses: new Map([[WORKER, { running: true }]]),
+      value: { ...team, tasks: [idOnlyOwnerTask] },
+    })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    const row = view.container.querySelector('[data-team-strip-task]')!
+    expect(row.textContent).toContain(WORKER)
+    expect(row.textContent).not.toContain('worker/checker')
+    expect(row.textContent).toContain(zh['owner.running'])
+    // Without a catalog record the chat action stays hidden.
+    expect(row.querySelectorAll('button')).toHaveLength(0)
+  })
+
+  it('disables the pause toggle while a save is in flight and reports thrown failures as alerts', async () => {
+    const b = bench()
+    const gate = Promise.withResolvers<string | null>()
+    vi.mocked(b.props.pauseTeam).mockReturnValueOnce(gate.promise)
+    render(<TeamDelegationStrip {...b.props} />)
+    const toggle = () => screen.getByRole('button', { name: zh['pause.pause'] })
+    fireEvent.click(toggle())
+    expect((toggle() as HTMLButtonElement).disabled).toBe(true)
+    fireEvent.click(toggle())
+    expect(b.actions.pauseTeam).toHaveBeenCalledTimes(1)
+    gate.resolve(null)
+    await vi.waitFor(() => { expect((toggle() as HTMLButtonElement).disabled).toBe(false) })
+    vi.mocked(b.props.pauseTeam).mockRejectedValueOnce(new Error('socket closed'))
+    fireEvent.click(toggle())
+    await vi.waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(b.props.t('pause.failed', { message: 'socket closed' }))
+    })
+    vi.mocked(b.props.pauseTeam).mockRejectedValueOnce('hard refusal')
+    fireEvent.click(toggle())
+    await vi.waitFor(() => {
+      expect(screen.getByRole('alert').textContent).toBe(b.props.t('pause.failed', { message: 'hard refusal' }))
+    })
+  })
+
   it('opens the existing chat only for continuable owners with the canonical resource address', () => {
     const b = bench({
       catalog: [
