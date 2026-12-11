@@ -2001,6 +2001,227 @@ lsp 工具将提供方选择和语言服务器子进程置于 ctx.lsp 之后，�
 
 ## `@ocean/ocean-tool-agent-team`
 
+### `team_draft_accept`
+
+Record the version decision for one exact draft combination as the Team Lead; accept requires a review without unresolved blocking findings, and the decision never completes the task.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision the decision binds to."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Decided draft revision."
+    },
+    "expected_assignment_revision": {
+      "type": "integer",
+      "description": "Assignment revision whose review the decision answers."
+    },
+    "decision": {
+      "type": "string",
+      "description": "Recorded disposition for the bound combination.",
+      "enum": [
+        "accept",
+        "rework"
+      ]
+    },
+    "summary": {
+      "type": "string",
+      "description": "Bounded decision text of at most 16384 characters."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "expected_assignment_revision",
+    "decision",
+    "summary"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_assign_reviewer`
+
+Assign or replace the independent reviewer of one exact draft version; only the Team Lead calls it.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision the assignment binds to."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Draft revision to review."
+    },
+    "expected_assignment_revision": {
+      "type": "integer",
+      "description": "Current assignment revision this assignment replaces; use 0 for the first reviewer."
+    },
+    "reviewer": {
+      "type": "string",
+      "description": "Agent name of the root or any continuable descendant; must differ from the draft author."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "expected_assignment_revision",
+    "reviewer"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_get`
+
+Read the current draft facts of one task; reading never confirms the draft chain.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    }
+  },
+  "required": [
+    "task_id"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_review`
+
+Record a preliminary review of one exact draft version as the assigned reviewer; a task or assignment change after the assignment invalidates it.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision the review binds to."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Reviewed draft revision."
+    },
+    "expected_assignment_revision": {
+      "type": "integer",
+      "description": "Assignment revision this review answers."
+    },
+    "verdict": {
+      "type": "string",
+      "description": "Bounded review conclusion of at most 16384 characters; not a final acceptance."
+    },
+    "blocking": {
+      "type": "array",
+      "description": "Unresolved blocking findings; while any remain, the Lead cannot decide accept for this combination.",
+      "items": {
+        "type": "string"
+      }
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "expected_assignment_revision",
+    "verdict"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_draft_submit`
+
+Submit one immutable snapshot of the task result as the current task owner; the snapshot binds to the exact task and draft revisions.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Shared task id."
+    },
+    "expected_task_revision": {
+      "type": "integer",
+      "description": "Current task revision from team_task_get or team_task_list; the snapshot binds to it."
+    },
+    "expected_draft_revision": {
+      "type": "integer",
+      "description": "Current draft revision this submission replaces; use 0 for the first version of the task result."
+    },
+    "snapshot": {
+      "type": "string",
+      "description": "Immutable bounded snapshot of at most 16384 characters with the exact inputs, result, and evidence."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_task_revision",
+    "expected_draft_revision",
+    "snapshot"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_pause`
+
+Pause or resume the Team as the root agent: while paused, new subagent assignments are refused; running children and task-board changes continue.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "paused": {
+      "type": "boolean",
+      "description": "Whether new subagent assignments are refused; resuming assignments needs an explicit call with false."
+    },
+    "note": {
+      "type": "string",
+      "description": "Optional bounded intention note of at most 16384 characters, stored with the pause fact."
+    }
+  },
+  "required": [
+    "paused"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
 ### `team_task_create`
 
 在共享 Team 任务板上创建一个无 owner 的 pending task。

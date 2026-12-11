@@ -9,7 +9,7 @@
   en: 54defb17781cb25b
   zh: 750693b8cdec5fa0
 /tool-schema-catalog/tool-package-map:
-  en: ac6bc633a655e37c
+  en: b9f0398dee9669e6
   zh: 90b78263436e2ce4
 /tool-schema-catalog/ocean-ocean-plugin-manager:
   en: a512df99f80ea0d3
@@ -278,6 +278,24 @@
 /tool-schema-catalog/ocean-ocean-tool-agent-team:
   en: 8fe246625c7e3f56
   zh: 8fe246625c7e3f56
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-draft-accept:
+  en: da45e4d7a5bd4055
+  zh: da45e4d7a5bd4055
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-draft-assign-reviewer:
+  en: c4b726a646363478
+  zh: c4b726a646363478
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-draft-get:
+  en: 44be8139c3eb177a
+  zh: 44be8139c3eb177a
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-draft-review:
+  en: 6047e6a288e0db37
+  zh: 6047e6a288e0db37
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-draft-submit:
+  en: b01f19de4583bee6
+  zh: b01f19de4583bee6
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-pause:
+  en: afe0788d0359dfe5
+  zh: afe0788d0359dfe5
 /tool-schema-catalog/ocean-ocean-tool-agent-team/team-task-create:
   en: ac9ed819b705b4b8
   zh: 306477d2d457369a
