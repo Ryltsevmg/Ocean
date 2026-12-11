@@ -12,3 +12,4 @@
           - text: Agent task
         - paragraph: Created by the root agent
         - paragraph: "Owner: lead"
+        - button "Refine criterion"

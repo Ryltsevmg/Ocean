@@ -700,12 +700,13 @@ describe('web e2e: agent teamwork panel', () => {
     expect(await details.locator('p:not([data-team-task-owner])').textContent()).toBe(description)
     expect(await details.locator('[data-team-task-owner]').textContent()).toBe('Owner: Unowned')
     expect(await details.locator(':scope > *').evaluateAll(elements => elements.map(element =>
-      element.hasAttribute('data-team-task-owner') ? 'owner' : element.tagName))).toEqual(['P', 'owner'])
+      element.hasAttribute('data-team-task-owner') ? 'owner' : element.tagName))).toEqual(['P', 'owner', 'DIV'])
     expect(await details.locator('dl, dt, dd').count()).toBe(0)
     for (const omitted of [task.id, blocker.subject, 'Readiness', 'Write scopes', 'Write scope warnings', 'src/web/components']) {
       expect(await details.textContent()).not.toContain(omitted)
     }
-    expect(await row.getByRole('button').getAttribute('aria-controls')).toBe(await details.getAttribute('id'))
+    // The task-row toggle carries aria-controls; card actions (Refine criterion) do not.
+    expect(await row.locator('button[aria-controls]').getAttribute('aria-controls')).toBe(await details.getAttribute('id'))
     try {
       await page.setViewportSize({ width: 390, height: 700 })
       await expect.poll(() => panel.evaluate((element) => {
@@ -759,7 +760,7 @@ describe('web e2e: agent teamwork panel', () => {
       expect(countBounds).not.toBeNull()
       expect(countBounds!.y).toBeGreaterThanOrEqual(titleBounds!.y + titleBounds!.height)
       await compareOrRefreshGolden(RESIZE_EXPECTED, await captureStableAria(page, '[data-subagent-panel]', scaffold.workspaceCwd), MODE)
-      await emptyRow.getByRole('button').click()
+      await emptyRow.locator('button[aria-controls]').click()
       expect(await row.getAttribute('data-expanded')).toBe('false')
       expect(await row.locator('[data-team-task-details]').count()).toBe(0)
       expect(await board.locator('[data-team-task-details]').count()).toBe(1)
@@ -767,7 +768,7 @@ describe('web e2e: agent teamwork panel', () => {
       expect(await emptyRow.locator('[data-team-task-details] p:not([data-team-task-owner])').textContent()).toBe(completed.description)
       expect(await emptyRow.locator('dl, dt, dd').count()).toBe(0)
       expect(await emptyRow.locator('[data-team-task-details]').textContent()).not.toContain(completed.id)
-      await emptyRow.getByRole('button').click()
+      await emptyRow.locator('button[aria-controls]').click()
       expect(await board.locator('[data-team-task-details]').count()).toBe(0)
       await page.setViewportSize(viewport)
       expect(await panel.evaluate(element => element.getBoundingClientRect().width)).toBe(360)
