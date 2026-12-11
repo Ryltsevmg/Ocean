@@ -192,7 +192,7 @@ describe('TeamBoard card actions', () => {
       catalog: [
         { id: WORKER, createdAt: 1, mode: 'continuable', label: 'Worker label', name: 'worker' },
         { id: OTHER, createdAt: 2, mode: 'continuable', label: 'Other label' },
-        { id: 'bare-id' as SessionId, createdAt: 3, mode: 'continuable' },
+        { id: 'bare-id' as SessionId, createdAt: 3, mode: 'continuable', label: '' },
       ],
     })
     render(<TeamBoard {...b.props} />)
