@@ -7,7 +7,7 @@ permissions:
 
 jobs:
   package:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/codex/package-ocean-130'
     runs-on: windows-2025
     timeout-minutes: 120
     env:

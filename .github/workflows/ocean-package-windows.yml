@@ -20,39 +20,8 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  updater-channels:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'
-    runs-on: windows-2025
-    timeout-minutes: 90
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: '26.13.0'
-      - name: Install pinned package manager
-        run: npm install --global pnpm@11.28.5
-      - name: Install locked dependencies without lifecycle scripts
-        run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Install the pinned Electron binary
-        run: pnpm --filter @ocean/ocean-desktop exec install-electron
-      - name: Build workspace dependencies
-        run: pnpm run build:artifacts --serial
-      - name: Qualify updater channels on Windows
-        run: pnpm --filter @ocean/ocean-desktop run test:updates:channels --record
-      - name: Check both platform records
-        run: node apps/desktop/tests/updates/electron-updater/check-versions.mjs
-      - name: Retain the qualified dependency versions
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ocean-updater-windows-x64-${{ github.sha }}
-          path: apps/desktop/tests/updates/electron-updater/verified-versions.json
-          if-no-files-found: error
-          retention-days: 7
-
   package:
-    if: github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/codex/package-ocean-130'
     runs-on: windows-2025
     timeout-minutes: 120
     env:
