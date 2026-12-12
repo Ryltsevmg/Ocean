@@ -699,9 +699,13 @@ export function loadProfileDirectory(
 ): Profile {
   const manifest = readProfileManifest(binName, dir)
   const bundles = manifest.ocean?.profile?.bundles ?? []
+  // The Web application now owns these entries. Keep local dependency records intact for older installations.
+  const webProfile = bundles.includes('@ocean/ocean-web-app')
+  const builtIn = (name: string): boolean => webProfile && (REUSED_BUNDLE_VERSIONS.has(name)
+    || name === '@ocean/ocean-browser-control' || name === '@ocean/ocean-computer-use' || name === '@ocean/ocean-computer-use-bundle')
   const reused = new Map<string, ReusedBundle>()
   const kept = bundles.filter((name) => {
-    if (!RETIRED_BUNDLES.has(name)) return true
+    if (builtIn(name) || !RETIRED_BUNDLES.has(name)) return true
     const version = REUSED_BUNDLE_VERSIONS.get(name)
     if (version === undefined || !Object.hasOwn(manifest.dependencies ?? {}, name)) return false
     const bundle = readReusedBundle(binName, dir, installAnchor, name, version)
@@ -711,10 +715,12 @@ export function loadProfileDirectory(
   })
   if (kept.length !== bundles.length) writeProfileManifest(dir, withBundles(manifest, kept))
   // Decide precedence after resolution: a saved pilot can precede its replacement.
-  const candidates: ({ layer: ProfileLayer; pilot: boolean } | SkippedBundle)[] = []
+  const candidates: ({ layer: ProfileLayer; pilot: boolean; picker: boolean } | SkippedBundle)[] = []
   let integrated = false
+  let builtInThemes = false
   const exemptions = kept.length === 0 ? {} : readProfileVersionExemptions(dir)
   for (const packageName of kept) {
+    if (builtIn(packageName)) continue
     try {
       const replacement = reused.get(packageName)
       const packageDir = replacement?.dir ?? resolveBundleDir(binName, packageName, installAnchor, dir)
@@ -729,6 +735,11 @@ export function loadProfileDirectory(
       if (issue !== undefined && !issue.exempted) throw new Error(pluginCompatibilityWarning(issue))
       const patchPaths = bundlePatchPaths(packageDir, bundle)
       const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath))
+      const picker = packageName === '@local/ocean-theme-picker' && bundleManifest.name === packageName
+        && bundleManifest.version === '1.1.0'
+      if (packageName === '@ocean/ocean-web-app' && bundleManifest.name === packageName && kept.includes('@local/ocean-theme-picker')) {
+        builtInThemes = composeEntries([patches]).some(entry => entry.name === '@ocean/ocean-client-ui-theme' && !entry.disabled)
+      }
       const pilot = packageName === INTEGRATED_PRESET.pilot && bundleManifest.name === packageName
         && bundleManifest.version === INTEGRATED_PRESET.version
       if (packageName === INTEGRATED_PRESET.provider && bundleManifest.name === packageName && kept.includes(INTEGRATED_PRESET.pilot)) {
@@ -738,7 +749,7 @@ export function loadProfileDirectory(
             && typeof config === 'object' && config !== null && 'id' in config && config.id === INTEGRATED_PRESET.id
         })
       }
-      candidates.push({ layer: { packageName, packageDir, patchPaths, patches }, pilot })
+      candidates.push({ layer: { packageName, packageDir, patchPaths, patches }, pilot, picker })
     } catch (error) {
       candidates.push({ packageName, reason: String(error) })
     }
@@ -747,7 +758,9 @@ export function loadProfileDirectory(
   const skippedBundles: SkippedBundle[] = []
   for (const candidate of candidates) {
     if ('reason' in candidate) skippedBundles.push(candidate)
-    else if (integrated && candidate.pilot) {
+    else if (builtInThemes && candidate.picker) {
+      skippedBundles.push({ packageName: candidate.layer.packageName, reason: '@ocean/ocean-client-ui-theme already supplies the palette picker' })
+    } else if (integrated && candidate.pilot) {
       skippedBundles.push({
         packageName: candidate.layer.packageName,
         reason: `${INTEGRATED_PRESET.provider} already supplies ${INTEGRATED_PRESET.id}`,

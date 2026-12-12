@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Browser control",
+    "description": "Abas da sessão na extensão de navegador da Ocean através do relay local. Ativar este pacote não conecta um navegador; o painel não instala nada silenciosamente.",
+    "detail": "docs/plugin/DETAIL.md"
+  }
+}

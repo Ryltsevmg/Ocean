@@ -1,0 +1,23 @@
+/** Browser setup labels deliberately distinguish configuration from connectivity. @module */
+export default {
+  nav: 'Navigateur',
+  disconnect: 'Désactiver les outils du navigateur',
+  title: 'Configuration du navigateur', summary: 'Connecter l’extension de navigateur Ocean à ce profil',
+  help: 'Deux étapes : installez l’extension de navigateur Ocean depuis le Chrome Web Store, puis cliquez sur « Connecter ». Ce panneau n’installe rien en silence, n’accorde aucune autorisation et ne démarre aucun relais. Votre profil de navigateur partage les connexions existantes.',
+  enabled: 'Autoriser les outils du navigateur', enabledHelp: 'Les outils seront disponibles après l’enregistrement. Seule une opération explicite ultérieure d’un outil contactera le navigateur.',
+  endpoint: 'Adresse du relais local', tokenFile: 'Chemin du fichier privé du jeton (pas le jeton)', browser: 'ID du navigateur associé', origins: 'Origines HTTPS autorisées, une par ligne',
+  saved: 'Configuration enregistrée. Connexion non testée.',
+  blocked: 'Le nettoyage du navigateur n’a pas pu être confirmé. Redémarrez Ocean avant de modifier les paramètres. Vérifiez séparément les onglets restants.',
+  readOnly: 'Ce profil ne peut pas être modifié ici.', loading: 'Lecture de la configuration…', save: 'Vérifier les modifications', refresh: 'Recharger la configuration enregistrée',
+  confirm: 'Enregistrer ces paramètres ?', consequences: 'Cela arrête les sessions de navigateur Ocean existantes avant d’appliquer le nouveau navigateur et les sites autorisés. Les actions déjà envoyées ne peuvent pas être annulées. Activer les outils n’associe pas Chrome et ne le teste pas.',
+  endpointHelp: 'Généralement détecté automatiquement par « Connecter ».', tokenFileHelp: 'L’hôte Ocean lit ce fichier pour les requêtes au relais ; son contenu n’apparaît jamais ici.', browserDetected: 'Navigateurs signalés par le relais local :', browserHelp: 'L’identifiant du navigateur signalé par le relais après l’appairage.', originsInvalid: 'Origines HTTPS invalides', test: 'Tester la connexion', testing: 'Test en cours…',
+  statusLabel: 'État de la connexion au navigateur',
+  relayUnconfigured: 'Relais : pas encore configuré', relayDisabled: 'Relais : outils désactivés', relayOffline: 'Relais : injoignable', relayVersionMismatch: 'Relais : versions différentes', relayConnectedUnpaired: 'Relais actif ; ce navigateur n’est pas connecté', relayPaired: 'Relais actif ; navigateur connecté', relayPairedOffline: 'Relais actif ; le navigateur associé est en veille',
+  relayTokenInvalid: 'Relais : jeton privé non accepté', relayConfigInvalid: 'Configuration : champs rejetés localement',
+  extensionTitle: 'Extension et connexion', installStore: 'L’extension de navigateur Ocean est publiée dans le Chrome Web Store. Rien ne s’installe en silence : le clic sur « Ajouter » dans Chrome vous appartient.', install: 'Installer l’extension',
+  installOpened: 'Le Chrome Web Store s’est ouvert dans votre navigateur par défaut. Terminez l’ajout de l’extension, puis cliquez sur « Connecter ».', installOpenFailed: 'La page du Chrome Web Store n’a pas pu être ouverte', installFailed: 'La demande d’installation a échoué', installUnknown: 'Résultat d’installation indisponible',
+  connect: 'Connecter', connecting: 'Connexion…', connectStatusLabel: 'État de la tentative de connexion', connectApply: 'Utiliser l’adresse découverte', connectSelect: 'Sélectionner',
+  connectNotFound: 'Relais introuvable ; rien n’est connecté', connectAmbiguous: 'Plusieurs relais trouvés ; choisissez-en un', connectStale: 'Cette sélection n’est plus disponible ; reconnectez',
+  connectFound: 'Relais trouvé et jeton prouvé ; ce navigateur n’est pas encore appairé', connectPaired: 'Relais trouvé ; navigateur connecté', connectPairedOffline: 'Relais trouvé ; le navigateur est associé mais en veille. Un appel d’outil le réveillera.', connectTokenInvalid: 'Un relais a répondu, mais le fichier de jeton privé n’est pas confirmé', connectTokenUnset: 'Un relais a répondu ; indiquez le chemin du fichier de jeton pour prouver la possession', connectUnreachable: 'Le relais découvert ne répond plus', connectFailed: 'La vérification de connexion a échoué', connectUnknown: 'Résultat de connexion indisponible',
+  confirmSave: 'Enregistrer et appliquer', cancel: 'Annuler', readError: 'Impossible de lire la configuration. Aucune modification n’a été envoyée.', saveError: 'L’enregistrement n’a pas été confirmé. Rechargez la configuration avant de réessayer ; ne supposez pas que le travail précédent du navigateur a été annulé.',
+}

@@ -22,6 +22,7 @@ import {
 } from '../src/core-package-set.ts'
 import { smokePrimaryRuntime } from './prepare-primary-runtime.ts'
 import { smokePreparedRuntime } from './smoke-prepared-runtime.ts'
+import { prepareComputerUse } from './prepare-computer-use.ts'
 import { prepareRuntimeManifests } from './prepare-runtime-manifests.ts'
 import { prepareRuntimePatches, verifyRuntimePatches } from './prepare-runtime-patches.ts'
 import { writeDesktopRuntime, writeDesktopRuntimeAsync, verifyDesktopRuntime } from '../src/runtime-tree.ts'
@@ -154,6 +155,7 @@ async function main(): Promise<void> {
         filter: source => desktopRuntimeFileExclusion(relative(modules, source), target, officeEngine) === undefined,
       })
     })
+    prepareComputerUse(join(OCEAN_OUTPUT_ROOT, 'node_modules'), target, process.env.OCEAN_DESKTOP_UNSIGNED === '1')
     writeFileSync(join(OCEAN_OUTPUT_ROOT, 'package.json'), `${JSON.stringify({
       name: '@ocean/ocean-desktop-runtime', private: true, version: release.version, type: 'module',
       dependencies: Object.fromEntries(packageSet.packages.map(entry => [entry.name, entry.version])),

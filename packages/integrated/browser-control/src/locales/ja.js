@@ -1,0 +1,23 @@
+/** Browser setup labels deliberately distinguish configuration from connectivity. @module */
+export default {
+  nav: 'ブラウザ',
+  disconnect: 'ブラウザツールを無効にする',
+  title: 'ブラウザー設定', summary: 'Ocean ブラウザー拡張機能をこのプロファイルに接続',
+  help: '2 ステップ: Chrome Web Store から Ocean ブラウザー拡張機能をインストールし、「接続」を押します。このパネルは何も自動でインストールせず、権限も付与せず、リレーも起動しません。ブラウザープロファイルの既存のログインはそのまま使われます。',
+  enabled: 'ブラウザーツールを許可', enabledHelp: '保存後にツールが利用可能になります。ブラウザーへの通信は、その後に明示的なツール操作を行った場合にのみ発生します。',
+  endpoint: 'ローカルリレーのアドレス', tokenFile: '非公開トークンファイルのパス（トークン自体ではありません）', browser: 'ペアリング済みブラウザーの ID', origins: '許可する HTTPS オリジン（1 行に 1 件）',
+  saved: '設定を保存しました。接続は未テストです。',
+  blocked: 'ブラウザーのクリーンアップ完了を確認できませんでした。設定を変更する前に Ocean を再起動してください。残っているブラウザータブは別途確認してください。',
+  readOnly: 'このプロファイルはここでは編集できません。', loading: '設定を読み込み中…', save: '変更を確認', refresh: '保存済み設定を再読み込み',
+  confirm: 'この設定を保存しますか？', consequences: '新しいブラウザーと許可サイトを適用する前に、既存の Ocean ブラウザーセッションを停止します。送信済みの操作は取り消せません。ツールを有効にしても Chrome のペアリングやテストは行われません。',
+  endpointHelp: '通常は「接続」で自動検出されます。', tokenFileHelp: 'Ocean ホストはリレーへのリクエスト時にこのファイルを読みます。内容がここに表示されることはありません。', browserDetected: 'ローカルリレーが報告したブラウザー:', browserHelp: 'ペアリング後にリレーが報告するブラウザー ID。', originsInvalid: '無効な HTTPS オリジン', test: '接続をテスト', testing: 'テスト中…',
+  statusLabel: 'ブラウザー接続状態',
+  relayUnconfigured: 'リレー: 未設定', relayDisabled: 'リレー: ツールは無効', relayOffline: 'リレー: 到達できません', relayVersionMismatch: 'リレー: バージョン不一致', relayConnectedUnpaired: 'リレーは稼働中。このブラウザーは未接続', relayPaired: 'リレーは稼働中。ブラウザー接続済み', relayPairedOffline: 'リレーは稼働中。ペアリング済みブラウザーはスリープ中',
+  relayTokenInvalid: 'リレー：プライベート トークンが認められませんでした', relayConfigInvalid: '設定：フィールドはローカルで拒否されました',
+  extensionTitle: '拡張機能と接続', installStore: 'Ocean ブラウザー拡張機能は Chrome Web Store で公開されています。何も自動ではインストールされません。Chrome 内の「追加」はご自身で行ってください。', install: '拡張機能をインストール',
+  installOpened: '既定のブラウザーで Chrome Web Store を開きました。そこで拡張機能の追加を完了し、「接続」を押してください。', installOpenFailed: 'Chrome Web Store のページを開けませんでした', installFailed: 'インストール要求が失敗しました', installUnknown: 'インストール結果を利用できません',
+  connect: '接続', connecting: '接続中…', connectStatusLabel: '接続試行の状態', connectApply: '発見したアドレスを使用', connectSelect: '選択',
+  connectNotFound: 'リレーが見つかりません。何も接続されていません', connectAmbiguous: '複数のリレーが見つかりました。1つを選択してください', connectStale: 'この選択はもう無効です。もう一度接続してください',
+  connectFound: 'リレーが見つかり、トークンを確認済み。このブラウザーはまだペアリングしていません', connectPaired: 'リレーが見つかり、ブラウザーは接続済み', connectPairedOffline: 'リレーが見つかりました。ブラウザーはペアリング済みですがスリープ中です。ツール呼び出しで起きます。', connectTokenInvalid: 'リレーは応答しましたが、プライベート トークン ファイルが確認できません', connectTokenUnset: 'リレーは応答しました。所有権を証明するにはトークン ファイルのパスを設定してください', connectUnreachable: '見つかったリレーが応答停止しました', connectFailed: '接続チェックが失敗しました', connectUnknown: '接続結果を利用できません',
+  confirmSave: '保存して適用', cancel: 'キャンセル', readError: '設定を読み込めませんでした。変更は送信されていません。', saveError: '保存を確認できませんでした。再試行する前に設定を再読み込みしてください。以前のブラウザー作業がキャンセルされたとは限りません。',
+}

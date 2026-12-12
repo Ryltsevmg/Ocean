@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-使用**设置 → 通用**中版本号上方的**随 DeepSeek API 请求发送会话日志**开关控制随 DeepSeek API 请求上传会话日志。文案说明日志包含已记录的消息与工具结果，发送目的地是所配置的 DeepSeek 适配器 API 地址，并说明重新启用后可能发送此前记录的日志。此项不代表 Ocean 产品分析。开关显示 Host 已接受的设置，并立即保存每次修改。仅当 Host 提供上传设置时显示该项；只读客户端无法修改。
+在已启用两个插件的自定义配置中，使用**设置 → 通用**中版本号上方的**随 DeepSeek API 请求发送会话日志**开关控制随 DeepSeek API 请求上传会话日志。文案说明日志包含已记录的消息与工具结果，发送目的地是所配置的 DeepSeek 适配器 API 地址，并说明重新启用后可能发送此前记录的日志。此项不代表 Ocean 产品分析。开关显示 Host 已接受的设置，并立即保存每次修改。仅当 Host 提供上传设置时显示该项；只读客户端无法修改。
 
 ## 目录
 
@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-Web bundle 挂载本配套插件。开关通过共享配置表单修改 Host 插件的 `enabled` 字段。保存失败时保留已接受的值，并显示关闭设置后仍可见的提示。请求生效时机、恢复上传和独立的 OpenTelemetry 设置见[会话日志上传](../../session/session-log-deepseek/README.zh.md#configuration)。
+Web bundle 停用本配套插件。开关通过共享配置表单修改 Host 插件的 `enabled` 字段。保存失败时保留已接受的值，并显示关闭设置后仍可见的提示。请求生效时机、恢复上传和独立的 OpenTelemetry 设置见[会话日志上传](../../session/session-log-deepseek/README.zh.md#configuration)。
 
 -----
 

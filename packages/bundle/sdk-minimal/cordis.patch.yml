@@ -18,6 +18,7 @@
       name: '@ocean/ocean-deepseek-llm-api-extensions'
 
     - id: session-log-deepseek
+      disabled: true
       name: '@ocean/ocean-session-log-deepseek'
 
     - id: plugin-package-inventory-deepseek

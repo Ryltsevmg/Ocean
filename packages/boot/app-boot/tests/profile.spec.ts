@@ -440,6 +440,35 @@ describe('loadProfile', () => {
     return bundleDir
   }
 
+  it('loads built-in controls once even when the previous profile still lists their bundles', () => {
+    const web = '@ocean/ocean-web-app'
+    const home = tmp()
+    const dir = resolveProfileDir('desktop', home)
+    initProfile(dir, ['@ocean/ocean-browser-control', '@ocean/ocean-computer-use', web, '@ocean/ocean-experimental-forge-bundle'])
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    const anchor = stageInstallation({ [web]: { patch: '- insert:\n  - id: browser-setup\n    name: "@ocean/ocean-browser-control/setup"\n' } })
+    const profile = loadProfile('t', 'desktop', anchor, home)
+    expect(profile.layers.map(layer => layer.packageName)).toEqual([web])
+    expect(profile.skippedBundles).toEqual([])
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+  })
+
+  it('keeps the legacy picker removable while the web app supplies palettes', () => {
+    const local = '@local/ocean-theme-picker'
+    const web = '@ocean/ocean-web-app'
+    const home = tmp()
+    const dir = resolveProfileDir('desktop', home)
+    initProfile(dir, [local, web])
+    stageProfileBundle(dir, local, { name: local, version: '1.1.0', ocean: { bundle: { patch: './cordis.patch.yml' } } }, '- insert:\n  - id: picker\n    name: "@local/ocean-theme-picker"\n')
+    const before = readFileSync(join(dir, 'package.json'), 'utf8')
+    const anchor = stageInstallation({ [web]: { patch: '- insert:\n  - id: ui-theme\n    name: "@ocean/ocean-client-ui-theme"\n' } })
+    const profile = loadProfile('t', 'desktop', anchor, home)
+    expect(profile.layers.map(layer => layer.packageName)).toEqual([web])
+    expect(profile.skippedBundles.map(entry => entry.packageName)).toEqual([local])
+    expect(profile.skippedBundles[0]?.reason).toContain('palette picker')
+    expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+  })
+
   describe('built-in teamwork coordinator', () => {
     const local = '@local/ocean-teamwork'
     const web = '@ocean/ocean-web-app'

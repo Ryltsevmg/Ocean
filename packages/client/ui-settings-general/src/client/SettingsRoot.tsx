@@ -19,7 +19,7 @@ import clsx from 'clsx'
 import {
   ConnectionIndicator, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
-  IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
+  IconGlobeOutlineMedium, IconMicrophoneOutlineMedium, IconMonitorOutlineMedium, IconLightOutlineMedium, IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@ocean/ocean-client-ui-primitives'
 import type { ConnectionIndicatorState } from '@ocean/ocean-client-ui-primitives'
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'
@@ -34,8 +34,12 @@ const CONNECTING_MIN_VISIBLE_MS = 800
 /** Nav glyph by section id; unknown ids fall back to the settings gear. */
 function navIcon(id: string) {
   if (id === 'account') return <IconUserOutlineMedium size={16} />
+  if (id === 'computer') return <IconMonitorOutlineMedium size={16} />
+  if (id === 'voice-input') return <IconMicrophoneOutlineMedium size={16} />
+  if (id === 'browser') return <IconGlobeOutlineMedium size={16} />
   if (id === 'models') return <IconDataOutlineMedium size={16} />
   if (id === 'agent-presets') return <IconAgentPresetOutlineMedium size={16} />
+  if (id === 'themes') return <IconLightOutlineMedium size={16} />
   if (id === 'plugins') return <IconPersonalizationOutlineMedium size={16} />
   if (id === 'archived-sessions') return <IconArchiveOutlineMedium size={16} />
   return <IconSettingsOutlineMedium size={16} />

@@ -1,0 +1,23 @@
+/** Browser setup labels deliberately distinguish configuration from connectivity. @module */
+export default {
+  nav: '浏览器',
+  disconnect: '停用浏览器工具',
+  title: '浏览器设置', summary: '将 Ocean 浏览器扩展连接到此配置文件',
+  help: '两步：从 Chrome 应用商店安装 Ocean 浏览器扩展，然后点击“连接”。此面板不会静默安装、不会授予权限，也不会启动中继。浏览器配置文件会共享已有的登录状态。',
+  enabled: '允许浏览器工具', enabledHelp: '保存后工具才会可用。只有后续明确执行工具操作时才会联系浏览器。',
+  endpoint: '本地中继地址', tokenFile: '私有令牌文件路径（不是令牌本身）', browser: '已配对的浏览器 ID', origins: '允许的 HTTPS 来源，每行一个',
+  saved: '配置已保存。尚未测试连接。',
+  blocked: '无法确认浏览器清理是否完成。更改设置前请重启 Ocean。请另外检查剩余的浏览器标签页。',
+  readOnly: '无法在此处编辑此配置文件。', loading: '正在读取配置…', save: '检查更改', refresh: '重新加载已保存的配置',
+  confirm: '保存这些设置？', consequences: '在应用新的浏览器和允许的网站之前，这会停止现有的 Ocean 浏览器会话。已发送的操作无法撤销。启用工具不会配对或测试 Chrome。',
+  endpointHelp: '通常由“连接”自动发现。', tokenFileHelp: 'Ocean 主机在请求中继时读取此文件；其内容不会显示在这里。', browserDetected: '本地中继报告的浏览器：', browserHelp: '配对后中继报告的浏览器 ID。', originsInvalid: '无效的 HTTPS 来源', test: '测试连接', testing: '正在测试…',
+  statusLabel: '浏览器连接状态',
+  relayUnconfigured: '中继：尚未配置', relayDisabled: '中继：工具已关闭', relayOffline: '中继：无法访问', relayVersionMismatch: '中继：版本不匹配', relayConnectedUnpaired: '中继在线；此浏览器未连接', relayPaired: '中继在线；浏览器已连接', relayPairedOffline: '中继在线；已配对的浏览器正在休眠',
+  relayTokenInvalid: '中继：私有令牌被拒绝', relayConfigInvalid: '配置：字段在本地被拒绝',
+  extensionTitle: '扩展与连接', installStore: 'Ocean 浏览器扩展已在 Chrome 应用商店发布。不会静默安装：在 Chrome 中点击“添加”由你完成。', install: '安装扩展',
+  installOpened: '已在默认浏览器中打开 Chrome 应用商店。请在那里完成扩展安装，然后点击“连接”。', installOpenFailed: '无法打开 Chrome 应用商店页面', installFailed: '安装请求失败', installUnknown: '安装结果不可用',
+  connect: '连接', connecting: '连接中…', connectStatusLabel: '连接尝试状态', connectApply: '使用发现的地址', connectSelect: '选择',
+  connectNotFound: '未找到中继；未连接任何内容', connectAmbiguous: '找到多个中继；请选择一个', connectStale: '该选择已失效；请重新连接',
+  connectFound: '已找到中继并验证令牌；此浏览器尚未配对', connectPaired: '已找到中继；浏览器已连接', connectPairedOffline: '已找到中继；浏览器已配对但正在休眠。工具调用会将其唤醒。', connectTokenInvalid: '中继有响应，但私有令牌文件未获确认', connectTokenUnset: '中继有响应；请填写令牌文件路径以证明所有权', connectUnreachable: '发现的中继停止响应', connectFailed: '连接检查失败', connectUnknown: '连接结果不可用',
+  confirmSave: '保存并应用', cancel: '取消', readError: '无法读取配置。未发送任何更改。', saveError: '保存未获确认。重试前请重新加载配置；不要假定先前的浏览器工作已取消。',
+}

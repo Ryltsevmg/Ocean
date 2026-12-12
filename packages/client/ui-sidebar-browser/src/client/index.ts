@@ -121,10 +121,14 @@ export function apply(ctx: Context): void {
       },
     }, BrowserBody)), 'ui-sidebar-browser.body')
   }
+  const section = {
+    name: 'settings.section', id: 'browser', order: 14, locale: namespace, label: () => t('type.label'),
+    children: { 'settings.browser.control': { kind: 'list', scope: 'root' } },
+  } as const
   if (desktop === undefined) installFrames(ctx, () => createIframePage)
   else ctx.inject(['workspaces'], (scope) => {
     scope.effect(() => scope.slots.inject('settings.section', () => scope.slots.register({
-      name: 'settings.section', id: 'browser', order: 14, locale: namespace, label: () => t('type.label'),
+      ...section,
       inject: () => ({ desktop, active, projects: scope.workspaces.list.getSnapshot().items.map(item => item.path) }),
     }, BrowserSettings)), 'ui-sidebar-browser.settings')
     installFrames(scope, sessionId => options => createElectronPage(options, desktop,

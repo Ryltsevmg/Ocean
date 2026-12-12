@@ -25,6 +25,7 @@ describe('ocean-sdk-minimal bundle', () => {
     ) as Array<{ insert?: Array<{ id?: string; inject?: string[]; name?: string; config?: Record<string, unknown>; disabled?: unknown }> }>
     expect(patches).toHaveLength(1)
     const rows = patches[0]?.insert ?? []
+    expect(rows.find(row => row.id === 'session-log-deepseek')?.disabled).toBe(true)
     expect(rows.map(row => [row.id, row.name])).toEqual([
       ['sdk-app-startup', '@ocean/ocean-sdk-app'],
       ['sdk-jsonrpc-server', '@ocean/ocean-sdk-jsonrpc-server'],

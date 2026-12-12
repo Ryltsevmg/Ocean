@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 
 Browse HTTP(S) pages, including loopback services, inside independent right-Sidebar tabs. Web and remote Desktop Host views use an iframe. The local Desktop Host uses Electron `<webview>` with native navigation history and retained pages. Visited content runs without Electron or Node access.
 
+Desktop Settings → Browser renders external connections above embedded browser profiles through `settings.browser.control`. The external Chrome extension uses its own browser profile.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)

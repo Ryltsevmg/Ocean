@@ -31,9 +31,9 @@ kind: "package-reference"
 | `enabled` | `false` | 设为 `true` 时发送 `dsh_session_log` 贡献。修改从下一次请求生效；设为 `false` 可停止会话日志上传。 |
 | `maxBytes` | 8 MiB | 单次请求携带的 `dsh_session_log` 字段序列化后的最大 UTF-8 字节数。 |
 
-随附 profile 会挂载该插件，但默认关闭上传。设为 `enabled: true` 可贡献请求字段并追加接受水位。Web 开关可通过当前 profile 覆盖组合包默认值；home patch 和命令行 overlay 保持更高优先级，会拒绝与其冲突的表单写入。
+标准配置停用此插件。仅设置 `enabled: true` 不会激活已停用的条目。
 
-Web **设置 → 通用 → 随 DeepSeek API 请求发送会话日志** 开关通过 Host 配置持久化 `enabled`。进行中的请求保留已准备的载荷。重新开启后继续上传尚未确认的后缀，包括关闭期间记录的事件。OTel 会话上传是另一条路径，随附 profile 已将其关闭。
+在显式启用两个插件的自定义配置中，Web **设置 → 通用 → 随 DeepSeek API 请求发送会话日志** 开关通过 Host 配置持久化 `enabled`。进行中的请求保留已准备的载荷。重新开启后继续上传尚未确认的后缀，包括关闭期间记录的事件。OTel 会话上传是另一条路径，随附 profile 已将其关闭。
 
 <a id="request-field"></a>
 ## 请求字段

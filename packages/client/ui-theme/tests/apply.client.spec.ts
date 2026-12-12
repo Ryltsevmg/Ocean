@@ -475,3 +475,14 @@ describe('ui-theme apply', () => {
     expect(quiet.slots.entries(SLOT)).toHaveLength(0)
   })
 })
+
+it('restores the picker palette without the bundle and exposes Themes after presets', async () => {
+  vi.stubGlobal('localStorage', { getItem: () => 'abyss' })
+  onTestFinished(() => { vi.unstubAllGlobals() })
+  const b = await bench()
+  b.slots.register({ name: 'root', children: { 'settings.section': { kind: 'list', scope: 'root' } } } as never, () => null)
+  await b.ctx.plugin({ inject: [...inject], apply }).await()
+  const active = (b.ctx.get('theme') as ThemeRuntime).getTheme().active
+  expect(active.tokens['--dsw-alias-bg-base']).toBe(active.colorScheme === 'dark' ? '#091013' : '#F2F7F8')
+  expect(b.slots.entries('settings.section').map(entry => entry.options.id)).toContain('themes')
+})

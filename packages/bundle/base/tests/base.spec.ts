@@ -30,6 +30,7 @@ describe('ocean-base bundle', () => {
     const rows = (parsed as { insert?: { id?: string; config?: Record<string, unknown>; disabled?: boolean }[] }[]).flatMap(
       patch => patch.insert ?? [],
     )
+    expect(rows.find(row => row.id === 'session-log-deepseek')?.disabled).toBe(true)
     expect(rows.length).toBeGreaterThan(50)
     expect(rows.some(row => row.id === 'agent-loop')).toBe(true)
     // Ocean does not submit session feedback to the upstream service, so the row ships disabled.

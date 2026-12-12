@@ -54,6 +54,8 @@ export const remoteDefaultResponses: RemoteTable = {
     'session/follow',
   ],
   stream: {
+    // Voice input observes local provider availability before a recording starts.
+    'speech/follow': openStream([{ providers: [], selection: { providerId: 'sensevoice-local', language: 'auto' }, maxAudioBytes: 1048576, maxDurationSeconds: 30 }]),
     // api-session-controller client `apply`: the control stream's opening baseline, then open.
     'session/control': openStream([{ type: 'baseline', value: { projections: {} } }]),
     // ui-settings-account shares the account snapshot across settings and the sidebar menu.

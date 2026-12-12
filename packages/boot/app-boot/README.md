@@ -11,6 +11,8 @@ English | [中文](README.zh.md)
 
 `ocean-app-boot` is the shared Loader boot library behind `ocean` profiles, including the CLI packaged by the Python runtime wheel. It loads environment layers, composes profile bundles and patches, boots every plugin, and returns the running app or identifies the failed plugin and cause. Product applications use the `ocean` launcher instead of publishing separate bins; direct-config helpers remain only for lower-level embedders and tests. You can preview the effective configuration before booting, configure HMR through profile YAML, and let a terminal-owning app restore its terminal before a fatal exit.
 
+Profiles containing the Web app ignore previously selected standalone bundles for the integrated computer, browser, voice, review, worktree, diagnostics, and title features. Their dependency records and user patches stay in place.
+
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -32,6 +34,8 @@ Starting an app with this package is a small, explicit entry point: you give it 
 At startup and recomposition, profile loading removes retired selections from `ocean.profile.bundles`, preserving dependency declarations and other manifest fields. A selection survives when the profile directly depends on the package, bundle resolution selects the profile's copy, and its manifest matches an exact [replacement name and version](../../util/official-bundles/README.md#optional-and-retired-bundles) with an explicit `ocean.bundle.patch`. A `dsh`-only manifest does not qualify. Unsupported platforms, incompatible runtime versions, and patch loading errors still skip the replacement's layer and retain its selection. [Team migration](../../../docs/upgrade-guide/v0.2.1-rc.2/session-team-mode/guide.md) describes the default composition and retained row overrides.
 
 When the Web layer supplies the enabled `teamwork-coordinator` preset, startup and recomposition skip the exact [local pilot release](../../util/official-bundles/README.md#optional-and-retired-bundles) in either layer order. The profile retains the selection, dependency and user patches. A profile without that preset can still load the pilot subject to its usual compatibility checks.
+
+When the Web app includes the theme service, the profile skips `@local/ocean-theme-picker` 1.1.0 and keeps its installation record for removal.
 
 ### When to use it
 

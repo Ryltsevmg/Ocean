@@ -31,9 +31,9 @@ Incremental canonical session-log upload with requests from the DeepSeek LLM API
 | `enabled` | `false` | Send the `dsh_session_log` contribution when `true`. Changes apply to the next request; `false` stops Session-log upload. |
 | `maxBytes` | 8 MiB | Largest serialized `dsh_session_log` field, in UTF-8 bytes, that one request carries. |
 
-Shipped profiles mount the plugin with upload off by default. Set `enabled: true` to contribute the request field and append acceptance watermarks. The Web switch can override bundle defaults through the active profile; home patches and command-line overlays retain precedence and reject conflicting form writes.
+Standard profiles disable this plugin. A saved `enabled: true` preference alone cannot activate a disabled entry.
 
-The Web **Settings → General → Send session logs with DeepSeek API requests** switch persists `enabled` through the Host configuration. In-flight requests keep their prepared payload. Re-enabling resumes the unaccepted suffix, including events recorded while disabled. OTel session upload is a separate path, and shipped profiles disable it.
+In custom profiles that activate both plugins, the Web **Settings → General → Send session logs with DeepSeek API requests** switch persists `enabled` through the Host configuration. In-flight requests keep their prepared payload. Re-enabling resumes the unaccepted suffix, including events recorded while disabled. OTel session upload is a separate path, and shipped profiles disable it.
 
 <a id="request-field"></a>
 ## Request field

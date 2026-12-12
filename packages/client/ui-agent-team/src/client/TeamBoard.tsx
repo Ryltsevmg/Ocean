@@ -7,7 +7,7 @@ import type {
 } from '@ocean/ocean-agent-team/client'
 import type {} from '@ocean/ocean-api-session-controller/client'
 import {
-  IconChecklistOutlineRegular, IconChevronDownOutlineRegular, InlineEditor,
+  IconChecklistOutlineRegular, IconChevronDownOutlineRegular, IconClockOutlineRegular, IconRefreshOutlineRegular, InlineEditor,
   StateDot, Tooltip, type StateDotState,
 } from '@ocean/ocean-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
@@ -114,7 +114,11 @@ function useReport<T>(read: () => Promise<T | null>) {
 function GoalReport({ seq, readGoalReport, t }: Pick<TeamBoardProps, 'readGoalReport' | 't'> & { seq: number }) {
   const { open, snapshot, toggle } = useReport(readGoalReport)
   return <details className={css.checkout} onToggle={(event) => { toggle(event.currentTarget.open) }}>
-    <summary>{t('report.title')}</summary>
+    <summary className={css.disclosure}>
+      <IconChecklistOutlineRegular size={14} />
+      {t('report.title')}
+      <IconChevronDownOutlineRegular size={14} />
+    </summary>
     {open && snapshot === null && <p role="alert">{t('unavailable')}</p>}
     {open && snapshot && (snapshot.seq !== seq ? <p role="status">{t('draft.outdated')}</p> : <div data-team-report>
       <strong>{snapshot.objective}</strong>
@@ -151,7 +155,11 @@ function Recovery({ root, catalog, tasks, readRecovery, t }: Pick<TeamBoardProps
   const stale = snapshot && (tasks.length !== snapshot.tasks.length || snapshot.tasks.some(row =>
     !tasks.some(task => task.id === row.id && task.revision === row.revision)))
   return <details className={css.checkout} onToggle={(event) => { toggle(event.currentTarget.open) }}>
-    <summary>{t('recovery.title')}</summary>
+    <summary className={css.disclosure}>
+      <IconRefreshOutlineRegular size={14} />
+      {t('recovery.title')}
+      <IconChevronDownOutlineRegular size={14} />
+    </summary>
     {open && <>
       {snapshot === null && <p role="alert">{t('unavailable')}</p>}
       {stale && <p role="status">{t('draft.outdated')}</p>}
@@ -207,7 +215,11 @@ function Usage({ root, catalog, readUsage, t }: Pick<TeamBoardProps, 'readUsage'
   })
   return (
     <details className={css.checkout} onToggle={(event) => { toggle(event.currentTarget.open) }}>
-      <summary>{t('usage.title')}</summary>
+      <summary className={css.disclosure}>
+        <IconClockOutlineRegular size={14} />
+        {t('usage.title')}
+        <IconChevronDownOutlineRegular size={14} />
+      </summary>
       {open && <>
         {snapshot === null && <p role="alert">{t('usage.missing')}</p>}
         {snapshot && <>
@@ -591,9 +603,6 @@ export function TeamBoard({
         <span className={css.progress}>{progressLabel(tasks, t)}</span>
       </h3>
       {failure}
-      {report}
-      {usage}
-      <Recovery key={`recovery-${sessionId}`} root={sessionId} catalog={catalog ?? []} tasks={tasks} readRecovery={readRecovery} t={t} />
       <ul className={css.tasks}>
         {tasks.map(task => (
           <TaskRow
@@ -608,6 +617,11 @@ export function TeamBoard({
           />
         ))}
       </ul>
+      <div className={css.tools}>
+        {report}
+        {usage}
+        <Recovery key={`recovery-${sessionId}`} root={sessionId} catalog={catalog ?? []} tasks={tasks} readRecovery={readRecovery} t={t} />
+      </div>
     </section>
   )
 }

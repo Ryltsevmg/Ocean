@@ -533,6 +533,7 @@
       name: '@ocean/ocean-client-ui-entry-customization'
 
     - id: ui-settings-session-log
+      disabled: true
       name: '@ocean/ocean-client-ui-settings-session-log'
 
     # The Built-in plugins settings section: the navigation entry and the tab
@@ -700,3 +701,110 @@
       config:
         shareFirstPresets: [minimal]
       disabled: !!js "ctx.get('profileContext')?.name !== 'desktop'"
+
+# Integrated GUI features.
+- insert:
+    - id: cua-provider-registry
+      name: '@ocean/ocean-computer-use'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: cua
+      name: '@ocean/ocean-experimental-cua-macos'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name) || process.platform !== 'darwin'"
+      config:
+        agentPreset: ptc
+    - id: cua-windows
+      name: '@ocean/ocean-cua-windows'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name) || process.platform !== 'win32'"
+      config:
+        agentPreset: ptc
+    - id: cua-linux
+      name: '@ocean/ocean-cua-linux'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name) || process.platform !== 'linux'"
+      config:
+        agentPreset: ptc
+    - id: ui-cua
+      name: '@ocean/ocean-cua'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+
+- id: session-title-llm
+  disabled: !!js "!['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+
+- insert:
+    - id: optional-session-title-all-prompts
+      name: '@ocean/ocean-session-title-all-prompts-llm'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+      config:
+        targetWords: 5
+        targetCjkCharacters: 10
+        maxInputBytes: 4096
+        maxOutputTokens: 64
+        timeoutMs: 60000
+
+- insert:
+    - id: auto-review
+      name: '@ocean/ocean-auto-review'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+
+- insert:
+    - id: worktree
+      name: '@ocean/ocean-experimental-worktree'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: tool-worktree
+      name: '@ocean/ocean-experimental-tool-worktree'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: forge
+      name: '@ocean/ocean-experimental-forge'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: forge-github
+      name: '@ocean/ocean-experimental-forge-github'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: forge-session
+      name: '@ocean/ocean-experimental-forge-session'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: forge-panel
+      name: '@ocean/ocean-experimental-client-ui-forge'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+
+- insert:
+    - id: speech-to-text
+      name: '@ocean/ocean-experimental-speech-to-text'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+      config:
+        defaultProvider: sensevoice-local
+    - id: speech-to-text-sensevoice
+      name: '@ocean/ocean-experimental-speech-to-text-sensevoice'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+      config:
+        dataRoot: !!js dshHomePath('speech-to-text', 'sensevoice')
+    - id: speech-to-text-hex
+      name: '@ocean/ocean-experimental-speech-to-text-hex'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: api-speech-to-text
+      name: '@ocean/ocean-experimental-api-speech-to-text'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: ui-voice-input
+      name: '@ocean/ocean-experimental-client-ui-voice-input'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+
+- insert:
+    - id: experimental-inspector
+      name: '@ocean/ocean-experimental-inspector'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name) || !ctx.get('cmdlineArgs')?.get().includes('--inspect')"
+      config:
+        captureFetch: false
+    - id: session-inspector
+      name: '@ocean/ocean-experimental-session-inspector'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+    - id: client-ui-stats
+      name: '@ocean/ocean-experimental-client-ui-stats'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name)"
+
+- insert:
+    - id: browser-setup
+      name: '@ocean/ocean-browser-control/setup'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name) || process.platform === 'win32'"
+    - id: browser-use-browse
+      name: '@ocean/ocean-browser-control'
+      disabled: !!js "['remote-device', 'connect', 'serve'].includes(ctx.get('profileContext')?.name) || process.platform === 'win32'"
+      config:
+        enabled: false

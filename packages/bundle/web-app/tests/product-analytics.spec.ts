@@ -84,3 +84,10 @@ it.each([['desktop', true], ['web', true], ['desktop', false], ['web', false]] a
   await received.promise
   await disposal
 })
+
+it('keeps manual export available without the DeepSeek log upload preference', () => {
+  const rows = loadOverlayPatches('web', fileURLToPath(new URL('../cordis.patch.yml', import.meta.url)))
+    .flatMap(patch => patch.insert ?? [])
+  expect(rows.find(row => row.id === 'ui-settings-session-log')?.disabled).toBe(true)
+  expect(rows.find(row => row.id === 'session-log-download')?.name).toBe('@ocean/ocean-session-log-export')
+})

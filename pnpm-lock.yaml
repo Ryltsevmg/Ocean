@@ -2856,6 +2856,12 @@ importers:
       '@ocean/ocean-app-boot':
         specifier: workspace:*
         version: link:../../boot/app-boot
+      '@ocean/ocean-auto-review':
+        specifier: workspace:*
+        version: link:../../integrated/auto-review
+      '@ocean/ocean-browser-control':
+        specifier: workspace:*
+        version: link:../../integrated/browser-control
       '@ocean/ocean-client-connection':
         specifier: workspace:*
         version: link:../../client/connection
@@ -3072,18 +3078,75 @@ importers:
       '@ocean/ocean-compaction-tool-result-pruner':
         specifier: workspace:*
         version: link:../../compaction/compaction-tool-result-pruner
+      '@ocean/ocean-computer-use':
+        specifier: workspace:*
+        version: link:../../computer-use/computer-use
       '@ocean/ocean-cordis-client-runner':
         specifier: workspace:*
         version: link:../../extensions/cordis-client-runner
       '@ocean/ocean-cordis-host-runner':
         specifier: workspace:*
         version: link:../../extensions/cordis-host-runner
+      '@ocean/ocean-cua':
+        specifier: workspace:*
+        version: link:../../integrated/cua
+      '@ocean/ocean-cua-linux':
+        specifier: workspace:*
+        version: link:../../integrated/cua-linux
+      '@ocean/ocean-cua-windows':
+        specifier: workspace:*
+        version: link:../../integrated/cua-windows
       '@ocean/ocean-deliverable-file-references':
         specifier: workspace:*
         version: link:../../deliverables/deliverable-file-references
       '@ocean/ocean-error':
         specifier: workspace:*
         version: link:../../util/error
+      '@ocean/ocean-experimental-api-speech-to-text':
+        specifier: workspace:*
+        version: link:../../integrated/api-speech-to-text
+      '@ocean/ocean-experimental-client-ui-forge':
+        specifier: workspace:*
+        version: link:../../integrated/client-ui-forge
+      '@ocean/ocean-experimental-client-ui-stats':
+        specifier: workspace:*
+        version: link:../../integrated/client-ui-stats
+      '@ocean/ocean-experimental-client-ui-voice-input':
+        specifier: workspace:*
+        version: link:../../integrated/client-ui-voice-input
+      '@ocean/ocean-experimental-cua-macos':
+        specifier: workspace:*
+        version: link:../../integrated/cua-macos
+      '@ocean/ocean-experimental-forge':
+        specifier: workspace:*
+        version: link:../../integrated/forge
+      '@ocean/ocean-experimental-forge-github':
+        specifier: workspace:*
+        version: link:../../integrated/forge-github
+      '@ocean/ocean-experimental-forge-session':
+        specifier: workspace:*
+        version: link:../../integrated/forge-session
+      '@ocean/ocean-experimental-inspector':
+        specifier: workspace:*
+        version: link:../../integrated/inspector
+      '@ocean/ocean-experimental-session-inspector':
+        specifier: workspace:*
+        version: link:../../integrated/session-inspector
+      '@ocean/ocean-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../../integrated/speech-to-text
+      '@ocean/ocean-experimental-speech-to-text-hex':
+        specifier: workspace:*
+        version: link:../../integrated/speech-to-text-hex
+      '@ocean/ocean-experimental-speech-to-text-sensevoice':
+        specifier: workspace:*
+        version: link:../../integrated/speech-to-text-sensevoice
+      '@ocean/ocean-experimental-tool-worktree':
+        specifier: workspace:*
+        version: link:../../integrated/tool-worktree
+      '@ocean/ocean-experimental-worktree':
+        specifier: workspace:*
+        version: link:../../integrated/worktree
       '@ocean/ocean-file-reference':
         specifier: workspace:*
         version: link:../../context/file-reference
@@ -3156,6 +3219,9 @@ importers:
       '@ocean/ocean-session-stats':
         specifier: workspace:*
         version: link:../../session/session-stats
+      '@ocean/ocean-session-title-all-prompts-llm':
+        specifier: workspace:*
+        version: link:../../integrated/session-title-all-prompts-llm
       '@ocean/ocean-session-turn-outline':
         specifier: workspace:*
         version: link:../../session/session-turn-outline
@@ -9485,6 +9551,1473 @@ importers:
       '@ocean/ocean-home-paths':
         specifier: workspace:*
         version: link:../../util/home-paths
+
+  packages/integrated/api-speech-to-text:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../speech-to-text
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+
+  packages/integrated/auto-review:
+    dependencies:
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-instructions':
+        specifier: workspace:*
+        version: link:../../context/agent-instructions
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-bash-sandbox':
+        specifier: workspace:*
+        version: link:../../shell/bash-sandbox
+      '@ocean/ocean-compaction':
+        specifier: workspace:*
+        version: link:../../compaction/compaction
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-fs-observation-policy':
+        specifier: workspace:*
+        version: link:../../fs/fs-observation-policy
+      '@ocean/ocean-fs-sandbox':
+        specifier: workspace:*
+        version: link:../../fs/fs-sandbox
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-llm-deepseek':
+        specifier: workspace:*
+        version: link:../../llm/llm-deepseek
+      '@ocean/ocean-llm-deepseek-api-key':
+        specifier: workspace:*
+        version: link:../../llm/llm-deepseek-api-key
+      '@ocean/ocean-permission-presets':
+        specifier: workspace:*
+        version: link:../../interaction/permission-presets
+      '@ocean/ocean-ptc-runtime-node':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime-node
+      '@ocean/ocean-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-shell':
+        specifier: workspace:*
+        version: link:../../shell/shell
+      '@ocean/ocean-shell-env':
+        specifier: workspace:*
+        version: link:../../shell/shell-env
+      '@ocean/ocean-subagent':
+        specifier: workspace:*
+        version: link:../../subagent/subagent
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tool-bash':
+        specifier: workspace:*
+        version: link:../../shell/tool-bash
+      '@ocean/ocean-tool-executor-native':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-native
+      '@ocean/ocean-tool-executor-ptc':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-ptc
+      '@ocean/ocean-tool-fs':
+        specifier: workspace:*
+        version: link:../../fs/tool-fs
+      '@ocean/ocean-tool-subagent':
+        specifier: workspace:*
+        version: link:../../subagent/tool-subagent
+      '@ocean/ocean-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-user-approval':
+        specifier: workspace:*
+        version: link:../../interaction/user-approval
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+
+  packages/integrated/browser-control:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-browser-use':
+        specifier: workspace:*
+        version: link:../../browser-use/browser-use
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-config-editor':
+        specifier: workspace:*
+        version: link:../../boot/config-editor
+      '@ocean/ocean-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@ocean/ocean-mcp-client':
+        specifier: workspace:*
+        version: link:../../mcp/mcp-client
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      '@testing-library/react':
+        specifier: 16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      jsdom:
+        specifier: 29.1.1
+        version: 29.1.1(@noble/hashes@2.4.0)
+      react:
+        specifier: 18.3.1
+        version: 18.3.1
+      react-dom:
+        specifier: 18.3.1
+        version: 18.3.1(react@18.3.1)
+      tsdown:
+        specifier: 0.22.2
+        version: 0.22.2(oxc-resolver@11.20.0)(publint@0.3.24)(tsx@4.23.13)(typescript@6.0.3)
+
+  packages/integrated/client-ui-forge:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      diff:
+        specifier: ^9.0.0
+        version: 9.0.0
+      picomatch:
+        specifier: ^4.0.7
+        version: 4.0.7
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-api-remote-access':
+        specifier: workspace:*
+        version: link:../../api/remote-access
+      '@ocean/ocean-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@ocean/ocean-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-conversation':
+        specifier: workspace:*
+        version: link:../../client/ui-conversation
+      '@ocean/ocean-client-ui-layout':
+        specifier: workspace:*
+        version: link:../../client/ui-layout
+      '@ocean/ocean-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../../client/ui-plugin-manager
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@ocean/ocean-client-ui-session':
+        specifier: workspace:*
+        version: link:../../client/ui-session
+      '@ocean/ocean-client-ui-settings':
+        specifier: workspace:*
+        version: link:../../client/ui-settings
+      '@ocean/ocean-client-ui-sidebar-right':
+        specifier: workspace:*
+        version: link:../../client/ui-sidebar-right
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-client-ui-workspace':
+        specifier: workspace:*
+        version: link:../../client/ui-workspace
+      '@ocean/ocean-experimental-forge':
+        specifier: workspace:*
+        version: link:../forge
+      '@ocean/ocean-experimental-forge-session':
+        specifier: workspace:*
+        version: link:../forge-session
+      '@ocean/ocean-experimental-worktree':
+        specifier: workspace:*
+        version: link:../worktree
+      '@ocean/ocean-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
+      '@ocean/ocean-sandbox-local':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-local
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-session-projection-cache':
+        specifier: workspace:*
+        version: link:../../session/session-projection-cache
+      '@ocean/ocean-session-query':
+        specifier: workspace:*
+        version: link:../../session-query/session-query
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+      '@ocean/ocean-util-workspace-path':
+        specifier: workspace:*
+        version: link:../../util/workspace-path
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/picomatch':
+        specifier: ^4.0.3
+        version: 4.0.3
+      clsx:
+        specifier: ^2.1.1
+        version: 2.1.1
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+
+  packages/integrated/client-ui-stats:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent-team':
+        specifier: workspace:*
+        version: link:../../team/agent-team
+      '@ocean/ocean-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@ocean/ocean-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-conversation':
+        specifier: workspace:*
+        version: link:../../client/ui-conversation
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@ocean/ocean-client-ui-session':
+        specifier: workspace:*
+        version: link:../../client/ui-session
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-compaction':
+        specifier: workspace:*
+        version: link:../../compaction/compaction
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-llm-retry':
+        specifier: workspace:*
+        version: link:../../llm/llm-retry
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-stats':
+        specifier: workspace:*
+        version: link:../../session/session-stats
+      '@ocean/ocean-token-meter':
+        specifier: workspace:*
+        version: link:../../llm/token-meter
+      '@ocean/ocean-tool-executor-ptc':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-ptc
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-user-approval':
+        specifier: workspace:*
+        version: link:../../interaction/user-approval
+      '@testing-library/react':
+        specifier: ^16.1.0
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+
+  packages/integrated/client-ui-voice-input:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-api-gateway':
+        specifier: workspace:*
+        version: link:../../api/gateway
+      '@ocean/ocean-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@ocean/ocean-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-conversation':
+        specifier: workspace:*
+        version: link:../../client/ui-conversation
+      '@ocean/ocean-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../../client/ui-plugin-manager
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@ocean/ocean-client-ui-session':
+        specifier: workspace:*
+        version: link:../../client/ui-session
+      '@ocean/ocean-client-ui-settings':
+        specifier: workspace:*
+        version: link:../../client/ui-settings
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-experimental-api-speech-to-text':
+        specifier: workspace:*
+        version: link:../api-speech-to-text
+      '@ocean/ocean-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../speech-to-text
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+
+  packages/integrated/cua:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
+      '@ocean/ocean-computer-use':
+        specifier: workspace:*
+        version: link:../../computer-use/computer-use
+      '@ocean/ocean-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
+      '@ocean/ocean-typert-protocol':
+        specifier: workspace:*
+        version: link:../../typert/protocol
+      '@ocean/ocean-typert-registry':
+        specifier: workspace:*
+        version: link:../../typert/registry
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@deepseek-ai/cordis-plugin-timer':
+        specifier: workspace:~
+        version: link:../../../vendor/timer
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-agent-preset-registry':
+        specifier: workspace:*
+        version: link:../../preset/agent-preset-registry
+      '@ocean/ocean-api-gateway':
+        specifier: workspace:*
+        version: link:../../api/gateway
+      '@ocean/ocean-api-remotes':
+        specifier: workspace:*
+        version: link:../../api/remotes
+      '@ocean/ocean-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@ocean/ocean-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
+      '@ocean/ocean-attachment-local':
+        specifier: workspace:*
+        version: link:../../attachment/attachment-local
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-approval':
+        specifier: workspace:*
+        version: link:../../client/ui-approval
+      '@ocean/ocean-client-ui-conversation':
+        specifier: workspace:*
+        version: link:../../client/ui-conversation
+      '@ocean/ocean-client-ui-layout':
+        specifier: workspace:*
+        version: link:../../client/ui-layout
+      '@ocean/ocean-client-ui-plugin-manager':
+        specifier: workspace:*
+        version: link:../../client/ui-plugin-manager
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@ocean/ocean-client-ui-settings':
+        specifier: workspace:*
+        version: link:../../client/ui-settings
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-client-ui-user-questions':
+        specifier: workspace:*
+        version: link:../../client/ui-user-questions
+      '@ocean/ocean-config-editor':
+        specifier: workspace:*
+        version: link:../../boot/config-editor
+      '@ocean/ocean-error':
+        specifier: workspace:*
+        version: link:../../util/error
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-hmr':
+        specifier: workspace:*
+        version: link:../../boot/hmr
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-llm-deepseek':
+        specifier: workspace:*
+        version: link:../../llm/llm-deepseek
+      '@ocean/ocean-loader-smoke':
+        specifier: workspace:*
+        version: link:../../test-support/loader-smoke
+      '@ocean/ocean-ptc-runtime':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime
+      '@ocean/ocean-ptc-runtime-node':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime-node
+      '@ocean/ocean-sandbox-local':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-local
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-scope':
+        specifier: workspace:*
+        version: link:../../core/scope
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@ocean/ocean-storage-json':
+        specifier: workspace:*
+        version: link:../../storage/storage-json
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tool-executor-native':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-native
+      '@ocean/ocean-tool-executor-ptc':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-ptc
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-user-questions':
+        specifier: workspace:*
+        version: link:../../interaction/user-questions
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+      '@testing-library/react':
+        specifier: ^16.1.0
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+      sharp:
+        specifier: ^0.35.3
+        version: 0.35.5(@types/node@22.20.1)
+
+  packages/integrated/cua-linux:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-cua':
+        specifier: workspace:*
+        version: link:../cua
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-computer-use':
+        specifier: workspace:*
+        version: link:../../computer-use/computer-use
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-user-questions':
+        specifier: workspace:*
+        version: link:../../interaction/user-questions
+
+  packages/integrated/cua-macos:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-cua':
+        specifier: workspace:*
+        version: link:../cua
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@deepseek-ai/cordis-plugin-timer':
+        specifier: workspace:~
+        version: link:../../../vendor/timer
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@ocean/ocean-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
+      '@ocean/ocean-attachment-local':
+        specifier: workspace:*
+        version: link:../../attachment/attachment-local
+      '@ocean/ocean-computer-use':
+        specifier: workspace:*
+        version: link:../../computer-use/computer-use
+      '@ocean/ocean-config-editor':
+        specifier: workspace:*
+        version: link:../../boot/config-editor
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-hmr':
+        specifier: workspace:*
+        version: link:../../boot/hmr
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-llm-deepseek':
+        specifier: workspace:*
+        version: link:../../llm/llm-deepseek
+      '@ocean/ocean-ptc-runtime':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime
+      '@ocean/ocean-ptc-runtime-node':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime-node
+      '@ocean/ocean-sandbox-local':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-local
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@ocean/ocean-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
+      '@ocean/ocean-storage-json':
+        specifier: workspace:*
+        version: link:../../storage/storage-json
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tool-executor-native':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-native
+      '@ocean/ocean-tool-executor-ptc':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-ptc
+      '@ocean/ocean-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-user-questions':
+        specifier: workspace:*
+        version: link:../../interaction/user-questions
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+      ajv:
+        specifier: ^8.20.0
+        version: 8.20.0
+      sharp:
+        specifier: ^0.35.3
+        version: 0.35.5(@types/node@22.20.1)
+
+  packages/integrated/cua-windows:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-atomic-write':
+        specifier: workspace:*
+        version: link:../../util/atomic-write
+      '@ocean/ocean-cua':
+        specifier: workspace:*
+        version: link:../cua
+      '@ocean/ocean-native-command':
+        specifier: workspace:*
+        version: link:../../util/native-command
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@deepseek-ai/cordis-plugin-timer':
+        specifier: workspace:~
+        version: link:../../../vendor/timer
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@ocean/ocean-attachment':
+        specifier: workspace:*
+        version: link:../../attachment/attachment
+      '@ocean/ocean-attachment-local':
+        specifier: workspace:*
+        version: link:../../attachment/attachment-local
+      '@ocean/ocean-computer-use':
+        specifier: workspace:*
+        version: link:../../computer-use/computer-use
+      '@ocean/ocean-config-editor':
+        specifier: workspace:*
+        version: link:../../boot/config-editor
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-hmr':
+        specifier: workspace:*
+        version: link:../../boot/hmr
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-llm-deepseek':
+        specifier: workspace:*
+        version: link:../../llm/llm-deepseek
+      '@ocean/ocean-ptc-runtime':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime
+      '@ocean/ocean-ptc-runtime-node':
+        specifier: workspace:*
+        version: link:../../ptc-runtime/ptc-runtime-node
+      '@ocean/ocean-sandbox-local':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-local
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-user-questions':
+        specifier: workspace:*
+        version: link:../../interaction/user-questions
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+      sharp:
+        specifier: ^0.35.3
+        version: 0.35.5(@types/node@22.20.1)
+
+  packages/integrated/forge:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+
+  packages/integrated/forge-github:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      execa:
+        specifier: ^10.0.1
+        version: 10.0.1
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@ocean/ocean-experimental-forge':
+        specifier: workspace:*
+        version: link:../forge
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+
+  packages/integrated/forge-session:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+      shell-quote:
+        specifier: ^1.12.0
+        version: 1.12.0
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-bash-local':
+        specifier: workspace:*
+        version: link:../../shell/bash-local
+      '@ocean/ocean-experimental-forge':
+        specifier: workspace:*
+        version: link:../forge
+      '@ocean/ocean-experimental-forge-github':
+        specifier: workspace:*
+        version: link:../forge-github
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-shell':
+        specifier: workspace:*
+        version: link:../../shell/shell
+      '@ocean/ocean-shell-env':
+        specifier: workspace:*
+        version: link:../../shell/shell-env
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tool-bash':
+        specifier: workspace:*
+        version: link:../../shell/tool-bash
+      '@ocean/ocean-tool-executor-native':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-native
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+
+  packages/integrated/inspector:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-util-crypto':
+        specifier: workspace:*
+        version: link:../../util/crypto
+      open:
+        specifier: ^11.0.2
+        version: 11.0.4
+      serve-static:
+        specifier: ^2.2.1
+        version: 2.2.1(supports-color@9.4.0)
+      ws:
+        specifier: 8.23.0
+        version: 8.23.0
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+      '@ocean/ocean-client-connection':
+        specifier: workspace:*
+        version: link:../../client/connection
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-modules':
+        specifier: workspace:*
+        version: link:../../client/modules
+      '@ocean/ocean-client-shortcuts':
+        specifier: workspace:*
+        version: link:../../client/shortcuts
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-layout':
+        specifier: workspace:*
+        version: link:../../client/ui-layout
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-cmdline':
+        specifier: workspace:*
+        version: link:../../boot/cmdline
+      '@ocean/ocean-host-webserver':
+        specifier: workspace:*
+        version: link:../../host/webserver
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@types/serve-static':
+        specifier: ^2.2.0
+        version: 2.2.0
+      '@types/ws':
+        specifier: ^8.18.1
+        version: 8.18.1
+      chrome-devtools-frontend:
+        specifier: 1.0.1638082
+        version: 1.0.1638082
+      playwright:
+        specifier: ^1.49.0
+        version: 1.61.1
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      tsx:
+        specifier: ^4.23.13
+        version: 4.23.13
+
+  packages/integrated/session-inspector:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../../client/locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../../client/store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-chat':
+        specifier: workspace:*
+        version: link:../../client/ui-chat
+      '@ocean/ocean-client-ui-conversation':
+        specifier: workspace:*
+        version: link:../../client/ui-conversation
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../../client/ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../../client/ui-renderer
+      '@ocean/ocean-client-ui-session':
+        specifier: workspace:*
+        version: link:../../client/ui-session
+      '@ocean/ocean-client-ui-sidebar-right':
+        specifier: workspace:*
+        version: link:../../client/ui-sidebar-right
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../../client/ui-slots
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@tanstack/react-virtual':
+        specifier: ^3.14.10
+        version: 3.14.10(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@testing-library/react':
+        specifier: ^16.3.3
+        version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+
+  packages/integrated/session-title-all-prompts-llm:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-util-values':
+        specifier: workspace:*
+        version: link:../../util/values
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-session-title':
+        specifier: workspace:*
+        version: link:../../session/session-title
+      '@ocean/ocean-session-title-llm':
+        specifier: workspace:*
+        version: link:../../session/session-title-llm
+
+  packages/integrated/speech-to-text:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-brand':
+        specifier: workspace:*
+        version: link:../../util/brand
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@ocean/ocean-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@ocean/ocean-config-editor':
+        specifier: workspace:*
+        version: link:../../boot/config-editor
+      '@ocean/ocean-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+
+  packages/integrated/speech-to-text-hex:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../speech-to-text
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+
+  packages/integrated/speech-to-text-sensevoice:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+      sherpa-onnx-node:
+        specifier: 1.13.8
+        version: 1.13.8
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-experimental-speech-to-text':
+        specifier: workspace:*
+        version: link:../speech-to-text
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      tsx:
+        specifier: ^4.23.13
+        version: 4.23.13
+
+  packages/integrated/tool-worktree:
+    dependencies:
+      '@ocean/ocean-experimental-worktree':
+        specifier: workspace:*
+        version: link:../worktree
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@deepseek-ai/cordis-plugin-include':
+        specifier: workspace:~
+        version: link:../../../vendor/include
+      '@deepseek-ai/cordis-plugin-loader':
+        specifier: workspace:~
+        version: link:../../../vendor/loader
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop':
+        specifier: workspace:*
+        version: link:../../core/agent-loop
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-app-boot':
+        specifier: workspace:*
+        version: link:../../boot/app-boot
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-llm':
+        specifier: workspace:*
+        version: link:../../llm/llm
+      '@ocean/ocean-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
+      '@ocean/ocean-sandbox-local':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-local
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-tool-executor-native':
+        specifier: workspace:*
+        version: link:../../core/tool-executor-native
+      '@ocean/ocean-tool-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/tool-testkit
+      '@ocean/ocean-tools':
+        specifier: workspace:*
+        version: link:../../core/tools
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+
+  packages/integrated/worktree:
+    dependencies:
+      '@deepseek-ai/schemastery':
+        specifier: link:../../../vendor/schemastery
+        version: link:../../../vendor/schemastery
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
+      zod:
+        specifier: 4.6.6
+        version: 4.6.6
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-agent':
+        specifier: workspace:*
+        version: link:../../core/agent
+      '@ocean/ocean-agent-loop-testkit':
+        specifier: workspace:*
+        version: link:../../test-support/agent-loop-testkit
+      '@ocean/ocean-fs':
+        specifier: workspace:*
+        version: link:../../fs/fs
+      '@ocean/ocean-fs-local':
+        specifier: workspace:*
+        version: link:../../fs/fs-local
+      '@ocean/ocean-sandbox':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox
+      '@ocean/ocean-sandbox-local':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-local
+      '@ocean/ocean-sandbox-policy':
+        specifier: workspace:*
+        version: link:../../sandbox/sandbox-policy
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
+      '@ocean/ocean-session-persistence-jsonl':
+        specifier: workspace:*
+        version: link:../../session/session-persistence-jsonl
+      '@ocean/ocean-session-projection':
+        specifier: workspace:*
+        version: link:../../session/session-projection
+      '@ocean/ocean-session-projection-cache':
+        specifier: workspace:*
+        version: link:../../session/session-projection-cache
+      '@ocean/ocean-session-query':
+        specifier: workspace:*
+        version: link:../../session-query/session-query
+      '@ocean/ocean-settings':
+        specifier: workspace:*
+        version: link:../../settings/settings
+      '@ocean/ocean-storage':
+        specifier: workspace:*
+        version: link:../../storage/storage
+      '@ocean/ocean-storage-domain':
+        specifier: workspace:*
+        version: link:../../storage/storage-domain
+      '@ocean/ocean-subprocess':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess
+      '@ocean/ocean-subprocess-local':
+        specifier: workspace:*
+        version: link:../../subprocess/subprocess-local
+      '@ocean/ocean-system-prompt':
+        specifier: workspace:*
+        version: link:../../core/system-prompt
+      '@ocean/ocean-working-directory':
+        specifier: workspace:*
+        version: link:../../session/working-directory
+      '@ocean/ocean-workspace':
+        specifier: workspace:*
+        version: link:../../workspace/workspace
 
   packages/interaction/commands:
     dependencies:
@@ -19136,6 +20669,9 @@ packages:
   chownr@1.1.4:
     resolution: {integrity: sha512-jJ0bqzaylmJtVnNgzTeSOs8DPavpbYgEr/b0YL8/2GO3xJEhInFmhKMUnEJQjZumK7KXGFhUy89PrsJWlakBVg==}
 
+  chrome-devtools-frontend@1.0.1638082:
+    resolution: {integrity: sha512-KfbM5kZrgseWciU9Y6ic6hDtYWKY7SY6L8jkeq23KF5CgZ1cU7P+janhysDLN+XZr6U4Ro5V+2W7YOHjKW4PAw==}
+
   chromium-pickle-js@0.2.0:
     resolution: {integrity: sha512-1R5Fho+jBq0DDydt+/vHWj5KJNJCKdARKOCwZUen84I5BreWoLqRLANH1U87eJy1tiASPtMnGqJJq0ZsLoRPOw==}
 
@@ -21922,6 +23458,43 @@ packages:
   shebang-regex@3.0.0:
     resolution: {integrity: sha512-7++dFhtcx3353uBaq8DDR4NuxBetBzC7ZQOhmTQInHEd6bSrXdiEyzCvG07Z44UYdLShWUyXt5M/yhz8ekcb1A==}
     engines: {node: '>=8'}
+
+  shell-quote@1.12.0:
+    resolution: {integrity: sha512-PcByqNyT/38F2kDNi006HAMRJaULuBzq/FOsw3qdZvX/GA9W/jamDaRskgHjubHiftXK5sIFxLNkvrXUwcof6Q==}
+    engines: {node: '>= 0.4'}
+
+  sherpa-onnx-darwin-arm64@1.13.8:
+    resolution: {integrity: sha512-FPNgJMgnWVl/KhRTIhG3KL3A4Om63Rn4YKXc9/uHY7SzLcvqLJLc/h7UBWJwduXvv7K18t5NpxHR6XgXn4sjWw==}
+    cpu: [arm64]
+    os: [darwin]
+
+  sherpa-onnx-darwin-x64@1.13.8:
+    resolution: {integrity: sha512-7BLRpjM6w4f9W46/nmkmq8lEKUayhebvcpslCVQ+6QN2uReYlZEMDZlSpXMjme+hUFrPfRz8P3UNq8ep/4d19g==}
+    cpu: [x64]
+    os: [darwin]
+
+  sherpa-onnx-linux-arm64@1.13.8:
+    resolution: {integrity: sha512-Tlg7a70b/Wge3OF8IgTHF9jhSVCsLyKQKhwc4BsJ5A+dL/SrFtGBjzuHp4XeLhiiOT7afCxX5PdSn/D4c8Lnuw==}
+    cpu: [arm64]
+    os: [linux]
+
+  sherpa-onnx-linux-x64@1.13.8:
+    resolution: {integrity: sha512-6plnhjagsSeTntCgnlag86hWbs/uZE9Crms1LgOb68/1nKsIQjMd+WG519m+aPwT6TrsBOiEMzrx41t8sL5L5g==}
+    cpu: [x64]
+    os: [linux]
+
+  sherpa-onnx-node@1.13.8:
+    resolution: {integrity: sha512-MsDMBdhLFTZ1GwvcGSSQhnS7g/EA8OMH6IYysCVUOM7j8Icty9KRc0E6YT1A5fWBsZwRfKOeh88QC95aRvS8ag==}
+
+  sherpa-onnx-win-ia32@1.13.8:
+    resolution: {integrity: sha512-H0Ojln9hfvM+pxWqW0cnjB/XK8/JPq4/k0IWu2JpY5Z458M3zv+XC3Hu+wmot3AoH/K1Bgt23n/tTKtPV9x8qg==}
+    cpu: [ia32]
+    os: [win32]
+
+  sherpa-onnx-win-x64@1.13.8:
+    resolution: {integrity: sha512-oZF1c9VPOKtMwn83Bboc5XSWL+76BRoyB3eUuVnCknBKxwSULZU2Foia9VHWzU+n4I12rPsP6z6H9Rp1hD9o8g==}
+    cpu: [x64]
+    os: [win32]
 
   shiki@2.5.0:
     resolution: {integrity: sha512-mI//trrsaiCIPsja5CNfsyNOqgAZUb6VpJA+340toL42UpzQlXpwRV9nch69X6gaUxrr9kaOOa6e3y3uAkGFxQ==}
@@ -26196,6 +27769,8 @@ snapshots:
 
   chownr@1.1.4: {}
 
+  chrome-devtools-frontend@1.0.1638082: {}
+
   chromium-pickle-js@0.2.0: {}
 
   ci-info@4.3.1: {}
@@ -29433,6 +31008,35 @@ snapshots:
       shebang-regex: 3.0.0
 
   shebang-regex@3.0.0: {}
+
+  shell-quote@1.12.0: {}
+
+  sherpa-onnx-darwin-arm64@1.13.8:
+    optional: true
+
+  sherpa-onnx-darwin-x64@1.13.8:
+    optional: true
+
+  sherpa-onnx-linux-arm64@1.13.8:
+    optional: true
+
+  sherpa-onnx-linux-x64@1.13.8:
+    optional: true
+
+  sherpa-onnx-node@1.13.8:
+    optionalDependencies:
+      sherpa-onnx-darwin-arm64: 1.13.8
+      sherpa-onnx-darwin-x64: 1.13.8
+      sherpa-onnx-linux-arm64: 1.13.8
+      sherpa-onnx-linux-x64: 1.13.8
+      sherpa-onnx-win-ia32: 1.13.8
+      sherpa-onnx-win-x64: 1.13.8
+
+  sherpa-onnx-win-ia32@1.13.8:
+    optional: true
+
+  sherpa-onnx-win-x64@1.13.8:
+    optional: true
 
   shiki@2.5.0:
     dependencies:

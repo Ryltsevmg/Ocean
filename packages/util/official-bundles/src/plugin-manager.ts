@@ -1,3 +1,5 @@
+import { REUSED_BUNDLE_VERSIONS } from './bundles.ts'
+
 /** The package names the plugin manager protects, hides, orders, or marks experimental. */
 
 /**
@@ -21,6 +23,10 @@ export const PROTECTED_PLUGINS: ReadonlySet<string> = new Set([
  * Built-in profile bundles, which have no plugin manager page. Their Host availability and activation stay intact.
  */
 export const HIDDEN_BUNDLES: ReadonlySet<string> = new Set([
+  ...REUSED_BUNDLE_VERSIONS.keys(),
+  '@ocean/ocean-browser-control',
+  '@ocean/ocean-computer-use',
+  '@ocean/ocean-computer-use-bundle',
   '@ocean/ocean-base',
   '@ocean/ocean-web-app',
   '@ocean/ocean-headless',

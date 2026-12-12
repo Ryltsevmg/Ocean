@@ -1,0 +1,23 @@
+/** Browser setup labels deliberately distinguish configuration from connectivity. @module */
+export default {
+  nav: 'Navegador',
+  disconnect: 'Desativar ferramentas do navegador',
+  title: 'Configuração do navegador', summary: 'Conectar a extensão de navegador da Ocean a este perfil',
+  help: 'Duas etapas: instale a extensão de navegador da Ocean na Chrome Web Store e clique em “Conectar”. Este painel não instala nada silenciosamente, não concede permissões e não inicia um relay. Seu perfil do navegador compartilha os logins existentes.',
+  enabled: 'Permitir ferramentas do navegador', enabledHelp: 'As ferramentas ficam disponíveis após salvar. Somente uma operação explícita posterior de uma ferramenta acessará o navegador.',
+  endpoint: 'Endereço do relay local', tokenFile: 'Caminho do arquivo privado do token (não o token)', browser: 'ID do navegador emparelhado', origins: 'Origens HTTPS permitidas, uma por linha',
+  saved: 'Configuração salva. Conexão não testada.',
+  blocked: 'Não foi possível confirmar a limpeza do navegador. Reinicie o Ocean antes de alterar as configurações. Verifique separadamente as abas restantes.',
+  readOnly: 'Este perfil não pode ser editado aqui.', loading: 'Lendo configuração…', save: 'Revisar alterações', refresh: 'Recarregar configuração salva',
+  confirm: 'Salvar estas configurações?', consequences: 'Isso encerra as sessões de navegador existentes do Ocean antes de aplicar o novo navegador e os sites permitidos. Ações já enviadas não podem ser desfeitas. Ativar as ferramentas não emparelha nem testa o Chrome.',
+  endpointHelp: 'Normalmente descoberto automaticamente por “Conectar”.', tokenFileHelp: 'O host da Ocean lê este arquivo para requisições ao relay; o conteúdo nunca aparece aqui.', browserDetected: 'Navegadores informados pelo relay local:', browserHelp: 'O id do navegador informado pelo relay após o emparelhamento.', originsInvalid: 'Origens HTTPS inválidas', test: 'Testar conexão', testing: 'Testando…',
+  statusLabel: 'Estado da conexão do navegador',
+  relayUnconfigured: 'Relay: não configurado', relayDisabled: 'Relay: ferramentas desligadas', relayOffline: 'Relay: inacessível', relayVersionMismatch: 'Relay: versões diferentes', relayConnectedUnpaired: 'Relay ativo; este navegador não está conectado', relayPaired: 'Relay ativo; navegador conectado', relayPairedOffline: 'Relay ativo; o navegador emparelhado está dormindo',
+  relayTokenInvalid: 'Relay: token privado não aceito', relayConfigInvalid: 'Configuração: campos rejeitados localmente',
+  extensionTitle: 'Extensão e conexão', installStore: 'A extensão de navegador da Ocean está publicada na Chrome Web Store. Nada é instalado silenciosamente: o clique em Adicionar no Chrome é seu.', install: 'Instalar a extensão',
+  installOpened: 'A Chrome Web Store foi aberta no seu navegador padrão. Conclua a adição da extensão e clique em “Conectar”.', installOpenFailed: 'Não foi possível abrir a página da Chrome Web Store', installFailed: 'A solicitação de instalação falhou', installUnknown: 'Resultado da instalação indisponível',
+  connect: 'Conectar', connecting: 'Conectando…', connectStatusLabel: 'Estado da tentativa de conexão', connectApply: 'Usar o endereço descoberto', connectSelect: 'Selecionar',
+  connectNotFound: 'Relay não encontrado; nada conectado', connectAmbiguous: 'Vários relays encontrados; escolha um', connectStale: 'Essa seleção não está mais disponível; conecte novamente',
+  connectFound: 'Relay encontrado e token comprovado; este navegador ainda não está emparelhado', connectPaired: 'Relay encontrado; navegador conectado', connectPairedOffline: 'Relay encontrado; o navegador está emparelhado, mas dormindo. Uma ferramenta vai acordá-lo.', connectTokenInvalid: 'Um relay respondeu, mas o arquivo de token privado não é confirmado', connectTokenUnset: 'Um relay respondeu; informe o caminho do arquivo de token para comprovar a posse', connectUnreachable: 'O relay descoberto parou de responder', connectFailed: 'A verificação de conexão falhou', connectUnknown: 'Resultado da conexão indisponível',
+  confirmSave: 'Salvar e aplicar', cancel: 'Cancelar', readError: 'Não foi possível ler a configuração. Nenhuma alteração foi enviada.', saveError: 'O salvamento não foi confirmado. Recarregue a configuração antes de tentar novamente; não presuma que o trabalho anterior do navegador foi cancelado.',
+}

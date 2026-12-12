@@ -4,7 +4,9 @@
 }
 
 .board[data-with-members='true'] {
-  margin-top: 4px;
+  margin-top: 6px;
+  padding-top: 12px;
+  border-top: 1px solid var(--dsw-alias-settings-card-stroke);
 }
 
 .header {
@@ -114,7 +116,7 @@
 }
 
 .chevron {
-  width: 28px;
+  width: 14px;
   height: 17px;
 }
 
@@ -256,6 +258,48 @@
 
 .checkout summary {
   cursor: pointer;
+  color: var(--dsw-alias-label-primary);
+}
+
+.tools {
+  margin: 8px -7px 0;
+  padding: 6px 7px 0;
+  border-top: 1px solid var(--dsw-alias-settings-card-stroke);
+}
+
+.checkout > .disclosure {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 6px;
+  margin-inline: -6px;
+  border-radius: var(--dsw-radius-md);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 13px;
+  line-height: 18px;
+  list-style: none;
+}
+
+.disclosure::-webkit-details-marker {
+  display: none;
+}
+
+.disclosure > svg:last-child {
+  margin-inline-start: auto;
+}
+
+.disclosure > svg {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.checkout[open] > .disclosure > svg:last-child {
+  transform: rotate(180deg);
+}
+
+.checkout > .disclosure:focus-visible,
+.checkout > .disclosure:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
   color: var(--dsw-alias-label-primary);
 }
 

@@ -41,6 +41,7 @@
       name: '@ocean/ocean-session'
 
     - id: session-log-deepseek
+      disabled: true
       name: '@ocean/ocean-session-log-deepseek'
 
     - id: typert

@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-Use **Send session logs with DeepSeek API requests** above the version number in **Settings → General** to control Session-log upload with DeepSeek API requests. The copy identifies logged messages and tool results, the configured DeepSeek adapter API address as the destination, and the possibility of sending previously recorded logs after re-enabling. It does not represent Ocean product analytics. The switch shows the accepted Host setting and saves each change immediately. It appears only while the Host exposes the upload setting; read-only clients cannot change it.
+In custom profiles with both plugins active, use **Send session logs with DeepSeek API requests** above the version number in **Settings → General** to control Session-log upload with DeepSeek API requests. The copy identifies logged messages and tool results, the configured DeepSeek adapter API address as the destination, and the possibility of sending previously recorded logs after re-enabling. It does not represent Ocean product analytics. The switch shows the accepted Host setting and saves each change immediately. It appears only while the Host exposes the upload setting; read-only clients cannot change it.
 
 ## Table of Contents
 
@@ -25,7 +25,7 @@ Use **Send session logs with DeepSeek API requests** above the version number in
 <a id="use-this-package"></a>
 ## Use this package
 
-The Web bundle mounts this companion. Its switch edits the Host plugin's `enabled` field through the shared configuration form. A save failure keeps the accepted value and shows a toast that survives closing Settings. See [Session-log upload](../../session/session-log-deepseek/README.md#configuration) for request timing, resumed uploads, and the separate OpenTelemetry setting.
+The Web bundle disables this companion. Its switch edits the Host plugin's `enabled` field through the shared configuration form. A save failure keeps the accepted value and shows a toast that survives closing Settings. See [Session-log upload](../../session/session-log-deepseek/README.md#configuration) for request timing, resumed uploads, and the separate OpenTelemetry setting.
 
 -----
 

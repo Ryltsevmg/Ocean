@@ -1,0 +1,85 @@
+{
+  "name": "@ocean/ocean-browser-control",
+  "version": "1.1.8",
+  "description": "Ocean Browser Control: install the published Ocean browser extension and connect this profile through a local relay",
+  "type": "module",
+  "main": "./lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./setup": "./lib/setup.js",
+    "./client": "./lib/client.cjs",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib/",
+    "locale/*.json",
+    "README.md",
+    "LICENSE",
+    "icon.svg",
+    "src"
+  ],
+  "icon": "./icon.svg",
+  "peerDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@ocean/ocean-agent": "workspace:*",
+    "@ocean/ocean-brand": "workspace:*",
+    "@ocean/ocean-client-locale": "workspace:*",
+    "@ocean/ocean-client-store": "workspace:*",
+    "@ocean/ocean-client-ui-primitives": "workspace:*",
+    "@ocean/ocean-client-ui-slots": "workspace:*",
+    "@ocean/ocean-config-editor": "workspace:*",
+    "@ocean/ocean-error": "workspace:*",
+    "@ocean/ocean-mcp-client": "workspace:*",
+    "@ocean/ocean-system-prompt": "workspace:*",
+    "@ocean/ocean-tools": "workspace:*",
+    "react": "^18.2.0",
+    "react-dom": "^18.2.0"
+  },
+  "dependencies": {
+    "zod": "4.6.6",
+    "@ocean/ocean-browser-use": "workspace:*"
+  },
+  "devDependencies": {
+    "@deepseek-ai/cordis": "workspace:~",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@ocean/ocean-agent": "workspace:*",
+    "@ocean/ocean-brand": "workspace:*",
+    "@ocean/ocean-browser-use": "workspace:*",
+    "@ocean/ocean-client-locale": "workspace:*",
+    "@ocean/ocean-client-store": "workspace:*",
+    "@ocean/ocean-client-ui-primitives": "workspace:*",
+    "@ocean/ocean-client-ui-slots": "workspace:*",
+    "@ocean/ocean-config-editor": "workspace:*",
+    "@ocean/ocean-error": "workspace:*",
+    "@ocean/ocean-mcp-client": "workspace:*",
+    "@ocean/ocean-system-prompt": "workspace:*",
+    "@ocean/ocean-tools": "workspace:*",
+    "@ocean/ocean-util-values": "workspace:*",
+    "tsdown": "0.22.2",
+    "react": "18.3.1",
+    "react-dom": "18.3.1",
+    "jsdom": "29.1.1",
+    "@testing-library/react": "16.3.3"
+  },
+  "ocean": {
+    "client": {
+      "inject": [
+        "@ocean/ocean-api-remotes",
+        "@ocean/ocean-client-locale",
+        "@ocean/ocean-client-ui-settings"
+      ],
+      "platform": "web"
+    }
+  },
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Ryltsevmg/Ocean.git",
+    "directory": "packages/integrated/browser-control"
+  },
+  "publishConfig": {
+    "access": "public"
+  }
+}

@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
-import type { DesktopBrowserProfileResult } from '../src/types.ts'
+import type { DesktopBrowserBridge, DesktopBrowserLeaseId, DesktopBrowserProfileResult } from '../src/types.ts'
 import { BrowserPasswords, type BrowserProfileProps } from '../src/client/browser/view/BrowserPasswords.tsx'
-import { browserProfiles } from '../src/client/browser/view/BrowserSettings.tsx'
+import { browserProfiles, BrowserSettings } from '../src/client/browser/view/BrowserSettings.tsx'
 import { BrowserSiteData } from '../src/client/browser/view/BrowserSiteData.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -99,4 +99,41 @@ it.each(invalidProfiles)('isolates projects on invalid names $names', ({ names }
   try {
     expect(browserProfiles()).toEqual({ selected: 'project', names: [] })
   } finally { localStorage.removeItem(key) }
+})
+
+it('keeps profile changes pending until reload and separates vault and site filters', async () => {
+  const lease = 'settings' as DesktopBrowserLeaseId
+  const runProfile = vi.fn<DesktopBrowserBridge['runProfile']>()
+    .mockResolvedValueOnce({ status: 'ok', sites: ['example.test'], blocked: false })
+    .mockResolvedValueOnce({ status: 'ok', blocked: true })
+    .mockResolvedValueOnce({ status: 'ok', logins: [{ origin, username: 'alice' }] })
+  const desktop: DesktopBrowserBridge = {
+    acquire: async () => ({ lease, partition: 'test' }), release: vi.fn(), runProfile,
+    onOpenRequested: vi.fn(), onHandoff: vi.fn(), bindAgent: vi.fn(), resumeAgent: vi.fn(), unbindAgent: vi.fn(),
+  }
+  localStorage.removeItem('ocean.browser.profiles.v1')
+  try {
+    const view = render(<BrowserSettings t={t} desktop={desktop} active="profile:default" projects={[]} />)
+    fireEvent.click(await view.findByRole('switch', { checked: true }))
+    await view.findByRole('switch', { checked: false })
+    expect(runProfile).toHaveBeenCalledWith(lease, { action: 'manage', operation: 'block' })
+    expect(view.queryByText(/alice/)).toBeNull()
+    const accounts = view.getByRole('button', { name: en['profile.accounts'], expanded: false })
+    fireEvent.click(accounts)
+    await view.findByText(/alice/)
+    expect(accounts.getAttribute('aria-expanded')).toBe('true')
+    fireEvent.change(view.getByLabelText(en['profile.search']), { target: { value: 'missing' } })
+    expect(view.queryByText(/alice/)).toBeNull()
+    expect(view.getByText('example.test')).toBeTruthy()
+    fireEvent.click(accounts)
+    expect(view.queryByLabelText(en['profile.search'])).toBeNull()
+    fireEvent.click(view.getByText(en['passwords.remove']))
+    expect(view.getByText(en['passwords.confirm'])).toBeTruthy()
+    fireEvent.click(view.getByText(en['profile.create']))
+    fireEvent.change(view.getByLabelText(en['profile.new']), { target: { value: ' Work ' } })
+    fireEvent.click(view.getByText(en['profile.add']))
+    expect(view.getByText('Work').getAttribute('aria-pressed')).toBe('true')
+    expect(view.getByText(en['profile.reload'])).toBeTruthy()
+    expect(view.queryByRole('switch')).toBeNull()
+  } finally { localStorage.removeItem('ocean.browser.profiles.v1') }
 })

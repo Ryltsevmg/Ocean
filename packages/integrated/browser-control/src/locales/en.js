@@ -1,0 +1,23 @@
+/** Browser setup labels deliberately distinguish configuration from connectivity. @module */
+export default {
+  nav: 'Browser',
+  disconnect: 'Disable browser tools',
+  title: 'External browser control', summary: 'Connect the Ocean browser extension to this profile',
+  help: 'Two steps: install the Ocean browser extension from the Chrome Web Store, then press Connect. This panel never installs anything silently, never grants permissions and never starts a relay. Your browser profile shares existing logins.',
+  enabled: 'Allow browser tools', enabledHelp: 'Tools become available after saving. Only a later explicit tool operation contacts the browser.',
+  endpoint: 'Local relay address', tokenFile: 'Private token file path (not the token)', browser: 'Paired browser ID', origins: 'Allowed HTTPS origins, one per line',
+  saved: 'Configuration saved. Connection not tested.',
+  blocked: 'Browser cleanup could not be confirmed. Restart Ocean before changing settings. Inspect remaining browser tabs separately.',
+  readOnly: 'This profile cannot be edited here.', loading: 'Reading configuration…', save: 'Review changes', refresh: 'Reload saved configuration',
+  confirm: 'Save these settings?', consequences: 'This stops existing Ocean browser sessions before applying the new browser and allowed sites. Already sent actions cannot be undone. Enabling tools does not pair or test Chrome.',
+  endpointHelp: 'Usually discovered automatically by Connect.', tokenFileHelp: 'The Ocean Host reads this file for relay requests; its contents never appear here.', browserDetected: 'Browsers reported by the local relay:', browserHelp: 'The browser id the relay reports after pairing.', originsInvalid: 'Not valid HTTPS origins', test: 'Test connection', testing: 'Testing…',
+  statusLabel: 'Browser connection status',
+  relayUnconfigured: 'Relay: not configured yet', relayDisabled: 'Relay: tools are off', relayOffline: 'Relay: unreachable', relayVersionMismatch: 'Relay: version mismatch', relayConnectedUnpaired: 'Relay is up; this browser is not connected', relayPaired: 'Relay is up; browser connected', relayPairedOffline: 'Relay is up; the paired browser is asleep',
+  relayTokenInvalid: 'Relay: private token not accepted', relayConfigInvalid: 'Configuration: fields rejected locally',
+  extensionTitle: 'Extension and connection', installStore: 'The Ocean browser extension is published in the Chrome Web Store. Nothing is installed silently: the Add click inside Chrome is yours.', install: 'Install the extension',
+  installOpened: 'Chrome Web Store opened in your default browser. Finish adding the extension there, then press Connect.', installOpenFailed: 'The Chrome Web Store page could not be opened', installFailed: 'The install request failed', installUnknown: 'Install result unavailable',
+  connect: 'Connect', connecting: 'Connecting…', connectStatusLabel: 'Connection attempt status', connectApply: 'Use the discovered address', connectSelect: 'Select',
+  connectNotFound: 'No relay found: nothing was connected', connectAmbiguous: 'Several relays found; choose one', connectStale: 'That selection is no longer available; connect again',
+  connectFound: 'Relay found and token proven; this browser is not paired yet', connectPaired: 'Relay found; browser connected', connectPairedOffline: 'Relay found; the browser is paired but asleep. A tool call will wake it.', connectTokenInvalid: 'A relay answered, but the private token file is not valid against it', connectTokenUnset: 'A relay answered; set the token file path to prove ownership', connectUnreachable: 'The discovered relay stopped answering', connectFailed: 'The connection check failed', connectUnknown: 'Connection result unavailable',
+  confirmSave: 'Save and apply', cancel: 'Cancel', readError: 'Configuration could not be read. No changes were sent.', saveError: 'Save was not confirmed. Reload configuration before trying again; do not assume previous browser work was canceled.',
+}

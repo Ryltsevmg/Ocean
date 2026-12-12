@@ -1,0 +1,23 @@
+/** Browser setup labels deliberately distinguish configuration from connectivity. @module */
+export default {
+  nav: 'Browser',
+  disconnect: 'Browserwerkzeuge deaktivieren',
+  title: 'Browser-Einrichtung', summary: 'Die Ocean-Browsererweiterung mit diesem Profil verbinden',
+  help: 'Zwei Schritte: Installiere die Ocean-Browsererweiterung aus dem Chrome Web Store und klicke dann auf „Verbinden“. Dieses Panel installiert nichts still, erteilt keine Berechtigungen und startet kein Relay. Dein Browserprofil teilt bestehende Anmeldungen.',
+  enabled: 'Browserwerkzeuge erlauben', enabledHelp: 'Die Werkzeuge sind nach dem Speichern verfügbar. Erst ein späterer ausdrücklicher Werkzeugaufruf kontaktiert den Browser.',
+  endpoint: 'Lokale Relay-Adresse', tokenFile: 'Pfad zur privaten Token-Datei (nicht das Token)', browser: 'ID des gekoppelten Browsers', origins: 'Erlaubte HTTPS-Ursprünge, einer pro Zeile',
+  saved: 'Konfiguration gespeichert. Verbindung nicht getestet.',
+  blocked: 'Die Browserbereinigung konnte nicht bestätigt werden. Starte Ocean neu, bevor du Einstellungen änderst. Prüfe verbleibende Browsertabs separat.',
+  readOnly: 'Dieses Profil kann hier nicht bearbeitet werden.', loading: 'Konfiguration wird gelesen…', save: 'Änderungen prüfen', refresh: 'Gespeicherte Konfiguration neu laden',
+  confirm: 'Diese Einstellungen speichern?', consequences: 'Dadurch werden bestehende Ocean-Browsersitzungen beendet, bevor der neue Browser und die erlaubten Websites übernommen werden. Bereits gesendete Aktionen lassen sich nicht rückgängig machen. Das Aktivieren der Werkzeuge koppelt oder testet Chrome nicht.',
+  endpointHelp: 'Wird von „Verbinden“ normalerweise automatisch erkannt.', tokenFileHelp: 'Der Ocean Host liest diese Datei für Relay-Anfragen; ihr Inhalt erscheint hier nie.', browserDetected: 'Vom lokalen Relay gemeldete Browser:', browserHelp: 'Die Browser-ID, die der Relay nach dem Pairing meldet.', originsInvalid: 'Ungültige HTTPS-Ursprünge', test: 'Verbindung testen', testing: 'Wird getestet…',
+  statusLabel: 'Browser-Verbindungsstatus',
+  relayUnconfigured: 'Relay: nicht konfiguriert', relayDisabled: 'Relay: Werkzeuge aus', relayOffline: 'Relay: nicht erreichbar', relayVersionMismatch: 'Relay: Versionskonflikt', relayConnectedUnpaired: 'Relay aktiv; dieser Browser ist nicht verbunden', relayPaired: 'Relay aktiv; Browser verbunden', relayPairedOffline: 'Relay aktiv; der gekoppelte Browser schläft',
+  relayTokenInvalid: 'Relay: privates Token nicht akzeptiert', relayConfigInvalid: 'Konfiguration: Felder lokal abgelehnt',
+  extensionTitle: 'Erweiterung und Verbindung', installStore: 'Die Ocean-Browsererweiterung ist im Chrome Web Store veröffentlicht. Nichts wird still installiert: Der Klick auf „Hinzufügen“ in Chrome liegt bei Ihnen.', install: 'Erweiterung installieren',
+  installOpened: 'Der Chrome Web Store wurde im Standardbrowser geöffnet. Schließe die Installation dort ab und klicke dann auf „Verbinden“.', installOpenFailed: 'Die Chrome-Web-Store-Seite konnte nicht geöffnet werden', installFailed: 'Installationsanfrage fehlgeschlagen', installUnknown: 'Installationsergebnis nicht verfügbar',
+  connect: 'Verbinden', connecting: 'Verbinde…', connectStatusLabel: 'Status des Verbindungversuchs', connectApply: 'Gefundene Adresse verwenden', connectSelect: 'Auswählen',
+  connectNotFound: 'Relay nicht gefunden; nichts verbunden', connectAmbiguous: 'Mehrere Relays gefunden; wählen Sie eines', connectStale: 'Diese Auswahl ist nicht mehr verfügbar; erneut verbinden',
+  connectFound: 'Relay gefunden und Token nachgewiesen; dieser Browser ist noch nicht gekoppelt', connectPaired: 'Relay gefunden; Browser verbunden', connectPairedOffline: 'Relay gefunden; der Browser ist gekoppelt, schläft aber. Ein Werkzeugaufruf weckt ihn.', connectTokenInvalid: 'Ein Relay hat geantwortet, aber die private Token-Datei ist nicht bestätigt', connectTokenUnset: 'Ein Relay hat geantwortet; geben Sie den Pfad der Token-Datei zum Nachweis an', connectUnreachable: 'Das gefundene Relay antwortet nicht mehr', connectFailed: 'Verbindungsprüfung fehlgeschlagen', connectUnknown: 'Verbindungsergebnis nicht verfügbar',
+  confirmSave: 'Speichern und übernehmen', cancel: 'Abbrechen', readError: 'Die Konfiguration konnte nicht gelesen werden. Es wurden keine Änderungen gesendet.', saveError: 'Das Speichern wurde nicht bestätigt. Lade die Konfiguration vor einem erneuten Versuch neu; gehe nicht davon aus, dass frühere Browserarbeit abgebrochen wurde.',
+}

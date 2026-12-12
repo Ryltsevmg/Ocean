@@ -20,6 +20,7 @@ import type {} from '@ocean/ocean-client-locale/client'
 // Type-only: pulls the SlotRegistry service merge (ctx.slots).
 import type {} from '@ocean/ocean-client-ui-renderer/client'
 import type { AppearanceRowInjected } from './AppearanceRow.tsx'
+import { ThemeSection, createPalettePicker } from './ThemeSection.tsx'
 import { AppearanceRow } from './AppearanceRow.tsx'
 import type { FontSettingsInjected } from './FontSettingsGroup.tsx'
 import { FontSettingsGroup } from './FontSettingsGroup.tsx'
@@ -608,6 +609,16 @@ export function apply(ctx: ClientContext): void {
   const theme = new ThemeRuntime(ctx, host)
   ctx.provide('theme', theme)
   installIconSprite(ctx, theme.getTheme().active.icons)
+
+  const picker = createPalettePicker(theme)
+  ctx.slots.inject('settings.section', () => ctx.slots.register({
+    name: 'settings.section',
+    id: 'themes',
+    order: 25,
+    label: () => ctx.locale.bind(SETTINGS_NS)('themes.title'),
+    locale: SETTINGS_NS,
+    inject: () => ({ picker }),
+  }, ThemeSection))
 
   const store = createAppearanceRowStore()
   let bound: BoundActions<typeof store> | undefined

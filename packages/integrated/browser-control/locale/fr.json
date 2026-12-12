@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Browser control",
+    "description": "Onglets propres à la session dans l’extension de navigateur Ocean via le relais local. Activer ce bundle ne connecte aucun navigateur ; le panneau n’installe rien en silence.",
+    "detail": "docs/plugin/DETAIL.md"
+  }
+}

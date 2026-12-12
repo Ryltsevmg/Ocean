@@ -2,6 +2,8 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
+  'themes.title': '主题',
+  'themes.default': 'Ocean',
   'appearance.title': '外观',
   'appearance.light': '浅色',
   'appearance.dark': '深色',
@@ -34,6 +36,8 @@ export type ThemeKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
+  'themes.title': 'Themes',
+  'themes.default': 'Ocean',
   'appearance.title': 'Appearance',
   'appearance.light': 'Light',
   'appearance.dark': 'Dark',
@@ -63,6 +67,8 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'themes.title': 'テーマ',
+  'themes.default': 'Ocean',
   'appearance.title': '外観',
   'appearance.light': 'ライト',
   'appearance.dark': 'ダーク',
@@ -92,6 +98,8 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'themes.title': 'Temas',
+  'themes.default': 'Ocean',
   'appearance.title': 'Apariencia',
   'appearance.light': 'Claro',
   'appearance.dark': 'Oscuro',
@@ -121,6 +129,8 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'themes.title': 'Thèmes',
+  'themes.default': 'Ocean',
   'appearance.title': 'Apparence',
   'appearance.light': 'Clair',
   'appearance.dark': 'Sombre',
@@ -150,6 +160,8 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'themes.title': 'Designs',
+  'themes.default': 'Ocean',
   'appearance.title': 'Darstellung',
   'appearance.light': 'Hell',
   'appearance.dark': 'Dunkel',
@@ -179,6 +191,8 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'themes.title': 'Темы',
+  'themes.default': 'Ocean',
   'appearance.title': 'Оформление',
   'appearance.light': 'Светлое',
   'appearance.dark': 'Тёмное',
@@ -208,6 +222,8 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'themes.title': 'Temas',
+  'themes.default': 'Ocean',
   'appearance.title': 'Aparência',
   'appearance.light': 'Claro',
   'appearance.dark': 'Escuro',

@@ -77,6 +77,9 @@ export function createElectronBuilderConfig(
   let oceanDestination
   let windowsCode = []
   const unpack = [ '**/*.{node,dylib,dll,so,exe}', '**/*.so.*', '**/spawn-helper', '**/@vscode/ripgrep-*/bin/rg',
+    '**/node_modules/@ocean/ocean-experimental-cua-macos/native/bin/**/*',
+    '**/node_modules/@ocean/ocean-cua-windows/native/bin/**/*',
+    '**/node_modules/@ocean/ocean-cua-linux/native/helper.py',
     `**/node_modules/@deepseek-ai/libreoffice-kit-${resolvedPlatform}-${resolvedArch}/**/*`]
   const windowsSigner = packagesWindows && !unsigned
     ? createWindowsTokenSigner({

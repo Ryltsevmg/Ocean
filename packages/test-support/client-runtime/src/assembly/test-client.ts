@@ -259,7 +259,14 @@ export class TestClient {
       mountPoint = resolveMountPoint(options.mount)
       release = sharedJsdomShims.acquire()
       const system = createInProcessModules(graphFromRoster(roster.rows), modules)
-      ctx.plugin(remoteProxiesPlugin(remoteNamespacesOf(modules.values(), mock), mock) as Plugin)
+      // These feature modules mount their own generated Remote clients, including when the mock scripts their endpoints.
+      const owned = new Map([
+        ['speech', '@ocean/ocean-experimental-client-ui-voice-input'],
+        ['cuaAccess', '@ocean/ocean-cua'],
+        ['forgePanel', '@ocean/ocean-experimental-client-ui-forge'],
+      ])
+      const proxies = remoteNamespacesOf(modules.values(), mock).filter(name => !modules.has(owned.get(name) ?? ''))
+      ctx.plugin(remoteProxiesPlugin(proxies, mock) as Plugin)
       // The dropped remote-access row's Hooks: every action is allowed on every resource unless the spec fixes the answers.
       if (generated.includes(REMOTE_ACCESS_PACKAGE)) {
         ctx.plugin(options.access === undefined ? allowAllAccessPlugin : staticAccessPlugin(options.access))

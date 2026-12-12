@@ -8,7 +8,7 @@ import { inventoryDesktopRuntime } from '../src/runtime-tree.ts'
 import type { MacOSSigningEnvironment } from './desktop-release-environment.mjs'
 import { cachedMacOSSignature, pruneMacOSSignatureCache } from './macos-signature-cache.ts'
 import { macOSCachePolicy } from './macos-cache-policy.ts'
-import { signMacOSRuntimeCode, verifyMacOSRuntimeCode } from './verify-macos-signature.mjs'
+import { signMacOSRuntimeCode, verifyMacOSNotarizedApplication, verifyMacOSRuntimeCode } from './verify-macos-signature.mjs'
 
 const MACH_O_MAGICS = new Set(['cafebabe', 'cafebabf', 'cefaedfe', 'cffaedfe', 'feedface', 'feedfacf', 'bebafeca', 'bfbafeca'])
 
@@ -48,7 +48,15 @@ export async function signMacOSRuntime(
   kind: 'desktop' | 'primary' = 'desktop',
 ): Promise<number> {
   const inventory = kind === 'primary' ? await primaryRuntimeFiles(root) : inventoryDesktopRuntime(root).map(file => file.path)
-  const files = inventory.filter(path => MACH_O_MAGICS.has(magic(join(root, path))))
+  // Signing individual files invalidates the helper's existing app seal and its permission identity.
+  const helpers = new Set<string>()
+  const files = inventory.filter(path => {
+    const helper = /^(node_modules\/@ocean\/ocean-experimental-cua-macos\/native\/bin\/darwin-[^/]+\/[^/]+\/[^/]+\.app)\//u.exec(path)
+    if (helper?.[1] === undefined) return MACH_O_MAGICS.has(magic(join(root, path)))
+    helpers.add(helper[1])
+    return false
+  })
+  for (const helper of helpers) verifyMacOSNotarizedApplication(join(root, helper), expected)
   const policy = cacheDirectory === undefined ? undefined : macOSCachePolicy(process.env.OCEAN_DESKTOP_MACOS_SIGNING_PROBE ?? '')
   let hits = 0
   let misses = 0

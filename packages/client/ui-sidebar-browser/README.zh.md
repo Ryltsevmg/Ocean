@@ -11,6 +11,8 @@ kind: "package-reference"
 
 在独立的右侧 Sidebar tab 中浏览 HTTP(S) 页面，包括 loopback 服务。Web 与远程 Desktop Host 视图使用 iframe。本地 Desktop Host 使用 Electron `<webview>`，支持原生导航历史并保留打开的页面。被访问内容无法访问 Electron 或 Node。
 
+桌面版的设置 → 浏览器通过 `settings.browser.control` 在内置浏览器配置上方显示外部连接。外部 Chrome 扩展使用其自身的浏览器配置。
+
 ## 目录
 
 - [使用本包](#use-this-package)

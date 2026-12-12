@@ -346,6 +346,15 @@ describe('TeamBoard', () => {
     expect(view.container.childElementCount).toBe(0)
   })
 
+  it('places tasks before the team usage and recovery controls', () => {
+    const b = bench()
+    const view = render(<TeamBoard {...b.props} />)
+    setProjection(b.sessions, SESSION, team)
+    const panel = view.container.querySelector('[data-team-panel]')!
+    expect([...panel.querySelectorAll('ul, summary')].map(item =>
+      item.tagName === 'UL' ? 'tasks' : item.textContent)).toEqual(['tasks', zh['usage.title'], zh['recovery.title']])
+  })
+
   it('keeps usage without a task list for members with empty or deleted-only tasks', () => {
     const b = bench()
     const view = render(<TeamBoard {...b.props} />)
