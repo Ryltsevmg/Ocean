@@ -5,8 +5,8 @@
     "builder-util-runtime": "9.7.0"
   },
   "macos": {
-    "electron": "44.7.0",
-    "electron-updater": "6.8.9",
+    "electron": "44.11.5",
+    "electron-updater": "6.8.11",
     "builder-util-runtime": "9.7.0"
   }
 }
