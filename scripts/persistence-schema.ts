@@ -76,10 +76,12 @@ export function extractPersistenceSchema(root: string): PersistenceSchemaInvento
   }
   const host = ts.createCompilerHost(options)
   const originalGetSourceFile = host.getSourceFile.bind(host)
-  host.getSourceFile = (path, languageVersion, onError, shouldCreateNewSourceFile) =>
-    resolve(path) === filename
-      ? ts.createSourceFile(filename, source, languageVersion, true)
-      : originalGetSourceFile(path, languageVersion, onError, shouldCreateNewSourceFile)
+  host.getSourceFile = (path, languageVersion, onError, shouldCreateNewSourceFile) => {
+    if (resolve(path) === filename) return ts.createSourceFile(filename, source, languageVersion, true)
+    // Workspace exports can resolve through symlinks to generated client declarations after a build.
+    if (/^packages\/[^/]+\/[^/]+\/lib\//u.test(slash(relative(root, path)))) return undefined
+    return originalGetSourceFile(path, languageVersion, onError, shouldCreateNewSourceFile)
+  }
   const files = [...new Set([
     ...hostSourceFiles(root, configPath),
     ...events.map(event => resolve(root, event.source.slice(0, event.source.lastIndexOf(':')))),

@@ -56,6 +56,19 @@ function event(inventory: PersistenceSchemaInventory, name = 'test/record'): str
 }
 
 describe('persistent source type extraction', () => {
+  it('ignores emitted workspace declarations imported by unrelated client code', () => {
+    const root = fixture('export interface Payload { text: string }')
+    put(root, 'packages/domain/payload/src/client.ts', "import type {} from '../lib/client.js'")
+    const clean = extractPersistenceSchema(root)
+    put(root, 'packages/domain/payload/lib/client.d.ts', [
+      'export interface Stale {',
+      '  /** @persistenceReserved */',
+      '  text: string',
+      '}',
+    ].join('\n'))
+    expect(extractPersistenceSchema(root)).toEqual(clean)
+  })
+
   it('keeps authored names and anonymous declaration locations without synthesized traversal names', () => {
     const root = fixture('interface Section { text: string }\nexport interface Payload { inserted: { source: { kind: "hooks-codex"; sections: Section[] } }[] }')
     const inventory = extractPersistenceSchema(root)
