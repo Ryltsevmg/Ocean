@@ -15,6 +15,8 @@ Use read-only repository permissions, SHA-pinned actions, nonpersistent checkout
 
 [Ocean Linux release](workflows/ocean-release-linux.yml) requires manual dispatch on `main`, builds native x64 and ARM64 AppImages, and uploads them to the fixed `desktop-linux` GitHub feed release only when the operator sets `publish`. It writes both channel aliases, SHA-256 checksums and release records. It uses the workflow token with write access only in the publish job and creates no signing keys.
 
+Manual dispatch of the [Windows workflow](workflows/ocean-package-windows.yml) on a branch other than `main` runs only the [updater channel qualification](../apps/desktop/tests/updates/electron-updater/README.md). It retains the platform version record for seven days after both records match the installed dependencies.
+
 [Microsoft Store packaging](workflows/ocean-package-store-windows.yml) requires manual dispatch on `main`. It retains an unsigned x64 AppX, its SHA-256 digest and source commit for qualification. It checks the reserved package identity, the Store package version, the protocol schemes and absence of the NSIS update feed. It does not run WACK or submit to Partner Center.
 
 Hosted execution has not been verified here. Configured checks and tool versions do not establish runner availability, quota, memory, native dependency support or download access. Local checks do not qualify hosted CI. Live authentication, real-model tests, performance benchmarks, compatibility matrices, installed Python wheels, macOS packaging, and macOS/Windows signing are outside these definitions.

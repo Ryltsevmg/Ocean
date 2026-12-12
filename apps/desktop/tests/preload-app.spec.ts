@@ -20,6 +20,23 @@ vi.mock('../src/preload-mandatory-overlay.ts', () => ({ installMandatoryUpdateOv
 beforeEach(() => { vi.stubGlobal('process', { ...process, isMainFrame: true }) })
 afterEach(() => { document.body.replaceChildren(); vi.unstubAllGlobals(); vi.restoreAllMocks(); vi.clearAllMocks(); vi.resetModules() })
 
+it('passes SSH steps to the connection form without exposing the IPC event and removes the listener', async () => {
+  vi.stubGlobal('location', new URL('dsh-app://shell/remote-connection.html'))
+  await import('../src/preload-app.ts')
+  const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'oceanRemoteForm')?.[1] as {
+    onSshProgress(listener: (step: import('../src/remote-ssh.ts').RemoteSshProgress) => void): () => void
+  }
+  const listener = vi.fn()
+  const dispose = api.onSshProgress(listener)
+  const handler = electron.ipcRenderer.on.mock.calls.find(([channel]) => channel === DESKTOP_IPC.remoteSshProgress)?.[1] as
+    (event: unknown, progress: unknown) => void
+  const progress = { step: 'verify', done: false }
+  handler({}, progress)
+  expect(listener).toHaveBeenCalledExactlyOnceWith(progress)
+  dispose()
+  expect(electron.ipcRenderer.off).toHaveBeenCalledWith(DESKTOP_IPC.remoteSshProgress, handler)
+})
+
 it('reads only native login API-key presence through the onboarding bridge', async () => {
   vi.stubGlobal('location', new URL('dsh-app://app/'))
   electron.ipcRenderer.invoke.mockResolvedValueOnce(true)
@@ -283,7 +300,10 @@ it.each([
       connect(address: string, token: string, remember: boolean): Promise<unknown>
       forget(address: string): Promise<unknown>
       discover(): Promise<unknown>
-      pairPassword(address: string, password: string): Promise<unknown>
+      relay(enable: boolean): Promise<unknown>
+      phone(): Promise<unknown>
+      qr(): Promise<unknown>
+      pairPassword(address: string, password: string, expectedHostId: string): Promise<unknown>
       close(): Promise<unknown>
     } | undefined
   expect(api !== undefined).toBe(exposed)
@@ -292,12 +312,16 @@ it.each([
   await api.connect('https://host.example/', 'fixture-token', false)
   await api.forget('https://host.example/')
   await api.discover()
-  await api.pairPassword('https://host.example/', 'fixture-password')
+  await api.relay(false)
+  await api.phone()
+  await api.qr()
+  await api.pairPassword('https://host.example/', 'fixture-password', 'host-id')
   await api.close()
   expect(electron.ipcRenderer.invoke.mock.calls).toEqual([
     [DESKTOP_IPC.remoteForm], [DESKTOP_IPC.remoteConnect, 'https://host.example/', 'fixture-token', false],
     [DESKTOP_IPC.remoteForget, 'https://host.example/'], [DESKTOP_IPC.remoteDiscover],
-    [DESKTOP_IPC.remotePairPassword, 'https://host.example/', 'fixture-password'], [DESKTOP_IPC.remoteClose],
+    [DESKTOP_IPC.remoteRelay, false], [DESKTOP_IPC.remotePhone], [DESKTOP_IPC.remoteQr],
+    [DESKTOP_IPC.remotePairPassword, 'https://host.example/', 'fixture-password', 'host-id'], [DESKTOP_IPC.remoteClose],
   ])
 })
 
@@ -310,18 +334,31 @@ it('publishes only through the application main frame and releases Host subscrip
   expect(names).not.toContain('__OCEAN_HOST_PATHS__')
   expect(names).not.toContain('__OCEAN_DIRECTORY_PICKER__')
   const api = electron.contextBridge.exposeInMainWorld.mock.calls.find(([name]) => name === 'oceanDesktopHosts')![1] as {
+    openDevices(): Promise<void>
     publishSessions(publication: object): Promise<unknown>
     subscribe(listener: () => void): () => void
+    startSession(hostId: string, projectId: string): Promise<void>
+    onStartOwnedSession(listener: (id: string) => void): () => void
     onOpenOwnedSession(listener: (id: string) => void): () => void
   }
   const publication = { revision: 1, sessions: [], pendingApprovals: 2, pendingQuestions: 3 }
+  await api.openDevices()
+  expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.openDevices)
   await api.publishSessions(publication)
   expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.publishHostSessions, publication)
   const listener = vi.fn()
   const off = api.subscribe(listener)
+  await api.startSession('host', 'project')
+  expect(electron.ipcRenderer.invoke).toHaveBeenCalledWith(DESKTOP_IPC.startHostSession, 'host', 'project')
+  const startOff = api.onStartOwnedSession(listener)
+  const start = electron.ipcRenderer.on.mock.calls
+    .find(([name]) => name === DESKTOP_IPC.startOwnedSession)![1] as (...args: unknown[]) => void
+  start({}, 'project')
+  expect(listener).toHaveBeenCalledExactlyOnceWith('project')
+  startOff()
   const openOff = api.onOpenOwnedSession(listener)
   off(); openOff()
-  for (const channel of [DESKTOP_IPC.hostSelectionChanged, DESKTOP_IPC.openOwnedSession]) {
+  for (const channel of [DESKTOP_IPC.hostSelectionChanged, DESKTOP_IPC.openOwnedSession, DESKTOP_IPC.startOwnedSession]) {
     const callback = electron.ipcRenderer.on.mock.calls.find(([name]) => name === channel)![1] as (...args: unknown[]) => void
     expect(electron.ipcRenderer.off).toHaveBeenCalledWith(channel, callback)
   }

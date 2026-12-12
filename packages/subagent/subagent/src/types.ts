@@ -39,6 +39,18 @@ export interface SubagentActivationSpec extends Omit<SubagentStartRequest, 'labe
   readonly name?: string
   /** Optional reserved identity for a local child; external backends allocate their own ids. */
   readonly childId?: SessionId
+  /**
+   * Optional local-only preparation after child creation, before its first prompt.
+   * Return a synchronous check to run at inbox admission. Rejection disposes the
+   * child without delivering the prompt. Callers own any independent writes.
+   */
+  readonly prepareInitialPrompt?: (child: Agent, signal: AbortSignal) => Promise<() => void>
+  /**
+   * Restrict an unseeded local child to read-only or a Host-provisioned checkout.
+   * Only trusted code may supply the absolute checkout path. The model's cwd
+   * never grants a write root. Omission retains ordinary policy inheritance.
+   */
+  readonly localSandbox?: { readonly mode: 'read-only' } | { readonly mode: 'workspace-write'; readonly checkout: string }
   /** Cancellation before publication; callers own later cancellation through dispose. */
   readonly signal: AbortSignal
   /** Parent delivery notifies the model; caller delivery only returns the result. Local children always enter the parent catalog. */

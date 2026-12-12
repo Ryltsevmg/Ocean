@@ -19,7 +19,7 @@ async function openTerminal(page: Page, waitForShell = true): Promise<void> {
   if (await expand.isVisible()) await expand.click()
   const entry = page.locator('[data-sidebar-right-guide-entry="terminal"]')
   if (!await entry.isVisible()) await page.locator('[data-dockkit-add-tab]').click()
-  await entry.getByRole('button', { name: /^New terminal/u }).click()
+  await entry.getByRole('button', { name: /^Terminal/u }).click()
   if (waitForShell) await expect.poll(async () => await page.locator('.xterm-rows:visible').innerText()).toContain('bash-')
 }
 
@@ -389,7 +389,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     const entry = page.locator('[data-sidebar-right-guide-entry="terminal"]')
     await page.locator('[data-sidebar-right-guide]').screenshot({ path: `${shots}/terminal-guide.png`, animations: 'disabled' })
     const selector = entry.getByRole('button', { name: 'Choose shell', exact: true })
-    const titleBox = (await entry.getByText('New terminal', { exact: true }).boundingBox())!
+    const titleBox = (await entry.getByText('Terminal', { exact: true }).boundingBox())!
     const triggerBox = (await selector.boundingBox())!
     expect(triggerBox.x).toBeGreaterThanOrEqual(titleBox.x + titleBox.width)
     expect(triggerBox.x - titleBox.x - titleBox.width).toBeLessThan(8)
@@ -420,7 +420,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar terminal', () => {
     await page.getByRole('menuitem', { name: 'sh', exact: true }).waitFor()
     expect(await page.getByRole('menuitem', { name: 'sh', exact: true }).locator('svg').count()).toBe(1)
     await page.keyboard.press('Escape')
-    await entry.getByRole('button', { name: /^New terminal/u }).click()
+    await entry.getByRole('button', { name: /^Terminal/u }).click()
     await expect.poll(() => handles.length).toBe(2)
     expect(scaffold.ctx.terminalController.list(scaffold.ctx.agents.list()[0]!.id).map(info => info.shell.path)).toEqual(['/bin/sh', '/bin/sh'])
     expect(tripwire.pageErrors).toEqual([])

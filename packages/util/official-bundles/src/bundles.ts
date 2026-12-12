@@ -42,6 +42,15 @@ export const INSTALLATION_OWNED_PROFILE_TUPLES: Readonly<Record<string, readonly
   headless: ['@ocean/ocean-base', '@ocean/ocean-web-app', '@ocean/ocean-headless'],
 }
 
+/** Exact pilot release superseded only when the Web layer supplies the coordinator. */
+export const INTEGRATED_PRESET = {
+  pilot: '@local/ocean-teamwork',
+  version: '0.1.0',
+  provider: '@ocean/ocean-web-app',
+  plugin: '@ocean/ocean-agent-preset',
+  id: 'teamwork-coordinator',
+} as const
+
 /** Bundle names app-boot removes from profiles unless the profile holds the version in {@link REUSED_BUNDLE_VERSIONS}. */
 export const RETIRED_BUNDLES: ReadonlySet<string> = new Set([
   // The Web composition mounts Schedule itself

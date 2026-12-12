@@ -20,6 +20,7 @@
     { "path": "../store" },
     { "path": "../ui-conversation/tsconfig.client.json" },
     { "path": "../ui-chat/tsconfig.client.json" },
+    { "path": "../../util/crypto" },
     { "path": "../../util/values" },
     { "path": "../ui-primitives" },
     { "path": "../ui-renderer" },

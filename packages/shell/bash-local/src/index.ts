@@ -96,6 +96,15 @@ export function assertServiceableBashConfig(config: Config): void {
  */
 export class LocalBashExecutor extends ShellExecutor {
   static inject = ['subprocess']
+  private readonly ranges = new WeakMap<ShellExecution, SubprocessHandle | null>()
+
+  override async terminateAndWait(execution: ShellExecution, signal: AbortSignal): Promise<boolean> {
+    const handle = this.ranges.get(execution)
+    if (handle === undefined) throw new Error('Bash execution belongs to another executor')
+    if (handle === null) return true
+    handle.terminate()
+    return handle.waitForExit(signal)
+  }
 
   static Config = z.object({
     cwd: z.string().volatile(),
@@ -384,6 +393,7 @@ export class LocalBashExecutor extends ShellExecutor {
         return resultPromise
       },
     }
+    this.ranges.set(proc, running ?? null)
     if (!preparationTimedOut) onStarted?.(proc)
     return proc
   }

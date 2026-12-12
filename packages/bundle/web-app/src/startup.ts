@@ -10,6 +10,7 @@
 import { Command } from 'commander'
 import type { Context } from '@deepseek-ai/cordis'
 import { parseCmdline } from '@ocean/ocean-cmdline'
+import { advertiseLanHost, isLanEndpoint } from '@ocean/ocean-client-connection/device'
 import { isLoopbackHost, isWildcardHost, type TlsConfig } from '@ocean/ocean-host-webserver'
 import { runDeviceConnect } from './device-connect-client.ts'
 import { runDeviceAdmin } from './device-admin-client.ts'
@@ -52,6 +53,7 @@ export interface WebStartupValues {
 
 /** The web flag family, as commander parsed it. */
 interface WebOptions {
+  advertiseLan?: boolean
   host?: string
   open?: boolean
   port?: string
@@ -83,6 +85,7 @@ function webCommand(serverMode: boolean): Command {
     .option('--tls-key <file>', 'unencrypted PEM private key; requires --tls-cert')
   if (serverMode) {
     program.option('--device-admin-socket <path>', 'owner-only local administrator socket')
+      .option('--advertise-lan', 'answer local Ocean discovery over mDNS on the private IPv4 HTTPS listener')
       .option('--tailscale-serve', 'publish the loopback listener on this node\'s tailnet name over HTTPS through `tailscale serve`; replaces --public-url and TLS')
       .option('--tailscale-serve-port <port>', 'Tailscale HTTPS port for --tailscale-serve; default 443')
       .option('--tailscale-command <path>', 'Tailscale executable for --tailscale-serve, such as a wrapper that runs it with sudo; default tailscale')
@@ -195,7 +198,22 @@ export function apply(ctx: Context): void {
       }
     }
     const tailscale = resolveTailscaleOptions(program, options)
-    const publicUrl = tailscale?.publicUrl ?? options.publicUrl
+    let publicUrl = tailscale?.publicUrl ?? options.publicUrl
+    if (options.advertiseLan) {
+      const host = options.host
+      const port = Number(options.port ?? '3080')
+      if (!host || !isLanEndpoint(host, port) || !tls || options.publicUrl !== undefined) {
+        return program.error('error: --advertise-lan requires a private IPv4 --host, --tls-cert and --tls-key, port 443, 3080, 8443, 9443 or 10443, and no --public-url')
+      }
+      publicUrl = new URL(`https://${host}:${port}/`).href
+      ctx.inject(['webServer', 'connection'], (listener) => {
+        const server = listener.webServer
+        if (server.protocol !== 'https:' || server.host !== host || server.port !== port) {
+          throw new Error('ocean serve: refusing to advertise a listener different from the requested HTTPS endpoint')
+        }
+        listener.effect(() => advertiseLanHost(host, port), 'web-app: local device discovery')
+      })
+    }
     ctx.provide(WEB_STARTUP_SERVICE, {
       openBrowser: profile !== 'serve' && options.open === true,
       ...options.host !== undefined && { host: options.host },

@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用此包
 
+在空白会话中选择预设时，记录选择后会等待作用域内的 `agent-preset/initialize` 监听器完成。失败后保留选择。再次选择同一预设会重试初始化，不会重复记录事件。监听器须支持重试。 首个通过作用域事件 `agent-preset/required` 返回预设标识的监听器将选择限制为该预设，首轮开始前也适用。
+
 ### 最小配置
 
 ```yaml

@@ -1,0 +1,22 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:team/review-checkout","kind":"event","event":"team/review-checkout","surface":false,"digest":"82dbcf3c6ea2c9cbbaf99b9eb3c8b1ada171fa0f394b53945586252027a1572a"},
+    {"key":"event:team/worktree","kind":"event","event":"team/worktree","surface":false,"digest":"d60accef5312ac85a2d0ae79e1e65c9da4a9c0ffb5af0efde1dcc19570e9e3e8"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "2e9c0d16cc42c611": {"kind":"object","properties":[{"name":"headSha","type":"4cd48f3e5108bd6e","optional":false},{"name":"reviewerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "3867ec08ba58aa52": {"kind":"literal","value":"team/review-checkout"},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "4d9bd59d8dc569e6": {"kind":"object","properties":[{"name":"baseSha","type":"4cd48f3e5108bd6e","optional":false},{"name":"branch","type":"4cd48f3e5108bd6e","optional":false},{"name":"commitPendingSha","type":"4cd48f3e5108bd6e","optional":true},{"name":"headSha","type":"4cd48f3e5108bd6e","optional":false},{"name":"ownerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"path","type":"4cd48f3e5108bd6e","optional":false},{"name":"pullRequest","type":"4cd48f3e5108bd6e","optional":true},{"name":"repository","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "75dc44d3e106f0a0": {"kind":"object","properties":[{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false},{"name":"worktree","type":"4d9bd59d8dc569e6","optional":false}],"indices":[]},
+    "82dbcf3c6ea2c9cb": {"kind":"object","properties":[{"name":"data","type":"9b65fe427559e750","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"3867ec08ba58aa52","optional":false}],"indices":[]},
+    "9b65fe427559e750": {"kind":"object","properties":[{"name":"checkout","type":"2e9c0d16cc42c611","optional":false},{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
+    "a3ac979c39a16283": {"kind":"literal","value":"team/worktree"},
+    "d60accef5312ac85": {"kind":"object","properties":[{"name":"data","type":"75dc44d3e106f0a0","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"a3ac979c39a16283","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "f88f1b7b6bb733f6": {"kind":"literal","value":1}
+  }
+}

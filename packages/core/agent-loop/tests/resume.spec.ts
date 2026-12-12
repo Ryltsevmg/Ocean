@@ -165,7 +165,7 @@ describe('AgentLoop factory create/resume', () => {
     await ctx.fiber.dispose()
   })
 
-  it('confirms a newly owned seed and live suffix, not a resumed same-id writer', async () => {
+  it('binds the repaired prefix to the resumed writer and retires its predecessor', async () => {
     const { ctx } = await persistentHarness(new MockAdapter([]))
     const sessionId = SessionId('strict-fresh')
     const seed = [{ type: 'turn/start', seq: SessionSeq(0), time: 1, data: { turn: 1 } }] satisfies SessionEvent[]
@@ -184,7 +184,11 @@ describe('AgentLoop factory create/resume', () => {
       await fresh.dispose()
       const resumed = await ctx.agents.resume({ resumeSessionId: sessionId })
       expect(await ctx.sessionPersistence.checkpointWriter(session)).toEqual({ kind: 'unavailable' })
-      expect(await ctx.sessionPersistence.checkpointWriter(resumed.agent.session)).toEqual({ kind: 'unavailable' })
+      const active = resumed.agent.session
+      expect(await ctx.sessionPersistence.checkpointWriter(active)).toEqual({ kind: 'confirmed', throughExclusive: active.seq })
+      const next = active.append('turn/start', { turn: 3 })
+      expect(await ctx.sessionPersistence.checkpointWriter(active)).toEqual({ kind: 'confirmed', throughExclusive: active.seq })
+      expect((await readStoredEvents(ctx, sessionId))[next.seq]).toEqual(next)
       expect(await ctx.sessions.flush(resumed.agent.session)).toBe(true)
     } finally { await ctx.fiber.dispose() }
   })
@@ -851,6 +855,31 @@ describe('AgentLoop factory create/resume', () => {
     await ctx.fiber.dispose()
   })
 
+  it('restores unopened input once across an interrupted turn and a failed first resume', async () => {
+    const sessionId = SessionId('resume-unopened')
+    const adapter = new MockAdapter([])
+    const { ctx } = await persistentHarness(adapter)
+    const pending = createUserMessage({ content: [{ type: 'text', text: 'keep' }], source: { kind: 'user' } })
+    await seedStoredSession(ctx, sessionId, [
+      { type: 'agent/inbox/spliced', seq: SessionSeq(0), time: 1, data: { target: 'next-turn', start: 0, inserted: [pending] } },
+      { type: 'turn/start', seq: SessionSeq(1), time: 2, data: { turn: 1 } },
+      { type: 'agent/inbox/spliced', seq: SessionSeq(2), time: 3, data: { target: 'next-turn', start: 0, removedCount: 1, inserted: [] } },
+    ])
+    await expect(ctx.agents.resume({
+      resumeSessionId: sessionId,
+      setup: (_ctx, agent) => {
+        expect(agent.inbox.nextTurn).toEqual([pending])
+        throw new Error('setup interrupted')
+      },
+    })).rejects.toThrow('setup interrupted')
+    const retry = await ctx.agents.resume({ resumeSessionId: sessionId })
+    expect(retry.agent.inbox.nextTurn).toEqual([pending])
+    expect(adapter.requests).toHaveLength(0)
+    expect(retry.agent.session.snapshotEvents().filter(e => e.type === 'agent/inbox/spliced')).toHaveLength(3)
+    await retry.dispose()
+    await ctx.fiber.dispose()
+  })
+
   it.each(['reject', 'abort'] as const)('preserves restored inbox messages when setup fails: %s', async (failure) => {
     const sessionId = SessionId('resume-inbox-' + failure)
     const { ctx } = await persistentHarness(new MockAdapter([]))
@@ -1220,10 +1249,11 @@ describe('AgentLoop factory create/resume', () => {
     // Lifecycle 1: run one full turn, persisting it.
     const adapter1 = new MockAdapter([textResponse('first answer')])
     const { ctx: ctx1, root } = await persistentHarness(adapter1)
-    const h1 = await ctx1.agents.create({ sessionId: SessionId('sess-resume'), meta: { cwd: '/w' } })
+    const h1 = await ctx1.agents.create({ sessionId: SessionId('sess-resume'), meta: { cwd: '/w' }, agentOptions: { provider: 'mock', model: 'mock' } })
     const a1 = h1.agent
     a1.followup(createUserMessage({ content: [{ type: 'text', text: 'first question' }], source: { kind: 'user' } }))
     await waitForIdle(ctx1, a1)
+    expect(adapter1.requests).toHaveLength(1)
     const events1 = a1.session.snapshotEvents()
     const seqs1 = events1.map(e => e.seq)
     expect(seqs1).toEqual([...seqs1].sort((x, y) => x - y)) // contiguous

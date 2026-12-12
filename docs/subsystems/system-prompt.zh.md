@@ -84,8 +84,8 @@ interface PromptContext {
   readonly name: string
   /** Contexts are joined in ascending order. */
   readonly order: number
-  /** Static text or a provider evaluated at assembly and admission refresh. Empty text contributes nothing. */
-  readonly text: string | ((context: AssembleContext) => string)
+  /** Providers receive the accepted schema names at assembly and refresh. Empty text contributes nothing. */
+  readonly text: string | ((context: AssembleContext, schemaNames: ReadonlySet<string>) => string)
   /** Whether to interpolate prompt variables. Defaults to true; false preserves literal text. */
   readonly interpolate?: boolean
   /** Keep this operational context when optional runtime context is disabled. */
@@ -182,8 +182,8 @@ tools(provider: (context: AssembleContext) => ToolProviderResult): () => void
 variable(name: string, provider: (context: AssembleContext) => string | undefined): () => void
 
 /**
- * Refresh accepted registered runtime facts for request admission. Contexts
- * added only by the assembly waterfall retain their accepted values. Current
+ * Refresh registered facts for request admission, dropping disposed providers.
+ * Contexts added only by the assembly waterfall retain their accepted values. Current
  * suppression removes optional contexts, and missing required registrations
  * are restored in registry order. Sections, tools, and interpolation variables
  * retain the accepted assembly; their providers and waterfall do not rerun.

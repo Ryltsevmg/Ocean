@@ -111,7 +111,9 @@ describe('web e2e: current sandbox policy reaches the model before tools', () =>
     if (terminalId === undefined) {
       const expand = page.locator('[data-sidebar-right-expand]')
       if (await expand.isVisible()) await expand.click()
-      await page.locator('[data-sidebar-right-guide-entry="terminal"]').getByRole('button', { name: /^New terminal/u }).click()
+      const entry = page.locator('[data-sidebar-right-guide-entry="terminal"]')
+      if (!await entry.isVisible()) await page.locator('[data-dockkit-add-tab]').click()
+      await entry.getByRole('button', { name: /^Terminal/u }).click()
       await expect.poll(() => page.locator('.xterm-rows:visible').innerText()).toContain('bash-')
     }
     const agent = scaffold.ctx.agents.list()[0]

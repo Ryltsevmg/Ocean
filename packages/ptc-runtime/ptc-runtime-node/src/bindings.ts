@@ -55,14 +55,15 @@ export function validateBindings(request: PtcRunRequest): Map<string, PtcBinding
  * Invoke a host binding and encode its lossless result.
  * @param binding - Current evaluation's function, absent if it was removed.
  * @param args - Validated JSON arguments detached from the program.
+ * @param signal - Host evaluation lifetime.
  * @param image - Registers host-issued images with the owning process.
  * @returns Flat binding data; unavailable bindings and invalid results reject.
  */
 export async function invokeBinding(
-  binding: PtcBindingFunction | undefined, args: PtcJsonValue, image?: (value: PtcImage) => PtcImageWire,
+  binding: PtcBindingFunction | undefined, args: PtcJsonValue, signal: AbortSignal, image?: (value: PtcImage) => PtcImageWire,
 ): Promise<PtcJsonWire> {
   if (!binding) throw new Error('binding is unavailable in this evaluation; reacquire the current tool')
-  const value = snapshotPtcJsonValue(await binding(args), value => image !== undefined && value instanceof PtcImage)
+  const value = snapshotPtcJsonValue(await binding(args, signal), value => image !== undefined && value instanceof PtcImage)
   if (value === undefined) throw new Error('binding resolution must be lossless JSON')
   return encodePtcJsonWire(value, candidate => candidate instanceof PtcImage ? image?.(candidate) : undefined)
 }

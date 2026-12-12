@@ -9,7 +9,7 @@ import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@ocean/ocean-client-test-runtime'
 import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
 import { TeamBoard, type TeamBoardProps } from '../src/client/TeamBoard.tsx'
-import { en, zh } from '../src/client/locales.ts'
+import { en, ru, zh } from '../src/client/locales.ts'
 
 afterEach(() => {
   cleanup()
@@ -64,12 +64,20 @@ function bench(options: {
       return selector === undefined ? value : selector(value)
     })) as TeamBoardProps['useProjection']
   const props = {
-    sessionId, useProjection,
+    sessionId, useProjection, openOwnerChat: vi.fn(),
     useSessions: bindSnapshotSelector(sessions),
     reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>()
       .mockResolvedValue(null),
     editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>()
       .mockResolvedValue(null),
+    readGoalReport: vi.fn<TeamBoardProps['readGoalReport']>().mockResolvedValue(null),
+    launchSpecialist: vi.fn<TeamBoardProps['launchSpecialist']>().mockResolvedValue(null),
+    readHistory: vi.fn<TeamBoardProps['readHistory']>().mockResolvedValue(null),
+    readRecovery: vi.fn<TeamBoardProps['readRecovery']>().mockResolvedValue(null),
+    readUsage: async () => null,
+    reconcileCommit: vi.fn<TeamBoardProps['reconcileCommit']>().mockResolvedValue(null),
+    stopWriter: vi.fn<TeamBoardProps['stopWriter']>().mockResolvedValue(null),
+    pullRequest: vi.fn<TeamBoardProps['pullRequest']>(),
     readTaskDraft: vi.fn<(taskId: TeamTaskId) => Promise<null>>().mockResolvedValue(null),
     t: makeTranslate(zh, commonZh),
   } as TeamBoardProps
@@ -162,8 +170,8 @@ describe('TeamBoard', () => {
     expect(screen.queryByText(TASK_1)).toBeNull()
     expect(screen.queryByText('src')).toBeNull()
     expect(screen.queryByText(task.writeScopeWarnings[0]!)).toBeNull()
-    // The expanded card adds its criterion action beside the two collapsed rows.
-    expect(screen.getAllByRole('button')).toHaveLength(3)
+    // The expanded card adds its result and criterion actions beside the two collapsed rows.
+    expect(screen.getAllByRole('button')).toHaveLength(4)
     fireEvent.click(row('Review implementation'))
     expect(first.getAttribute('aria-expanded')).toBe('false')
     expect(ownerValue()).toBe('worker')
@@ -177,7 +185,7 @@ describe('TeamBoard', () => {
 
   it('preserves source order, keeps completed tasks, and excludes deleted tombstones from rows and counts', () => {
     const b = bench({ value: { ...team, tasks: [
-      { ...task, subject: 'Pending first', status: 'pending', ready: true },
+      { ...task, subject: 'Pending first', status: 'pending', ready: true, writeScopeWarnings: [] },
       { ...task, id: TASK_2, subject: 'Completed second', status: 'completed' },
       { ...task, id: 'third' as TeamTaskId, subject: 'Active third' },
       { ...task, id: 'deleted' as TeamTaskId, subject: 'Deleted task', status: 'deleted' },
@@ -196,7 +204,29 @@ describe('TeamBoard', () => {
     expect(screen.getByText(task.description)).toBeTruthy()
   })
 
-  it('announces blocked status without displaying readiness, dependencies, scopes, warnings, or task ids', () => {
+  it('opens the unfinished prerequisite and moves focus to its row', () => {
+    const b = bench({ value: { ...team, tasks: [
+      { ...task, status: 'pending', blockedBy: [TASK_2] },
+      { ...task, id: TASK_2, subject: 'Prepare shared types' },
+    ] } })
+    render(<TeamBoard {...b.props} />)
+    fireEvent.click(row())
+    const details = document.querySelector<HTMLElement>('[data-team-task-details]')!
+    fireEvent.click(within(details).getByRole('button', { name: 'Prepare shared types' }))
+    const target = row('Prepare shared types')
+    expect(target.getAttribute('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(target)
+  })
+
+  it('labels a pending task without an assigned owner in Russian', () => {
+    const { ownerId: _ownerId, ownerName: _ownerName, ...unowned } = task
+    const b = bench({ value: { ...team, tasks: [{ ...unowned, status: 'pending' }] } })
+    render(<TeamBoard {...b.props} t={makeTranslate(ru)} />)
+    fireEvent.click(rowButtons()[0]!)
+    expect(ownerValue()).toBe('Не назначен')
+  })
+
+  it('flags missing prerequisites without exposing internal ids or completed dependencies', () => {
     const { ownerId: _ownerId, ownerName: _ownerName, ...unowned } = task
     const b = bench({ value: { ...team, tasks: [
       { ...unowned, status: 'pending', blockedBy: [TASK_2, 'missing' as TeamTaskId] },
@@ -208,10 +238,11 @@ describe('TeamBoard', () => {
     fireEvent.click(row())
     expect(ownerValue()).toBe(zh.unowned)
     const details = document.querySelector<HTMLElement>('[data-team-task-details]')!
-    expect(details.textContent).toBe(`${task.description}${zh.owner}: ${zh.unowned}${zh['criterion.edit']}`)
+    expect(details.textContent).toContain(zh['dependency.missing'])
+    expect(details.textContent).toContain(zh['writer.overlap'])
     expect(details.querySelector('dl, dt, dd')).toBeNull()
     for (const metadata of [
-      TASK_1, TASK_2, 'Prepare shared types', 'missing', 'src', task.writeScopeWarnings[0]!, zh.blocked,
+      TASK_1, TASK_2, 'Prepare shared types', 'missing', 'src', task.writeScopeWarnings[0]!,
     ]) expect(within(details).queryByText(metadata)).toBeNull()
     expect(b.sessions.getSnapshot().projectionsBySession[SESSION]!.values.agentTeam?.tasks[0]).toEqual({
       ...unowned, status: 'pending', blockedBy: [TASK_2, 'missing' as TeamTaskId],
@@ -226,7 +257,7 @@ describe('TeamBoard', () => {
     expect(within(row()).getByRole('img', { name: zh['status.pending'] })).toBeTruthy()
     expect(row().querySelector('[data-state="idle"]')).toBeTruthy()
     expect(ownerValue()).toBe('lead')
-    expect(document.querySelector('[data-team-task-details]')?.children).toHaveLength(2)
+    expect(document.querySelector('[data-team-task-details]')?.children).toHaveLength(3)
     expect(document.querySelector('[data-team-task-details] p:not([data-team-task-owner])')).toBeNull()
   })
 
@@ -315,7 +346,7 @@ describe('TeamBoard', () => {
     expect(view.container.childElementCount).toBe(0)
   })
 
-  it('renders nothing for empty or deleted-only tasks even when members exist', () => {
+  it('keeps usage without a task list for members with empty or deleted-only tasks', () => {
     const b = bench()
     const view = render(<TeamBoard {...b.props} />)
     for (const tasks of [[], [{ ...task, status: 'deleted' as const }]]) {
@@ -323,7 +354,8 @@ describe('TeamBoard', () => {
         agentTeam: { enabled: true, tasks },
         subagentCatalog: [{ id: WORKER, createdAt: 0, mode: 'continuable', label: 'Worker' }],
       } })
-      expect(view.container.childElementCount).toBe(0)
+      expect(view.container.querySelector('[data-team-panel]')).toBeNull()
+      expect(view.container.querySelector('summary')?.textContent).toBe(zh['usage.title'])
     }
   })
 

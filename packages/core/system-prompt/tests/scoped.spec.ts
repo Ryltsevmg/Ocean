@@ -211,7 +211,7 @@ describe('scoped assemble dispatch', () => {
       const scope = await mintScope(ctx, 'refresh')
       let current = 'before'
       ctx.systemPrompt.context({ name: 'fact', order: 0, text: 'global' })
-      scope.ctx.systemPrompt.context({ name: 'fact', order: 0, required: true, text: () => current })
+      const dispose = scope.ctx.systemPrompt.context({ name: 'fact', order: 0, required: true, text: () => current })
       scope.ctx.systemPrompt.context({ name: 'optional', order: 10, text: 'optional' })
       const context = { scope: scopeKeyOf(scope) }
       const accepted = await ctx.systemPrompt.assemble(context)
@@ -219,6 +219,8 @@ describe('scoped assemble dispatch', () => {
       const restore = scope.ctx.systemPrompt.suppressRuntimeContext()
       expect(ctx.systemPrompt.refreshContext(accepted, context).contexts).toEqual([{ name: 'fact', text: 'after' }])
       restore()
+      dispose()
+      expect(ctx.systemPrompt.refreshContext(accepted, context).contexts[0]).toEqual({ name: 'fact', text: 'global' })
       expect(ctx.systemPrompt.refreshContext(await ctx.systemPrompt.assemble()).contexts).toEqual([{ name: 'fact', text: 'global' }])
     } finally {
       await ctx.fiber.dispose()

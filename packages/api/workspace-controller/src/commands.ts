@@ -10,6 +10,8 @@ import {
   WorkspaceMoveInvalidError,
   WorkspaceOrderInvalidError,
   WorkspacePresetTargetError,
+  WorkspaceTeamConflictError,
+  WorkspaceTeamValidationError,
   WorkspaceTitleConflictError,
   WorkspaceUnknownSessionError,
 } from '@ocean/ocean-workspace'
@@ -31,6 +33,11 @@ import type {
   WorkspacePinValue,
   WorkspaceRenameRequest,
   WorkspaceSetDefaultAgentPresetRequest,
+  WorkspaceKnowledge,
+  WorkspaceKnowledgeChange,
+  WorkspaceSetTeamSettingsRequest,
+  WorkspaceTeamRequest,
+  WorkspaceTeamSettings,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -224,6 +231,59 @@ export class WorkspaceCommands {
   async unpinSession(request: WorkspaceUnpinSessionRequest): Promise<WorkspacePinValue> {
     await this.ctx.workspaceRegistry.unpinSession(request.sessionId)
     return { pinnedSessionIds: [...this.ctx.workspaceRegistry.pinnedSessionIds] }
+  }
+
+  /**
+   * Read the current project notes or null before the first edit.
+   * @param request - Project and any requested change.
+   * @returns Latest committed collection or null if absent.
+   */
+  getKnowledge(request: WorkspaceTeamRequest): Promise<WorkspaceKnowledge | null> {
+    return Promise.resolve(this.ctx.workspaceRegistry.getKnowledge(request.workspaceId) ?? null)
+  }
+
+  /**
+   * Apply an owner-confirmed note edit.
+   * @param request - Project and any requested change.
+   * @returns Latest committed collection or null if absent.
+   */
+  changeKnowledge(request: WorkspaceKnowledgeChange): Promise<WorkspaceKnowledge> {
+    const { workspaceId, expectedRevision, index, input } = request
+    return this.writeTeam(workspaceId, () => this.ctx.workspaceRegistry.changeKnowledge(workspaceId, expectedRevision, index, input))
+  }
+
+  /**
+   * Read one project's team policy, independent of the default preset.
+   * @param request - Workspace identity.
+   * @returns the committed settings or null for an unconfigured project.
+   */
+  getTeamSettings(request: WorkspaceTeamRequest): Promise<WorkspaceTeamSettings | null> {
+    return Promise.resolve(this.ctx.workspaceRegistry.getTeamSettings(request.workspaceId) ?? null)
+  }
+
+  /**
+   * Replace or clear one project's team settings, preserving other projects.
+   * @param request - Workspace, last observed revision and replacement policy.
+   * @returns the new committed settings or null after removal.
+   */
+  async setTeamSettings(request: WorkspaceSetTeamSettingsRequest): Promise<WorkspaceTeamSettings | null> {
+    const { workspaceId, expectedRevision, policy } = request
+    return this.writeTeam(workspaceId, () => this.ctx.workspaceRegistry.setTeamSettings(workspaceId, expectedRevision, policy))
+  }
+
+  private async writeTeam<T>(workspaceId: WorkspaceId, write: () => Promise<T>): Promise<T> {
+    try {
+      return await write()
+    } catch (error) {
+      if (error instanceof WorkspacePresetTargetError) throw workspaceNotFound(workspaceId)
+      if (error instanceof WorkspaceTeamConflictError) {
+        throw new RemoteError('workspace/team-conflict', error.message, { workspaceId }, { cause: error })
+      }
+      if (error instanceof WorkspaceTeamValidationError) {
+        throw new RemoteError('gateway/bad-request', error.message, {}, { cause: error })
+      }
+      throw error
+    }
   }
 
   /**

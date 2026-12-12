@@ -711,7 +711,9 @@ describe('prompt and cancel errors', () => {
     expect(mock.log.requests('session/cancel')).toEqual([])
     // A successful interrupt leaves no stop error behind.
     expect(session.getSnapshot().promptError).toBeNull()
-    expect(session.getSnapshot().subagent).toEqual({ address: CHILD })
+    expect(session.getSnapshot().subagent).toMatchObject({
+      address: CHILD, delivery: { route: 'direct', state: 'accepted' },
+    })
   })
 
   it('sends an addressed child continuation under its echo request id and retires a refused echo', async ({ mock, start }) => {
@@ -735,6 +737,7 @@ describe('prompt and cancel errors', () => {
       { type: 'image' as const, mediaType: 'image/png' as const, data: 'aGk=', name: 'shot.png' },
     ]
     const prompted = await session.prompt(content, 'queue')
+    expect(session.getSnapshot().subagent?.delivery).toMatchObject({ state: 'accepted', route: 'mixed' })
 
     expect(prompted).toEqual({ ok: true, value: { accepted: true } })
     expect(mock.log.requests('subagents/prompt')).toEqual([
@@ -954,6 +957,53 @@ describe('Team relay routing', () => {
     await new Promise(resolve => setTimeout(resolve, 0))
   }
 
+  it('keeps an image-only send direct and marks a lost receipt as unknown', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, { address: CHILD, teamRelayTarget: () => PARENT })
+    await session.open()
+    mock.remote.subagents.prompt.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'lost', {})))
+    await session.prompt([{ type: 'image', mediaType: 'image/png', data: 'aGk=' }], 'queue')
+    expect(session.getSnapshot().subagent?.delivery).toMatchObject({ route: 'images', state: 'unknown' })
+    expect(mock.log.requests('agentTeams/sendUserMessage')).toEqual([])
+  })
+
+  it('keeps the original Lead and operation after a lost relay response', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, {
+      address: CHILD,
+      teamRelayTarget: vi.fn().mockReturnValueOnce(PARENT),
+    })
+    await session.open()
+    mock.remote.agentTeams.sendUserMessage.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'lost', {})))
+    const { requestId } = session.beginSubmission({ mode: 'queue', text: 'retry', attachments: [] })
+    const send = () => session.prompt([{ type: 'text', text: 'retry' }], 'queue', undefined, requestId)
+    const first = send()
+    expect(session.getSnapshot().subagent?.delivery).toEqual({ route: 'relay', state: 'sending', requestId })
+    await first
+    expect(session.getSnapshot().subagent?.delivery?.state).toBe('unknown')
+    await send()
+    expect(session.getSnapshot().subagent?.delivery?.state).toBe('accepted')
+    expect(mock.log.calls('agentTeams/sendUserMessage').map(({ args }) => args)).toEqual(
+      Array(2).fill([PARENT, { childId: SID, operationId: requestId, delivery: 'queue', text: 'retry' }, undefined]),
+    )
+    expect(mock.log.requests('subagents/prompt')).toEqual([])
+    expect(session.getSnapshot().pendingSubmissions).toHaveLength(1)
+  })
+
+  it('accepts a durable relay arriving after the receipt was lost', async ({ mock, start }) => {
+    const session = await sessionBench(mock, start, SID, { address: CHILD, teamRelayTarget: () => PARENT })
+    mock.stream(FOLLOW, followScript(history(plainTurn(SessionSeq(6), 1, 'x', 'y'), true)))
+    await session.open()
+    mock.remote.agentTeams.sendUserMessage.mockResolvedValueOnce(err(new RemoteError('gateway/internal', 'lost', {})))
+    const onAccept = vi.fn()
+    const { requestId } = session.beginSubmission({ mode: 'queue', text: 'late', attachments: [], onAccept })
+    await session.prompt([{ type: 'text', text: 'late' }], 'queue', undefined, requestId)
+    await pushEvent(mock, ev.userRelayed(SessionSeq(12), 'late', requestId))
+    await settleFrames()
+    expect(onAccept).toHaveBeenCalledOnce()
+    expect(session.getSnapshot().subagent?.delivery?.state).toBe('accepted')
+    expect(session.getSnapshot().promptError).toBeNull()
+    expect(session.getSnapshot().pendingSubmissions).toEqual([])
+  })
+
   it('routes a proven Team send through sendUserMessage with the echo identity as the operation id', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID, {
       address: CHILD,
@@ -1008,7 +1058,7 @@ describe('Team relay routing', () => {
     expect(result).toEqual({ ok: true, value: { accepted: true } })
     expect(mock.log.requests('agentTeams/sendUserMessage')).toEqual([])
     expect(mock.log.requests('subagents/prompt')).toEqual([{
-      requestId: expect.any(String) as unknown as string,
+      requestId: expect.any(String) as string,
       childSessionId: SID,
       delivery: 'queue',
       content: [{ type: 'text', text: 'напрямую' }],
@@ -1030,7 +1080,7 @@ describe('Team relay routing', () => {
     expect(mock.log.requests('subagents/prompt')).toHaveLength(1)
   })
 
-  it('lands a refused delivery in promptError with the direct channel code and retires the echo', async ({ mock, start }) => {
+  it('keeps a refused relay unpublished and reports the refusal', async ({ mock, start }) => {
     const session = await sessionBench(mock, start, SID, {
       address: CHILD,
       teamRelayTarget: () => PARENT,
@@ -1050,6 +1100,7 @@ describe('Team relay routing', () => {
       op: 'send', error: { code: 'subagent/delivery-unavailable' },
     })
     expect(session.getSnapshot().pendingSubmissions).toEqual([])
+    expect(session.getSnapshot().subagent?.delivery?.state).toBe('refused')
   })
 
   it('shows a Host Team refusal as-is instead of falling back to the direct channel', async ({ mock, start }) => {

@@ -246,6 +246,37 @@ describe('ui-workspace apply', () => {
     ])
   })
 
+  it('rechecks the current project and its session access when Desktop asks for a draft', async () => {
+    const b = await bench()
+    onTestFinished(() => b.ctx.fiber.dispose())
+    let start!: (id: string) => void
+    const release = vi.fn()
+    const access = createSnapshotStore(true)
+    b.accessSource.mockReturnValue(access)
+    const bridge = {
+      read: async () => ({ revision: 1, publicationRevision: -1, entries: [] }),
+      publishSessions: vi.fn(async () => {}), subscribe: () => () => {},
+      onOpenOwnedSession: () => () => {},
+      onStartOwnedSession: (callback: (id: string) => void) => { start = callback; return release },
+    }
+    vi.stubGlobal('oceanDesktopHosts', bridge)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    b.setWorkspaces(workspaceState([workspace('target', [])]))
+    const plugin = b.ctx.plugin({ inject: [...inject], apply })
+    await plugin.await()
+    const startSession = vi.spyOn(b.ctx.uiWorkspace, 'startSession').mockImplementation(() => undefined)
+    start('missing')
+    access.set(false)
+    start('target')
+    expect(startSession).not.toHaveBeenCalled()
+    access.set(true)
+    start('target')
+    expect(startSession).toHaveBeenCalledExactlyOnceWith('target')
+    expect(b.accessSource).toHaveBeenCalledWith('workspace', 'target', 'session/create')
+    await plugin.dispose()
+    expect(release).toHaveBeenCalledOnce()
+  })
+
   it('publishes the Workspace access Hook over the remoteAccess service', async () => {
     const b = await bench()
     onTestFinished(() => b.ctx.fiber.dispose())

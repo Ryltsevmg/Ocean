@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-12-team-goal-report.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-12-team-goal-report.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-12-team-goal-report:
+  en: dbdd0ba106844a41
+  zh: 309cd35641501167
+/2026-12-12-team-goal-report/summary:
+  en: 0fcb461fe3d3a9cd
+  zh: b6968a973f51c04b
+/2026-12-12-team-goal-report/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-12-team-goal-report/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-12-team-goal-report/compatibility:
+  en: cd02e985a935e904
+  zh: 5ec3fc618fd86574
+/2026-12-12-team-goal-report/verification:
+  en: 3d1fee54a7d7bcc0
+  zh: b912837c50b88c11
+/2026-12-12-team-goal-report/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

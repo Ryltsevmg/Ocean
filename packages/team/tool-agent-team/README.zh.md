@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-此包让 subagent（子智能体）树中的每个 agent 创建、认领并完成共享任务，并让任务结果经过 owner 提交、评审人指派与初步评审。它添加任务与草稿 schema 以及共享任务板指导。普通 subagent 控制工具负责发现、通信、中断和收件箱等待。基础 bundle 加载服务与工具；新 Session 默认关闭 Team 模式。
+此包让 subagent（子智能体）树中的每个 agent 创建、认领并完成共享任务，并让任务结果经过 owner 提交、评审人指派与初步评审。它添加任务与草稿 schema 以及共享任务板指导。普通 subagent 控制工具负责发现、通信、中断和收件箱等待。基础 bundle 加载服务与工具；新 Session 默认关闭 Team 模式。内置团队预设加载 `./teamwork` 插件来初始化协调者，并按角色限制专家可用的工具。
 
 ## 目录
 
@@ -24,6 +24,8 @@ kind: "package-reference"
 
 <a id="use-this-package"></a>
 ## 使用本包
+
+协调员可在 `team_draft_accept` 中通过 `limitations` 和 `user_decisions` 说明剩余限制和用户决定，每项最多 16,384 个字符。两者均不授予外部操作权限。返工后，提交前先提供新证据或请负责人澄清如何解决问题。
 
 仅当根 Session 开启 Team 模式时，各模型步骤才可使用 Team 工具。提示词提供方在求值时读取同一选择。普通 subagent 控制工具始终可用。
 
@@ -50,19 +52,20 @@ kind: "package-reference"
 
 任务工具补充普通 subagent 控制工具：
 
-- **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。
+- **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。 待处理任务按优先级排列。缺少优先级表示普通。提交重试标识和写入者停止记录保留在主机上。
+- **本地提交分配的更改**——只有持有进行中任务工作树的工程师可以使用 `team_task_commit`。传入任务标识、修订号、完整的 `headSha`（作为 `expected_sha`）、明确的相对文件路径和提交信息。提交推进任务修订号，需要重新评审和验收，不会推送。若结果不确定或出现 `commitPendingSha`，请先将 `team_task_get` 与 Git 核对。
 - **暂停 Team**——`team_pause` 让根以持久事实停止或恢复新的子代理指派；已在运行的子代理与任务板变更继续，恢复需要显式以 `paused: false` 调用。
 - **让结果经过评审**——`team_draft_submit` 记录 owner 的不可变结果快照，`team_draft_assign_reviewer` 让 Lead 指派独立评审人，`team_draft_review` 记录评审人的初步结论与可选阻塞发现，`team_draft_accept` 为一个确切组合记录 Lead 的版本决定，`team_draft_get` 读取当前事实与失效标记。
 - **等待收件箱输入** — `wait_agent` 属于 `@ocean/ocean-tool-subagent-control`，无需此包即可使用。
 - **创建和联系队友**——`subagent`、`subagent_fork`、`send_message`、`list_agents` 和 `interrupt_agent` 来自子代理工具包，本包不修改它们。
 
-任务 `owner` 参数接受 `list_agents` 显示的名称：`lead`、完整名称（例如 `reviewer/checker`）或 Session id。任务结果以 `owner` 报告该名称；所有者没有名称时报告其 Session id；`unowned: true` 筛选没有所有者的任务，`unowned: false` 筛选已分配任务。`owner` 和 `unowned` 筛选不可同时使用。Team 服务以 `ownerId` Session id 授权所有者，并在分配时将完整名称保存到 `ownerName`。根可将任务重新分配给自身或任意可达的可继续执行后代；历史名册记录不授予权限。其他 agent 自行认领就绪任务。更新会检查归属和修订。
+任务 `owner` 参数接受 `list_agents` 显示的名称：`lead`、完整名称（例如 `reviewer/checker`）或 Session id。任务结果以 `owner` 报告该名称；所有者没有名称时报告其 Session id；`unowned: true` 筛选没有所有者的任务，`unowned: false` 筛选已分配任务。`owner` 和 `unowned` 筛选不可同时使用。Team 服务以 `ownerId` Session id 授权所有者，并在分配时将完整名称保存到 `ownerName`。根可将任务重新分配给自身或任意可达的可继续执行后代；历史名册记录不授予权限。其他 agent 自行认领就绪任务。更新会检查归属和修订。 面向模型的任务结果不包含主机工作副本的元数据。
 
 ### 成功与失败的表现
 
 任务与草稿工具返回紧凑的 JSON 视图。过期修订、未授权操作和未就绪任务返回错误。
 
-`team_task_create`、`team_task_update`、`team_pause`、`team_draft_submit`、`team_draft_assign_reviewer`、`team_draft_review` 与 `team_draft_accept` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。`team_pause` 对已追加但持久性未知的暂停报告 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`；暂停此时已经生效，重复写入已存值只会 flush，不产生重复事件。
+`team_task_create`、`team_task_update`、`team_task_commit`、`team_pause`、`team_draft_submit`、`team_draft_assign_reviewer`、`team_draft_review` 与 `team_draft_accept` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。`team_pause` 对已追加但持久性未知的暂停报告 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`；暂停此时已经生效，重复写入已存值只会 flush，不产生重复事件。
 
 -----
 
@@ -129,7 +132,7 @@ kind: "package-reference"
 ```markdown
 Agent Teams is available in this session.
 
-The Team Lead and all teammates share the same working directory and filesystem. Edits are immediately visible to every member. Split write work into disjoint scopes, record expected write scopes on shared tasks, and use task dependencies when work must be ordered. Write-scope overlap is advisory, not a lock.
+Check your working directory before starting. Members in separate checkouts see different files. For commit review use the task headSha and verify HEAD in the assigned checkout. Split write work into disjoint scopes, record expected write scopes on shared tasks, and use task dependencies when work must be ordered. Write-scope overlap is advisory, not a lock.
 
 Use the names returned by subagent, subagent_fork, or list_agents as owner when assigning or filtering shared tasks. The root can reassign tasks to itself or any continuable descendant; other agents claim ready tasks themselves. Shared-task workflow is list, get, claim with the current revision, perform the work, then complete. Task readiness never starts an owner. The root agent must wait for required teammates before giving the final answer.
 
@@ -148,15 +151,15 @@ Task changes do not end wait_agent calls, add inbox messages, or start idle agen
 
 #### 模型看到什么
 
-每个成员接收[生成工具目录](../../../docs/tool-catalog.zh.md#oceanocean-tool-agent-team)中的相同任务与草稿 schema。结果是紧凑的 JSON 视图。仅根可指派评审人与仅根可记录版本决定的限制在执行时实施，而非通过不同 schema 实施。
+[生成工具目录](../../../docs/tool-catalog.zh.md#oceanocean-tool-agent-team)列出任务与草稿 schema。工程师能否额外获得本地提交工具取决于当前写入任务的分配。结果是紧凑的 JSON 视图。仅根可指派评审人与仅根可记录版本决定的限制在执行时实施，而非通过不同 schema 实施。
 
 #### Token 影响
 
-这些 schema 为每次请求的固定开销。工具结果增加紧凑 JSON；`team_task_list` 每页最多返回 100 个任务，草稿快照、结论、决定 summary 或阻塞列表可在其单条结果中按每段受限文本最多追加 16384 个字符。所有者名称通常比其取代的 36 字符 Session id 更短。
+每次请求都包含可用的 schema。工具结果增加紧凑 JSON；`team_task_list` 每页最多返回 100 个任务，草稿快照、结论、决定 summary 或阻塞列表可在其单条结果中按每段受限文本最多追加 16384 个字符。所有者名称通常比其取代的 36 字符 Session id 更短。
 
 #### KV Cache 影响
 
-这些 schema 对 Lead 与每个后代（包括 `subagent_fork` 子级）都相同，因此 fork 的工具列表与父级请求前缀一致。工具结果追加在可复用前缀之后。加载或卸载插件会改变每个成员的工具列表，并使其已缓存前缀失效。
+提交资格改变时，工程师的工具列表随之变化，缓存前缀失效。工具结果追加在可复用前缀之后。加载或卸载插件会改变每个成员的工具列表，并使其已缓存前缀失效。
 
 ## 已知限制与延期工作
 

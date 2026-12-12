@@ -60,6 +60,35 @@ async function baseContext(): Promise<Context> {
 }
 
 describe('Session creation failures', () => {
+  it('preserves an archived team chat and mints a separate ordinary session for a blank reuse request', async () => {
+    const ctx = await baseContext()
+    const workspaceId = 'intake' as WorkspaceId
+    const sessionId = SessionId('session-team-reserved')
+    const attachSession = vi.fn<Workspace['attachSession']>().mockResolvedValue(undefined)
+    const workspace = { id: workspaceId, path: '/project', sessionIds: [sessionId], attachSession }
+    const archivedSessionIds = [sessionId]
+    ctx.provide('workspaceRegistry', {
+      get: (id: WorkspaceId) => id === workspaceId ? workspace : undefined,
+      reserveTeamChat: () => Promise.resolve(sessionId),
+      isTeamChat: (id: SessionId) => id === sessionId,
+      archivedSessionIds,
+    } as never)
+    const createSession = vi.fn(publishedSession(ctx, SessionId('fresh')))
+    const agents = controllerAgents(ctx, { createSession })
+    const ensure = vi.spyOn(agents, 'ensureTeamChat').mockResolvedValue(undefined)
+    const controller = new SessionCommandController(ctx, agents, '/other')
+    await expectFailure(controller.openTeamChat('missing' as WorkspaceId), 'workspace/not-found')
+    await expectFailure(controller.openTeamChat(workspaceId), 'gateway/bad-request')
+    expect(ensure).not.toHaveBeenCalled()
+    archivedSessionIds.pop()
+    await expect(controller.openTeamChat(workspaceId)).resolves.toBe(sessionId)
+    expect(attachSession).toHaveBeenCalledWith(sessionId)
+    await expect(controller.create({ workspaceId, sessionId, agentPreset: 'standard' })).resolves.toEqual({ sessionId: 'fresh' })
+    expect(createSession.mock.calls[0]?.[0].sessionId).toBeUndefined()
+    expect(attachSession).toHaveBeenLastCalledWith('fresh')
+    await ctx.fiber.dispose()
+  })
+
   it('creates in the default cwd without a named identity when no explicit target is supplied', async () => {
     const ctx = await baseContext()
     ctx.provide('workspaceRegistry', { get: () => undefined, list: () => [], archivedSessionIds: [] } as never)

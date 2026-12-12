@@ -4,12 +4,14 @@ import { Script } from 'node:vm'
 import { JSDOM } from 'jsdom'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { resolveDesktopLocale } from '../src/locale.ts'
+import type { RemoteSshProgress } from '../src/remote-ssh.ts'
 import type { DesktopRemoteResult } from '../src/remote-result.ts'
 import type { RemoteDiscovery as Discovery } from '../src/remote-discovery.ts'
 
 interface Machine { hostId: string; routes: string[] }
 
 async function render(options: {
+  relay?: string
   canSave?: boolean
   pairing?: { address: string }
   unreadable?: boolean
@@ -22,12 +24,18 @@ async function render(options: {
   const dom = new JSDOM(html, { runScripts: 'outside-only', url: 'dsh-app://shell/remote-connection.html' })
   onTestFinished(() => { dom.window.close() })
   const messages = resolveDesktopLocale('en-US').messages
+  const unsubscribe = vi.fn()
   const bridge = {
     load: async () => ({
-      address: 'https://saved.example/', canSave: options.canSave ?? true, unreadable: options.unreadable ?? false,
+      relay: options.relay, address: 'https://saved.example/', canSave: options.canSave ?? true, unreadable: options.unreadable ?? false,
       machines: options.machines ?? [{ hostId: 'saved-host', routes: ['https://saved.example/'] }],
       notice: options.notice ?? (options.unreadable ? messages.remoteSavedUnreadable : undefined), pairing: options.pairing,
       messages: { title: messages.remoteDialogTitle, hint: messages.remoteDialogHint, pairHint: messages.remotePairHint,
+        relayStart: messages.remoteRelayStart, relayStop: messages.remoteRelayStop,
+        relayHint: messages.remoteRelayHint, relayFailed: messages.remoteRelayFailed,
+        phone: messages.remotePhone, phoneHint: messages.remotePhoneHint,
+        phoneUnavailable: messages.remotePhoneUnavailable, phoneExpired: messages.remotePhoneExpired,
+        showQr: messages.remoteShowQr, qrHint: messages.remoteQrHint,
         address: messages.remoteAddress, token: messages.remoteToken, remember: messages.remoteRemember,
         connect: messages.remoteConnect, forget: messages.remoteForget, cancel: messages.cancel,
         failure: messages.remoteSwitchFailed, invalidAddress: messages.remoteAddressInvalid,
@@ -36,9 +44,17 @@ async function render(options: {
         hostDifferent: messages.remoteHostDifferent,
         sshLabel: messages.remoteSshLabel, sshHint: messages.remoteSshHint,
         sshStart: messages.remoteSshStart, sshStarting: messages.remoteSshStarting,
+        nearby: messages.remoteNearby, retry: messages.remoteRetry, empty: messages.remoteEmpty,
+        discoveryFailed: messages.remoteDiscoveryFailed,
+        setupHint: messages.remoteSetupHint, sshInstall: messages.remoteSshInstall,
+        sshSteps: {
+          inspect: messages.remoteSshInspect, download: messages.remoteSshDownload, verify: messages.remoteSshVerify,
+          extract: messages.remoteSshExtract, serve: messages.remoteSshStarting, pair: messages.remoteSshPair,
+        },
         done: messages.remoteDone, connecting: messages.remoteConnecting,
         machines: messages.remoteMachinesLabel, savedBadge: messages.remoteSavedBadge, sshBadge: messages.remoteSshBadge,
-        tailscaleBadge: messages.remoteTailscaleBadge, setup: messages.remoteSetupAction, pair: messages.remotePairAction,
+        tailscaleBadge: messages.remoteTailscaleBadge, lanBadge: messages.remoteLanBadge,
+        setup: messages.remoteSetupAction, pair: messages.remotePairAction,
         forgetMachine: messages.remoteForgetMachine, discovering: messages.remoteDiscovering, refresh: messages.remoteRefresh,
         tailscaleMissing: messages.remoteTailscaleMissing, otherWays: messages.remoteOtherWays,
         password: messages.remotePasswordLabel, passwordHint: messages.remotePasswordHint, back: messages.remotePasswordBack },
@@ -46,6 +62,7 @@ async function render(options: {
     discover: vi.fn<() => Promise<Discovery>>().mockResolvedValue({
       kind: 'discovered', ssh: [], tailscale: [], tailscaleAvailable: true, ...options.discover,
     }),
+    onSshProgress: vi.fn<(listener: (progress: RemoteSshProgress) => void) => () => void>().mockReturnValue(unsubscribe),
     startSsh: vi.fn<(host: string) => Promise<DesktopRemoteResult>>(),
     probe: vi.fn<(address: string) => Promise<DesktopRemoteResult | {
       hostId: string
@@ -56,9 +73,12 @@ async function render(options: {
     }>>(),
     connect: vi.fn<() => Promise<DesktopRemoteResult>>(),
     forget: vi.fn<(address?: string) => Promise<DesktopRemoteResult>>(),
+    relay: vi.fn<(enable: boolean) => Promise<boolean>>().mockResolvedValue(true),
+    phone: vi.fn<() => Promise<{ address: string; expiresAt: number; rows: boolean[][] } | undefined>>(),
+    qr: vi.fn<() => Promise<boolean[][] | undefined>>(),
     pairLink: vi.fn<(link: string) => Promise<DesktopRemoteResult>>(),
     pair: vi.fn<() => Promise<DesktopRemoteResult>>(),
-    pairPassword: vi.fn<(address: string, password: string) => Promise<DesktopRemoteResult>>(),
+    pairPassword: vi.fn<(address: string, password: string, expectedHostId: string) => Promise<DesktopRemoteResult>>(),
     close: vi.fn<() => Promise<void>>().mockResolvedValue(),
   }
   Object.assign(dom.window, { oceanRemoteForm: bridge, URL })
@@ -72,7 +92,7 @@ async function render(options: {
   }
   const field = (id: string) => required(`#${id}`) as HTMLInputElement
   const submit = () => required('form').dispatchEvent(new dom.window.Event('submit', { cancelable: true }))
-  const view = { bridge, messages, document, window: dom.window, field, submit }
+  const view = { bridge, unsubscribe, messages, document, window: dom.window, field, submit }
   // Discovery starts with the document; the list and the status line settle once it answered.
   await vi.waitFor(() => { expect(view.field('refresh').disabled).toBe(false) })
   return view
@@ -148,6 +168,7 @@ it('keeps a saved machine after a failed removal and drops it after a confirmed 
   await vi.waitFor(() => { expect(rows(view)).toHaveLength(0) })
   expect(view.field('failure').textContent).toBe(view.messages.remoteLogoutUnconfirmed)
   expect(view.field('failure').hidden).toBe(false)
+  expect(view.field('discover-status').textContent).toBe(view.messages.remoteEmpty)
 })
 
 it('offers an unreadable record for removal from the list', async () => {
@@ -233,7 +254,7 @@ it('refreshes the list on request and clears a Tailscale note that no longer app
   view.field('refresh').click()
   await vi.waitFor(() => { expect(view.bridge.discover).toHaveBeenCalledTimes(2) })
   await vi.waitFor(() => { expect(rows(view)).toHaveLength(0) })
-  expect(view.document.querySelector('#discover-status')!.textContent).toBe('')
+  expect(view.document.querySelector('#discover-status')!.textContent).toBe(view.messages.remoteEmpty)
 })
 
 it('keeps the saved machines listed when discovery cannot run', async () => {
@@ -242,7 +263,7 @@ it('keeps the saved machines listed when discovery cannot run', async () => {
   view.field('refresh').click()
   await vi.waitFor(() => { expect(view.field('refresh').disabled).toBe(false) })
   expect(rows(view)).toHaveLength(1)
-  expect(view.document.querySelector('#discover-status')!.textContent).toBe('')
+  expect(view.document.querySelector('#discover-status')!.textContent).toBe(view.messages.remoteDiscoveryFailed)
   expect(view.document.body.textContent).not.toContain('channel closed')
 })
 
@@ -256,11 +277,24 @@ it('shows a Tailscale route of a saved machine on that machine\'s saved row', as
   click(view, 'Connect')
   await vi.waitFor(() => { expect(view.field('failure').textContent).toBe(view.messages.remoteNetworkFailed) })
   expect(view.bridge.connect).toHaveBeenCalledWith('https://saved.tail71ee4f.ts.net/', '', false)
+  expect(rows(view)[0]!.action).toBe(view.messages.remoteRetry)
   // Forgetting removes the saved route, not the discovered one, and leaves the machine to pair again.
   view.bridge.forget.mockResolvedValueOnce({ kind: 'forgotten', logout: 'confirmed' })
   click(view, 'Forget')
   await vi.waitFor(() => { expect(view.bridge.forget).toHaveBeenCalledWith('https://lan.example/') })
   await vi.waitFor(() => { expect(rows(view)).toEqual([{ name: 'saved.tail71ee4f.ts.net', badge: 'Tailscale', action: 'Pair', buttons: ['Pair'] }]) })
+})
+
+it('offers a local network machine for password pairing without Tailscale', async () => {
+  const view = await render({
+    machines: [], discover: { tailscaleAvailable: false, lan: [{ address: 'https://10.0.0.2:3080/', hostId: 'lan-host' }] },
+  })
+  expect(rows(view)).toEqual([{ name: '10.0.0.2:3080', badge: 'Local network', action: 'Pair', buttons: ['Pair'] }])
+  click(view, 'Pair')
+  view.bridge.pairPassword.mockResolvedValue({ kind: 'connected', persistence: 'saved' })
+  view.field('password').value = 'fixture-password'
+  view.submit()
+  expect(view.bridge.pairPassword).toHaveBeenCalledWith('https://10.0.0.2:3080/', 'fixture-password', 'lan-host')
 })
 
 it('asks for the pairing password of a Tailscale machine, pairs with it, and returns to the list', async () => {
@@ -289,7 +323,7 @@ it('asks for the pairing password of a Tailscale machine, pairs with it, and ret
   expect(view.field('connect').disabled).toBe(true)
   result.resolve({ kind: 'failed', code: 'DEVICE_PAIRING_REJECTED', message: view.messages.remotePasswordWrong })
   await vi.waitFor(() => { expect(view.field('failure').textContent).toBe(view.messages.remotePasswordWrong) })
-  expect(view.bridge.pairPassword).toHaveBeenCalledWith('https://air.tail71ee4f.ts.net/', 'correct horse')
+  expect(view.bridge.pairPassword).toHaveBeenCalledWith('https://air.tail71ee4f.ts.net/', 'correct horse', 'air-host')
   expect(view.document.body.textContent).not.toContain('correct horse')
   expect(passwordField.hidden).toBe(false)
   expect(view.field('connect').textContent).toBe(view.messages.remotePairAction)
@@ -379,6 +413,76 @@ it('returns from the password prompt to a hidden list while Other ways is open',
   expect(view.field('connect').disabled).toBe(false)
 })
 
+it('requests a fresh phone code on click and clears the image on return', async () => {
+  const view = await render()
+  const dialog = view.document.querySelector('dialog')!
+  dialog.showModal = () => { dialog.open = true }
+  expect(view.bridge.phone).not.toHaveBeenCalled()
+  view.bridge.phone.mockResolvedValue({ address: 'https://ocean.example/', expiresAt: Date.now() + 60_000, rows: [[true]] })
+  view.field('invite').click()
+  await vi.waitFor(() => { expect(dialog.querySelector('path')).toBeTruthy() })
+  expect(view.bridge.phone).toHaveBeenCalledTimes(1)
+  expect(view.bridge.pair).not.toHaveBeenCalled()
+  dialog.open = false
+  dialog.dispatchEvent(new view.window.Event('close'))
+  expect(dialog.querySelector('path')).toBeNull()
+})
+
+it('starts Relay only on confirmation and keeps stop available after showing the QR', async () => {
+  const view = await render({ relay: 'idle' })
+  view.bridge.phone.mockResolvedValue(undefined)
+  const dialog = view.document.querySelector('dialog')!
+  dialog.showModal = () => { dialog.open = true }
+  view.field('invite').click()
+  await vi.waitFor(() => { expect(dialog.textContent).toContain(view.messages.remoteRelayHint) })
+  expect(view.bridge.relay).not.toHaveBeenCalled()
+  view.bridge.phone.mockResolvedValue({ address: 'https://relay.example/', expiresAt: Date.now() + 60_000, rows: [[true]] })
+  view.field('relay-start').click()
+  await vi.waitFor(() => { expect(dialog.querySelector('path')).toBeTruthy() })
+  expect(view.bridge.relay).toHaveBeenCalledWith(true)
+  dialog.open = false
+  dialog.dispatchEvent(new view.window.Event('close'))
+  expect(view.field('relay-stop').hidden).toBe(false)
+  view.field('relay-stop').click()
+  await vi.waitFor(() => { expect(view.field('relay-stop').hidden).toBe(true) })
+  expect(view.bridge.relay).toHaveBeenLastCalledWith(false)
+})
+
+it('leaves the phone dialog actionable without a local administrator', async () => {
+  const view = await render()
+  const dialog = view.document.querySelector('dialog')!
+  dialog.showModal = () => { dialog.open = true }
+  view.bridge.phone.mockResolvedValue(undefined)
+  view.field('invite').click()
+  await vi.waitFor(() => { expect(dialog.textContent).toContain(view.messages.remotePhoneUnavailable) })
+  expect(dialog.querySelector('path')).toBeNull()
+  expect(view.field('phone-retry').hidden).toBe(false)
+  expect(view.field('relay-start').hidden).toBe(true)
+  expect(view.field('relay-stop').hidden).toBe(true)
+})
+
+it('shows a phone QR only on request and prevents consuming the same grant on Desktop while visible', async () => {
+  const view = await render({ pairing: { address: 'https://ocean.example/' } })
+  expect(view.bridge.qr).not.toHaveBeenCalled()
+  view.bridge.qr.mockResolvedValue([[true, false], [false, true]])
+  view.field('show-qr').click()
+  await vi.waitFor(() => { expect(view.document.querySelector('#qr path')?.getAttribute('d')).toBe('M0 0h1v1h-1zM1 1h1v1h-1z') })
+  expect(view.field('connect').hidden).toBe(true)
+  view.submit()
+  expect(view.bridge.pair).not.toHaveBeenCalled()
+  view.field('show-qr').click()
+  await vi.waitFor(() => { expect(view.document.querySelector('#qr path')).toBeNull() })
+  expect(view.field('connect').hidden).toBe(false)
+})
+
+it('restores the pairing choice when the phone QR is unavailable', async () => {
+  const view = await render({ pairing: { address: 'https://ocean.example/' } })
+  view.bridge.qr.mockResolvedValue(undefined)
+  view.field('show-qr').click()
+  await vi.waitFor(() => { expect(view.field('failure').hidden).toBe(false) })
+  expect(view.field('connect').hidden).toBe(false)
+})
+
 it('asks for confirmation of a pairing link before sending its grant and hides the list and the other ways', async () => {
   const view = await render({ pairing: { address: 'https://ocean.example/mount/' } })
   expect(view.document.querySelector('#hint')!.textContent)
@@ -408,13 +512,16 @@ it('keeps the confirmation open after a rejected pairing so the user can retry o
   expect(view.bridge.pair).toHaveBeenCalledTimes(2)
 })
 
-it('turns a pasted pairing link into the confirmation without sending the grant to connect', async () => {
+it.each([
+  'ocean://pair?host=https%3A%2F%2Focean.example%2F&label=Phone#grant',
+  'https://ocean.example/#pair=grant',
+])('confirms a pasted pairing link without sending the grant to connect (%#)', async (link) => {
   const view = await render()
   view.bridge.pairLink.mockResolvedValue({ kind: 'pairing', address: 'https://ocean.example/' })
-  view.field('address').value = '  ocean://pair?host=https%3A%2F%2Focean.example%2F&label=Phone#grant  '
+  view.field('address').value = `  ${link}  `
   view.submit()
   await vi.waitFor(() => { expect(view.document.querySelector<HTMLElement>('#other-ways')!.hidden).toBe(true) })
-  expect(view.bridge.pairLink).toHaveBeenCalledWith('ocean://pair?host=https%3A%2F%2Focean.example%2F&label=Phone#grant')
+  expect(view.bridge.pairLink).toHaveBeenCalledWith(link)
   expect(view.field('address').value).toBe('')
   expect(view.bridge.connect).not.toHaveBeenCalled()
   expect(view.document.querySelector('#hint')!.textContent).toContain('https://ocean.example/')
@@ -493,30 +600,58 @@ it('keeps the identity hidden for an invalid address and ignores a stale probe',
   expect(identity.textContent).toBe('Host: second-h')
 })
 
-it('prepares a listed SSH machine and then asks for the usual confirmation', async () => {
+it('finishes a listed SSH setup in one confirmation', async () => {
   const view = await render({ machines: [], discover: { ssh: [{ host: 'bigpc', label: 'bigpc' }] } })
   const started = Promise.withResolvers<DesktopRemoteResult>()
   view.bridge.startSsh.mockReturnValue(started.promise)
   click(view, 'Set up')
-  // The action is unavailable while the machine is being prepared, and says so.
+  expect(view.bridge.startSsh).not.toHaveBeenCalled()
+  expect(view.field('hint').textContent).toBe(view.messages.remoteSetupHint.replace('{host}', 'bigpc'))
+  expect(view.field('connect').textContent).toBe(view.messages.remoteSshInstall)
+  view.submit()
   await vi.waitFor(() => { expect(view.bridge.startSsh).toHaveBeenCalledWith('bigpc') })
   const button = view.document.querySelector<HTMLButtonElement>('#machine-list button')!
   expect(button.disabled).toBe(true)
-  expect(button.textContent).toBe(view.messages.remoteSshStarting)
-  started.resolve({ kind: 'pairing', address: 'https://bigpc.tail71ee4f.ts.net/' })
-  await vi.waitFor(() => { expect(view.field('hint').textContent).toContain('https://bigpc.tail71ee4f.ts.net/') })
-  expect(view.document.querySelector<HTMLElement>('#machines')!.hidden).toBe(true)
-  expect(button.disabled).toBe(false)
+  expect(view.field('setup-status').textContent).toBe(view.messages.remoteSshInspect)
+  const progress = view.bridge.onSshProgress.mock.calls[0]![0]
+  progress({ step: 'download', done: false })
+  expect(view.field('setup-status').textContent).toBe(view.messages.remoteSshDownload)
+  progress({ step: 'download', done: true })
+  expect(view.field('setup-status').textContent).toBe(view.messages.remoteSshDownload)
+  view.submit()
+  expect(view.bridge.startSsh).toHaveBeenCalledOnce()
+  started.resolve({ kind: 'connected', persistence: 'skipped' })
+  await vi.waitFor(() => { expect(view.field('connect').textContent).toBe(view.messages.remoteDone) })
+  expect(button.disabled).toBe(true)
+  view.submit()
+  expect(view.bridge.startSsh).toHaveBeenCalledOnce()
+  expect(view.bridge.close).toHaveBeenCalledOnce()
+  expect(view.field('setup-progress').hidden).toBe(true)
+  expect(view.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('returns from setup without touching the machine', async () => {
+  const view = await render({ discover: { ssh: [{ host: 'bigpc', label: 'bigpc' }] } })
+  expect(view.field('nearby-label').textContent).toBe(view.messages.remoteNearby)
+  click(view, 'Set up')
+  view.field('back').click()
+  expect(view.field('machines').hidden).toBe(false)
+  expect(view.bridge.startSsh).not.toHaveBeenCalled()
 })
 
 it('reports a listed machine that could not be prepared and keeps the list usable', async () => {
   const view = await render({ machines: [], discover: { ssh: [{ host: 'bigpc', label: 'bigpc' }] } })
   view.bridge.startSsh.mockResolvedValue({ kind: 'failed', code: 'DESKTOP_SSH_UNREACHABLE', message: 'Could not reach the Host securely.' })
   click(view, 'Set up')
+  view.submit()
   await vi.waitFor(() => { expect(view.field('failure').hidden).toBe(false) })
   expect(view.field('failure').textContent).toBe('Could not reach the Host securely.')
   const button = view.document.querySelector<HTMLButtonElement>('#machine-list button')!
   expect(button.disabled).toBe(false)
+  expect(view.field('connect').textContent).toBe(view.messages.remoteRetry)
+  expect(view.unsubscribe).toHaveBeenCalledOnce()
+  view.field('back').click()
+  expect(view.field('machines').hidden).toBe(false)
   expect(button.textContent).toBe(view.messages.remoteSetupAction)
 })
 
@@ -526,10 +661,13 @@ it('prepares a machine over SSH from the field and then asks for the usual confi
   view.bridge.startSsh.mockReturnValue(started.promise)
   view.field('ssh-host').value = 'bigpc'
   view.document.querySelector<HTMLElement>('#ssh-start')!.click()
-  // The action is unavailable while the machine is being prepared, and says so.
+  expect(view.bridge.startSsh).not.toHaveBeenCalled()
+  expect(view.field('hint').textContent).toBe(view.messages.remoteSetupHint.replace('{host}', 'bigpc'))
+  expect(view.field('connect').textContent).toBe(view.messages.remoteSshInstall)
+  view.submit()
   await vi.waitFor(() => { expect(view.bridge.startSsh).toHaveBeenCalledWith('bigpc') })
   expect(view.field('ssh-start').disabled).toBe(true)
-  expect(view.field('ssh-start').textContent).toBe(view.messages.remoteSshStarting)
+  expect(view.field('connect').textContent).toBe(view.messages.remoteSshStarting)
 
   started.resolve({ kind: 'pairing', address: 'https://bigpc.tail71ee4f.ts.net/' })
   await vi.waitFor(() => { expect(view.field('hint').textContent).toContain('https://bigpc.tail71ee4f.ts.net/') })
@@ -542,6 +680,7 @@ it('reports a machine that could not be prepared and keeps the form usable', asy
   view.bridge.startSsh.mockResolvedValue({ kind: 'failed', code: 'DESKTOP_SSH_UNREACHABLE', message: 'Could not reach the Host securely.' })
   view.field('ssh-host').value = 'bigpc'
   view.document.querySelector<HTMLElement>('#ssh-start')!.click()
+  view.submit()
 
   await vi.waitFor(() => { expect(view.field('failure').hidden).toBe(false) })
   expect(view.field('failure').textContent).toBe('Could not reach the Host securely.')
@@ -556,11 +695,26 @@ it('asks for a machine instead of starting one when the field is empty', async (
   expect(view.bridge.startSsh).not.toHaveBeenCalled()
 })
 
+it('confirms the typed SSH destination on Enter without submitting the saved HTTPS address', async () => {
+  const view = await render()
+  view.document.querySelector<HTMLDetailsElement>('#other-ways')!.open = true
+  view.field('ssh-host').value = 'workstation'
+  const enter = new view.window.KeyboardEvent('keydown', { key: 'Enter', cancelable: true })
+  view.field('ssh-host').dispatchEvent(enter)
+  expect(enter.defaultPrevented).toBe(true)
+  expect(view.field('hint').textContent).toContain('workstation')
+  expect(view.bridge.connect).not.toHaveBeenCalled()
+  expect(view.bridge.startSsh).not.toHaveBeenCalled()
+  view.field('back').click()
+  expect(view.document.activeElement).toBe(view.field('ssh-host'))
+})
+
 it('reports a carrier failure from the SSH action', async () => {
   const view = await render()
   view.bridge.startSsh.mockRejectedValue(new Error('channel closed'))
   view.field('ssh-host').value = 'bigpc'
   view.document.querySelector<HTMLElement>('#ssh-start')!.click()
+  view.submit()
 
   await vi.waitFor(() => { expect(view.field('failure').hidden).toBe(false) })
   expect(view.field('failure').textContent).toBe(view.messages.remoteSwitchFailed)

@@ -11,9 +11,15 @@ import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
 import { internals, provideCmdline } from '@ocean/ocean-cmdline'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { apply, WEB_STARTUP_SERVICE, type WebStartupValues } from '../src/startup.ts'
 import { tailscale } from '../src/tailscale.ts'
+
+const lan = vi.hoisted(() => ({ start: vi.fn(), stop: vi.fn() }))
+vi.mock('@ocean/ocean-client-connection/device', async importOriginal => ({
+  ...await importOriginal<typeof import('@ocean/ocean-client-connection/device')>(),
+  advertiseLanHost: lan.start,
+}))
 
 /** What one fixture boot observed. */
 interface Observed {
@@ -42,7 +48,7 @@ afterEach(async () => {
  * @param args - the invocation's inner arguments.
  * @returns the service value and observed consumer/process effects.
  */
-async function bootProvider(args: string[], profile?: string): Promise<{
+async function bootProvider(args: string[], profile?: string, listener?: { host: string; port: number; protocol: string }): Promise<{
   values: WebStartupValues | undefined
   observed: Observed
 }> {
@@ -87,6 +93,10 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
   globals.__webStartupObserved = observed
 
   const ctx = new Context()
+  if (listener) {
+    ctx.provide('webServer', listener as Context['webServer'])
+    ctx.provide('connection', {} as Context['connection'])
+  }
   if (profile !== undefined) {
     ctx.provide('profileContext', {
       name: profile, dir, patchPath: join(dir, 'cordis.patch.yml'), installAnchor: join(dir, 'package.json'),
@@ -106,6 +116,31 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
 }
 
 describe('web command-line provider', () => {
+  it('only advertises an explicitly opted-in HTTPS listener and withdraws it on disposal', async () => {
+    const listener = { host: '192.168.10.8', protocol: 'https:', port: 3080 }
+    const flags = ['--host', listener.host, '--tls-cert', 'c.pem', '--tls-key', 'k.pem']
+    lan.start.mockReturnValue(lan.stop)
+    const privateServer = await bootProvider(flags, 'serve', listener)
+    expect(privateServer.values?.publicUrl).toBeUndefined()
+    expect(lan.start).not.toHaveBeenCalled()
+    const advertised = await bootProvider([...flags, '--advertise-lan'], 'serve', listener)
+    expect(advertised.values?.publicUrl).toBe('https://192.168.10.8:3080/')
+    expect(lan.start).toHaveBeenCalledWith(listener.host, listener.port)
+    await disposers.pop()!()
+    expect(lan.stop).toHaveBeenCalledOnce()
+  })
+
+  it.each([
+    ['--host', '192.168.1.4'],
+    ['--host', '127.0.0.1', '--tls-cert', 'c.pem', '--tls-key', 'k.pem'],
+    ['--host', '10.0.0.1', '--tls-cert', 'c.pem', '--tls-key', 'k.pem', '--port', '22'],
+    ['--host', '10.0.0.1', '--tls-cert', 'c.pem', '--tls-key', 'k.pem', '--public-url', 'https://other.example/'],
+  ])('refuses unsuitable LAN listeners with %s %s', async (...args) => {
+    const { values, observed } = await bootProvider(['--advertise-lan', ...args], 'serve')
+    expect(values).toBeUndefined()
+    expect(observed.out).toContain('--advertise-lan requires')
+  })
+
   it.each([
     { profile: 'connect', command: 'prompt', description: 'Submit or steer a prompt' },
     { profile: 'remote-device', command: 'create', description: 'Create a device and return its token once' },

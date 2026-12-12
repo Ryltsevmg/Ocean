@@ -276,6 +276,14 @@ export interface InputActions {
    * @returns whether editing accepted it.
    */
   insertQuote(text: string, summary?: QuoteSummary): boolean
+  /**
+   * Append a note and optional screenshot without replacing the editor selection.
+   * @param text - Note reviewed by the user.
+   * @param revision - Draft revision when the user confirmed insertion.
+   * @param image - Optional PNG from the current view.
+   * @returns Whether the editable draft accepted the note.
+   */
+  appendNote?(text: string, revision: number, image?: File): boolean
   /** @returns a revision-guarded copy of the current editor selection. */
   captureInsertion(): TokenSpan
   /**

@@ -4,7 +4,7 @@ import { PtcImage } from '@ocean/ocean-ptc-runtime'
 import type { PtcOutput } from '@ocean/ocean-ptc-runtime'
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { Context } from '@deepseek-ai/cordis'
-import type { PtcRunSpec, PtcRunResult, PtcRunSandbox, PtcRunFailure, PtcBindingNamespace, PtcJsonValue } from '@ocean/ocean-ptc-runtime'
+import type { PtcRunSpec, PtcRunResult, PtcRunSandbox, PtcRunFailure, PtcBindingNamespace, PtcBindingFunction, PtcJsonValue } from '@ocean/ocean-ptc-runtime'
 import { SandboxUnavailableError, classifyRunnerFailure, isRunnerSpawnFailure } from '@ocean/ocean-sandbox'
 import type { ConfinedArgv, SandboxExecutionPolicy } from '@ocean/ocean-sandbox'
 import type { SubprocessHandle, SubprocessOutcome } from '@ocean/ocean-subprocess'
@@ -16,7 +16,7 @@ import type { BirpcReturn } from 'birpc'
 import { createProcessRpc } from './rpc.ts'
 import { bootstrapArgs } from './launch.ts'
 import { STARTUP_ENVIRONMENT_NAMES } from './environment.ts'
-import { decodePtcJsonWire, type PtcImageWire } from './json-wire.ts'
+import { decodePtcJsonWire, type PtcImageWire, type PtcJsonWire } from './json-wire.ts'
 import { OutputLedger } from './output-ledger.ts'
 import { drainOutput, terminateProcess } from './output-stream.ts'
 import { readProgramResult, PROGRAM_PROTOCOL_VERSION, type ProgramBootData, type ProgramMethods, type HostMethods } from './protocol.ts'
@@ -29,7 +29,7 @@ interface Evaluation {
   data: ProgramBootData
   spec: PtcRunSpec
   bindings: Map<string, PtcBindingNamespace>
-  invoke: typeof invokeBinding
+  invoke: (binding: PtcBindingFunction | undefined, args: PtcJsonValue) => Promise<PtcJsonWire>
   pending: number
   pendingBytes: number
   admit(text: string): void
@@ -137,6 +137,7 @@ export class ProgramWorker {
     const onAbort = (): void => {
       evaluation.finish({ kind: 'abort', message: this.retainsState ? 'execution canceled' : messageOf(spec.signal?.reason) }, undefined, evaluation.completion === undefined)
     }
+    const lifetime = new AbortController()
     const evaluation: Evaluation = {
       settled: false,
       completion: undefined,
@@ -150,7 +151,7 @@ export class ProgramWorker {
         })),
       },
       spec, bindings, pending: 0, pendingBytes: 0,
-      invoke: AsyncLocalStorage.bind((binding, args) => invokeBinding(binding, args, image => this.registerImage(image))),
+      invoke: AsyncLocalStorage.bind((binding, args) => invokeBinding(binding, args, lifetime.signal, image => this.registerImage(image))),
       admit: (text) => {
         if (overflowed) return
         if (!ledger.admit({ type: 'text', text }, output)) {
@@ -172,6 +173,7 @@ export class ProgramWorker {
         evaluation.settled = true
         clearTimeout(timer)
         spec.signal?.removeEventListener('abort', onAbort)
+        lifetime.abort(new Error(error?.message ?? 'PTC evaluation ended'))
         const initializationIncomplete = this.pendingInitialization !== undefined
         if (initializationIncomplete && error?.kind === 'exception') error = { ...error, message: this.message(error.message) }
         const complete = (): PtcRunResult => overflowed || error?.kind === 'output-limit' ? ledger.limit(output)

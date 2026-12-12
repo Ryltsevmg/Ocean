@@ -25,7 +25,7 @@ const SECTION_ORDER_NAMES = [
 ] as const satisfies readonly PromptSectionOrderName[]
 const CONTEXT_ORDER_NAMES = [
   'WORKING_DIRECTORY',
-  'SANDBOX_POLICY', 'APPROVAL_POLICY', 'SUBAGENT_DELEGATION',
+  'SANDBOX_POLICY', 'APPROVAL_POLICY', 'SUBAGENT_DELEGATION', 'TOOL_DISCOVERY',
   'HARNESS_SOURCE', 'WEB_SURFACE',
 ] as const satisfies readonly PromptContextOrderName[]
 function contributed(assembly: PromptAssembly): PromptAssembly['sections'] {
@@ -79,6 +79,29 @@ describe('SystemPrompt', () => {
       expect(refreshed.tools[0]?.description).toBe('before')
       expect(refreshed.variables).toBe(accepted.variables)
       expect({ assemblies, tools, variables }).toEqual({ assemblies: 1, tools: 1, variables: 1 })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+
+  it('drops disposed providers even after a waterfall copies the accepted context', async () => {
+    const ctx = new Context()
+    try {
+      await ctx.plugin(SystemPrompt)
+      const dispose = ctx.systemPrompt.context({ name: 'inventory', order: 0, text: 'previous profile' })
+      ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+        const accepted = await next()
+        return { ...accepted, contexts: [...accepted.contexts.map(entry => ({ ...entry })), { name: 'expert', text: 'keep' }] }
+      })
+      const accepted = await ctx.systemPrompt.assemble()
+      const remove = ctx.systemPrompt.context({ name: 'policy', order: 1, required: true, text: 'active' })
+      const refreshed = ctx.systemPrompt.refreshContext(accepted)
+      expect(refreshed.contexts.map(entry => entry.name)).toEqual(['inventory', 'expert', 'policy'])
+      dispose()
+      remove()
+      for (const prompt of [accepted, refreshed]) {
+        expect(ctx.systemPrompt.refreshContext(prompt).contexts).toEqual([{ name: 'expert', text: 'keep' }])
+      }
     } finally {
       await ctx.fiber.dispose()
     }

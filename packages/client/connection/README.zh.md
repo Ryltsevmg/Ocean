@@ -27,6 +27,8 @@ kind: "package-reference"
 
 Host 与 Client 共享的消费方从 `./protocol` 导入线路常量、品牌标识和 socket 接口；该入口不加载任何插件实现或 Node 设备客户端。
 
+仅用于 Node 的 `./device` 入口负责本地 DNS-SD。一次查询最多接受 16 个直连子网上的私有 IPv4 端点。SRV 端口须在允许范围内，A 记录须匹配发送方。发现报文不包含设备凭据或 Host 身份。配对前客户端必须验证 TLS 证书并探测 Host 身份。
+
 `./client` 导入在 Node 中选择独立的 `lib/client.node.js` ESM bundle，在浏览器中选择 `lib/client.browser.js` loader factory。Web Host 仍以逻辑 URL `/plugins/.../client.js` 提供浏览器导出。非页面 Cordis 树应导入 Client 入口；独立的包根入口是 Host 入口。
 
 静态桌面页面可以通过 `__OCEAN_TRANSPORT__.streamBaseUrl` 提供其所拥有 Host 的 HTTP origin。Gateway 将该 origin 用于 WebSocket，HTTP 传输仍独立选择。桌面载体负责认证；仅设置 origin 不会授予访问权限。页面还可以设置 `onConnectionLost`，在一次失败尝试之后的第三次连续重试时插件调用它，此后每第十次重试再调用一次，浏览器离线时从不调用；以及 `onRouteChanged`，载体在更改 `streamBaseUrl` 后调用其监听器，监听器随即立即重连，而不是等待下一次重试。载体用这一对钩子把页面迁到同一 Host 的另一个路由。

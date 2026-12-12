@@ -136,6 +136,12 @@ export const InputBar = memo(function InputBar({
   // Send waits for every picked file and every uploading image: uploading and
   // failed drafts both hold the gate (a failed upload is retried or removed,
   // never silently dropped). An image draft without an upload sends inline.
+  const delivery = subagent?.delivery
+  const imageRoute = subagent !== null && attachments.some(attachment => attachment.kind === 'image')
+    ? draft.trim() === '' ? 'images' : 'mixed'
+    : undefined
+  const showDelivery = delivery !== undefined && (empty || delivery.state === 'sending'
+    || (delivery.state !== 'accepted' && (imageRoute === undefined || imageRoute === delivery.route)))
   const uploadsPending = attachments.some(attachment => attachment.kind === 'file'
     ? uploads[attachment.id]?.status !== 'ready'
     : uploads[attachment.id] !== undefined && uploads[attachment.id]?.status !== 'ready')
@@ -162,6 +168,7 @@ export const InputBar = memo(function InputBar({
   useEffect(() => {
     if (promptError === null || unknownRequestId !== undefined) return
     const { error } = promptError
+    if (promptError.op === 'send' && subagent?.delivery?.state === 'unknown') return
     if (promptError.op === 'send' && subagent === null && (error.code === 'session/prompt-checkpoint-failed'
       || error.code === 'gateway/internal' || error.code === 'gateway/cancelled') && input?.unconfirmed) return
     if (error.code === 'session/writer-held') {
@@ -480,7 +487,14 @@ export const InputBar = memo(function InputBar({
           onDone={dismissToast}
         />
       )}
-      {(unknownRequestId !== undefined || input?.unconfirmed) && !sending && (
+      {showDelivery ? (
+        <div className={css.notice} role="status">
+          {t(`input.delivery.${delivery.route}`)} · {t(`input.delivery.${delivery.state}`)}
+        </div>
+      ) : imageRoute !== undefined && (
+        <div className={css.notice} role="status">{t(`input.delivery.${imageRoute}`)}</div>
+      )}
+      {(unknownRequestId !== undefined || (input?.unconfirmed && delivery === undefined)) && !sending && (
         <div className={css.notice} role="status">{t(unknownRequestId !== undefined ? 'input.promptOutcomeUnknown' : 'input.sendUnconfirmed')}</div>
       )}
       {pendingPrompts !== undefined && !sending

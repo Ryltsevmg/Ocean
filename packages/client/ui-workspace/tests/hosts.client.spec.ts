@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { createSnapshotStore } from '@ocean/ocean-client-store'
 import type { SessionListState, SessionSummary } from '@ocean/ocean-api-session-controller/client'
 import type { SessionPendingInteractionBase } from '@ocean/ocean-client-ui-session/client'
+import type { WorkspaceId, WorkspaceSnapshot } from '@ocean/ocean-api-workspace-controller/client'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { createHostNavigation, publishHostSessions, type DesktopHostsBridge, type HostSelection } from '../src/client/hosts.ts'
 
@@ -12,6 +13,8 @@ const selection = (revision = 1): HostSelection => ({
 function fixture() {
   let change = (): void => {}
   const bridge: DesktopHostsBridge = {
+    openDevices: vi.fn(async () => {}),
+    startSession: vi.fn(async () => {}), onStartOwnedSession: vi.fn(() => () => {}),
     read: vi.fn(async () => selection()), select: vi.fn(async () => {}), openSession: vi.fn(async () => {}),
     subscribe: vi.fn((listener: () => void) => { change = listener; return () => { change = () => {} } }),
     publishSessions: vi.fn(async () => {}), onOpenOwnedSession: vi.fn(() => () => {}),
@@ -35,6 +38,33 @@ describe('Host navigation', () => {
     expect(model.injected.hooks.hosts.getSnapshot().selection?.revision).toBe(3)
     change(); stop(); reads[3]!(selection(9)); await settle()
     expect(model.injected.hooks.hosts.getSnapshot().selection?.revision).toBe(3)
+  })
+
+  it('retries the project action with both the original Host and workspace', async () => {
+    const { bridge } = fixture()
+    bridge.startSession = vi.fn().mockRejectedValueOnce(new Error('unavailable')).mockResolvedValue(undefined)
+    const model = createHostNavigation(bridge, undefined, vi.fn())
+    const stop = model.start()
+    model.injected.select('host', { workspaceId: 'project' })
+    await settle()
+    expect(model.injected.hooks.hosts.getSnapshot().error).toBe('select')
+    model.injected.retry()
+    await settle()
+    expect(bridge.startSession).toHaveBeenLastCalledWith('host', 'project')
+    expect(bridge.startSession).toHaveBeenCalledTimes(2)
+    expect(model.injected.hooks.hosts.getSnapshot().error).toBeUndefined()
+    stop()
+  })
+
+  it('opens the device picker without switching the active Host', async () => {
+    const { bridge } = fixture()
+    const model = createHostNavigation(bridge, undefined, vi.fn())
+    const stop = model.start()
+    model.injected.select()
+    await settle()
+    expect(bridge.openDevices).toHaveBeenCalledOnce()
+    expect(bridge.select).not.toHaveBeenCalled()
+    stop()
   })
 
   it('reports failed navigation without changing the selected Host', async () => {
@@ -182,10 +212,35 @@ describe('Host publication', () => {
       ids: rows.map(row => row.id), byId: Object.fromEntries(rows.map(row => [row.id, row])),
       phase: 'ready', projectionsBySession: {},
     })
-    const archived = createSnapshotStore<readonly SessionId[]>([])
+    const workspaces = createSnapshotStore<Pick<WorkspaceSnapshot, 'items' | 'archivedSessionIds'>>({ items: [], archivedSessionIds: [] })
+    const allowed = createSnapshotStore(true)
     const pending = createSnapshotStore<readonly SessionPendingInteractionBase[]>([])
-    return { sessions, archived, pending }
+    return { sessions, workspaces, pending, canStart: () => allowed }
   }
+
+  it('exports bounded project names without paths and withdraws projects when session creation is revoked', async () => {
+    const { bridge } = fixture()
+    const source = sources()
+    const publication = publishHostSessions({ bridge, ...source, succeeded: vi.fn(), failed: vi.fn() })
+    await settle()
+    source.workspaces.set({
+      items: Array.from({ length: 51 }, (_, index) => ({
+        workspaceId: String(index) as WorkspaceId, title: 'X'.repeat(270), path: '/private', sessionIds: [], createdAt: '', updatedAt: '',
+      })),
+      archivedSessionIds: [],
+    })
+    await settle()
+    const projects = vi.mocked(bridge.publishSessions).mock.calls.at(-1)![0].projects
+    expect(projects).toHaveLength(50)
+    expect(projects[0]).toEqual({ id: '0', title: 'X'.repeat(256) })
+    source.canStart().set(false)
+    await settle()
+    expect(bridge.publishSessions).toHaveBeenLastCalledWith(expect.objectContaining({ projects: [] }))
+    publication.dispose()
+    source.canStart().set(true)
+    await settle()
+    expect(bridge.publishSessions).toHaveBeenCalledTimes(3)
+  })
 
   it('keeps Host metadata unknown until the Session baseline is ready', async () => {
     const { bridge } = fixture()
@@ -211,7 +266,7 @@ describe('Host publication', () => {
     source.pending.set([{ key: 'approval:1', kind: 'approval', sessionId: 'session-59' as SessionId },
       { key: 'question:1', kind: 'question', sessionId: 'session-59' as SessionId },
       { key: 'question:2', kind: 'question', sessionId: 'session-59' as SessionId }])
-    source.archived.set(['session-0' as SessionId])
+    source.workspaces.set({ items: [], archivedSessionIds: ['session-0' as SessionId] })
     await settle()
     expect(bridge.publishSessions).toHaveBeenCalledTimes(1)
     releases[0]!(); await settle()

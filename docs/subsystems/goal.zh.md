@@ -289,6 +289,27 @@ Process-local goal activation changed for one session.
 
 Source: [`packages/goal/goal/src/types.ts`](../../packages/goal/goal/src/types.ts)
 
+<a id="goalbefore-complete--bail"></a>
+
+#### `goal/before-complete` — bail
+
+Synchronous completion policies run after revision and phase validation.
+
+```ts cordis-catalog
+/**
+ * Synchronous completion policies run after revision and phase validation.
+ * @param agent - live goal owner.
+ * @param ref - validated goal identity and revision.
+ * @returns actionable refusal or undefined to continue.
+ * @mode bail
+ */
+'goal/before-complete'(this: import('@ocean/ocean-scope').Scoped<Agent>, agent: Agent, ref: GoalRef): string | undefined
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md)
+
+Source: [`packages/goal/goal/src/domain.ts`](../../packages/goal/goal/src/domain.ts)
+
 <a id="goalchanged--emit"></a>
 
 #### `goal/changed` — emit

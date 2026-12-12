@@ -86,6 +86,10 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         />
       </div>
       <div
+        data-slot="sidebar.hosts"
+        style="display: contents;"
+      />
+      <div
         class="settingsArea"
       >
         <div
@@ -93,10 +97,6 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
           style="display: contents;"
         />
       </div>
-      <div
-        data-slot="sidebar.hosts"
-        style="display: contents;"
-      />
     </div>
   </div>
 </div>
@@ -247,6 +247,10 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
         />
       </div>
       <div
+        data-slot="sidebar.hosts"
+        style="display: contents;"
+      />
+      <div
         class="settingsArea"
       >
         <div
@@ -254,10 +258,6 @@ exports[`sidebar shell snapshots > renders Windows caption controls in expanded 
           style="display: contents;"
         />
       </div>
-      <div
-        data-slot="sidebar.hosts"
-        style="display: contents;"
-      />
     </div>
   </div>
 </div>
@@ -367,6 +367,10 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
         />
       </div>
       <div
+        data-slot="sidebar.hosts"
+        style="display: contents;"
+      />
+      <div
         class="settingsArea"
       >
         <div
@@ -374,10 +378,6 @@ exports[`sidebar shell snapshots > renders the collapsed rail after the crossfad
           style="display: contents;"
         />
       </div>
-      <div
-        data-slot="sidebar.hosts"
-        style="display: contents;"
-      />
     </div>
   </div>
 </div>
@@ -528,6 +528,10 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
         />
       </div>
       <div
+        data-slot="sidebar.hosts"
+        style="display: contents;"
+      />
+      <div
         class="settingsArea"
       >
         <div
@@ -535,10 +539,6 @@ exports[`sidebar shell snapshots > renders the expanded column (wordmark, capsul
           style="display: contents;"
         />
       </div>
-      <div
-        data-slot="sidebar.hosts"
-        style="display: contents;"
-      />
     </div>
   </div>
 </div>
@@ -689,6 +689,10 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
         />
       </div>
       <div
+        data-slot="sidebar.hosts"
+        style="display: contents;"
+      />
+      <div
         class="settingsArea"
       >
         <div
@@ -696,10 +700,6 @@ exports[`sidebar shell snapshots > renders the expanded column in the default lo
           style="display: contents;"
         />
       </div>
-      <div
-        data-slot="sidebar.hosts"
-        style="display: contents;"
-      />
     </div>
   </div>
 </div>

@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { brandString } from '@ocean/ocean-brand'
 import type { SessionId } from '@ocean/ocean-session'
 import { defineDomain, domainTable } from '@ocean/ocean-storage-domain'
-import type { WorkspaceId } from './types.ts'
+import type { WorkspaceId, WorkspaceKnowledge, WorkspaceTeamRevision, WorkspaceTeamSettings } from './types.ts'
 
 /** Workspace id schema at the durable boundary; branding has no runtime representation. */
 const workspaceId = z.string().transform(value => value as WorkspaceId)
@@ -92,6 +92,62 @@ export const workspacePresetDomainSpec = defineDomain({
   name: 'workspace_preset',
   version: 1,
   tables: { presets: domainTable<WorkspaceId, WorkspacePresetRecord>(workspacePresetRecord) },
+})
+
+const route = z.object({
+  provider: z.string().trim().min(1),
+  model: z.string().trim().min(1),
+  reasoningEffort: z.string().trim().min(1).optional(),
+}).strict()
+
+const role = z.object({
+  preset: z.string().trim().min(1),
+  primary: route.optional(),
+  fallback: route.optional(),
+}).strict().refine(({ primary, fallback }) => fallback === undefined || (
+  primary !== undefined && (primary.provider !== fallback.provider || primary.model !== fallback.model
+    || primary.reasoningEffort !== fallback.reasoningEffort)
+), 'a fallback requires a distinct primary model profile')
+
+/** Team settings have their own unit so 1.1.8 preset and Workspace writes cannot discard them. */
+export const workspaceTeamRecord = z.object({
+  revision: z.string().min(1).transform(value => brandString<WorkspaceTeamRevision>(value)),
+  maxParallel: z.number().int().positive(),
+  roles: z.array(role).refine(rows => new Set(rows.map(row => row.preset)).size === rows.length, 'duplicate team role'),
+}).strict() as z.ZodType<WorkspaceTeamSettings>
+
+const credentials = [
+  /(?:password|passwd|пароль|секрет|токен|api[ _-]?key|token|secret|authorization|cookie|private[ _-]?key)\s*["']?\s*[:=]/iu,
+  /bearer\s+\S|-----BEGIN .*PRIVATE KEY|:\/\/[^/\s]+@/iu,
+  /(?:sk-|gh[pousr]_|github_pat_|AKIA|xox[baprs]-)[\w-]{8,}|[?&](?:key|sig|signature|auth)=/iu,
+]
+const plainText = z.string().trim().min(1).refine((value) => {
+  const normalized = value.normalize('NFKC')
+  return !credentials.some(pattern => pattern.test(normalized))
+})
+
+/** Validate the full collection on reads and before replacing a stored revision. */
+export const knowledgeRecord = z.object({
+  revision: z.uuidv4().transform(value => brandString<WorkspaceTeamRevision>(value)),
+  entries: z.array(z.object({
+    kind: z.enum(['decision', 'rule', 'finding']),
+    text: plainText.max(500),
+    source: plainText.max(160),
+    confirmedAt: z.iso.datetime(),
+  }).strict()).max(24),
+}).strict() as z.ZodType<WorkspaceKnowledge>
+
+/** Project team settings keyed by immutable Workspace identity. */
+export const workspaceTeamDomainSpec = defineDomain({
+  name: 'workspace_team',
+  version: 1,
+  tables: {
+    knowledge: domainTable<WorkspaceId, WorkspaceKnowledge>(knowledgeRecord),
+    teams: domainTable<WorkspaceId, WorkspaceTeamSettings>(workspaceTeamRecord),
+    chats: domainTable<WorkspaceId, SessionId>(z.string()
+      .refine(value => value.startsWith('session-team-') && z.uuidv4().safeParse(value.slice('session-team-'.length)).success)
+      .transform(value => brandString<SessionId>(value))),
+  },
 })
 
 /**

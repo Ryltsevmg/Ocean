@@ -21,7 +21,6 @@ import type {
   SessionStartSource,
   ModelSelection,
   ModelSelectionProjectionState,
-  InboxState,
 } from '@ocean/ocean-agent'
 import { modelSelectionProjectionDefinition } from '@ocean/ocean-agent'
 import { errorChain, ReasoningEffortId } from '@ocean/ocean-llm'
@@ -33,7 +32,7 @@ import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import { SessionPersistenceNotFoundError } from '@ocean/ocean-session-persistence'
 import type { SessionHandle, SessionPersistence } from '@ocean/ocean-session-persistence'
 import { ReactLoopAgent } from './agent.ts'
-import { inboxProjectionDefinition } from './inbox.ts'
+import { inboxProjectionDefinition, type InboxProjectionState } from './inbox.ts'
 import { DEFAULT_MAX_PARALLEL_TOOL_CALLS } from './constants.ts'
 import type {} from './runtime-context.ts'
 
@@ -159,7 +158,7 @@ function assertAgentOptions(options: AgentOptions): void {
 /** One session's owned write handle plus the count of events already stored through it. */
 interface StoredSession {
   readonly handle: SessionHandle
-  readonly freshProvider?: SessionPersistence
+  readonly checkpointProvider?: SessionPersistence
   storedCount: number
 }
 
@@ -312,7 +311,7 @@ export class AgentLoop extends Service implements AgentFactory {
   /** Plain holder prevents Cordis from re-tracing the factory's dependency context through a caller shadow. */
   private readonly runtime: { ctx: Context }
   private modelProjectionHandle!: ProjectionHandle<ModelSelectionProjectionState>
-  private inboxProjectionHandle!: ProjectionHandle<InboxState>
+  private inboxProjectionHandle!: ProjectionHandle<InboxProjectionState>
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'agentLoop')
@@ -488,7 +487,7 @@ export class AgentLoop extends Service implements AgentFactory {
     let disposing: Promise<void> | undefined
     let publication: ReturnType<typeof Promise.withResolvers<void>> | undefined
     let ready = false
-    let freshProvider: SessionPersistence | undefined
+    let checkpointProvider: SessionPersistence | undefined
     const machineReady = Promise.withResolvers<void>()
     // Reverse teardown, memoized so every racing owner awaits one quiescence:
     // stop the machine, unwind the scope, drain and close the session's write
@@ -514,7 +513,7 @@ export class AgentLoop extends Service implements AgentFactory {
         /* v8 ignore next -- setup failure untracks this disposer before resolving without a machine. */
         if (machine !== undefined) {
           try {
-            machine.cancel({ kind: 'disposed' }, { keepInbox: !ready })
+            machine.cancel({ kind: 'disposed' }, { keepInbox: !ready || machine.inbox.hasReturnedInput })
           } catch (error: unknown) {
             failures.push(error)
           }
@@ -529,6 +528,8 @@ export class AgentLoop extends Service implements AgentFactory {
       } catch (error: unknown) {
         failures.push(error)
       }
+      const resourceFailure = machine && loopCtx.agents.cleanupFailure(machine)
+      if (resourceFailure) failures.push(resourceFailure)
       // Close drains events already routed into the handle. The backend's
       // live-event listeners must stay mounted through driver shutdown to
       // receive all closing events. A failed final drain is retained here
@@ -607,8 +608,8 @@ export class AgentLoop extends Service implements AgentFactory {
         // before persistence can remove live routing or close write handles.
         persistenceOwner = loopCtx.inject(['sessionPersistence'], (persistenceCtx: Context) => {
           const provider = persistenceCtx.sessionPersistence
-          if (stored.freshProvider !== undefined && stored.freshProvider.identity === provider.identity) {
-            freshProvider = provider
+          if (stored.checkpointProvider !== undefined && stored.checkpointProvider.identity === provider.identity) {
+            checkpointProvider = provider
           }
           persistenceCtx.effect(() => async () => {
             try {
@@ -657,7 +658,8 @@ export class AgentLoop extends Service implements AgentFactory {
           detachSession = agent.ctx.sessions.enter(session)
           agent.ctx.sessions.announce(session)
           assertLive()
-          if (stored !== undefined) freshProvider?.bindFreshWriter?.(session, stored.handle, abort.signal)
+          agent.inbox.returnClaims()
+          if (stored !== undefined) checkpointProvider?.bindFreshWriter?.(session, stored.handle, abort.signal)
           const setupCommit = await raceAbort(setup?.(agent.ctx, agent), abort.signal, id)
           assertLive()
           setupCommit?.commit()
@@ -725,7 +727,7 @@ export class AgentLoop extends Service implements AgentFactory {
       inheritedEventCount: session.inheritedEventCount,
       ...signal === undefined ? {} : { signal },
     })
-    return { handle, freshProvider: persistence, storedCount: 0 }
+    return { handle, checkpointProvider: persistence, storedCount: 0 }
   }
 
   /**
@@ -832,14 +834,18 @@ export class AgentLoop extends Service implements AgentFactory {
           fused.throwIfAborted()
           const persisted = coldRead.events
           const closers = interruptedTurnClosers(persisted)
-          if (closers.length > 0) await handle.append(closers)
           preparation = SessionPreparation.create(this.runtime.ctx.sessions.prepare(id, {
             seed: [...persisted, ...closers],
             meta: structuredClone(handle.header),
             inheritedEventCount: handle.inheritedEventCount,
             eventState: coldRead.eventState,
           }))
-          stored = { handle, storedCount: persisted.length + closers.length }
+          persistence.prepareResumedWriter?.(preparation.session, handle)
+          if (closers.length > 0) await handle.append(closers)
+          stored = {
+            handle, storedCount: persisted.length + closers.length,
+            ...persistence.prepareResumedWriter && { checkpointProvider: persistence },
+          }
           await this.appendUnstoredSuffix(stored, preparation.session)
         } finally {
           await unfollowOwner()

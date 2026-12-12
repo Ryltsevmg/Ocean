@@ -1294,6 +1294,42 @@ describe('sendSession submission echo', () => {
     await b.runtime.dispose()
   })
 
+  it.each(['retry', 'late', 'edited'])('reconciles a lost relay receipt in the input (%s)', async (scenario) => {
+    const b = await bench()
+    try {
+      const session = b.runtime.sessions.binding('s1')!.session
+      const snapshot = session.getSnapshot()
+      const address = { parentSessionId: 'parent' as SessionId, childSessionId: session.sessionId, mode: 'continuable' as const }
+      const begin = vi.spyOn(session, 'beginSubmission')
+      const read = vi.spyOn(session, 'getSnapshot').mockReturnValue({ ...snapshot, subagent: { address } })
+      const prompt = vi.spyOn(session, 'prompt').mockImplementationOnce(async (_, _mode, _signal, requestId) => {
+        read.mockReturnValue({ ...snapshot, subagent: {
+          address, delivery: { requestId: requestId!, route: 'relay', state: 'unknown' },
+        } })
+        return { ok: false, error: new RemoteError('gateway/internal', 'lost', {}) }
+      })
+      b.shell.setDraft('relay')
+      b.shell.submit('queue')
+      await vi.waitFor(() => { expect(b.shell.snapshot.unconfirmed).toBe(true) })
+      if (scenario !== 'retry') {
+        if (scenario === 'edited') b.shell.setDraft('next')
+        begin.mock.calls[0]![0].onAccept?.()
+        expect(b.shell.snapshot.draft).toBe(scenario === 'edited' ? 'next' : '')
+        expect(b.shell.snapshot.unconfirmed).toBeUndefined()
+        expect(prompt).toHaveBeenCalledOnce()
+        return
+      }
+      b.shell.submit('steer')
+      await vi.waitFor(() => { expect(b.shell.snapshot.draft).toBe('') })
+      expect(prompt).toHaveBeenCalledTimes(2)
+      const [content, mode, , id] = prompt.mock.calls[0]!
+      expect(id).toBeDefined()
+      expect(prompt.mock.calls[1]).toMatchObject([content, mode, expect.anything(), id])
+    } finally {
+      await b.runtime.dispose()
+    }
+  })
+
   it('echoes a subagent continuation and sends it under the echo request id', async () => {
     const b = await bench()
     const session = b.runtime.sessions.binding('s1')!.session

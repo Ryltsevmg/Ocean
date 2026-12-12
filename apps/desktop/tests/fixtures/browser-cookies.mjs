@@ -43,7 +43,14 @@ async function run() {
     const guest = await ready
     await guest.loadURL(origin + path)
     const received = await guest.executeJavaScript('document.body.textContent')
-    if (clear) assert.deepEqual(await manager.runProfile(owner.webContents, lease, { action: 'clear-site-data' }), { status: 'ok' })
+    if (clear) {
+      const run = request => manager.runProfile(owner.webContents, lease, request)
+      assert.deepEqual(await run({ action: 'manage', operation: 'sites' }), { status: 'ok', sites: ['127.0.0.1'], blocked: false })
+      assert.deepEqual(await run({ action: 'forget-site', domain: 'example.test' }), { status: 'changed' })
+      assert.deepEqual(await run({ action: 'forget-site', domain: '127.0.0.1' }), { status: 'ok' })
+      assert.deepEqual((await run({ action: 'manage', operation: 'sites' })).sites, [])
+      assert.deepEqual(await run({ action: 'clear-site-data' }), { status: 'ok' })
+    }
     await manager.release(owner.webContents, lease)
     return received
   }

@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-12-team-worktree.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-12-team-worktree.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-12-team-worktree:
+  en: 2e7f9d9088e458da
+  zh: 7de5d63004784cf9
+/2026-12-12-team-worktree/summary:
+  en: 62a45dddb02f4dde
+  zh: 41f7974597e9063e
+/2026-12-12-team-worktree/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-12-team-worktree/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-12-team-worktree/compatibility:
+  en: 82c353790e4e8ab4
+  zh: fc3a39877bbd5f5f
+/2026-12-12-team-worktree/verification:
+  en: dbf94933658e01df
+  zh: f418a9a5ce73f951
+/2026-12-12-team-worktree/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

@@ -1,3 +1,4 @@
+import { encode } from 'uqr'
 import { parsePluginOperationRecord } from '@ocean/ocean-plugin-manager/diagnostic'
 import type { DesktopHostProcess } from '../src/host-process.ts'
 import type { AccountView } from '@ocean/ocean-deepseek-account/types'
@@ -35,9 +36,16 @@ vi.mock('../src/operation-report-job.ts', () => ({ runOperationReportJob: vi.fn(
 // Machine discovery runs `tailscale` through the provisioning hook and labels a password-paired
 // device with the hostname; both are replaced so no test spawns a process or reads this machine's name.
 const sshRunner = vi.hoisted(() => ({ run: vi.fn<DiscoveryRun>(async () => ({ status: null, stdout: '', stderr: '', error: new Error('spawn ssh ENOENT') })) }))
+const provision = vi.hoisted(() => vi.fn<typeof import('../src/remote-ssh.ts').provisionRemoteHost>())
+const browseLanHosts = vi.hoisted(() => vi.fn<() => Promise<string[]>>(async () => []))
+vi.mock('@ocean/ocean-client-connection/device', async importOriginal => ({
+  ...await importOriginal<typeof import('@ocean/ocean-client-connection/device')>(),
+  browseLanHosts,
+}))
 vi.mock('../src/remote-ssh.ts', async importOriginal => ({
   ...await importOriginal<typeof import('../src/remote-ssh.ts')>(),
   remoteSsh: { run: sshRunner.run },
+  provisionRemoteHost: provision,
 }))
 vi.mock('node:os', async importOriginal => ({ ...await importOriginal<typeof import('node:os')>(), hostname: harness.hostname }))
 // Report persistence has its own unit tests; here it resolves within microtasks so the fatal
@@ -1762,6 +1770,8 @@ describe('desktop main startup', () => {
     const event = (view: typeof local) => ({ sender: view.webContents, senderFrame: view.webContents.mainFrame })
     const hosts = ['first-host', 'second-host']
     const sessionId = 'same-session-id'
+    const projectId = 'same-project-id'
+    const start = harness.handlers.get(DESKTOP_IPC.startHostSession)!
     const send = vi.fn<typeof fetch>()
     for (const id of hosts) {
       send.mockResolvedValueOnce(new Response(null, { status: 204, headers: {
@@ -1785,9 +1795,20 @@ describe('desktop main startup', () => {
       views.push(view)
       await harness.handlers.get(DESKTOP_IPC.publishHostSessions)!(event(view), {
         revision: 1, sessions: [{ id: sessionId, title: id }], pendingApprovals: 0, pendingQuestions: 0,
+        projects: [{ id: projectId, title: `Project ${id}` }],
       })
     }
     const [first, second] = [views[0]!, views[1]!]
+    const read = harness.handlers.get(DESKTOP_IPC.hostSelection)!
+    const localProjects = [{ id: projectId, title: 'Project local' }]
+    await harness.handlers.get(DESKTOP_IPC.publishHostSessions)!(event(local), {
+      revision: 1, sessions: [], projects: localProjects, pendingApprovals: 0, pendingQuestions: 0,
+    })
+    expect(JSON.stringify(await read(event(second)))).not.toContain('Project ')
+    expect(await read(event(local))).toMatchObject({ entries: [
+      { id: '', projects: localProjects }, ...hosts.map(id => ({ id, projects: [{ id: projectId, title: `Project ${id}` }] })),
+    ] })
+    expect(() => start(event(second), hosts[0], projectId)).toThrow(en.remoteSwitchFailed)
     const prompt = { requestId: 'same-request-id', mode: 'queue', draft: '{"text":"original","references":[]}',
       content: [{ type: 'text', text: 'original' }] }
     await harness.handlers.get(DESKTOP_IPC.pendingPromptPut)!(event(first), sessionId, prompt)
@@ -1798,6 +1819,16 @@ describe('desktop main startup', () => {
     expect(first.isDestroyed()).toBe(false)
     expect(second.isVisible()).toBe(true)
     runMenu(en.remoteLocalMenu, second)
+    expect(() => start(event(local), hosts[0], 'stale')).toThrow(en.remoteSwitchFailed)
+    expect(() => start(event(local), hosts[0], null)).toThrow(en.remoteSwitchFailed)
+    expect(await read(event(local))).toMatchObject({ selected: '' })
+    await start(event(local), '', projectId)
+    expect(local.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.startOwnedSession, projectId)
+    expect(first.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.startOwnedSession, projectId)
+    await start(event(local), hosts[0], projectId)
+    expect(first.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.startOwnedSession, projectId)
+    expect(second.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.startOwnedSession, projectId)
+    runMenu(en.remoteLocalMenu, first)
     await harness.handlers.get(DESKTOP_IPC.openHostSession)!(event(local), hosts[0], sessionId)
     expect(first.webContents.send).toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, sessionId)
     expect(second.webContents.send).not.toHaveBeenCalledWith(DESKTOP_IPC.openOwnedSession, sessionId)
@@ -2523,6 +2554,8 @@ describe('desktop main startup', () => {
     const send = vi.fn<typeof fetch>()
     vi.stubGlobal('fetch', send)
     for (const channel of [
+      DESKTOP_IPC.remoteRelay, DESKTOP_IPC.remotePhone,
+      DESKTOP_IPC.remoteQr,
       DESKTOP_IPC.remoteForm, DESKTOP_IPC.remoteConnect, DESKTOP_IPC.remoteForget, DESKTOP_IPC.remoteClose,
       DESKTOP_IPC.remoteDiscover, DESKTOP_IPC.remotePairPassword,
     ]) {
@@ -2542,7 +2575,8 @@ describe('desktop main startup', () => {
     expect(send).not.toHaveBeenCalled()
     expect(harness.views).toHaveLength(0)
     for (const channel of [
-      DESKTOP_IPC.hostSelection, DESKTOP_IPC.publishHostSessions, DESKTOP_IPC.selectHost, DESKTOP_IPC.openHostSession,
+      DESKTOP_IPC.hostSelection, DESKTOP_IPC.openDevices, DESKTOP_IPC.publishHostSessions,
+      DESKTOP_IPC.selectHost, DESKTOP_IPC.openHostSession, DESKTOP_IPC.startHostSession,
     ]) {
       await expect(Promise.resolve().then(() => harness.handlers.get(channel)!(event, {}))).rejects.toThrow('rejected IPC')
     }
@@ -2591,6 +2625,50 @@ describe('desktop main startup', () => {
       await vi.waitFor(() => { expect(dialog.urls).toContain('dsh-app://shell/remote-connection.html') })
       return { dialog, event: { sender: dialog.webContents, senderFrame: dialog.webContents.mainFrame } }
     }
+
+    it.each([true, false])('connects after SSH setup only for a matching address (match=%s)', async (matches) => {
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const { event } = await openedDialog()
+      const requests: string[] = []
+      stubPairingHost(requests)
+      const address = 'https://work.tail.ts.net/'
+      const target = matches ? address : 'https://different.tail.ts.net/'
+      provision.mockResolvedValueOnce({
+        address, link: `ocean://pair?host=${encodeURIComponent(target)}&label=Desktop#${grant}`, directory: 'test', expiresAt: '2030-01-01',
+      })
+      const result = await harness.handlers.get(DESKTOP_IPC.remoteSshStart)!(event, 'work')
+      expect(result).toMatchObject({ kind: matches ? 'connected' : 'failed' })
+      expect(requests.slice(0, 3)).toEqual(matches ? ['POST /connect/pair', 'HEAD /connect', 'POST /connect'] : [])
+    })
+
+    it.each(['complete', 'reload', 'close', 'destroy'])('keeps SSH setup scoped to the requesting form on %s', async (outcome) => {
+      const dismissed = outcome !== 'complete'
+      await readyForUpdate()
+      await harness.windows[0]!.shown.promise
+      const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
+      ;(menu as { click: () => void }).click()
+      const { dialog, event } = await openedDialog()
+      const start = harness.handlers.get(DESKTOP_IPC.remoteSshStart)!
+      const progress = { step: 'inspect', done: false } as const
+      provision.mockImplementationOnce(async ({ onProgress, signal }) => {
+        onProgress?.(progress)
+        expect(await start(event, 'second')).toMatchObject({ code: 'DESKTOP_REMOTE_BUSY' })
+        if (outcome === 'close') dialog.destroy()
+        if (outcome === 'reload') event.sender.emit('did-start-loading')
+        if (outcome === 'destroy') event.sender.emit('destroyed')
+        expect(signal?.aborted).toBe(dismissed)
+        onProgress?.({ step: 'pair', done: true })
+        return { link, directory: 'test', address: 'https://ocean.example/mount/', expiresAt: '2030-01-01' }
+      })
+      expect(await start(event, 'dev')).toEqual(dismissed
+        ? expect.objectContaining({ code: 'DESKTOP_REMOTE_CANCELLED' })
+        : { kind: 'pairing', address: 'https://ocean.example/mount/' })
+      expect(dialog.webContents.send.mock.calls.filter(([channel]) => channel === DESKTOP_IPC.remoteSshProgress))
+        .toEqual([[DESKTOP_IPC.remoteSshProgress, progress], ...dismissed ? [] : [[DESKTOP_IPC.remoteSshProgress, { step: 'pair', done: true }]]])
+    })
 
     it('opens the form on a link, keeps the grant in the main process, and signs in pinned to the issuing Host after confirmation', async () => {
       await readyForUpdate()
@@ -2641,19 +2719,30 @@ describe('desktop main startup', () => {
       expect(await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)).toMatchObject({ pairing: { address: 'https://ocean.example/mount/' } })
     })
 
+    it('opens the device picker from the active sidebar', async () => {
+      await readyForUpdate()
+      const sender = harness.windows[0]!.webContents
+      await harness.handlers.get(DESKTOP_IPC.openDevices)!({ sender, senderFrame: sender.mainFrame })
+      await openedDialog()
+    })
+
     it('accepts a pasted link from the form only through its own frame and validates it', async () => {
       await readyForUpdate()
       await harness.windows[0]!.shown.promise
       const menu = applicationMenuItems().find(item => item.label === en.remoteConnectMenu)!
       ;(menu as { click: () => void }).click()
       const { event } = await openedDialog()
+      const qr = harness.handlers.get(DESKTOP_IPC.remoteQr)!
+      expect(qr(event)).toBeUndefined()
       const pairLink = harness.handlers.get(DESKTOP_IPC.remotePairLink)!
       const foreign = { sender: harness.windows[0]!.webContents, senderFrame: event.senderFrame }
       await expect(Promise.resolve().then(() => pairLink(foreign, link))).rejects.toThrow('Rejected remote connection command')
       for (const invalid of [undefined, 42, 'ocean://pair?host=nope', 'x'.repeat(2049)]) {
         expect(pairLink(event, invalid)).toMatchObject({ kind: 'failed', code: 'DESKTOP_REMOTE_PAIR_LINK_INVALID' })
       }
+      expect(() => qr(foreign)).toThrow('Rejected remote connection command')
       expect(pairLink(event, link)).toEqual({ kind: 'pairing', address: 'https://ocean.example/mount/' })
+      expect(qr(event)).toEqual(encode(`https://ocean.example/mount/#pair=${grant}`, { border: 4, ecc: 'L' }).data)
       expect(await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)).toMatchObject({ pairing: { address: 'https://ocean.example/mount/' } })
     })
 
@@ -2700,11 +2789,11 @@ describe('desktop main startup', () => {
     })
 
     /** A home directory whose SSH files name the paired machine, one more destination, and one known host. */
-    function homeWithSsh(): string {
+    function homeWithSsh(extraConfig = ''): string {
       const userData = harness.app.getPath('userData')
       const home = join(userData, 'home')
       mkdirSync(join(home, '.ssh'), { recursive: true })
-      writeFileSync(join(home, '.ssh', 'config'), 'Host bigpc\n  HostName bigpc.tail71ee4f.ts.net\nHost dev\n')
+      writeFileSync(join(home, '.ssh', 'config'), 'Host bigpc\n  HostName bigpc.tail71ee4f.ts.net\nHost dev\n' + extraConfig)
       writeFileSync(join(home, '.ssh', 'known_hosts'), 'github.com ssh-rsa AAAAB3NzaC1yc2E\n')
       harness.app.getPath.mockImplementation(name => name === 'home' ? home : name === 'userData' ? userData : join(userData, `desktop-test-${name}`))
       return home
@@ -2733,7 +2822,7 @@ describe('desktop main startup', () => {
     }
 
     it('lists saved machines with their discovered Tailscale route, SSH destinations, and Tailscale machines without a token', async () => {
-      homeWithSsh()
+      homeWithSsh('Host air\n  HostName AIR.tail71ee4f.ts.net\n')
       vi.spyOn(harness.safeStorage, 'isEncryptionAvailable').mockReturnValue(true)
       const store = new RemoteConnectionStore(harness.app.getPath('userData'), harness.safeStorage)
       await store.save({ address: 'https://bigpc.tail71ee4f.ts.net:10443/', hostId: 'host-bigpc', token: 'saved-token' })
@@ -2744,7 +2833,7 @@ describe('desktop main startup', () => {
       const discover = harness.handlers.get(DESKTOP_IPC.remoteDiscover)!
       expect(await discover(event)).toEqual({
         kind: 'discovered', tailscaleAvailable: true,
-        // The SSH alias of the paired machine is not offered: that machine already has a token.
+        // Both the saved machine and the newly discovered Host take precedence over SSH setup.
         ssh: [{ host: 'dev', label: 'dev' }, { host: 'github.com', label: 'github.com' }],
         tailscale: [
           { address: 'https://bigpc.tail71ee4f.ts.net:10443/', hostId: 'host-bigpc', known: true },
@@ -2760,6 +2849,29 @@ describe('desktop main startup', () => {
       const form = await harness.handlers.get(DESKTOP_IPC.remoteForm)!(event)
       expect(form).toMatchObject({ machines: [{ hostId: 'host-bigpc', routes: ['https://bigpc.tail71ee4f.ts.net:10443/'] }] })
       expect(JSON.stringify(form)).not.toContain('saved-token')
+    })
+
+    it('probes LAN endpoints without credentials, ignores duplicates and pins the identity before password pairing', async () => {
+      homeWithSsh()
+      sshRunner.run.mockResolvedValue({ status: null, stdout: '' })
+      const { event } = await openedDialog()
+      browseLanHosts.mockResolvedValueOnce(['https://192.168.1.4/', 'https://192.168.1.5/', 'https://192.168.1.6/'])
+      const requests = vi.fn<typeof fetch>()
+        .mockResolvedValueOnce(new Response(null, { status: 204, headers: identity('lan-host') }))
+        .mockResolvedValueOnce(new Response(null, { status: 204, headers: identity('lan-host') }))
+        .mockRejectedValueOnce(new TypeError('untrusted certificate'))
+        .mockResolvedValueOnce(new Response(null, { status: 204, headers: identity('changed-host') }))
+      vi.stubGlobal('fetch', requests)
+      expect(await harness.handlers.get(DESKTOP_IPC.remoteDiscover)!(event)).toMatchObject({
+        lan: [{ address: 'https://192.168.1.4/', hostId: 'lan-host' }],
+      })
+      expect(await harness.handlers.get(DESKTOP_IPC.remotePairPassword)!(event, 'https://192.168.1.4/', password, 'lan-host'))
+        .toMatchObject({ kind: 'failed', code: 'DEVICE_HOST_CHANGED' })
+      expect(requests).toHaveBeenCalledTimes(4)
+      for (const [, init] of requests.mock.calls) {
+        expect(init?.method).toBe('HEAD')
+        expect(new Headers(init?.headers).has('authorization')).toBe(false)
+      }
     })
 
     it('reports Tailscale as unavailable when no CLI answers and still lists the SSH destinations', async () => {

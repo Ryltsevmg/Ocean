@@ -249,6 +249,7 @@ export class AgentRegistry extends Service {
 
   private turnBoundaryProjectionHandle!: ProjectionHandle<TurnBoundaryProjection>
   private store = new Map<SessionId, AgentEntry>()
+  private readonly cleanupFailures = new WeakMap<Agent, Error>()
   private factory: FactorySlot | undefined
   private readonly initiators = new AsyncLocalStorage<Agent | undefined>()
   private readonly initiatorRuns = new AsyncLocalStorage<InitiatorRun>()
@@ -571,6 +572,24 @@ export class AgentRegistry extends Service {
       entry.announcing = false
       if (entry.detachRequested) this.detachEntered(entry)
     }
+  }
+
+  /**
+   * Retain the first unconfirmed resource release until this exact Agent is collected.
+   * @param agent - owner of the resource.
+   * @param error - cleanup failure that must also reject lifecycle disposal.
+   */
+  recordCleanupFailure(agent: Agent, error: Error): void {
+    if (!this.cleanupFailures.has(agent)) this.cleanupFailures.set(agent, error)
+  }
+
+  /**
+   * Read a retained cleanup failure without consuming it.
+   * @param agent - exact Agent instance, including during teardown.
+   * @returns the first failure, or undefined if none was reported.
+   */
+  cleanupFailure(agent: Agent): Error | undefined {
+    return this.cleanupFailures.get(agent)
   }
 
   /**

@@ -151,6 +151,10 @@ export class PtcWorkflowRun implements WorkflowRun {
   cancel(reason = 'workflow cancelled'): void {
     if (this.terminal || this.cancelReason !== undefined) return
     this.cancelReason = reason
+    this.stopChildren(reason)
+  }
+
+  private stopChildren(reason: unknown): void {
     this.controller.abort(reason)
     for (const record of this.children.values()) void this.disposeChild(record)
   }
@@ -177,7 +181,12 @@ export class PtcWorkflowRun implements WorkflowRun {
 
   private bindings(): Record<string, PtcBindingFunction> {
     return {
-      begin: () => { this.requireActive(); return Promise.resolve(json(this.init)) },
+      begin: (_value, signal) => {
+        this.requireActive()
+        signal?.throwIfAborted()
+        signal?.addEventListener('abort', () => { this.stopChildren('workflow settled') }, { once: true, signal: this.controller.signal })
+        return Promise.resolve(json(this.init))
+      },
       startChild: value => this.track(this.startChild(childRequest(value))),
       childResult: value => this.track(this.childResult(this.child(value))),
       disposeChild: async (value) => { await this.disposeChild(this.child(value)); return null },
@@ -310,9 +319,7 @@ export class PtcWorkflowRun implements WorkflowRun {
     } finally {
       this.terminal = true
       this.signal?.removeEventListener('abort', this.externalAbort)
-      this.controller.abort('workflow settled')
-      // Disposing published children releases binding waits; pending starts may publish more.
-      for (const record of this.children.values()) void this.disposeChild(record)
+      this.stopChildren('workflow settled')
       while (this.pending.size > 0) await Promise.allSettled([...this.pending])
       await Promise.all([...this.children.values()].map(record => this.disposeChild(record)))
       this.children.clear()

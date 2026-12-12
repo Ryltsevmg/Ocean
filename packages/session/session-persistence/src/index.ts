@@ -167,11 +167,17 @@ export abstract class SessionPersistence extends Service {
   abstract create(header: SessionHeader, options?: SessionPersistenceCreateOptions): Promise<SessionHandle>
 
   /**
-   * Activate strict checkpoints after announcement. Only the same provider may bind
-   * its fresh create handle and the Session it was given at creation. Ordinary
-   * persistence requires no binding; reopening or replacing a writer cannot bind it.
+   * Verify a restored Session against the exclusive writer's original read before any repair append.
+   * @param session - Unpublished Session prepared from this handle's complete log and any repair events.
+   * @param handle - Exact writer retained from the read through publication.
+   */
+  prepareResumedWriter?(session: Session, handle: SessionHandle): void
+
+  /**
+   * Activate strict checkpoints after announcement for the Session supplied at
+   * creation or verified by prepareResumedWriter. Reopening alone cannot bind it.
    * @param session - the exact, now announced Session.
-   * @param handle - the original owned create handle.
+   * @param handle - the owned handle prepared for this Session.
    * @param lifetime - owner retirement; the provider must not confirm after abort.
    */
   bindFreshWriter?(session: Session, handle: SessionHandle, lifetime: AbortSignal): void

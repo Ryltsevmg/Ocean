@@ -107,6 +107,9 @@ describe.skipIf(process.platform === 'win32')('SSH helper runtime', () => {
       const wrapped = await test.client.request('sandbox', { argv: ['true'], policy: policy(test.root) }, z.looseObject({ argv: z.array(z.string()), enforcement: z.enum(['full', 'partial']) }))
       expect(wrapped.argv).toEqual(['confined', 'true'])
       expect(confine).toHaveBeenCalledWith(['true'], policy(test.root), expect.any(AbortSignal))
+      const checked = { ...policy(test.root), checkTemporaryRoots: true }
+      await test.client.request('sandbox', { argv: ['git'], policy: checked }, z.unknown())
+      expect(confine).toHaveBeenCalledWith(['git'], checked, expect.any(AbortSignal))
     } finally { resolveExecutable.mockRestore(); confine.mockRestore(); await test.close() }
   })
 })

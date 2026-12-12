@@ -440,6 +440,72 @@ describe('loadProfile', () => {
     return bundleDir
   }
 
+  describe('built-in teamwork coordinator', () => {
+    const local = '@local/ocean-teamwork'
+    const web = '@ocean/ocean-web-app'
+    const preset = '- insert:\n  - id: preset-teamwork-coordinator\n    name: "@ocean/ocean-agent-preset"\n    config: { id: teamwork-coordinator }\n'
+
+    function desktop(bundles: string[], version = '0.1.0') {
+      const home = tmp()
+      const dir = resolveProfileDir('desktop', home)
+      initProfile(dir, bundles)
+      writeProfileManifest(dir, { ...readProfileManifest('t', dir), dependencies: { [local]: 'link:./local-plugins/teamwork' } })
+      stageProfileBundle(dir, local, { name: local, version, ocean: { bundle: { patch: './cordis.patch.yml' } } }, preset)
+      return { home, dir }
+    }
+
+    it.each([true, false])('loads one coordinator without rewriting local selections or overrides (pilot first: %s)', (first) => {
+      const anchor = stageInstallation({ [web]: { patch: preset } })
+      const { home, dir } = desktop(['missing', ...first ? [local, web] : [web, local], 'unavailable'])
+      const before = readFileSync(join(dir, 'package.json'), 'utf8')
+      const override = '- id: preset-teamwork-coordinator\n  config: { id: teamwork-coordinator, name: Custom }\n'
+      writeFileSync(join(dir, PROFILE_PATCH_FILENAME), override)
+      for (const profile of [loadProfile('t', 'desktop', anchor, home), loadProfileDirectory('t', dir, anchor)]) {
+        expect(profile.layers.map(layer => layer.packageName)).toEqual([web])
+        expect(profile.skippedBundles.map(entry => entry.packageName)).toEqual(['missing', local, 'unavailable'])
+        expect(profile.skippedBundles[1]?.reason).toContain('teamwork-coordinator')
+        const entries = composeEntries([...profile.layers.map(layer => layer.patches), profile.patches])
+        expect(entries).toMatchObject([{ config: { id: 'teamwork-coordinator', name: 'Custom' } }])
+      }
+      expect(readFileSync(join(dir, 'package.json'), 'utf8')).toBe(before)
+      expect(readFileSync(join(dir, PROFILE_PATCH_FILENAME), 'utf8')).toBe(override)
+    })
+
+    it.each(['[]', '[invalid', preset.replace('teamwork-coordinator }', 'other }'), preset + '- id: preset-teamwork-coordinator\n  disabled: true\n'])(
+      'keeps the pilot when the Web layer lacks an enabled coordinator (%#)', (patch) => {
+        const { dir } = desktop([web, local])
+        const profile = loadProfileDirectory('t', dir, stageInstallation({ [web]: { patch } }))
+        expect(profile.layers.map(layer => layer.packageName)).toContain(local)
+      },
+    )
+
+    it('leaves other local releases and clean profiles alone', () => {
+      const anchor = stageInstallation({ [web]: { patch: preset } })
+      for (const names of [[web], [web, local], [local]]) {
+        const { dir } = desktop(names, names.length === 2 ? '0.1.1' : '0.1.0')
+        const profile = loadProfileDirectory('t', dir, anchor)
+        expect(profile.layers.map(layer => layer.packageName)).toEqual(names)
+        expect(profile.skippedBundles).toEqual([])
+      }
+    })
+
+    it('composes the same built-in coordinator on fresh and upgraded Web profiles', () => {
+      const anchor = join(import.meta.dirname, '../../../../apps/cli/package.json')
+      const stock = ['@ocean/ocean-base', web]
+      const clean = loadProfile('t', 'web', anchor, tmp())
+      const { dir } = desktop([...stock, local])
+      const upgraded = loadProfileDirectory('t', dir, anchor)
+      expect(clean.skippedBundles).toEqual([])
+      expect(upgraded.skippedBundles.map(entry => entry.packageName)).toEqual([local])
+      for (const profile of [clean, upgraded]) {
+        expect(profile.layers.map(layer => layer.packageName)).toEqual(stock)
+        const entries = composeEntries(profile.layers.map(layer => layer.patches))
+        expect(entries.filter(entry => entry.id === 'preset-teamwork-coordinator'))
+          .toMatchObject([{ name: '@ocean/ocean-agent-preset', config: { id: 'teamwork-coordinator' } }])
+      }
+    })
+  })
+
   it('keeps directly installed current bundles that reuse retired names at startup and on recomposition', () => {
     const anchor = stageInstallation({ base: { patch: '[]\n' } })
     const home = tmp()

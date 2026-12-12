@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
+import type { TeamPullRequest, TeamSpecialistRequest, TeamTaskId } from '@ocean/ocean-agent-team/client'
 import { SessionId } from '@ocean/ocean-session/types'
 import { RemoteError, TestRemote } from '@ocean/ocean-client-test-runtime'
 import { TeamModeToggle, type TeamModeToggleInjected } from '../src/client/TeamModeToggle.tsx'
@@ -58,10 +59,23 @@ describe('task-board browser plugin', () => {
       .find(candidate => candidate.component === TeamModeToggle)
     expect(entry()).toBeUndefined()
     const setEnabled = vi.fn<Context['remote']['agentTeams']['setEnabled']>()
+    const stopTeam = vi.fn<Context['remote']['agentTeams']['stopTeam']>()
     const setPaused = vi.fn<Context['remote']['agentTeams']['setPaused']>()
+    const reconcileCommit = vi.fn<Context['remote']['agentTeams']['reconcileCommit']>()
+    const launchSpecialist = vi.fn<Context['remote']['agentTeams']['launchSpecialist']>()
+    const stopWriter = vi.fn<Context['remote']['agentTeams']['stopWriter']>()
+    const pullRequest = vi.fn<Context['remote']['agentTeams']['pullRequest']>()
     const updateTask = vi.fn<Context['remote']['agentTeams']['updateTask']>()
+    const getTaskHistory = vi.fn<Context['remote']['agentTeams']['getTaskHistory']>()
+    const getRecovery = vi.fn<Context['remote']['agentTeams']['getRecovery']>()
+    const getUsage = vi.fn<Context['remote']['agentTeams']['getUsage']>()
     const getDraft = vi.fn<Context['remote']['agentTeams']['getDraft']>()
-    new TestRemote(b.ctx, { agentTeams: { setEnabled, setPaused, updateTask, getDraft } })
+    new TestRemote(b.ctx, {
+      agentTeams: {
+        setEnabled, stopTeam, setPaused, updateTask, getDraft, getTaskHistory, getRecovery, getUsage,
+        reconcileCommit, launchSpecialist, stopWriter, pullRequest,
+      },
+    })
     await vi.waitFor(() => { expect(entry()).toBeDefined() })
     const boardEntry = b.entry()!
     expect(boardEntry).toMatchObject({ options: { id: 'agent-team' }, locale: 'agent-team' })
@@ -70,6 +84,9 @@ describe('task-board browser plugin', () => {
     expect(stripEntry()).toMatchObject({ options: { id: 'agent-team', order: 10 }, locale: 'agent-team' })
     const stripInjected = stripEntry()!.inject as (sessionId: SessionId) => Record<string, unknown>
     const stripValue: object = stripInjected(SessionId('chosen-session'))
+    stopTeam.mockResolvedValueOnce({ ok: true, value: undefined })
+    await expect((stripValue as { stopTeam: () => Promise<string | null> }).stopTeam()).resolves.toBeNull()
+    expect(stopTeam).toHaveBeenCalledWith('chosen-session')
     setPaused.mockResolvedValueOnce({ ok: true, value: { paused: true } })
     await expect((stripValue as { pauseTeam: (paused: boolean) => Promise<string | null> }).pauseTeam(true)).resolves.toBeNull()
     expect(setPaused).toHaveBeenLastCalledWith('chosen-session', { paused: true })
@@ -86,8 +103,40 @@ describe('task-board browser plugin', () => {
     const actions = boardValue as {
       reassignTask: (taskId: string, owner: string, expectedRevision: number) => Promise<string | null>
       editTaskCriterion: (taskId: string, description: string, expectedRevision: number) => Promise<string | null>
+      pullRequest: (input: TeamPullRequest) => Promise<unknown>
+      reconcileCommit: (id: TeamTaskId, revision: number) => Promise<string | null>
+      launchSpecialist: (input: TeamSpecialistRequest) => Promise<string | null>
+      stopWriter: (id: TeamTaskId, revision: number) => Promise<string | null>
+      readHistory: (id: TeamTaskId) => Promise<unknown>
+      readRecovery: () => Promise<unknown>
+      readUsage: () => Promise<unknown>
       readTaskDraft: (taskId: string) => Promise<unknown>
     }
+    const target = { repository: 'org/repo', base: 'main', taskId: 'task-1' as TeamTaskId }
+    reconcileCommit.mockResolvedValueOnce({ ok: true, value: undefined })
+    await expect(actions.reconcileCommit(target.taskId, 4)).resolves.toBeNull()
+    expect(reconcileCommit).toHaveBeenCalledExactlyOnceWith('chosen-session', target.taskId, 4)
+    reconcileCommit.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'lost reply', {}) })
+    await expect(actions.reconcileCommit(target.taskId, 4)).resolves.toBe('lost reply')
+    const launchRequest: TeamSpecialistRequest = { taskId: target.taskId, action: 'review', expectedRevision: 4,
+      expectedSha: 'b'.repeat(40), draftRevision: 1, assignmentRevision: 0 }
+    launchSpecialist.mockResolvedValueOnce({ ok: true, value: SessionId('reviewer') })
+    await expect(actions.launchSpecialist(launchRequest)).resolves.toBeNull()
+    expect(launchSpecialist).toHaveBeenCalledExactlyOnceWith('chosen-session', launchRequest)
+    launchSpecialist.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'lost reply', {}) })
+    await expect(actions.launchSpecialist(launchRequest)).resolves.toBe('lost reply')
+    stopWriter.mockResolvedValueOnce({ ok: true, value: undefined })
+    await expect(actions.stopWriter(target.taskId, 4)).resolves.toBeNull()
+    expect(stopWriter).toHaveBeenCalledExactlyOnceWith('chosen-session', target.taskId, 4)
+    stopWriter.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'lost reply', {}) })
+    await expect(actions.stopWriter(target.taskId, 4)).resolves.toBe('lost reply')
+    const prInput = { ...target, action: 'refresh' as const, expectedRevision: 4, expectedSha: 'a'.repeat(40) }
+    const pull = { ...target, headSha: prInput.expectedSha, taskRevision: 4, phase: 'published' as const }
+    pullRequest.mockResolvedValueOnce({ ok: true, value: pull })
+    await expect(actions.pullRequest(prInput)).resolves.toEqual(pull)
+    expect(pullRequest).toHaveBeenCalledExactlyOnceWith('chosen-session', prInput)
+    pullRequest.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'no response', {}) })
+    await expect(actions.pullRequest(prInput)).resolves.toBe('no response')
     updateTask.mockResolvedValueOnce({ ok: true, value: { id: 'task-1' } as never })
     await expect(actions.reassignTask('task-1', 'child-2', 3)).resolves.toBeNull()
     expect(updateTask).toHaveBeenLastCalledWith('chosen-session', { taskId: 'task-1', expectedRevision: 3, action: 'reassign', owner: 'child-2' })
@@ -96,6 +145,24 @@ describe('task-board browser plugin', () => {
     expect(updateTask).toHaveBeenLastCalledWith('chosen-session', { taskId: 'task-1', expectedRevision: 4, action: 'edit', description: 'new criterion' })
     updateTask.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'stale revision', {}) })
     await expect(actions.editTaskCriterion('task-1', 'new criterion', 4)).resolves.toBe('stale revision')
+    const history = { confirmed: true, rows: [] }
+    getTaskHistory.mockResolvedValueOnce({ ok: true, value: history })
+    await expect(actions.readHistory(target.taskId)).resolves.toEqual(history)
+    expect(getTaskHistory).toHaveBeenCalledWith('chosen-session', 'task-1')
+    getTaskHistory.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'read failed', {}) })
+    await expect(actions.readHistory(target.taskId)).resolves.toBeNull()
+    const recovery = { paused: false, stopping: false, tasks: [], members: [] }
+    getRecovery.mockResolvedValueOnce({ ok: true, value: recovery })
+    await expect(actions.readRecovery()).resolves.toEqual(recovery)
+    expect(getRecovery).toHaveBeenCalledWith('chosen-session')
+    getRecovery.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'read failed', {}) })
+    await expect(actions.readRecovery()).resolves.toBeNull()
+    const usage = { requests: 0, knownTokens: 0, unknownRequests: 0, activeMs: 0, wallMs: 0, incomplete: false, members: [] }
+    getUsage.mockResolvedValueOnce({ ok: true, value: usage })
+    await expect(actions.readUsage()).resolves.toEqual(usage)
+    expect(getUsage).toHaveBeenCalledWith('chosen-session')
+    getUsage.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'read failed', {}) })
+    await expect(actions.readUsage()).resolves.toBeNull()
     getDraft.mockResolvedValueOnce({ ok: true, value: { taskId: 'task-1', taskRevision: 4, confirmed: false } as never })
     await expect(actions.readTaskDraft('task-1')).resolves.toEqual({ taskId: 'task-1', taskRevision: 4, confirmed: false })
     getDraft.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'read failed', {}) })
@@ -106,7 +173,8 @@ describe('task-board browser plugin', () => {
     const request = overlay.hooks.disableRequest
     expect(request.getSnapshot()).toBeNull()
     const beforeConfirmation = setEnabled.mock.calls.length
-    const mode = (entry()!.inject as (sessionId: SessionId) => Record<string, unknown>)(SessionId('chosen-session')) as unknown as TeamModeToggleInjected
+    const injectMode = entry()!.inject as (sessionId: SessionId) => TeamModeToggleInjected & Record<string, unknown>
+    const mode = injectMode(SessionId('chosen-session'))
     mode.requestDisableConfirmation()
     expect(request.getSnapshot()).toEqual({ sessionId: 'chosen-session' })
     expect(setEnabled).toHaveBeenCalledTimes(beforeConfirmation)
@@ -135,7 +203,7 @@ describe('task-board browser plugin', () => {
   it('re-registers when the conversation header slot is declared again', async () => {
     const b = await bench()
     const setEnabled = vi.fn<Context['remote']['agentTeams']['setEnabled']>()
-    new TestRemote(b.ctx, { agentTeams: { setEnabled, setPaused: vi.fn(), updateTask: vi.fn(), getDraft: vi.fn() } })
+    new TestRemote(b.ctx, { agentTeams: { setEnabled, setPaused: vi.fn(), updateTask: vi.fn(), getDraft: vi.fn(), getUsage: vi.fn() } })
     await vi.waitFor(() => { expect(b.entry()).toBeDefined() })
     b.collapseHeader()
     expect(b.entry()).toBeUndefined()

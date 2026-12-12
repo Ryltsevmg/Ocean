@@ -167,6 +167,8 @@
   cursor: default;
 }
 
+.headerActions:empty { display: none; }
+
 .headerActions {
   display: flex;
   flex: none;
@@ -175,7 +177,9 @@
 }
 
 @container (max-width: 460px) {
-  .headerActions {
+  .headerActions:empty { display: none; }
+
+.headerActions {
     gap: 8px;
   }
 }

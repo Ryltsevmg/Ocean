@@ -68,13 +68,26 @@ describe.skipIf(MODE === 'record')('web e2e: Sidebar Browser', () => {
     await page.getByText('LIGHTHOUSE', { exact: true }).waitFor({ timeout: 15_000 })
     const column = page.locator('[data-rightbar-col]')
     await page.locator('[data-sidebar-right-expand]').click()
-    await column.locator('[data-sidebar-right-guide-entry="browser"]').click()
+    await page.emulateMedia({ colorScheme: 'dark' })
+    const address = column.getByRole('searchbox', { name: 'Search files or enter URL' })
+    await address.waitFor()
+    await page.screenshot({ path: fileURLToPath(new URL('../../../.artifacts/guide-dark.png', import.meta.url)), animations: 'disabled' })
+    await address.fill('https://browser.test/one')
+    await address.press('Enter')
     const input = column.getByRole('textbox', { name: 'Enter an HTTP(S) address' })
-    await input.fill('https://browser.test/one')
-    await input.press('Enter')
     const frame = column.locator('[data-sidebar-browser-frame]')
     await frame.waitFor({ state: 'visible' })
     await page.frameLocator('[data-sidebar-browser-frame]').getByRole('heading', { name: 'one' }).waitFor()
+    const width = () => frame.evaluate(node => node.clientWidth)
+    const fullWidth = await width()
+    expect(fullWidth).toBeGreaterThan(390)
+    await column.getByRole('button', { name: 'Browser menu' }).click()
+    await page.getByRole('menuitem', { name: 'Phone preview' }).click()
+    await expect.poll(width).toBe(390)
+    await page.screenshot({ path: fileURLToPath(new URL('../../../.artifacts/ocean-browser-phone.png', import.meta.url)), animations: 'disabled' })
+    await column.getByRole('button', { name: 'Browser menu' }).click()
+    await page.getByRole('menuitem', { name: 'Restore full width' }).click()
+    await expect.poll(width).toBe(fullWidth)
     await page.screenshot({ path: fileURLToPath(new URL('../../../.artifacts/ocean-browser-panel.png', import.meta.url)), animations: 'disabled' })
     expect(await frame.getAttribute('allow')).toBeNull()
     await column.getByRole('button', { name: 'Disable sandbox restrictions' }).click()
@@ -158,6 +171,7 @@ describe.skipIf(MODE === 'record')('web e2e: Sidebar Browser', () => {
       '- Sandbox toggle: per-tab and temporary',
       '- Unknown navigation: marker shown; Back, Forward, and external-open disabled',
       '- HTTPS history: one -> two -> one -> two',
+      '- Phone preview: 390 CSS pixels, then restore the original width',
       '- Browser menu: search History, reopen a page, confirm deletion and see the empty history',
       `- Shared history after clearing in one window, visiting in the other, and reloading: ${restoredVisits.join(', ')}`,
       '- Loopback HTTP: loaded under the default sandbox',

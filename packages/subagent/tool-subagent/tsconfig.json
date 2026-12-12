@@ -24,6 +24,9 @@
       "path": "../../preset/agent-preset-registry"
     },
     {
+      "path": "../../team/agent-team"
+    },
+    {
       "path": "../../core/session"
     },
     {
@@ -40,6 +43,9 @@
     },
     {
       "path": "../subagent"
+    },
+    {
+      "path": "../../workspace/workspace"
     }
   ]
 }

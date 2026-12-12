@@ -10,7 +10,19 @@ import type { TeamTaskSnapshot, TeamTaskView } from './types.ts'
  * @returns whether either scope contains the other.
  */
 function scopesOverlap(left: string, right: string): boolean {
+  left = left.normalize('NFC').toUpperCase().normalize('NFC')
+  right = right.normalize('NFC').toUpperCase().normalize('NFC')
   return left === right || left.startsWith(`${right}/`) || right.startsWith(`${left}/`)
+}
+
+/**
+ * Compare paths conservatively on case-insensitive volumes.
+ * @param left - first task's relative paths.
+ * @param right - second task's relative paths.
+ * @returns whether any pair shares a file or directory tree.
+ */
+export function writeScopesOverlap(left: readonly string[], right: readonly string[]): boolean {
+  return left.some(a => right.some(b => scopesOverlap(a, b)))
 }
 
 /**
@@ -33,10 +45,13 @@ export function taskReady(state: TeamState, task: TeamTaskSnapshot): boolean {
  * @returns a detached task view.
  */
 export function projectTaskView(state: TeamState, task: TeamTaskSnapshot): TeamTaskView {
+  const worktree = state.worktrees?.find(record => record.taskId === task.id && record.ownerId === task.ownerId)
+  const handoff = state.handoffs?.find(record => record.taskId === task.id && record.ownerId === task.ownerId)
+  const pull = state.pulls?.find(record => record.taskId === task.id && record.taskRevision === task.revision)
   const warnings = new Set<string>()
   for (const other of state.tasks) {
     if (other.id === task.id || other.status !== 'in_progress') continue
-    if (task.writeScopes.some(left => other.writeScopes.some(right => scopesOverlap(left, right)))) {
+    if (writeScopesOverlap(task.writeScopes, other.writeScopes)) {
       warnings.add(`write scopes overlap with ${other.id}`)
     }
   }
@@ -45,6 +60,7 @@ export function projectTaskView(state: TeamState, task: TeamTaskSnapshot): TeamT
     revision: task.revision,
     subject: task.subject,
     description: task.description,
+    ...task.priority && { priority: task.priority },
     status: task.status,
     blockedBy: [...task.blockedBy],
     writeScopes: [...task.writeScopes],
@@ -52,5 +68,24 @@ export function projectTaskView(state: TeamState, task: TeamTaskSnapshot): TeamT
     ...task.ownerName === undefined ? {} : { ownerName: task.ownerName },
     ready: task.status === 'pending' && taskReady(state, task),
     writeScopeWarnings: [...warnings],
+    ...handoff && { handoff: { ...handoff } },
+    ...pull && { pull: structuredClone(pull) },
+    ...worktree === undefined ? {} : { worktree: { ...worktree } },
   }
+}
+
+const rank = { high: 0, normal: 1, low: 2 }
+
+/**
+ * Order waiting tasks by priority, retaining creation order for ties and
+ * leaving active and finished tasks in place. Dependencies still govern admission.
+ * @param state - Saved task graph.
+ * @returns Detached visible task views.
+ */
+export function projectTaskList(state: TeamState): TeamTaskView[] {
+  const visible = state.tasks.filter(task => task.status !== 'deleted')
+  const waiting = visible.filter(task => task.status === 'pending')
+    .sort((a, b) => rank[a.priority ?? 'normal'] - rank[b.priority ?? 'normal'])
+  let index = 0
+  return visible.map(task => projectTaskView(state, task.status === 'pending' ? waiting[index++] as TeamTaskSnapshot : task))
 }

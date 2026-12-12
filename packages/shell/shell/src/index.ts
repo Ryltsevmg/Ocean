@@ -91,6 +91,15 @@ export abstract class ShellExecutor extends Service {
    * @throws on preparation failure or caller cancellation before process publication.
    */
   abstract execute(spec: ShellExecSpec): Promise<ShellExecution>
+
+  /**
+   * Terminate remaining managed processes even after the direct command exits.
+   * @param execution - exact handle produced by this executor.
+   * @param signal - independent observation deadline.
+   * @returns true only when the managed range is empty or no process started.
+   * @throws if the handle is foreign or process observation failed.
+   */
+  terminateAndWait?(execution: ShellExecution, signal: AbortSignal): Promise<boolean>
 }
 
 export default ShellExecutor

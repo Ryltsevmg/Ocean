@@ -1,10 +1,13 @@
 - tablist:
-  - tab "Start" [selected]
+  - tab "New tab" [selected]
   - button "Split"
   - button "Exit fullscreen"
   - button "Collapse right sidebar"
-- button "Workspace files Browse files in this session's workspace"
-- button "New terminal Run commands in the Session workspace"
+- searchbox "Search files or enter URL"
+- button "Workspace files"
+- text: Open
+- button "More tools"
+- button "Side chat"
+- button "Terminal Run commands in the Session workspace"
 - button "Choose shell"
 - button "Browser Browse web pages"
-- button "More tools"

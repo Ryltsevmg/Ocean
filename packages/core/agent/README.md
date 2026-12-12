@@ -71,7 +71,7 @@ await handle.agent.whenIdle()
 
 ### Scope registrations to one agent
 
-`Agent.ctx` is the agent's scoped context: registrations made through it (tools, prompt sections, variables, event listeners, restrictions) apply to that agent alone and unwind on disposal. The same mechanism is what agent presets use to give one session a different capability set without affecting its neighbors.
+`Agent.ctx` is the agent's scoped context: registrations made through it (tools, prompt sections, variables, event listeners, restrictions) apply to that agent alone and unwind on disposal. The same mechanism is what agent presets use to give one session a different capability set without affecting its neighbors. Resource owners call `ctx.agents.recordCleanupFailure(agent, error)` when release cannot be verified. `cleanupFailure(agent)` retains the first failure for that exact instance, independently of later agents with the same Session ID.
 
 ### Intercept or observe work in flight
 

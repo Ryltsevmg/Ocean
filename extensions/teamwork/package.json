@@ -1,0 +1,11 @@
+{
+  "name": "@local/ocean-teamwork",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Командная работа с координатором и 13 специалистами",
+  "engines": { "ocean": "1.1.8" },
+  "exports": { ".": "./init-team.js", "./role-policy": "./role-policy.js", "./role-policy-git": "./role-policy-git.js", "./pause-guard": "./pause-guard.js", "./smoke-bash-probe": "./smoke-bash-probe.js" },
+  "peerDependencies": { "@ocean/ocean-tool-executor-native": "1.1.8" },
+  "ocean": { "bundle": { "patch": "./cordis.patch.yml" } }
+}

@@ -22,16 +22,30 @@ export const inboxProjectionSchema = z.object({
   'next-step': z.array(z.custom<UserMessage>()).readonly(),
 }).readonly()
 
+/** Only the Host needs the batch removed before a step opens. */
+export interface InboxProjectionState {
+  readonly queues: InboxState
+  readonly claimed: readonly UserMessage[]
+}
+
 /** Standard fold that reconstructs pending input and rejects invalid durable splice history. */
 export const inboxProjectionDefinition = {
   key: 'inbox',
-  stateSchema: inboxProjectionSchema,
-  init: (): InboxState => ({ 'next-turn': [], 'next-step': [] }),
-  apply(state: InboxState, event) {
-    if (event.type !== 'agent/inbox/spliced') return state
+  stateSchema: z.object({ queues: inboxProjectionSchema, claimed: z.array(z.custom<UserMessage>()).readonly() }),
+  init: (): InboxProjectionState => ({ queues: { 'next-turn': [], 'next-step': [] }, claimed: [] }),
+  apply(state: InboxProjectionState, event) {
+    if (event.type !== 'agent/inbox/spliced') {
+      if (!state.claimed.length) return state
+      if (event.type === 'step/start' || event.type === 'turn/start'
+        || (event.type === 'turn/end' && event.data.reason.kind !== 'interrupted')
+        || (event.type === 'session/end-seed' && event.data.inherited)) {
+        return { queues: state.queues, claimed: [] }
+      }
+      return state
+    }
     const splice = event.data
     try {
-      const inbox = state[splice.target]
+      const inbox = state.queues[splice.target]
       const removedCount = splice.removedCount ?? 0
       if (!Number.isSafeInteger(splice.start) || splice.start < 0 || splice.start > inbox.length
         || !Number.isSafeInteger(removedCount) || removedCount < 0
@@ -41,27 +55,29 @@ export const inboxProjectionDefinition = {
       const next = inbox.toSpliced(splice.start, removedCount, ...splice.inserted)
       const ids = new Set<string>()
       for (const message of splice.target === 'next-turn'
-        ? [...next, ...state['next-step']]
-        : [...state['next-turn'], ...next]) {
+        ? [...next, ...state.queues['next-step']]
+        : [...state.queues['next-turn'], ...next]) {
         if (ids.has(message.id)) throw new Error(`message "${message.id}" is already pending`)
         ids.add(message.id)
       }
-      return splice.target === 'next-turn'
-        ? { 'next-turn': next, 'next-step': state['next-step'] }
-        : { 'next-turn': state['next-turn'], 'next-step': next }
+      const queues = { ...state.queues, [splice.target]: next }
+      // Reinsertion transfers ownership back to the queue, including after a crash during recovery.
+      const claimed = state.claimed.filter(message => !ids.has(message.id))
+      if (removedCount && splice.outcome !== 'canceled') {
+        claimed.push(...inbox.slice(splice.start, splice.start + removedCount))
+      }
+      return { queues, claimed }
     } catch (error: unknown) {
       throw new Error(`invalid persisted inbox splice at session seq ${event.seq}`, { cause: error })
     }
   },
   wire: {
-    // The wire value is the fold state itself: every pending message already
-    // round-trips the session log as lossless JSON. Only the static type
-    // narrows to the JSON-safe projection table entry.
+    // Claimed input belongs only to the Host checkpoint.
     viewSchema: inboxProjectionSchema as unknown as z.ZodType<InboxWireState>,
-    view: (state: InboxState) => state as unknown as InboxWireState,
+    view: ({ queues: state }: InboxProjectionState) => state as unknown as InboxWireState,
   },
-  stateVersion: 1,
-} satisfies ProjectionDefinition<'inbox', InboxState>
+  stateVersion: 2,
+} satisfies ProjectionDefinition<'inbox', InboxProjectionState>
 
 /**
  * Driver-owned durable Inbox implementation used by ReactLoopAgent and focused
@@ -71,26 +87,40 @@ export const inboxProjectionDefinition = {
  * @param dispatch - agent-scoped notifications for Inbox lifecycle events.
  */
 export class ReactLoopInbox implements InboxContract {
+  private readonly returned = new Set<MessageId>()
+
+  /** Lifecycle disposal must preserve a batch returned before step admission. */
+  get hasReturnedInput(): boolean { return this.returned.size > 0 }
+
   constructor(
-    private readonly readState: () => InboxState,
+    private readonly readState: () => InboxProjectionState,
     private readonly session: Session,
     private readonly dispatch: AgentEventDispatch,
   ) {}
 
   /** Prompts awaiting individual turns. */
   get nextTurn(): readonly UserMessage[] {
-    return this.readState()['next-turn']
+    return this.readState().queues['next-turn']
   }
 
   /** Input awaiting the next step boundary. */
   get nextStep(): readonly UserMessage[] {
-    return this.readState()['next-step']
+    return this.readState().queues['next-step']
   }
 
   /** Whether either pending-message list contains work. */
   get hasPending(): boolean {
     const state = this.readState()
-    return state['next-turn'].length > 0 || state['next-step'].length > 0
+    return state.queues['next-turn'].length > 0 || state.queues['next-step'].length > 0
+  }
+
+  /**
+   * Restore uncommitted input in order without waking the driver.
+   * @param batch - Original users accepted by an opened step whose prompt rebuild failed. Otherwise restore unopened claims.
+   */
+  returnClaims(batch: UserMessage[] = [...this.readState().claimed]): void {
+    for (const message of batch) this.returned.add(message.id)
+    this.splice('next-turn', 0, 0, batch)
   }
 
   /** Durably cancel all pending input, clearing next-step before next-turn. */
@@ -118,7 +148,7 @@ export class ReactLoopInbox implements InboxContract {
    * @param message - message to append.
    */
   append(target: InboxTarget, message: UserMessage): void {
-    this.splice(target, this.readState()[target].length, 0, [message])
+    this.splice(target, this.readState().queues[target].length, 0, [message])
   }
 
   /**
@@ -176,7 +206,7 @@ export class ReactLoopInbox implements InboxContract {
   private locate(messageId: MessageId): { target: InboxTarget; index: number } | undefined {
     const state = this.readState()
     for (const target of ['next-turn', 'next-step'] as const) {
-      const index = state[target].findIndex(message => message.id === messageId)
+      const index = state.queues[target].findIndex(message => message.id === messageId)
       if (index >= 0) return { target, index }
     }
     return undefined
@@ -191,7 +221,7 @@ export class ReactLoopInbox implements InboxContract {
     discardRemoved: boolean,
   ): UserMessage[] {
     const state = this.readState()
-    const inbox = state[target]
+    const inbox = state.queues[target]
     const truncatedStart = Math.trunc(start)
     const offset = Number.isNaN(truncatedStart) ? 0 : truncatedStart
     const actualStart = offset < 0
@@ -206,8 +236,8 @@ export class ReactLoopInbox implements InboxContract {
     const candidate = inbox.toSpliced(actualStart, actualDeleteCount, ...inserted)
     const ids = new Set<string>()
     for (const message of target === 'next-turn'
-      ? [...candidate, ...state['next-step']]
-      : [...state['next-turn'], ...candidate]) {
+      ? [...candidate, ...state.queues['next-step']]
+      : [...state.queues['next-turn'], ...candidate]) {
       if (ids.has(message.id)) throw new Error(`message "${message.id}" is already pending`)
       ids.add(message.id)
     }
@@ -221,6 +251,7 @@ export class ReactLoopInbox implements InboxContract {
     }
     const removed = inbox.slice(actualStart, actualStart + actualDeleteCount)
     const event = this.session.append('agent/inbox/spliced', splice)
+    for (const message of removed) this.returned.delete(message.id)
     if (discardRemoved) {
       for (const message of removed) this.dispatch.emit('agent/inbox/discarded', { message })
     }

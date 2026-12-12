@@ -41,6 +41,7 @@ import type { AgentPresetSeatInjected } from './AgentPresetSeat.tsx'
 import { AgentPresetSection } from './AgentPresetSection.tsx'
 import type { AgentPresetSectionInjected } from './AgentPresetSection.tsx'
 import { AgentPresetSeatController, type AgentPresetStage } from './seat-store.ts'
+import { projectTeamActions } from './team-settings.ts'
 import { AgentPresetSectionController } from './section-store.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type AgentPresetSettingsKey } from './locales.ts'
 import { AGENT_PRESET_SETTINGS_NS, AgentPresetSettingsController } from './settings-store.ts'
@@ -63,7 +64,7 @@ export { AGENT_PRESET_SETTINGS_NS, writeDefaultPreset } from './settings-store.t
 
 /** Required services (cordis fiber inject). */
 export const inject = [
-  'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms',
+  'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'remote.workspace', 'remote.session', 'configForms',
 ]
 
 /**
@@ -180,6 +181,7 @@ export function apply(ctx: ClientContext): void {
   // conversation scope below (the seat and the session flow live there) and
   // unbound with it, so the section's face reads the current binding per
   // render and simply hides the button while no flow exists.
+  let openTeamChat: AgentPresetSectionInjected['openTeamChat']
   let creatorDraft: (() => void) | undefined
   ctx.inject(['slots', 'conversation', 'sessions', 'uiWorkspace'], (scope: ClientContext) => {
     const seatInjected = (sessionId: SessionId | undefined): AgentPresetSeatInjected => {
@@ -223,6 +225,14 @@ export function apply(ctx: ClientContext): void {
 
     scope.effect(() => {
       creatorDraft = startCreatorDraft
+      openTeamChat = async (workspaceId) => {
+        const response = await scope.remote.session.openTeamChat(workspaceId)
+        if (!response.ok) throw new Error(response.error.message)
+        await scope.sessions.refresh()
+        if (!scope.sessions.list.getSnapshot().byId[response.value]) return false
+        scope.uiWorkspace.openSession(response.value)
+        return true
+      }
       const chip = scope.slots.register({
         name: 'conversation.hero.agentPreset',
         locale: 'settings.agentPreset',
@@ -238,6 +248,7 @@ export function apply(ctx: ClientContext): void {
       }, AgentPresetLabel)
       return () => {
         creatorDraft = undefined
+        openTeamChat = undefined
         chip()
         label()
       }
@@ -272,6 +283,10 @@ export function apply(ctx: ClientContext): void {
   const sectionInjected = (): AgentPresetSectionInjected => ({
     hooks: { agentPresetSection: section.store, developerTools: ctx.configForms.developerTools.enabled },
     load: () => section.load(),
+    ...projectTeamActions(ctx),
+    ...openTeamChat && { openTeamChat },
+    loadProject: workspaceId => section.loadProject(workspaceId),
+    saveProject: (workspaceId, preset) => section.saveProject(workspaceId, preset),
     view: (id: string) => section.view(id),
     closeView: () => { section.closeView() },
     ...creatorDraft === undefined ? {} : { startCreatorDraft: creatorDraft },

@@ -2243,7 +2243,7 @@ describe('the run_code dispatch bridge', () => {
     expect(error.name).toBe('CodeRunFailedError')
   })
 
-  it('aborting the outer signal aborts the in-flight sub-dispatch and abandons queued ones', async () => {
+  it.each(['outer', 'binding'])('aborting the %s signal stops active calls and abandons queued ones', async (source) => {
     const { ctx, runtime } = await setup({ mode: 'ptc' })
     onTestFinished(async () => { await ctx.fiber.dispose() })
     const seen: string[] = []
@@ -2263,11 +2263,18 @@ describe('the run_code dispatch bridge', () => {
       },
     }))
     const controller = new AbortController()
+    const binding = new AbortController()
     runtime.behavior = async (request) => {
       const tools = request.bindings[0]!.functions
-      const calls = [tools.slow!({ id: 'first' }).catch(() => 'rejected'), tools.slow!({ id: 'second' }).catch(() => 'rejected')]
+      const calls = [tools.slow!({ id: 'first' }, binding.signal).catch(() => 'rejected'), tools.slow!({ id: 'second' }, binding.signal).catch(() => 'rejected')]
       await entered.promise
-      controller.abort('user-cancel')
+      if (source === 'outer') controller.abort('user-cancel')
+      else {
+        binding.abort('deadline')
+        if (!sawAbort) throw new Error('nested tool still active at deadline')
+        await Promise.all(calls)
+        return { output: [], error: { kind: 'timeout', message: 'deadline' } }
+      }
       await Promise.all(calls)
       // A real runtime would be terminated by the abort; the fake honors the
       // contract by reporting the abort as the run failure.
@@ -2275,7 +2282,8 @@ describe('the run_code dispatch bridge', () => {
     }
     const result = await runCode(ctx, 'program', { signal: controller.signal })
     expect(result.isError).toBe(true)
-    expect(result.error).toEqual({ message: 'tool call aborted', info: { name: 'AbortError', code: TOOL_ABORTED } })
+    if (source === 'binding') expect(result.error?.message).toContain('timeout')
+    else expect(result.error).toEqual({ message: 'tool call aborted', info: { name: 'AbortError', code: TOOL_ABORTED } })
     expect(seen).toEqual(['first'])
     expect(sawAbort).toBe(true)
   })

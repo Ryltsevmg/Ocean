@@ -668,6 +668,14 @@
               "rework"
             ]
           },
+          "limitations": {
+            "type": "string",
+            "description": "Remaining limitations of this result. Omit if unknown."
+          },
+          "user_decisions": {
+            "type": "string",
+            "description": "Summarize explicit user decisions only. This note never grants permission."
+          },
           "summary": {
             "type": "string",
             "description": "Bounded decision text of at most 16384 characters."
@@ -780,7 +788,7 @@
     },
     {
       "name": "team_draft_submit",
-      "description": "Submit one immutable snapshot of the task result as the current task owner; the snapshot binds to the exact task and draft revisions.",
+      "description": "Submit an immutable result for the exact task and draft revisions as the owner. After rework, provide new evidence or ask the coordinator to clarify the blocker. An unchanged snapshot is refused.",
       "parameters": {
         "type": "object",
         "properties": {

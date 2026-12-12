@@ -156,6 +156,40 @@ describe('WorkspaceController commands', () => {
       .rejects.toMatchObject({ code: 'workspace/not-found' })
   })
 
+  it('applies confirmed knowledge edits once and rejects invalid notes without echoing them', async () => {
+    const { controller, root } = await harness()
+    const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'knowledge') })
+    expect(await controller.getKnowledge({ workspaceId })).toBeNull()
+    const input = { kind: 'finding' as const, text: 'Use JSONL', source: 'Test report' }
+    const request = { workspaceId, expectedRevision: null, index: 0, input }
+    const saved = await controller.changeKnowledge(request)
+    expect(await controller.getKnowledge({ workspaceId })).toEqual(saved)
+    await expect(controller.changeKnowledge(request)).rejects.toMatchObject({ code: 'workspace/team-conflict' })
+    await expect(controller.changeKnowledge({
+      ...request, expectedRevision: saved.revision, input: { ...input, source: 'password=example' },
+    })).rejects.toMatchObject({ code: 'gateway/bad-request', message: 'invalid project knowledge' })
+    expect(await controller.getKnowledge({ workspaceId })).toEqual(saved)
+  })
+
+  it('keeps team settings revision-checked and maps invalid, unknown, and storage failures', async () => {
+    const { controller, root, ctx } = await harness()
+    const { workspace: { workspaceId } } = await controller.create({ path: stageDir(root, 'team') })
+    expect(await controller.getTeamSettings({ workspaceId })).toBeNull()
+    const policy = { maxParallel: 2, roles: [{ preset: 'teamwork-qa' }] }
+    const request = { workspaceId, expectedRevision: null, policy }
+    const saved = await controller.setTeamSettings(request)
+    expect(await controller.getTeamSettings({ workspaceId })).toEqual(saved)
+    await expect(controller.setTeamSettings(request)).rejects.toMatchObject({ code: 'workspace/team-conflict' })
+    await expect(controller.setTeamSettings({ ...request, workspaceId: 'ghost' as WorkspaceId }))
+      .rejects.toMatchObject({ code: 'workspace/not-found' })
+    await expect(controller.setTeamSettings({ ...request, expectedRevision: saved!.revision, policy: { ...policy, maxParallel: -1 } }))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    expect(await controller.setTeamSettings({ workspaceId, expectedRevision: saved!.revision, policy: null })).toBeNull()
+    const failure = new Error('failed to write')
+    vi.spyOn(ctx.workspaceRegistry, 'setTeamSettings').mockRejectedValueOnce(failure)
+    await expect(controller.setTeamSettings(request)).rejects.toBe(failure)
+  })
+
   it('stores, reads, and clears the project default agent preset', async () => {
     const { controller, root } = await harness()
     const { workspace } = await controller.create({ path: stageDir(root, 'preset-home') })

@@ -23,27 +23,31 @@ function apply(state: PromptOperationsState, event: SessionEvent): PromptOperati
 function relayMessage(operationId: SubagentPromptOperationId, messageId: string, seq: number): SessionEvent {
   return {
     type: 'user/message',
+    surfaceOp: 'append',
     data: {
+      role: 'user',
       id: brandString<MessageId>(messageId),
-      content: [{ type: 'text' as const, text: 'relay text' }],
+      content: [{ type: 'text', text: 'relay text' }],
       source: { kind: 'user', operationId },
     },
     seq: SessionSeq(seq),
     time: seq,
-  } as unknown as SessionEvent
+  }
 }
 
 function directMessage(messageId: string, seq: number): SessionEvent {
   return {
     type: 'user/message',
+    surfaceOp: 'append',
     data: {
+      role: 'user',
       id: brandString<MessageId>(messageId),
-      content: [{ type: 'text' as const, text: 'direct input' }],
+      content: [{ type: 'text', text: 'direct input' }],
       source: { kind: 'user' },
     },
     seq: SessionSeq(seq),
     time: seq,
-  } as unknown as SessionEvent
+  }
 }
 
 describe('Subagent prompt operations projection', () => {
@@ -51,8 +55,8 @@ describe('Subagent prompt operations projection', () => {
     const empty = state()
     expect(empty.accepted).toEqual([])
     const afterTurn = apply(empty, {
-      type: 'turn/start', data: {}, seq: SessionSeq(0), time: 0,
-    } as unknown as SessionEvent)
+      type: 'turn/start', data: { turn: 1 }, seq: SessionSeq(0), time: 0,
+    })
     expect(afterTurn).toBe(empty)
     const afterDirect = apply(empty, directMessage('m-1', 0))
     expect(afterDirect).toBe(empty)

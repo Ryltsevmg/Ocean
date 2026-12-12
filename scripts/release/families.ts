@@ -8,6 +8,7 @@
  * `releaseFamilies()` entry; nothing else in the release scripts branches on it.
  */
 
+import semver from 'semver'
 import { globSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
@@ -357,7 +358,7 @@ class OceanFamily extends ReleaseFamily {
   }
 
   /**
-   * Require one version across the family, the way a single tag can name it.
+   * Require one shared version accepted by every declared Ocean engine range.
    * @param members - this family's members.
    */
   verifyVersions(members: readonly ReleaseMember[]): void {
@@ -365,6 +366,14 @@ class OceanFamily extends ReleaseFamily {
     if (versions.size !== 1) {
       const detail = members.map(member => `${member.directory}: ${member.version}`).join('\n')
       throw new Error(`ocean release members must share one version:\n${detail}`)
+    }
+    for (const { manifest, name, version } of members) {
+      const { engines } = manifest
+      if (!engines || typeof engines !== 'object' || !('ocean' in engines)) continue
+      const range = engines.ocean
+      if (typeof range !== 'string' || !range.trim() || !semver.satisfies(version, range, { includePrerelease: true })) {
+        throw new Error(`${name} engines.ocean ${JSON.stringify(range)} excludes Ocean ${version}`)
+      }
     }
   }
 

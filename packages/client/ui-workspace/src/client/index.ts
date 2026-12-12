@@ -200,10 +200,11 @@ export function apply(ctx: Context): void {
     name: 'sidebar.hosts', locale: NS, inject: () => hostNavigation.injected,
   }, HostNavigation))
   if (bridge !== undefined) {
+    const canStart = (id: WorkspaceId) => ctx.remoteAccess.source('workspace', id, 'session/create')
     ctx.effect(() => {
       const publication = publishHostSessions({
         bridge, sessions: sessions.list,
-        archived: derive(workspaces.list, snapshot => snapshot.archivedSessionIds),
+        workspaces: workspaces.list, canStart,
         pending: ctx.uiSession.pendingInteractions,
         failed: hostNavigation.publicationFailed,
         succeeded: hostNavigation.publicationSucceeded,
@@ -211,6 +212,14 @@ export function apply(ctx: Context): void {
       retryPublication = publication.retry
       return publication.dispose
     }, 'workspace: Desktop Host metadata')
+    ctx.effect(() => bridge.onStartOwnedSession((id) => {
+      const row = workspaces.list.getSnapshot().items.find(item => item.workspaceId === id)
+      if (row === undefined || !canStart(row.workspaceId).getSnapshot()) {
+        notify({ kind: 'createFailed', message: ctx.locale.bind(NS)('draft.workspaceRequired') })
+        return
+      }
+      uiWorkspace.startSession(row.workspaceId)
+    }), 'workspace: Desktop project navigation')
     ctx.effect(() => bridge.onOpenOwnedSession((id) => {
       const row = sessions.list.getSnapshot().ids.find(sessionId => sessionId === id)
       if (row !== undefined && !workspaces.list.getSnapshot().archivedSessionIds.includes(row)) openSession(row)
@@ -386,7 +395,8 @@ export function apply(ctx: Context): void {
   })
   const pickerInjected = (): WorkspacePickerInjected => ({
     createWorkspace: input => workspaces.create(input),
-    hooks: { directoryFlow: pickerFlowSource },
+    select: (id, destination) => { hostNavigation.injected.select(id, destination) },
+    hooks: { directoryFlow: pickerFlowSource, hosts: hostNavigation.injected.hooks.hosts },
   })
   // Each registration declares its owned children in the same call; slot
   // injection follows both the owner and declaration HMR lifetimes.

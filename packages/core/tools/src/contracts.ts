@@ -32,6 +32,8 @@ export interface ToolOutputDefinition {
 
 /** A registered tool: its schema plus the execution function. */
 export interface ToolDefinition extends ToolSchema {
+  /** Exact configured MCP namespace for discovery, omitted from model tool schemas. */
+  readonly mcpServerName?: string
   /** Mandatory canonical output declaration. */
   readonly output: ToolOutputDefinition
   /**
@@ -144,8 +146,8 @@ export interface ResolvedToolSet {
 /** Failure to determine a tool's step-time availability. */
 export class ToolActivationError extends HarnessError {
   /**
-   * Preserve a condition failure without treating it as normal unavailability.
-   * @param name - tool whose condition rejected.
+   * Preserve a failed condition or unstable admission before dispatch.
+   * @param name - tool whose availability could not be established.
    * @param cause - underlying condition failure.
    */
   constructor(name: string, cause: unknown) {

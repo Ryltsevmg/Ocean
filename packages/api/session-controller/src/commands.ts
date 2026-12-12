@@ -27,7 +27,7 @@ import { SessionQueryError, type SessionObservation } from '@ocean/ocean-session
 import { SessionTitleInvalidError } from '@ocean/ocean-session-title'
 import { assertNever } from '@ocean/ocean-util-values'
 import { RemoteError, remoteErrorOf } from '@ocean/ocean-typert-protocol'
-import type { Workspace } from '@ocean/ocean-workspace'
+import type { Workspace, WorkspaceId } from '@ocean/ocean-workspace'
 import {
   ApiSessionAgentController,
   ApiSessionCwdConflict,
@@ -118,6 +118,29 @@ export class SessionCommandController {
   ) {}
 
   /**
+   * Find or create a project's coordinator. Archived chats require explicit
+   * restoration and existing chats are observed without activating an Agent.
+   * @param workspaceId - Selected project identity.
+   * @returns The reserved Session after membership is durable.
+   */
+  async openTeamChat(workspaceId: WorkspaceId): Promise<SessionId> {
+    const registry = this.ctx.workspaceRegistry
+    const workspace = registry.get(workspaceId)
+    if (!workspace) throw new RemoteError('workspace/not-found', 'Team project not found', { workspaceId })
+    const sessionId = await registry.reserveTeamChat(workspaceId)
+    if (registry.archivedSessionIds.includes(sessionId)) {
+      throw new RemoteError('gateway/bad-request', 'Restore the archived team chat before opening it.', {})
+    }
+    try {
+      await this.agents.ensureTeamChat(sessionId, workspace)
+      await workspace.attachSession(sessionId)
+    } catch (error) {
+      this.rejectCreation(error)
+    }
+    return sessionId
+  }
+
+  /**
    * Create one ordinary Session for a new conversation, reusing the named
    * blank Session while it is an unarchived member of the requested Workspace.
    * A minted Session in a Workspace runs that Workspace's project default
@@ -126,6 +149,10 @@ export class SessionCommandController {
    * @returns the created or reused Session identity and its preset when configured.
    */
   async create(request: SessionCreateRequest): Promise<SessionCreateValue> {
+    if (request.sessionId?.startsWith('session-team-') && this.ctx.workspaceRegistry.isTeamChat(request.sessionId)) {
+      const { sessionId: _reserved, ...fresh } = request
+      return this.create(fresh)
+    }
     if (request.workspaceId !== undefined && request.cwd !== undefined) {
       throw new RemoteError('gateway/bad-request', 'session.create accepts workspaceId or cwd, not both', {})
     }

@@ -18,6 +18,7 @@ import { apply, inject } from '@ocean/ocean-client-ui-agent-preset/client'
 import { AgentPresetLabel } from '../src/client/AgentPresetLabel.tsx'
 import type { AgentPresetLabelInjected } from '../src/client/AgentPresetLabel.tsx'
 import { AgentPresetSection } from '../src/client/AgentPresetSection.tsx'
+import type { WorkspaceId } from '@ocean/ocean-api-remotes/client'
 import type { AgentPresetSectionInjected } from '../src/client/AgentPresetSection.tsx'
 import { AgentPresetSeat } from '../src/client/AgentPresetSeat.tsx'
 import type { AgentPresetSeatInjected } from '../src/client/AgentPresetSeat.tsx'
@@ -174,7 +175,13 @@ async function bench(options: {
     },
   }
   ctx.provide('remote.agentPresets', agentPresets as never)
-  Object.assign(remote, { agentPresets })
+  const workspace = {
+    getDefaultAgentPreset: async () => ({ ok: true, value: {} }),
+    setDefaultAgentPreset: async () => ({ ok: true }),
+  }
+  ctx.provide('remote.workspace', workspace as never)
+  ctx.provide('remote.session', {} as never)
+  Object.assign(remote, { agentPresets, workspace })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
   if (options.describeGate === undefined) {
     await vi.waitFor(() => {
@@ -345,9 +352,23 @@ describe('ui-agent-preset apply', () => {
     expect(hostApply).not.toThrow()
   })
 
+  it('routes project overrides separately from global settings and current sessions', async () => {
+    const b = await bench()
+    b.ctx.provide('sessions', sessionsDouble(b.ctx, { byId: {} }) as never)
+    declareRoot(b.slots)
+    await b.ctx.plugin({ inject: [...inject], apply }).await()
+    const section = (b.slots.entries('settings.section')[0]!.inject as () => AgentPresetSectionInjected & Record<string, unknown>)()
+    const id = 'workspace-one' as WorkspaceId
+    await section.loadProject(id)
+    await section.saveProject(id, 'standard')
+    expect(section.hooks.agentPresetSection.getSnapshot().project).toEqual({ status: 'ready', workspaceId: id, preset: 'standard' })
+    expect(b.calls.filter(call => call.startsWith('settings:'))).toEqual([])
+    await b.ctx.fiber.dispose()
+  })
+
   it('declares the services it uses', () => {
     expect(inject).toEqual([
-      'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'configForms',
+      'slots', 'sessions', 'locale', 'remote', 'remote.agentPresets', 'remote.settings', 'remote.workspace', 'remote.session', 'configForms',
     ])
   })
 

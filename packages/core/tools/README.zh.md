@@ -27,7 +27,7 @@ kind: "package-reference"
 
 `ctx.tools.execute()` 接受完整的原始调用批次。独立服务调用没有 `agent`；模型步骤之外的程序调用（包括初始化钩子）没有 `log`。没有 `log` 的 Agent 仍提供工具作用域，但不会产生根调用／结果事件。
 
-在任何 agent 调用工具的地方挂载 `ocean-tools`：它提供 `ctx.tools`，即每个工具插件注册进去、循环分发所经过的注册表。注册一个工具就足以让它可见——注册表会自动把其 schema 送入系统提示词组装。
+在任何 agent 调用工具的地方挂载 `ocean-tools`：它提供 `ctx.tools`，即每个工具插件注册进去、循环分发所经过的注册表。注册一个工具就足以让它可见——注册表会自动把其 schema 送入系统提示词组装。 MCP 工具或协调者的 `teamwork_spawn` 可用、或已注册插件管理时，即使当前角色无法管理插件，运行时上下文按服务器汇总已获准的 MCP 工具，并列出其他获准工具。发现工具时优先采用配置的 `mcpServerName`，旧集成未提供时从公开名称推断服务器名。服务器名和其他工具名分别按 ASCII 顺序排列，与插件加载顺序无关。代理根据任务选择集成，无需用户指定插件名称。对于 MCP，代理根据工具描述核对所需的数据源和操作，数据源不可用时避免查询无关的私有数据。注销或新增限制会改变下次上下文。 原生模式仅列出当前执行器公开的名称。程序模式列出 `run_code` 内可用的工具。
 
 ### 注册工具
 
@@ -66,7 +66,7 @@ ctx.tools.register(defineTool({
 <a id="conditional-tools"></a>
 ### 条件工具
 
-`register(definition, { when })` 为每个模型步骤计算一次同步或异步条件。条件接收 `{ agent, modelSelection, signal }`；`modelSelection` 是步骤准备时为该步骤所有请求尝试捕获的提供方、模型与推理强度，与 `AssembleContext.modelSelection` 相同。返回 false 会从执行器的描述、PTC 绑定和执行集合中排除工具。条件抛错会以 `TOOL_ACTIVATION_FAILED` 中止步骤准备，不会被当成正常不可用。条件必须响应取消，不得改变注册或执行工具操作。
+`register(definition, { when })` 为每个模型步骤计算一次同步或异步条件。条件接收 `{ agent, modelSelection, signal }`；`modelSelection` 是步骤准备时为该步骤所有请求尝试捕获的提供方、模型与推理强度，与 `AssembleContext.modelSelection` 相同。返回 false 会从执行器的描述、PTC 绑定和执行集合中排除工具。条件抛错会以 `TOOL_ACTIVATION_FAILED` 中止步骤准备，不会被当成正常不可用。重新组装请求时若工具权限再次改变，循环也会报告 `TOOL_ACTIVATION_FAILED`。条件必须响应取消，不得改变注册或执行工具操作。
 
 `resolve({ agent, modelSelection, signal })` 返回步骤拥有的 `ResolvedToolSet`。将它作为 `toolSet` 传给提示词组装以及该步骤的 `ctx.tools.execute()` 批次，批次结束后释放；同一步骤内的重试复用它。执行器把批次的集合应用到每次调用，包括 PTC 程序的子调用。注册仍由 effect 持有；每份集合只准入原 agent scope 中的原注册。注销、新的限制或同名替换会阻止尚未开始的调用继续使用它；取消之后，调用以共享 pipeline 的取消结果结束。已经开始的操作保留协作取消义务。批次没有已解析集合时，条件工具调用返回 `UNKNOWN_TOOL`。
 
@@ -128,7 +128,7 @@ Agent 步骤的并发上限使用 [agent-loop 配置](../agent-loop/README.zh.md
 
 每次类型化调用都会实体化并冻结解析后的参数、分配不透明关联 token，再运行策略与分发。pre-execute 拒绝可以在模型可见原因旁附带 `ToolErrorInfo`；原生与 PTC 持久投影会保留结构化名称、代码与可选用户可见原因，但不会把该详情加入模型内容。取消采用协作式并等待完全停稳：每个工具主体都必须观测 `exec.signal`。对于程序调用及其嵌套工具，同一执行对象提供组合调用方、包装器和程序取消的信号；不要以信号对象的身份作为状态键。对于所有工具，调用主体前的取消为 `ABORTED_BEFORE_DISPATCH`，调用主体后的取消只能把成功结果替换为 `ABORTED`，抛出的 signal reason，或不具备 `HarnessError` 身份、name 为 `AbortError` 的 `Error`，保留其 message 并携带 `ABORTED`。拒绝、包装层失败、工具失败、后置策略失败与超时产生的 `TOOL_TIMEOUT` 仍保留更具体的结果。未知工具与抛出异常的工具都会变成结构化错误（`UNKNOWN_TOOL`），因此调用会失败而不会结束轮次。
 
-通过 `defineEffectTool` 声明的工具只能经由本流水线运行；其公开的 `execute` 以 `TOOL_PROTECTED_EXECUTOR_REQUIRED` 失败。主体会收到一个副作用回执，用于在改变状态前立即标记。一旦调用或其拥有的嵌套调用持有已标记的副作用，当结果是失败或取消、结果由包装层、post-execute 策略或抛出异常的 post-execute 监听器改写、或已标记的嵌套调用仍在进行或以未确认方式结束时，注册表会把该调用的结果替换为固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）。已标记的副作用全部正常完成的成功结果保持不变；只有副作用所有者记录的确切持久化失败在结果仍原样携带它时保持可操作。`PTC_DISPATCH_LOG_FAILED` 保持优先。该披露不返回被替换结果的任何细节，既不确认持久化，也不确认已交付给 worker；重试前先检查受影响的状态。
+通过 `@ocean/ocean-tools/pipeline` 中的 `defineEffectTool` 声明的工具只能经由本流水线运行；其公开的 `execute` 以 `TOOL_PROTECTED_EXECUTOR_REQUIRED` 失败。主体会收到一个副作用回执，用于在改变状态前立即标记。一旦调用或其拥有的嵌套调用持有已标记的副作用，当结果是失败或取消、结果由包装层、post-execute 策略或抛出异常的 post-execute 监听器改写、或已标记的嵌套调用仍在进行或以未确认方式结束时，注册表会把该调用的结果替换为固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）。已标记的副作用全部正常完成的成功结果保持不变；只有副作用所有者记录的确切持久化失败在结果仍原样携带它时保持可操作。`PTC_DISPATCH_LOG_FAILED` 保持优先。该披露不返回被替换结果的任何细节，既不确认持久化，也不确认已交付给 worker；重试前先检查受影响的状态。
 
 ### PTC mode
 

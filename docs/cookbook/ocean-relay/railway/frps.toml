@@ -1,0 +1,12 @@
+bindAddr = "0.0.0.0"
+bindPort = 7443
+proxyBindAddr = "127.0.0.1"
+allowPorts = [{ single = 8443 }]
+maxPortsPerClient = 1
+auth.method = "token"
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "/tmp/relay/token"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+transport.tls.force = true
+transport.tls.certFile = "/tmp/relay/control.crt"
+transport.tls.keyFile = "/tmp/relay/control.key"

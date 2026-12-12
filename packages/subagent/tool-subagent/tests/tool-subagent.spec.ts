@@ -11,6 +11,7 @@ import { ToolCallId, ReasoningEffortId } from '@ocean/ocean-llm'
 import { TOOL_ABORTED_BEFORE_DISPATCH } from '@ocean/ocean-tools'
 import { assembleContextFor } from '@ocean/ocean-agent'
 import type { Agent } from '@ocean/ocean-agent'
+import TeamService from '@ocean/ocean-agent-team'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
 import * as JsonlSessionPersistence from '@ocean/ocean-session-persistence-jsonl'
@@ -678,7 +679,7 @@ describe('ocean-tool-subagent local activation', () => {
   })
 
   /** Boot the real continuable stack without any model-facing follow-up adapter. */
-  async function continuableSetup(modelSelection = false) {
+  async function continuableSetup(modelSelection = false, teamTask = false) {
     const ctx = new Context()
     const root = mkdtempSync(path.join(tmpdir(), 'ocean-tool-subagent-continuable-'))
     fixtures.push({ ctx, root })
@@ -688,7 +689,8 @@ describe('ocean-tool-subagent local activation', () => {
     await mountWorkingDirectoryFixture(ctx)
     await ctx.plugin(SubagentRuntime)
     await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
-    await ctx.plugin(tool, { provider: 'spawn', modelSelection })
+    if (teamTask) await ctx.plugin(TeamService, { defaultEnabled: true })
+    await ctx.plugin(tool, { provider: 'spawn', modelSelection, teamTask })
     ctx.llm.registerAdapter(['mock'], new MockAdapter([
       textResponse('continuable answer'),
     ], modelSelection ? {
@@ -701,6 +703,19 @@ describe('ocean-tool-subagent local activation', () => {
     const parent = await ctx.agentLoop.create(SessionId('parent'), { provider: 'mock', model: 'mock' })
     return { ctx, parent }
   }
+
+  it('binds optional task arguments through the delegation tool', async () => {
+    const { ctx, parent } = await continuableSetup(false, true)
+    const task = await ctx.agentTeams.createTask(parent, { subject: 'inspect', description: 'find mistakes' })
+    const args = { description: 'inspect', prompt: 'find mistakes', task_id: task.id }
+    for (const invalid of [args, { ...args, expected_revision: 0 }, { ...args, task_id: ' ', expected_revision: 1 }]) {
+      expect(await callSubagent(ctx, invalid, { agent: parent })).toMatchObject({ isError: true, error: { info: { code: 'INVALID_ARGS' } } })
+    }
+    const result = await callSubagent(ctx, { ...args, expected_revision: task.revision }, { agent: parent })
+    expect(result.isError, text(result)).toBe(false)
+    expect(text(result)).toBe('started subagent agent-1')
+    expect(ctx.agentTeams.getTask(parent, task.id)).toMatchObject({ status: 'in_progress', ownerName: 'agent-1' })
+  })
 
   it.each([undefined, 'high'] as const)('starts the explicitly selected parent model with effort %s', async (effort) => {
     const { ctx, parent } = await continuableSetup(true)

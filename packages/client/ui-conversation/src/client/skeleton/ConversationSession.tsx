@@ -103,7 +103,7 @@ function equalBreadcrumbs(left: readonly Breadcrumb[], right: readonly Breadcrum
 /**
  * Renders Session header chrome above the resident conversation scrollport.
  * @param props - Strict Session store, view ledger, navigation, render, and locale shares.
- * @returns Session breadcrumbs, with actions and tabs after conversation starts.
+ * @returns Session breadcrumbs, with team access before the first message and full actions and tabs afterwards.
  */
 export function ConversationSessionHeader({
   sessionId, hideChrome, useSessions, useConversationViews, useStore,
@@ -200,11 +200,9 @@ export function ConversationSessionHeader({
             })}
             {ancestry.length === 0 && <span className={css.crumbCurrent}>{sessionId}</span>}
           </nav>
-          {!hideChrome && (
-            <div className={css.headerActions}>
-              {renderSlot('conversation.session.header.actions', {})}
-            </div>
-          )}
+          <div className={css.headerActions}>
+            {renderSlot('conversation.session.header.actions', {}, hideChrome ? { only: 'subagent-catalog' } : undefined)}
+          </div>
         </div>
         {!hideChrome && (
           <div className={css.headerUtilities}>

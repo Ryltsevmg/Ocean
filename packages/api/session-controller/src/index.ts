@@ -10,6 +10,7 @@ import { errorChain, ReasoningEffortId, type MessageSource } from '@ocean/ocean-
 import type {} from '@ocean/ocean-client-file-upload'
 import { canOpenNativePath, nativeFileManager, nativeFileApplications, openNativeFileApplication, openNativeAssociatedPath, revealNativePath } from '@ocean/ocean-native-command'
 import type { SessionId } from '@ocean/ocean-session'
+import type { WorkspaceId } from '@ocean/ocean-workspace/types'
 import type {} from '@ocean/ocean-session-projection-cache'
 import type { SessionObservation } from '@ocean/ocean-session-query'
 import { Remote, RemoteError, TypertRemoteService, principalOf, type TypertResourceResolveInput } from '@ocean/ocean-typert-protocol'
@@ -223,6 +224,7 @@ export class SessionController extends TypertRemoteService {
     // until it is restored; what it still runs is stopped by the owners that
     // answer the Workspace registry's archive-admission events.
     ctx.plugin(ArchivedSessionGate)
+    ctx.on('agent-preset/required', agent => ctx.workspaceRegistry.isTeamChat(agent.id) ? 'teamwork-coordinator' : undefined)
 
     ctx.on('session/created', (session) => {
       ctx.emit('api-session/added', this.listState.summaryFor(session))
@@ -299,6 +301,16 @@ export class SessionController extends TypertRemoteService {
   async search(request: SessionSearchRequest, signal: AbortSignal): Promise<SessionSearchValue> {
     const result = await this.listState.search(request.query, signal)
     return { ...result, items: result.items.filter(item => this.ctx.remoteAccess.allows({ kind: 'session', id: item.sessionId })) }
+  }
+
+  /**
+   * Open the persistent project coordinator without sending a prompt.
+   * @param workspaceId - Project selected by the owner.
+   * @returns The same Session identity across retries and restarts.
+   */
+  @Remote
+  openTeamChat(workspaceId: WorkspaceId): Promise<SessionId> {
+    return this.commands.openTeamChat(workspaceId)
   }
 
   /**

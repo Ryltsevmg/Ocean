@@ -1963,3 +1963,132 @@ describe('workspace project default preset storage', () => {
     } finally { await h.ctx.fiber.dispose() }
   })
 })
+
+describe('workspace team settings', () => {
+  it('reserves one team chat across concurrent opens, settings resets and restart', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await harness({ pool })
+    const a = await first.registry.create(await makeDir('chat-alpha'))
+    const b = await first.registry.create(await makeDir('chat-beta'))
+    const [one, two, other] = await Promise.all([
+      first.registry.reserveTeamChat(a.id), first.registry.reserveTeamChat(a.id), first.registry.reserveTeamChat(b.id),
+    ])
+    expect(two).toBe(one)
+    expect(other).not.toBe(one)
+    await first.registry.setTeamSettings(a.id, null, null)
+    await first.fiber.dispose()
+    const next = await harness({ pool })
+    try {
+      expect(next.registry.isTeamChat(one)).toBe(true)
+      expect(next.registry.isTeamChat(SessionId('session-team-unrelated'))).toBe(false)
+      expect(await next.registry.reserveTeamChat(a.id)).toBe(one)
+      expect(await next.registry.reserveTeamChat(b.id)).toBe(other)
+      await next.registry.delete(a.id)
+      expect(next.registry.isTeamChat(one)).toBe(false)
+      await expect(next.registry.reserveTeamChat(a.id)).rejects.toThrow()
+      const replacement = await next.registry.create(a.path)
+      expect(await next.registry.reserveTeamChat(replacement.id)).not.toBe(one)
+    } finally { await next.fiber.dispose() }
+  })
+
+  it('limits confirmed knowledge to the attached reserved chat and rejects stale edits after restart', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await harness({ pool })
+    const a = await first.registry.create(await makeDir('notes-a'))
+    const b = await first.registry.create(await makeDir('notes-b'))
+    const chat = await first.registry.reserveTeamChat(a.id)
+    const note = { kind: 'decision' as const, text: 'Run tests locally', source: 'ADR 1' }
+    const saved = await first.registry.changeKnowledge(a.id, null, 0, note)
+    expect(first.registry.chatKnowledge(chat, a.path)).toBeUndefined()
+    const sessions = [header(chat, a.path, 1), header('ordinary', b.path, 2)]
+    first.setSessions(sessions)
+    await a.attachSession(chat)
+    await b.attachSession(SessionId('ordinary'))
+    await first.fiber.dispose()
+    const next = await harness({ pool, sessions })
+    try {
+      const r = next.registry
+      expect(r.chatKnowledge(chat, a.path)).toEqual(saved.entries)
+      expect(r.chatKnowledge(chat, b.path)).toBeUndefined()
+      expect(r.chatKnowledge(SessionId('ordinary'), b.path)).toBeUndefined()
+      expect(r.getKnowledge(b.id)).toBeUndefined()
+      for (const bad of [{ ...note, text: 'пароль: example' }, { ...note, source: 'https://user:example@host' },
+        { ...note, source: 'Authorization: Bearer example' }, { ...note, text: ' ' }]) {
+        await expect(r.changeKnowledge(a.id, saved.revision, 0, bad)).rejects.toThrow('invalid project knowledge')
+      }
+      await expect(r.changeKnowledge(a.id, saved.revision, 1, null)).rejects.toThrow('invalid project knowledge')
+      const updated = await r.changeKnowledge(a.id, saved.revision, 0, { ...note, kind: 'rule' })
+      await expect(r.changeKnowledge(a.id, saved.revision, 0, null)).rejects.toThrow('knowledge changed')
+      expect(updated.entries).toMatchObject([{ ...note, kind: 'rule' }])
+      expect(updated.entries[0]!.confirmedAt).toMatch(/^\d{4}-/)
+      await r.changeKnowledge(a.id, updated.revision, 0, null)
+      expect(r.chatKnowledge(chat, a.path)).toEqual([])
+      await expect(r.changeKnowledge(a.id, null, 0, note)).rejects.toThrow('knowledge changed')
+      await r.delete(a.id)
+      expect(pool.media.get('workspace_team')!.tables.get('knowledge')!.has(a.id)).toBe(false)
+      expect(r.getKnowledge(a.id)).toBeUndefined()
+      await expect(r.changeKnowledge(a.id, null, 0, note)).rejects.toThrow()
+    } finally { await next.fiber.dispose() }
+  })
+
+  it('keeps project settings across restart, preset changes and concurrent edits without crossing projects', async () => {
+    const pool = new MemoryMediaPool()
+    const first = await harness({ pool })
+    const a = await first.registry.create(await makeDir('alpha'))
+    const b = await first.registry.create(await makeDir('beta'))
+    const policy = { maxParallel: 2, roles: [
+      { preset: 'teamwork-qa', primary: { provider: 'local', model: 'one', reasoningEffort: 'low' },
+        fallback: { provider: 'local', model: 'one', reasoningEffort: 'high' } },
+      { preset: 'teamwork-engineer' },
+    ] }
+    const saved = await first.registry.setTeamSettings(a.id, null, policy)
+    expect(saved).toMatchObject(policy)
+    await first.registry.setTeamSettings(b.id, null, { maxParallel: 1, roles: [] })
+    await first.registry.setDefaultAgentPreset(a.id, 'teamwork-coordinator')
+    await first.registry.clearDefaultAgentPreset(a.id)
+    await first.fiber.dispose()
+    const next = await harness({ pool })
+    try {
+      expect(next.registry.getTeamSettings(a.id)).toEqual(saved)
+      expect(next.registry.getTeamSettings(b.id)).toMatchObject({ maxParallel: 1, roles: [] })
+      const winner = next.registry.setTeamSettings(a.id, saved!.revision, { ...policy, maxParallel: 3 })
+      const stale = next.registry.setTeamSettings(a.id, saved!.revision, null)
+      await expect(stale).rejects.toThrow('settings changed')
+      const committed = await winner
+      expect(next.registry.getTeamSettings(a.id)).toEqual(committed)
+      await next.registry.setTeamSettings(a.id, committed!.revision, null)
+      expect(next.registry.getTeamSettings(a.id)).toBeUndefined()
+      await next.registry.delete(b.id)
+      expect(pool.media.get('workspace_team')!.tables.get('teams')!.has(b.id)).toBe(false)
+    } finally { await next.ctx.fiber.dispose() }
+  })
+
+  it('rejects invalid limits, duplicate roles, and ambiguous fallbacks before changing storage', async () => {
+    const h = await harness()
+    const { id } = await h.registry.create(await makeDir('team-policy'))
+    const route = { provider: 'test', model: 'fixture' }
+    const preset = 'teamwork-scout'
+    for (const policy of [
+      { maxParallel: 0, roles: [] },
+      { maxParallel: 2, roles: [{ preset }, { preset }] },
+      { maxParallel: 2, roles: [{ preset, fallback: route }] },
+      { maxParallel: 2, roles: [{ preset, primary: route, fallback: route }] },
+    ]) await expect(h.registry.setTeamSettings(id, null, policy)).rejects.toThrow('invalid project team settings')
+    expect(h.registry.getTeamSettings(id)).toBeUndefined()
+    await h.ctx.fiber.dispose()
+  })
+
+  it('keeps deleted settings inaccessible after cleanup failure and path reuse', async () => {
+    const pool = new MemoryMediaPool()
+    const h = await harness({ pool, backend: selectiveFailureBackend(pool, { deleteAt: 2 }) })
+    const dir = await makeDir('team-cleanup')
+    const { id } = await h.registry.create(dir)
+    await h.registry.setTeamSettings(id, null, { maxParallel: 1, roles: [] })
+    const warning = vi.spyOn(h.ctx.logger, 'warn').mockImplementation(() => {})
+    await expect(h.registry.delete(id)).resolves.toBe(true)
+    expect(warning).toHaveBeenCalledWith(expect.stringContaining('team settings could not be removed'))
+    expect(h.registry.getTeamSettings(id)).toBeUndefined()
+    expect(h.registry.getTeamSettings((await h.registry.create(dir)).id)).toBeUndefined()
+    await h.ctx.fiber.dispose()
+  })
+})

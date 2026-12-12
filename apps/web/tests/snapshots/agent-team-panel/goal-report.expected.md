@@ -1,0 +1,14 @@
+- strong: Check both prices
+- group:
+  - text: Compare quotes · Task revision 1 · Draft 1
+  - paragraph: Task criterion · 40 units
+  - strong: Result
+  - paragraph: A=4500, B=4600
+  - strong: Review · audit
+  - paragraph: Delivery included
+  - strong: Accepted
+  - paragraph: Choose A
+  - strong: Remaining limitations
+  - paragraph: Stock unknown
+  - strong: User decisions reported by the coordinator
+  - paragraph: Do not buy

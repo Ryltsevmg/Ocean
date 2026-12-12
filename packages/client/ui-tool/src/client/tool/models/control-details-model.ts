@@ -19,12 +19,16 @@ function receipt(title: string, badge: NonNullable<DetailItem['badge']>, t: Deta
   }
 }
 
-/** Localize task ownership without interpreting inspection providers' own `owner` fields. */
+/** Localize task ownership and Git state without interpreting inspection providers' own `owner` fields. */
 function teamTaskItems(value: unknown, t: DetailTranslate): DetailItem[] {
   return inspectionItems(value, t).map(item => ({
     ...item,
-    fields: item.fields.map(field => field.label === 'owner'
-      ? { ...field, label: t('detail.field.owner') } : field),
+    fields: item.fields.map((field) => {
+      if (field.label === 'owner') return { ...field, label: t('detail.field.owner') }
+      if (field.label === 'headSha') return { ...field, label: t('detail.field.headSha') }
+      if (field.label === 'commitPendingSha') return { ...field, label: t('detail.field.commitPendingSha') }
+      return field
+    }),
   }))
 }
 
@@ -152,6 +156,7 @@ export function controlDetails(
       return detailList(inspectionItems(json.member, t), arg(args, 'name'), t)
     case 'team_task_create':
     case 'team_task_get':
+    case 'team_task_commit':
     case 'team_task_update':
       if (!detailRecord(json) || typeof json.subject !== 'string') return null
       return detailList(teamTaskItems(json, t), json.subject, t)

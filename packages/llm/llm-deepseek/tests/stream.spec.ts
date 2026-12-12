@@ -1,5 +1,6 @@
 /** Protocol invariants at JSON/SSE boundaries, including partial and failed responses. */
 import { describe, expect, it } from 'vitest'
+import type { StreamChunk } from '@ocean/ocean-llm'
 import { translate } from '../src/translate.ts'
 import { parseSse } from '../src/sse.ts'
 import { providerError } from '../src/transport.ts'
@@ -102,10 +103,15 @@ describe('Messages stream', () => {
   })
 
   it.each(['{', '[]'])('refuses completed non-object tool JSON %s without repairing it', async (partial_json) => {
-    await expect(chunks(translate(events([start,
+    const stream = translate(events([start,
       { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id: 'a', name: 'read', input: {} } },
       { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } },
-      { type: 'content_block_stop', index: 0 }, ...end('tool_use')]), MODEL))).rejects.toMatchObject({ code: 'MALFORMED_RESPONSE' })
+      { type: 'content_block_stop', index: 0 }, ...end('tool_use')]), MODEL)
+    const received: StreamChunk[] = []
+    await expect((async () => {
+      for await (const chunk of stream) received.push(chunk)
+    })()).rejects.toMatchObject({ code: 'INVALID_TOOL_ARGUMENTS' })
+    expect(received.at(-1)).toMatchObject({ type: 'usage', usage: { totalTokens: 17 } })
   })
 
   it('refuses unsupported response content, empty responses and premature EOF', async () => {

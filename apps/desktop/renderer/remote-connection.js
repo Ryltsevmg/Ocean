@@ -12,6 +12,10 @@ const hint = document.querySelector('#hint')
 const machinesSection = document.querySelector('#machines')
 const machinesLabel = document.querySelector('#machines-label')
 const machineList = document.querySelector('#machine-list')
+const nearbyLabel = document.querySelector('#nearby-label')
+const machineTemplate = document.querySelector('#machine')
+const setupProgress = document.querySelector('#setup-progress')
+const setupStatus = document.querySelector('#setup-status')
 const discoverStatus = document.querySelector('#discover-status')
 const refresh = document.querySelector('#refresh')
 const passwordField = document.querySelector('#password-field')
@@ -23,6 +27,8 @@ const identity = document.querySelector('#host-identity')
 const sshField = document.querySelector('#ssh-field')
 const sshHost = document.querySelector('#ssh-host')
 const sshStart = document.querySelector('#ssh-start')
+const phone = document.querySelector('#phone')
+const qr = document.querySelector('#qr')
 const bridge = globalThis.oceanRemoteForm
 
 const view = await bridge.load()
@@ -30,6 +36,113 @@ const messages = view.messages
 for (const name of ['address', 'token', 'remember']) {
   document.querySelector(`#${name}-label`).textContent = messages[name]
 }
+document.querySelector('#show-qr').textContent = messages.showQr
+document.querySelector('#qr-hint').textContent = messages.qrHint
+function drawCode(image, rows) {
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  path.setAttribute('d', rows.map((row, y) => row.map((black, x) => black ? `M${x} ${y}h1v1h-1z` : '').join('')).join(''))
+  image.setAttribute('viewBox', `0 0 ${rows.length} ${rows.length}`)
+  image.append(path)
+  image.removeAttribute('hidden')
+}
+
+const invite = document.querySelector('#invite')
+const phoneDialog = document.querySelector('dialog')
+const phoneInfo = document.querySelector('#phone-info')
+const phoneRetry = document.querySelector('#phone-retry')
+const phoneBack = document.querySelector('#phone-back')
+const phoneImage = document.querySelector('#phone-code')
+const relayStart = document.querySelector('#relay-start')
+const relayStop = document.querySelector('#relay-stop')
+relayStart.textContent = messages.relayStart
+relayStop.textContent = messages.relayStop
+relayStop.hidden = view.relay !== 'active' && view.relay !== 'starting'
+let invitationTimer
+let invitationRevision = 0
+invite.textContent = document.querySelector('#phone-title').textContent = messages.phone
+phoneBack.textContent = messages.back
+phoneRetry.textContent = messages.retry
+function clearInvitation() {
+  ++invitationRevision
+  clearTimeout(invitationTimer)
+  phoneImage.replaceChildren()
+  phoneImage.setAttribute('hidden', '')
+}
+async function invitePhone() {
+  clearInvitation()
+  const revision = invitationRevision
+  relayStart.hidden = true
+  phoneRetry.hidden = true
+  phoneInfo.textContent = messages.connecting
+  const result = await bridge.phone().catch(() => undefined)
+  if (!phoneDialog.open || invitationRevision !== revision) return
+  if (!result) {
+    if (view.relay && relayStop.hidden) {
+      phoneInfo.textContent = messages.relayHint
+      relayStart.hidden = false
+      return
+    }
+    phoneInfo.textContent = messages.phoneUnavailable
+    phoneRetry.hidden = false
+    return
+  }
+  const expire = () => {
+    clearInvitation()
+    phoneInfo.textContent = messages.phoneExpired
+    phoneRetry.hidden = false
+  }
+  const remaining = result.expiresAt - Date.now()
+  if (remaining <= 0) return expire()
+  phoneInfo.textContent = messages.phoneHint.replace('{address}', () => result.address)
+  drawCode(phoneImage, result.rows)
+  invitationTimer = setTimeout(expire, remaining)
+}
+invite.addEventListener('click', () => {
+  phoneDialog.showModal()
+  void invitePhone()
+})
+relayStart.addEventListener('click', async () => {
+  const revision = invitationRevision
+  relayStart.disabled = true
+  phoneInfo.textContent = messages.connecting
+  relayStop.hidden = false
+  const started = await bridge.relay(true).catch(() => false)
+  relayStart.disabled = false
+  relayStop.hidden = !started
+  if (!phoneDialog.open || revision !== invitationRevision) return
+  if (started) await invitePhone()
+  else phoneInfo.textContent = messages.relayFailed
+})
+relayStop.addEventListener('click', async () => {
+  relayStop.disabled = true
+  relayStop.hidden = await bridge.relay(false).catch(() => false)
+  relayStop.disabled = false
+  if (!relayStop.hidden) {
+    failure.textContent = messages.failure
+    failure.hidden = false
+  }
+})
+phoneRetry.addEventListener('click', invitePhone)
+phoneBack.addEventListener('click', () => phoneDialog.close())
+phoneDialog.addEventListener('close', clearInvitation)
+
+phone.addEventListener('toggle', async () => {
+  qr.replaceChildren()
+  qr.setAttribute('hidden', '')
+  syncFooter()
+  if (!phone.open || connected || form.getAttribute('aria-busy') === 'true') return
+  failure.hidden = true
+  try {
+    const rows = await bridge.qr()
+    if (!phone.open) return
+    if (!rows) throw new Error()
+    drawCode(qr, rows)
+  } catch (_error) {
+    phone.open = false
+    failure.textContent = messages.failure
+    failure.hidden = false
+  }
+})
 title.textContent = messages.title
 hint.textContent = messages.hint
 connect.textContent = messages.connect
@@ -37,6 +150,7 @@ closeButton.textContent = messages.cancel
 forgetUnreadable.textContent = messages.forget
 saveHint.textContent = messages.saveUnavailable
 machinesLabel.textContent = messages.machines
+nearbyLabel.textContent = messages.nearby
 refresh.textContent = messages.refresh
 document.querySelector('#other-ways-summary').textContent = messages.otherWays
 document.querySelector('#password-label').textContent = messages.password
@@ -53,15 +167,18 @@ if (view.address !== undefined) {
 }
 /** Address of a pairing link waiting for the user's confirmation, or undefined in the ordinary form. */
 let pairing = view.pairing?.address
-/** Tailscale machine whose pairing password is being entered, or undefined in the list. */
+/** Discovered machine whose pairing password is being entered, or undefined in the list. */
 let passwordTarget
+let setupTarget
 /** Saved machines as last read, each with its identity and routes; tokens never reach this document. */
 let machines = view.machines
 let unreadable = view.unreadable
 let sshTargets = []
 let tailscaleHosts = []
+let lanHosts = []
 let connected = false
 let discovering = false
+let failedHost
 
 /** The route a saved machine is offered at: its most recently saved address, else the one it was just discovered at. */
 function savedRoute(machine) {
@@ -76,63 +193,76 @@ function routeLabel(route) {
  * without a saved token. Each row carries one action.
  */
 function renderMachines() {
-  const rows = [
-    ...machines.map(machine => {
-      const route = savedRoute(machine)
-      return {
-        caption: routeLabel(route), badge: messages.savedBadge, action: messages.connect,
-        run: () => perform(() => bridge.connect(route, '', remember.checked)),
-        forget: () => forgetMachine(machine),
-      }
-    }),
+  const saved = machines.map(machine => {
+    const route = savedRoute(machine)
+    return {
+      caption: routeLabel(route), badge: messages.savedBadge, action: failedHost === machine.hostId ? messages.retry : messages.connect,
+      run: async button => {
+        button.textContent = messages.connecting
+        await perform(() => bridge.connect(route, '', remember.checked))
+        if (!connected) {
+          failedHost = machine.hostId
+          renderMachines()
+          document.querySelector('#saved-machines').children[machines.indexOf(machine)]?.querySelector('button').focus()
+        }
+      },
+      forget: () => forgetMachine(machine),
+    }
+  })
+  const nearby = [
+    ...lanHosts.map(host => ({
+      caption: routeLabel(host.address), badge: messages.lanBadge, action: messages.pair,
+      run: () => showPassword(host),
+    })),
     ...sshTargets.map(target => ({
       caption: target.label, badge: messages.sshBadge, action: messages.setup,
-      run: (button) => provisionOverSsh(target.host, button),
+      run: () => confirmSetup(target.host),
     })),
     ...tailscaleHosts.filter(host => !host.known).map(host => ({
       caption: routeLabel(host.address), badge: messages.tailscaleBadge, action: messages.pair,
-      run: () => { showPassword(host.address) },
+      run: () => { showPassword(host) },
     })),
   ]
-  machineList.replaceChildren(...rows.map(row => {
-    const item = document.createElement('div')
-    item.setAttribute('role', 'listitem')
-    item.className = 'machine'
-    const name = document.createElement('span')
-    name.className = 'name'
-    name.textContent = row.caption
-    const badge = document.createElement('span')
-    badge.className = 'badge'
-    badge.textContent = row.badge
-    const action = document.createElement('button')
-    action.type = 'button'
-    action.textContent = row.action
-    action.addEventListener('click', () => { void row.run(action) })
-    item.append(name, badge, action)
-    if (row.forget !== undefined) {
-      const forget = document.createElement('button')
-      forget.type = 'button'
-      forget.className = 'link'
-      forget.textContent = messages.forgetMachine
-      forget.addEventListener('click', () => { void row.forget() })
-      item.append(forget)
-    }
-    return item
-  }))
+  machinesLabel.hidden = saved.length === 0
+  nearbyLabel.hidden = nearby.length === 0
+  document.querySelector('#saved-machines').replaceChildren(...saved.map(machineRow))
+  document.querySelector('#nearby-machines').replaceChildren(...nearby.map(machineRow))
+  if (!saved.length && !nearby.length && !discoverStatus.textContent) discoverStatus.textContent = messages.empty
+}
+function machineRow(row) {
+  const item = machineTemplate.content.firstElementChild.cloneNode(true)
+  item.querySelector('.name').textContent = row.caption
+  item.querySelector('.badge').textContent = row.badge
+  const action = item.querySelector('.action')
+  action.disabled = connected || form.getAttribute('aria-busy') === 'true'
+  action.textContent = row.action
+  action.setAttribute('aria-label', `${row.action} · ${row.caption}`)
+  action.addEventListener('click', () => { void row.run(action) })
+  if (row.forget !== undefined) {
+    const forget = document.createElement('button')
+    forget.type = 'button'
+    forget.className = 'link'
+    forget.disabled = action.disabled
+    forget.textContent = messages.forgetMachine
+    forget.setAttribute('aria-label', `${messages.forgetMachine} · ${row.caption}`)
+    forget.addEventListener('click', () => { void row.forget() })
+    item.append(forget)
+  }
+  return item
 }
 /** Focus the action of the first machine, so the keyboard starts in the list. */
 function focusFirstMachine() {
   machineList.querySelector('button')?.focus()
 }
 /** Whether the list state is showing: no pairing link, password prompt, or finished connection. */
-const inList = () => passwordTarget === undefined && pairing === undefined && !connected
+const inList = () => passwordTarget === undefined && setupTarget === undefined && pairing === undefined && !connected
 /**
  * The footer submits the address form, which only Other ways shows: with the section collapsed
  * in the list state it has nothing to submit, and each machine row carries its own action. A
  * disabled footer over the list reads as a broken button in the dark theme, so it is hidden there.
  */
 function syncFooter() {
-  connect.hidden = inList() && !otherWays.open
+  connect.hidden = phone.open || (inList() && !otherWays.open)
   connect.disabled = form.getAttribute('aria-busy') === 'true' || (inList() && !otherWays.open)
 }
 /**
@@ -142,6 +272,7 @@ function syncFooter() {
  */
 function syncList() {
   machinesSection.hidden = !inList() || otherWays.open
+  refresh.hidden = machinesSection.hidden
 }
 otherWays.addEventListener('toggle', () => { syncList(); syncFooter() })
 /** Enable or disable every control that a pending or finished connection takes out of use. */
@@ -149,9 +280,12 @@ function setBusy(busy) {
   form.setAttribute('aria-busy', String(busy))
   const settled = busy || connected
   syncFooter()
+  phone.hidden = settled || pairing === undefined
+  invite.disabled = settled
   address.disabled = settled
   token.disabled = settled
   password.disabled = settled
+  back.disabled = settled
   remember.disabled = settled || !view.canSave
   forgetUnreadable.disabled = settled
   refresh.disabled = settled || discovering
@@ -159,8 +293,14 @@ function setBusy(busy) {
   sshHost.disabled = settled
   for (const button of machineList.querySelectorAll('button')) button.disabled = settled
   connect.textContent = busy ? messages.connecting : connected ? messages.done : passwordTarget === undefined ? messages.connect : messages.pair
+  if (setupTarget !== undefined) connect.textContent = busy ? messages.sshStarting : messages.retry
+  if (connected) back.hidden = true
 }
 function showPairing(target) {
+  setupTarget = undefined
+  back.hidden = true
+  refresh.hidden = true
+  phone.hidden = false
   pairing = target
   passwordTarget = undefined
   hint.textContent = messages.pairHint.replace('{address}', target)
@@ -173,10 +313,12 @@ function showPairing(target) {
   connect.disabled = false
   connect.focus()
 }
-/** Ask for the pairing password of a Tailscale machine that has no saved token. */
+/** Ask for the pairing password of a discovered machine that has no saved token. */
 function showPassword(target) {
+  back.hidden = false
+  refresh.hidden = true
   passwordTarget = target
-  hint.textContent = messages.passwordHint.replace('{address}', target)
+  hint.textContent = messages.passwordHint.replace('{address}', target.address)
   for (const section of [machinesSection, otherWays]) section.hidden = true
   passwordField.hidden = false
   forgetUnreadable.hidden = true
@@ -186,9 +328,11 @@ function showPassword(target) {
   connect.disabled = false
   password.focus()
 }
-/** Leave the password prompt for the list; nothing was sent. */
+/** Return to the machine list or the manually entered destination. */
 function showList() {
   passwordTarget = undefined
+  setupTarget = undefined
+  back.hidden = true
   syncFooter()
   syncList()
   password.value = ''
@@ -198,7 +342,8 @@ function showList() {
   forgetUnreadable.hidden = !unreadable
   failure.hidden = true
   connect.textContent = messages.connect
-  focusFirstMachine()
+  if (otherWays.open) sshHost.focus()
+  else focusFirstMachine()
 }
 function validAddress() {
   if (address.value.trim() === '') return true
@@ -247,20 +392,21 @@ async function discover() {
   refresh.disabled = true
   let result
   try { result = await bridge.discover() } catch (_error) {
-    // A discovery that cannot run leaves the saved machines listed and says nothing about the others.
+    // Keep saved connections available without exposing raw IPC errors.
     result = undefined
   }
   discovering = false
-  refresh.disabled = connected
+  refresh.disabled = connected || form.getAttribute('aria-busy') === 'true'
   if (result === undefined) {
-    discoverStatus.textContent = ''
+    discoverStatus.textContent = messages.discoveryFailed
     return
   }
   sshTargets = result.ssh
   tailscaleHosts = result.tailscale
+  lanHosts = result.lan ?? []
   discoverStatus.textContent = result.tailscaleAvailable ? '' : messages.tailscaleMissing
   renderMachines()
-  if (document.activeElement === document.body) focusFirstMachine()
+  if (!machinesSection.hidden && document.activeElement === document.body) focusFirstMachine()
 }
 refresh.addEventListener('click', () => { void discover() })
 
@@ -303,41 +449,47 @@ function closeDialog() {
     failure.hidden = false
   })
 }
-/**
- * Prepare and start a Host on a remote machine over SSH, then let the user confirm
- * the address it became reachable at. The Host mints the pairing link itself, so no
- * token is typed here.
- */
-async function provisionOverSsh(host, button) {
+function confirmSetup(host) {
+  setupTarget = host
+  syncList()
+  syncFooter()
+  otherWays.hidden = true
+  forgetUnreadable.hidden = true
   failure.hidden = true
-  button.disabled = true
-  const label = button.textContent
-  button.textContent = messages.sshStarting
-  form.setAttribute('aria-busy', 'true')
-  try {
-    const result = await bridge.startSsh(host)
-    if (result.kind === 'pairing') showPairing(result.address)
-    else {
-      failure.textContent = result.message ?? messages.failure
-      failure.hidden = false
-    }
-  } catch (_error) {
-    failure.textContent = messages.failure
-    failure.hidden = false
-  } finally {
-    form.setAttribute('aria-busy', 'false')
-    button.disabled = connected
-    button.textContent = label
-  }
+  hint.textContent = messages.setupHint.replace('{host}', () => host)
+  connect.textContent = messages.sshInstall
+  back.hidden = false
+  back.focus()
 }
+
+/** Keep progress local to this setup attempt. */
+async function provisionOverSsh(host) {
+  setupProgress.hidden = false
+  setupStatus.textContent = messages.sshSteps.inspect
+  await perform(async () => {
+    const unsubscribe = bridge.onSshProgress(({ step, done }) => {
+      if (!done) setupStatus.textContent = messages.sshSteps[step]
+    })
+    try {
+      const result = await bridge.startSsh(host)
+      if (result.kind === 'connected') setupTarget = undefined
+      if (result.kind === 'pairing') showPairing(result.address)
+      return result
+    } finally { unsubscribe() }
+  })
+  setupProgress.hidden = true
+  connect.focus()
+}
+
 sshStart.addEventListener('click', () => {
   const host = sshHost.value.trim()
-  if (host === '') {
-    sshHost.focus()
-    return
-  }
-  sshHost.disabled = true
-  void provisionOverSsh(host, sshStart).finally(() => { sshHost.disabled = connected })
+  if (host === '') sshHost.focus()
+  else confirmSetup(host)
+})
+sshHost.addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return
+  event.preventDefault()
+  sshStart.click()
 })
 closeButton.addEventListener('click', closeDialog)
 document.addEventListener('keydown', event => {
@@ -348,10 +500,16 @@ document.addEventListener('keydown', event => {
 
 form.addEventListener('submit', event => {
   event.preventDefault()
+  if (form.getAttribute('aria-busy') === 'true') return
+  if (setupTarget !== undefined) {
+    void provisionOverSsh(setupTarget)
+    return
+  }
   if (connected) {
     closeDialog()
     return
   }
+  if (phone.open) return
   if (pairing !== undefined) {
     void perform(() => bridge.pair())
     return
@@ -364,11 +522,11 @@ form.addEventListener('submit', event => {
       password.focus()
       return
     }
-    void perform(() => bridge.pairPassword(target, secret))
+    void perform(() => bridge.pairPassword(target.address, secret, target.hostId))
     return
   }
   const entered = address.value.trim()
-  if (entered.startsWith('ocean://')) {
+  if (entered.startsWith('ocean://') || entered.includes('#pair=')) {
     void perform(async () => {
       const result = await bridge.pairLink(entered)
       if (result.kind === 'pairing') showPairing(result.address)

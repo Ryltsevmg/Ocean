@@ -1,4 +1,6 @@
 /** Right-Sidebar presentation of an existing subagent Conversation. */
+import { useState } from 'react'
+import { IconNewChatOutlineRegular } from '@ocean/ocean-client-ui-primitives'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   ISessions, SessionReference,
@@ -7,12 +9,12 @@ import type { ResourceProvider } from '@ocean/ocean-client-resources/client'
 import type { ConversationViewsProps } from '@ocean/ocean-client-ui-conversation/client'
 import type { SidebarRightTabDefinition } from '@ocean/ocean-client-ui-sidebar-right/client'
 import type {
-  PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS,
+  InjectFace, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, TranslateNS,
 } from '@ocean/ocean-client-ui-slots'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { SUBAGENT_CHAT_ADDRESS, subagentChatAddress } from '@ocean/ocean-subagent/client'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
-import type { NS } from '../locales.ts'
+import { NS } from '../locales.ts'
 import css from './SidebarChat.module.css'
 
 /** Stable implementation identity for the Sidebar tab body. */
@@ -33,6 +35,7 @@ declare module '@ocean/ocean-api-session-controller/client' {
 declare module '@ocean/ocean-client-ui-slots' {
   interface ResourceProtocolMap {
     subagentchat: SubagentChatResource
+    forkchat: { readonly reference: SessionReference }
   }
 
   interface SlotMap {
@@ -140,7 +143,7 @@ export type SidebarChatTabProps =
 /** Bind a chat resource's child reference around its Conversation slot. */
 export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, renderSlot }: SidebarChatTabProps) {
   const { tab } = useTabInfo()
-  const resource = useResource<'subagentchat'>(tab.contentId)
+  const resource = useResource<'subagentchat' | 'forkchat'>(tab.contentId)
   return (
     <div className={css.root} data-sidebar-chat="">
       {resource.value === undefined
@@ -154,12 +157,74 @@ export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, rende
   )
 }
 
+const FORK_PREFIX = 'dsh-resource://forkchat/session/'
+
+function forkTarget(address: string): SessionId | undefined {
+  if (!address.startsWith(FORK_PREFIX)) return
+  const encoded = address.slice(FORK_PREFIX.length)
+  try {
+    const id = decodeURIComponent(encoded)
+    if (id && encodeURIComponent(id) === encoded) return id as SessionId
+  } catch (_invalidEncoding) {
+    return undefined
+  }
+}
+
+interface ForkActions {
+  readonly fork: () => Promise<SessionId>
+}
+
+function ForkCard({ title, kind, useTabInfo, fork, t }: PropsRuntime<'sidebar.right.tab.guide.entry'> & PropsLocale<typeof NS> & InjectFace<ForkActions>) {
+  const { tab } = useTabInfo()
+  const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle')
+  const create = async (): Promise<void> => {
+    setState('pending')
+    let child: SessionId
+    try {
+      child = await fork()
+    } catch (_forkFailure) {
+      if (!tab.signal.aborted) setState('failed')
+      return
+    }
+    if (tab.signal.aborted) return
+    tab.actions.openResource(FORK_PREFIX + encodeURIComponent(child), { replaceTab: true })
+    tab.actions.close()
+  }
+  return <>
+    <button type="button" className={css.card} data-sidebar-right-guide-entry={kind}
+      disabled={state === 'pending'} aria-busy={state === 'pending'} onClick={() => { void create() }}>
+      <IconNewChatOutlineRegular size={16} />
+      {title}
+    </button>
+    {state === 'failed' && <span role="alert">{t('sidebar.failed')}</span>}
+  </>
+}
+
 /**
  * Register the chat resource owner and its right-Sidebar presentation.
  * @param ctx - Client root carrying Sessions, resources, Slots, and Sidebar registries.
  * @param t - Chat namespace translator used for fallback tab titles.
  */
 export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): void {
+  ctx.effect(() => ctx.resources.register({
+    protocol: 'forkchat',
+    async *open(address, { signal }) {
+      const child = forkTarget(address)
+      if (child === undefined) throw new Error('Invalid side chat address')
+      if (signal.aborted) return
+      const reference = ctx.sessions.retain(child, { source: 'sidebarChat', signal })
+      try {
+        yield { ok: true, value: { reference } }
+        await waitForAbort(signal)
+      } finally {
+        reference.release()
+      }
+    },
+  } satisfies ResourceProvider<'forkchat'>), 'ui-subagent: forked chats')
+  ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
+    name: 'sidebar.right.tab.guide.entry', key: SUBAGENT_CHAT_ID, locale: NS,
+    inject: (sessionId): ForkActions => ({ fork: () => ctx.sessions.fork({ sessionId, allowMigration: false }) }),
+  }, ForkCard)), 'ui-subagent: side chat card')
   ctx.effect(
     () => ctx.resources.register(subagentChatResourceProvider(ctx.sessions)),
     'ui-subagent: Sidebar chat resources',
@@ -167,10 +232,12 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
   ctx.effect(() => ctx.sidebarRightTabs.register({
     id: SUBAGENT_CHAT_ID,
     kind: 'subagentchat',
-    patterns: [`${SUBAGENT_CHAT_ADDRESS}**`],
+    patterns: [`${SUBAGENT_CHAT_ADDRESS}**`, `${FORK_PREFIX}**`],
+    guide: [{ id: 'fork', order: 12, title: () => t('sidebar.fork'), icon: IconNewChatOutlineRegular }],
     priority: 'builtin',
-    canOpen: address => parseSubagentChatAddress(address) !== undefined,
+    canOpen: address => forkTarget(address) !== undefined || parseSubagentChatAddress(address) !== undefined,
     title: (address) => {
+      if (forkTarget(address) !== undefined) return t('sidebar.fork')
       const child = parseSubagentChatAddress(address)?.childSessionId
       return child === undefined
         ? t('sidebar.chat')

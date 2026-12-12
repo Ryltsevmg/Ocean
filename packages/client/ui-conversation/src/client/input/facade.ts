@@ -71,6 +71,8 @@ export interface SessionInputDeps {
     signal: AbortSignal,
     accept: () => void,
   ): Promise<SubmitOutcome>
+  /** Allocate a local draft image without starting an upload. */
+  createImageDraft?: (file: File) => DraftAttachmentId
   /** Live Session and composer-block policy for transcript insertion. */
   quoteInsertionAllowed?: () => boolean
   /** Current localized quote removal copy. */
@@ -147,6 +149,21 @@ export class SessionInputShell implements SessionInput {
   /** The public provide-channel action face (one stable identity per session). */
   readonly actions: InputActions = {
     insertQuote: (text, summary) => this.insertQuote(text, summary),
+    appendNote: (text, revision, image) => {
+      if (this.disposed || revision !== this.rev || this.snapshot.phase !== 'plain'
+        || this.deps.quoteInsertionAllowed?.() === false || !text.trim()) return false
+      const end = this.projection.detectText.length
+      const id = image === undefined ? undefined : this.deps.createImageDraft?.(image)
+      if (image !== undefined && id === undefined) return false
+      let inserted = false
+      try {
+        inserted = this.draftEditor.insertAsyncText({ start: end, end }, end ? '\n' + text : text)
+        if (inserted && id !== undefined) this.addAttachments([id])
+        return inserted
+      } finally {
+        if (!inserted && id !== undefined) this.deps.commandAttachments.release([id])
+      }
+    },
     captureInsertion: () => ({ ...this.caretSpan(), draftRev: this.rev }),
     insertText: (text, span) => {
       if (frozen(this.snapshot.phase) || this.disposed) return false
@@ -174,6 +191,7 @@ export class SessionInputShell implements SessionInput {
   private attachmentIds: readonly DraftAttachmentId[] = []
   private disposed = false
   private recovery: {
+    readonly attempt?: SubmitAttempt
     readonly revision: number
     readonly attachments: readonly DraftAttachmentId[]
     readonly action: NonNullable<SubmitOutcome['recovery']>
@@ -798,8 +816,14 @@ export class SessionInputShell implements SessionInput {
 
   /** Settle the message being sent as accepted when the sink learns the Host's acceptance before its outcome. */
   private acceptSink(attempt: SubmitAttempt): void {
-    if (this.dead(attempt) || this.core.sendingAttempt !== attempt) return
-    this.applySinkOutcome(attempt, { kind: 'success' })
+    if (this.dead(attempt)) return
+    if (this.core.sendingAttempt === attempt) this.applySinkOutcome(attempt, { kind: 'success' })
+    else if (this.recovery?.attempt === attempt && attempt.attachmentIds.length === 0
+      && attempt.draftRevision === this.rev && this.core.sendingAttempt === undefined) {
+      // A durable relay may confirm the original, unchanged draft after transport loss.
+      this.recovery = undefined
+      this.commitDraft(null)
+    }
   }
 
   private applySinkOutcome(attempt: SubmitAttempt, outcome: SubmitOutcome): void {
@@ -809,7 +833,7 @@ export class SessionInputShell implements SessionInput {
     if (preserveDraft) outcome.recovery?.abandon()
     this.recovery = preserveDraft || outcome.recovery === undefined
       ? undefined
-      : { revision: attempt.draftRevision, attachments: attempt.attachmentIds, action: outcome.recovery }
+      : { attempt, revision: attempt.draftRevision, attachments: attempt.attachmentIds, action: outcome.recovery }
     if (accepted && attempt.attachmentIds.length > 0) {
       const sent = new Set(attempt.attachmentIds)
       this.attachmentIds = this.attachmentIds.filter(id => !sent.has(id))

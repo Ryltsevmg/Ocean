@@ -11,7 +11,7 @@
 import type { ReactNode, RefObject } from 'react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Button, IconFolderCloseRegular, IconPlusOutlineRegular, Menu, Modal, type MenuEntry,
+  Button, IconFolderCloseRegular, IconMonitorOutlineRegular, IconPlusOutlineRegular, Menu, Modal, type MenuEntry,
 } from '@ocean/ocean-client-ui-primitives'
 import type {
   WorkspaceId, WorkspaceSnapshot, WorkspaceView,
@@ -19,11 +19,19 @@ import type {
 import { workspaceDisplayTitle } from '@ocean/ocean-api-workspace-controller/default-workspace'
 import type { SnapshotSelectorHook } from '@ocean/ocean-client-ui-slots'
 import type { DirectoryFlowOwnerProps, WorkspacePickerProps } from './contract/slots.ts'
+import type { HostEntry } from './hosts.ts'
 import { distinguishingPathSuffixes } from './path-suffix.ts'
 import { remoteFailureText } from './remote-failure.ts'
 import css from './WorkspacePicker.module.css'
 
 const ADD_WORKSPACE = '::add-workspace'
+const REMOTE = '::remote:'
+
+interface RemoteProjects {
+  entries: readonly HostEntry[]
+  busy: boolean
+  select: WorkspacePickerProps['select']
+}
 
 /** Core flow props: the owner supplies popover control and pick semantics. */
 export interface WorkspacePickFlowProps {
@@ -49,6 +57,7 @@ export interface WorkspacePickFlowProps {
   onBusyChange?: (busy: boolean) => void
   /** Only offer the add action, hide existing workspaces. */
   addOnly?: boolean
+  remote?: RemoteProjects
   /** Menu opening direction relative to the anchor. */
   side?: 'bottom' | 'top' | 'right'
   /** Currently active workspace (trailing check in the picker list). */
@@ -71,6 +80,7 @@ export function WorkspacePickFlow({
   onPick,
   onClose,
   addOnly = false,
+  remote,
   onBusyChange,
   side = 'bottom',
   selectedId,
@@ -108,7 +118,8 @@ export function WorkspacePickFlow({
     : []
   // With workspaces listed, the add action pins below the scroll region
   // (divider + always visible); otherwise it IS the menu.
-  const pinAdd = !addOnly && workspaces.length > 0
+  const computers = remote?.entries.filter(entry => entry.id !== '' && entry.projects?.length) ?? []
+  const pinAdd = !addOnly && (workspaces.length > 0 || computers.length > 0)
   // The resolved name, not `t`, is the memo dependency: the bound seat keeps
   // its identity across a language switch.
   const defaultWorkspaceName = t('workspace.defaultName')
@@ -140,6 +151,32 @@ export function WorkspacePickFlow({
       disabled: flowBusy,
     }))
     : addEntries
+  const destinations = new Map<string, () => void>()
+  if (remote && !addOnly && computers.length > 0) {
+    const choices = computers.flatMap(host => (host.projects ?? []).map(project => ({
+      host, project, computer: URL.parse(host.label)?.host || host.label,
+    })))
+    const append = ({ host, project, computer }: typeof choices[number], automatic: boolean): void => {
+      const id = REMOTE + JSON.stringify([host.id, project.id, automatic])
+      const title = workspaceDisplayTitle(project.title, defaultWorkspaceName)
+      destinations.set(id, () => { remote.select(host.id, { workspaceId: project.id }) })
+      items.push({
+        id, disabled: flowBusy || remote.busy, icon: <IconMonitorOutlineRegular size={16} />,
+        label: <span className={css.disambiguated} title={host.label}>
+          <span className={css.title}>{automatic ? t('hosts.auto') : title}</span>
+          <span className={css.pathSuffix}>{computer}</span>
+        </span>,
+      })
+    }
+    if (items.length > 0) items.push({ type: 'separator', id: '::remote-group' })
+    // Only offer automatic placement when every computer has one unambiguous, equally named target.
+    const first = choices[0]
+    if (first && choices.length > 1 && choices.length === computers.length &&
+      choices.every(choice => choice.host.running !== undefined && choice.project.title === first.project.title)) {
+      append(choices.reduce((best, next) => (next.host.running ?? 0) < (best.host.running ?? 0) ? next : best), true)
+    }
+    for (const choice of choices) append(choice, false)
+  }
   // Nothing listed and nothing to add with (a composition that mounts this
   // package without any directory-picker): an empty popover would claim a
   // choice that does not exist, so the anchor gesture shows nothing at all.
@@ -208,6 +245,11 @@ export function WorkspacePickFlow({
       openDirectoryFlow()
       return
     }
+    if (id.startsWith(REMOTE)) {
+      onClose()
+      destinations.get(id)?.()
+      return
+    }
     onPick(id as WorkspaceId)
   }
 
@@ -264,11 +306,15 @@ export function WorkspacePicker({
   createWorkspace,
   useDirectoryFlow,
   renderSlot,
+  useHosts,
+  select,
   t,
 }: WorkspacePickerProps) {
+  const { selection, busy } = useHosts(state => state)
   return (
     <WorkspacePickFlow
       t={t}
+      remote={{ entries: selection?.entries ?? [], busy, select }}
       open={open}
       anchorRef={anchorRef}
       useWorkspaces={useWorkspaces}

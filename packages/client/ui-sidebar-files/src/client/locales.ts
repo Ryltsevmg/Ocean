@@ -22,6 +22,7 @@ declare module '@ocean/ocean-client-ui-slots' {
 export const zh = {
   'shortcut.noSession': '请先选择会话',
   'type.label': '文件',
+  'guide.search': '搜索文件或输入网址',
   'guide.title': '工作区文件',
   'guide.description': '浏览会话工作区的文件',
   loading: '正在读取…',
@@ -82,6 +83,7 @@ export type SidebarFilesKey = keyof typeof zh
 export const en = {
   'shortcut.noSession': 'Select a session first',
   'type.label': 'Files',
+  'guide.search': 'Search files or enter URL',
   'guide.title': 'Workspace files',
   'guide.description': 'Browse files in this session\'s workspace',
   loading: 'Reading…',
@@ -139,6 +141,7 @@ export const en = {
 export const ja = {
   'shortcut.noSession': '先にセッションを選択してください',
   'type.label': 'ファイル',
+  'guide.search': 'ファイルを検索または URL を入力',
   'guide.title': 'ワークスペースのファイル',
   'guide.description': 'このセッションのワークスペース内のファイルを参照',
   'loading': '読み取り中…',
@@ -196,6 +199,7 @@ export const ja = {
 export const es = {
   'shortcut.noSession': 'Seleccione una sesión primero',
   'type.label': 'Archivos',
+  'guide.search': 'Buscar archivos o introducir URL',
   'guide.title': 'Archivos de espacio de trabajo',
   'guide.description': 'Explorar archivos en el espacio de trabajo de esta sesión',
   loading: 'Leyendo…',
@@ -253,6 +257,7 @@ export const es = {
 export const fr = {
   'shortcut.noSession': "Sélectionnez d'abord une session",
   'type.label': 'Fichiers',
+  'guide.search': 'Rechercher des fichiers ou saisir une URL',
   'guide.title': "Fichiers de l'espace de travail",
   'guide.description': "Parcourir les fichiers dans l'espace de travail de cette session",
   loading: 'Lecture…',
@@ -310,6 +315,7 @@ export const fr = {
 export const de = {
   'shortcut.noSession': 'Wählen Sie zunächst eine Sitzung aus',
   'type.label': 'Dateien',
+  'guide.search': 'Dateien suchen oder URL eingeben',
   'guide.title': 'Arbeitsbereichsdateien',
   'guide.description': 'Durchsuchen Sie die Dateien im Arbeitsbereich dieser Sitzung',
   loading: 'Lesen…',
@@ -367,6 +373,7 @@ export const de = {
 export const ru = {
   'shortcut.noSession': 'Сначала выберите сессию',
   'type.label': 'Файлы',
+  'guide.search': 'Поиск файлов или ввод URL-адреса',
   'guide.title': 'Файлы рабочей области',
   'guide.description': 'Просмотр файлов рабочего пространства этой сессии',
   loading: 'Чтение…',
@@ -424,6 +431,7 @@ export const ru = {
 export const pt = {
   'shortcut.noSession': 'Selecione uma sessão primeiro',
   'type.label': 'Arquivos',
+  'guide.search': 'Pesquisar arquivos ou inserir URL',
   'guide.title': 'Arquivos do espaço de trabalho',
   'guide.description': 'Procure arquivos no espaço de trabalho desta sessão',
   loading: 'Lendo…',

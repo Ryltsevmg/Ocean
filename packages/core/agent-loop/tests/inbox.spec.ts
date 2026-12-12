@@ -2,7 +2,7 @@ import { unsupportedModel } from '@ocean/ocean-agent-loop-testkit'
 import { Context } from '@deepseek-ai/cordis'
 import { agentEvents, type Agent } from '@ocean/ocean-agent'
 import { createUserMessage, freezeMessage } from '@ocean/ocean-llm'
-import SessionStore, { Session, SessionId } from '@ocean/ocean-session'
+import SessionStore, { Session, SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import type { UserMessage } from '@ocean/ocean-session'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import { describe, expect, it, onTestFinished } from 'vitest'
@@ -82,6 +82,35 @@ async function reconstructPersistedInbox(
 }
 
 describe('ReactLoopInbox', () => {
+  it('rebuilds a v1 queue and replays a v2 claim checkpoint without duplicating recovered input', async () => {
+    const { ctx, session, inbox } = await inboxAgent('claim-checkpoint')
+    const message = (text: string) => createUserMessage({ content: [{ type: 'text', text }], source: { kind: 'user' } })
+    const direct = message('first')
+    const queued = message('second')
+    const later = message('third')
+    inbox.append('next-step', direct)
+    inbox.append('next-turn', queued)
+    inbox.append('next-turn', later)
+    session.append('turn/start', { turn: 1 })
+    inbox.claim('next-turn', 1)
+    const prefix = session.snapshotEvents()
+    const offset = SessionLogOffset(0)
+    const current = ctx.sessionProjections.restore({}, prefix, offset, session.header, offset)
+    const rebuilt = ctx.sessionProjections.restore({
+      inbox: { ver: 1, seq: prefix.at(-1)!.seq, val: { 'next-turn': [later], 'next-step': [] } },
+    }, prefix, offset, session.header, offset)
+    expect(rebuilt).toEqual(current)
+    expect(current.checkpoint.inbox).toMatchObject({ ver: 2, val: { claimed: [direct, queued] } })
+    inbox.returnClaims()
+    inbox.returnClaims()
+    expect(inbox.nextTurn).toEqual([direct, queued, later])
+    const events = session.snapshotEvents()
+    expect(ctx.sessionProjections.restore(
+      current.checkpoint, events.slice(prefix.length), SessionLogOffset(prefix.length), session.header, offset,
+    ))
+      .toEqual(ctx.sessionProjections.restore({}, events, offset, session.header, offset))
+  })
+
   it('retains inbox reads after the shared registration is released', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())

@@ -66,6 +66,7 @@ export const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
  * that cannot route through the service (node-pty backends, SDK-managed
  * transports) share the one scrub definition.
  *
+ * Indexed Git configuration is removed as a unit because the credential scrub drops its keys.
  * When a proxy is active the result also carries the resolved proxy names and the flag a child Node
  * needs to honor them, so a child inherits the same routing as its parent.
  * @returns a fresh environment object safe to hand to a child spawn.
@@ -73,7 +74,7 @@ export const SENSITIVE_ENV_PATTERN = /KEY|PASSWORD|SECRET|TOKEN/i
 export function scrubbedParentEnv(): Record<string, string> {
   const env: Record<string, string> = {}
   for (const [key, value] of Object.entries(process.env)) {
-    if (value !== undefined && !SENSITIVE_ENV_PATTERN.test(key)
+    if (value !== undefined && !SENSITIVE_ENV_PATTERN.test(key) && !/^GIT_CONFIG_(?:COUNT|VALUE_\d+)$/i.test(key)
       && !key.toUpperCase().startsWith(OCEAN_ENV_PREFIX) && !key.toUpperCase().startsWith('DSH_')) env[key] = value
   }
   // A child Node ignores the inherited proxy variables unless the flag this adds is set, so an MCP

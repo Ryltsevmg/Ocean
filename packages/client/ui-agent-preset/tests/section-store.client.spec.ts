@@ -1,3 +1,4 @@
+import type { WorkspaceId } from '@ocean/ocean-api-remotes/client'
 import { describe, expect, it, vi } from 'vitest'
 import { AgentPresetSectionController } from '../src/client/section-store.ts'
 import { createSnapshotStore } from '@ocean/ocean-client-store'
@@ -9,7 +10,11 @@ function fixture() {
   const form = createSnapshotStore<ConfigFormSnapshot<{ selectedDefault: string }>>({
     status: 'ready', writable: true, revision: 7, value: { selectedDefault: 'minimal' }, base: {}, user: {},
   })
-  const remote = { agentPresets: {
+  const remote = { workspace: {
+    getDefaultAgentPreset: vi.fn(async (): Promise<ProjectRead> => ({ ok: true, value: {} })),
+    setDefaultAgentPreset: vi.fn(async (): Promise<ProjectWrite> => ({ ok: true })),
+    clearDefaultAgentPreset: vi.fn(async (): Promise<ProjectWrite> => ({ ok: true })),
+  }, agentPresets: {
     list: vi.fn(async (): Promise<{ ok: true; value: { presets: AgentPresetRow[] } }> => ({
       ok: true, value: { presets: [{ id: 'standard', isDefault: true }] },
     })),
@@ -216,4 +221,60 @@ describe('Coding Tools default reconciliation', () => {
     expect(f.state()).toMatchObject({ saving: false, error: 'Revision changed' })
     expect(f.state().rows.find(row => row.isDefault)?.id).toBe('minimal')
   })
+})
+
+type ProjectFailure = { ok: false; error: { message: string } }
+type ProjectRead = { ok: true; value: { agentPreset?: string } } | ProjectFailure
+type ProjectWrite = { ok: true } | ProjectFailure
+const a = 'a' as WorkspaceId
+const b = 'b' as WorkspaceId
+const failure: ProjectFailure = { ok: false, error: { message: 'offline' } }
+
+it('ignores stale reads and only writes the selected project without touching global settings', async () => {
+  const { remote, controller, state } = fixture()
+  const pending = Promise.withResolvers<ProjectRead>()
+  remote.workspace.getDefaultAgentPreset.mockReturnValueOnce(pending.promise)
+  const old = controller.loadProject(a)
+  await controller.loadProject(b)
+  pending.resolve({ ok: true, value: { agentPreset: 'first' } })
+  await old
+  expect(state().project).toEqual({ workspaceId: b, status: 'ready', preset: undefined })
+  await controller.saveProject(a, 'invalid')
+  await controller.saveProject(b, undefined)
+  const saved = controller.saveProject(b, 'second')
+  await controller.saveProject(b, 'duplicate')
+  await saved
+  expect(remote.workspace.setDefaultAgentPreset).toHaveBeenCalledExactlyOnceWith({ workspaceId: b, agentPreset: 'second' })
+  expect(state().project).toEqual({ workspaceId: b, status: 'ready', preset: 'second' })
+  await controller.saveProject(b, undefined)
+  expect(remote.workspace.clearDefaultAgentPreset).toHaveBeenCalledExactlyOnceWith({ workspaceId: b })
+  expect(remote.settings.update).not.toHaveBeenCalled()
+})
+
+it('requires a fresh project read after a refusal and discards superseded errors and writes', async () => {
+  const { remote, controller, state } = fixture()
+  remote.workspace.getDefaultAgentPreset.mockResolvedValueOnce(failure)
+  await controller.loadProject(a)
+  expect(state().project).toEqual({ workspaceId: a, status: 'error', reason: 'offline' })
+  await controller.loadProject(a)
+  remote.workspace.setDefaultAgentPreset.mockResolvedValueOnce(failure)
+  await controller.saveProject(a, 'second')
+  expect(state().project).toEqual({ workspaceId: a, status: 'error', reason: 'offline' })
+  await controller.saveProject(a, 'third')
+  expect(remote.workspace.setDefaultAgentPreset).toHaveBeenCalledOnce()
+  const pending = Promise.withResolvers<ProjectRead>()
+  remote.workspace.getDefaultAgentPreset.mockReturnValueOnce(pending.promise)
+  const stale = controller.loadProject(a)
+  await controller.loadProject(b)
+  pending.reject('stale')
+  await stale
+  for (const result of [failure, { ok: true } as const]) {
+    const write = Promise.withResolvers<ProjectWrite>()
+    remote.workspace.setDefaultAgentPreset.mockReturnValueOnce(write.promise)
+    const saving = controller.saveProject(b, 'second')
+    await controller.loadProject(b)
+    write.resolve(result)
+    await saving
+    expect(state().project).toEqual({ workspaceId: b, status: 'ready', preset: undefined })
+  }
 })

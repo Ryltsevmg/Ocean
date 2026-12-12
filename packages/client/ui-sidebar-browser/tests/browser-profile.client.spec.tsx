@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react
 import { afterEach, expect, it, vi } from 'vitest'
 import type { DesktopBrowserProfileResult } from '../src/types.ts'
 import { BrowserPasswords, type BrowserProfileProps } from '../src/client/browser/view/BrowserPasswords.tsx'
+import { browserProfiles } from '../src/client/browser/view/BrowserSettings.tsx'
 import { BrowserSiteData } from '../src/client/browser/view/BrowserSiteData.tsx'
 import { en } from '../src/client/locales.ts'
 
@@ -89,4 +90,13 @@ it('asks the user to reopen the tab when its browser profile changes', async () 
   fireEvent.click(view.getByRole('button', { name: en['siteData.clear'] }))
   expect((await view.findByRole('alert')).textContent).toBe('The browser profile changed. Close and reopen this tab to clear site data.')
   expect(view.queryByText(en['siteData.cleared'])).toBeNull()
+})
+
+const invalidProfiles = [null, [false], [''], ['x'.repeat(65)], ['QA', 3]].map(names => ({ names }))
+it.each(invalidProfiles)('isolates projects on invalid names $names', ({ names }) => {
+  const key = 'ocean.browser.profiles.v1'
+  localStorage.setItem(key, JSON.stringify({ selected: 'profile:default', names }))
+  try {
+    expect(browserProfiles()).toEqual({ selected: 'project', names: [] })
+  } finally { localStorage.removeItem(key) }
 })

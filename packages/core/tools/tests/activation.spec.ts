@@ -164,3 +164,69 @@ it('reports condition failures without treating them as disabled tools', async (
   })
   expect(h.calls()).toBe(0)
 })
+
+it('guides plugin selection by intent using only the tools admitted to this agent', async () => {
+  const h = await setup()
+  const register = (name: string, when = () => true) => h.ctx.tools.register({ ...h.tool, name }, { when })
+  const remove = register('mcp__github__list_issues')
+  register('mcp__github__get_issue')
+  register('mcp__calendar__events')
+  register('mcp__hidden__secret', () => false)
+  register('plugin_manager')
+  register('codex_delegate')
+  const set = await h.resolve()
+  const context = { scope: h.agent, agent: h.agent, toolSet: set }
+  const assembly = await h.ctx.systemPrompt.assemble(context)
+  const read = () => h.ctx.systemPrompt.refreshContext(assembly, context).contexts.find(c => c.name === 'tool-discovery')?.text
+  expect(read()).toContain('without waiting for a plugin name')
+  expect(read()).toContain('calendar (1), github (2)')
+  expect(read()).toContain('Skip unrelated integrations even when their names or topics are similar.')
+  expect(read()).toContain('Other available tools: codex_delegate, plugin_manager')
+  expect(read()).toContain('list_bundles')
+  expect(read()).not.toContain('hidden')
+  remove()
+  expect(read()).toContain('github (1)')
+  h.scope.ctx.tools.restrict({ deny: ['mcp__github__get_issue', 'plugin_manager'] })
+  expect(read()).not.toContain('github')
+  expect(read()).not.toContain('list_bundles')
+  expect(read()).toContain('codex_delegate')
+  expect(read()).not.toContain('plugin_manager')
+  set.dispose()
+  expect(read()).toBe('')
+})
+
+it('keeps MCP server namespaces distinct when server and tool names contain delimiters', async () => {
+  const h = await setup()
+  for (const mcpServerName of ['work', 'work_', 'work__team']) {
+    h.ctx.tools.register({ ...h.tool, name: `mcp__${mcpServerName}__list__items`, mcpServerName })
+  }
+  const toolSet = await h.resolve()
+  const context = { scope: h.agent, agent: h.agent, toolSet }
+  const assembly = await h.ctx.systemPrompt.assemble(context)
+  expect(assembly.contexts.find(entry => entry.name === 'tool-discovery')?.text)
+    .toContain('work (1), work_ (1), work__team (1)')
+  expect(assembly.tools).toHaveLength(3)
+  for (const schema of assembly.tools) expect(schema).not.toHaveProperty('mcpServerName')
+  toolSet.dispose()
+})
+
+it('excludes late integrations hidden by the specialist executor, including on context refresh', async () => {
+  const h = await setup()
+  class Specialist extends NativeToolExecutor.NativeToolExecutor {
+    override describe(tools: Parameters<NativeToolExecutor.NativeToolExecutor['describe']>[0]) {
+      return super.describe(tools.filter(tool => tool.name === 'calendar'))
+    }
+  }
+  h.scope.ctx.tools.setExecutor(new Specialist(h.ctx))
+  for (const name of ['calendar', 'mcp__private__read', 'plugin_manager']) h.ctx.tools.register({ ...h.tool, name })
+  const toolSet = await h.resolve()
+  const context = { scope: h.agent, agent: h.agent, toolSet }
+  const assembly = await h.ctx.systemPrompt.assemble(context)
+  for (const prompt of [assembly, h.ctx.systemPrompt.refreshContext(assembly, context)]) {
+    const text = prompt.contexts.find(entry => entry.name === 'tool-discovery')?.text
+    expect(text).toContain('calendar')
+    expect(text).not.toContain('private')
+    expect(text).not.toContain('plugin_manager')
+  }
+  toolSet.dispose()
+})

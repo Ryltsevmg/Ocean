@@ -95,12 +95,25 @@ export interface TeamMemberSnapshot {
 /** Durable task lifecycle. */
 export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted'
 
+/** User ordering applies only while a task waits. Missing priority means normal. */
+export type TeamPriority = 'high' | 'normal' | 'low'
+
+/** One user instruction with its completion criterion and stable retry identity. */
+export interface EnqueueTeamTaskRequest {
+  readonly operationId: TeamOperationId
+  readonly subject: string
+  readonly description: string
+  readonly priority: TeamPriority
+}
+
 /** Whole durable task snapshot; every mutation increments {@link revision}. */
 export interface TeamTaskSnapshot {
+  readonly intakeId?: TeamOperationId
   readonly id: TeamTaskId
   readonly revision: number
   readonly subject: string
   readonly description: string
+  readonly priority?: TeamPriority
   readonly status: TeamTaskStatus
   readonly ownerId?: SessionId
   /** Immutable agent path captured at assignment; absent on unnamed historical owners. */
@@ -109,12 +122,119 @@ export interface TeamTaskSnapshot {
   readonly writeScopes: string[]
 }
 
+/** Owner confirmation for a single observed checkout and draft chain. */
+export interface TeamSpecialistRequest {
+  readonly action: 'handoff' | 'review'
+  readonly taskId: TeamTaskId
+  readonly expectedRevision: number
+  readonly expectedSha: string
+  readonly draftRevision: number
+  readonly assignmentRevision: number
+}
+
+/** Detached commit verified by the Host before delivery to a specific reader. */
+export interface TeamReviewCheckout {
+  readonly taskId: TeamTaskId
+  readonly reviewerId: SessionId
+  readonly headSha: string
+}
+
+/** A writer may commit only listed paths at the observed task and Git revisions. */
+export interface CommitTeamTaskRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedRevision: number
+  readonly expectedSha: string
+  readonly files: readonly string[]
+  readonly message: string
+}
+
+/** Permanent revocation of a writer and its descendants, including after restoration. */
+export interface TeamHandoff {
+  readonly taskId: TeamTaskId
+  readonly taskRevision: number
+  readonly ownerId: SessionId
+  readonly phase: 'stopping' | 'stopped'
+}
+
+/** Git checkout allocated by the execution Host at the task's committed base. */
+export interface TeamCheckout {
+  readonly repository: string
+  readonly baseSha: string
+  readonly branch: string
+  readonly path: string
+  readonly headSha: string
+  /** Target of an unconfirmed Git ref update. Reconcile the branch before continuing. */
+  readonly commitPendingSha?: string
+  readonly pullRequest?: string
+}
+
+/** Recorded checkout and the exact assignment that owns its writes. */
+export interface TeamWorktree extends TeamCheckout {
+  readonly taskId: TeamTaskId
+  readonly taskRevision: number
+  readonly ownerId: SessionId
+}
+
+/** Most recent GitHub observation. Checks refer only to the observed head. */
+export interface TeamPullStatus {
+  readonly number: number
+  readonly headSha: string
+  readonly state: 'open' | 'closed' | 'merged'
+  readonly ci: 'pending' | 'failed' | 'passed' | 'unknown'
+  readonly checks: readonly string[]
+}
+
+/** A publication or merge intent is durable before the external request. Only observations resolve it. */
+export interface TeamPullRecord {
+  readonly taskId: TeamTaskId
+  readonly taskRevision: number
+  readonly repository: string
+  readonly base: string
+  readonly headSha: string
+  readonly phase: 'publishing' | 'published' | 'creating' | 'tracking' | 'merging' | 'merged' | 'closed' | 'changed'
+  readonly status?: TeamPullStatus
+}
+
+/** Owner action on a completed writer task. Merge requires the number shown with the approved commit. */
+export interface TeamPullRequest {
+  readonly taskId: TeamTaskId
+  readonly expectedRevision: number
+  readonly expectedSha: string
+  readonly repository: string
+  readonly base: string
+  readonly action: 'publish' | 'refresh' | 'merge'
+  readonly expectedNumber?: number
+}
+
+/** Last reviewed Team goal frozen at completion, independent of subsequent edits. */
+export interface TeamGoalReport {
+  readonly seq: number
+  readonly original: string
+  readonly objective: string
+  readonly results: {
+    readonly id: TeamTaskId
+    readonly subject: string
+    readonly criteria: string
+    readonly originalCriteria: string
+    readonly taskRevision: number
+    readonly draftRevision: number
+    readonly headSha?: string
+    readonly evidence: string
+    readonly reviewer: string
+    readonly verdict: string
+    readonly summary: string
+    readonly limitations?: string
+    readonly userDecisions?: string
+  }[]
+}
+
 /** Runtime-enriched task view returned to tools and hosts. */
 export interface TeamTaskView {
   readonly id: TeamTaskId
   readonly revision: number
   readonly subject: string
   readonly description: string
+  readonly priority?: TeamPriority
   readonly status: TeamTaskStatus
   readonly blockedBy: TeamTaskId[]
   readonly writeScopes: string[]
@@ -123,6 +243,10 @@ export interface TeamTaskView {
   readonly ownerName?: string
   readonly ready: boolean
   readonly writeScopeWarnings: string[]
+  /** Last verified checkout of the current assignment, including completed work. */
+  readonly handoff?: TeamHandoff
+  readonly worktree?: TeamWorktree
+  readonly pull?: TeamPullRecord
 }
 
 /**
@@ -133,8 +257,13 @@ export interface TeamTaskView {
  * to this area.
  */
 export interface TeamProjection {
+  /** Completion event of the latest reviewed Team goal. Full evidence stays on the Host. */
+  readonly reportSeq?: number
+  /** Latest draft event sequence. Refresh an open card even when its task revision is unchanged. */
+  readonly draftSeq?: number
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  readonly stopPhase?: 'stopping' | 'stopped'
   readonly paused?: boolean
   readonly note?: string
   readonly failure?: string
@@ -145,6 +274,54 @@ declare module '@ocean/ocean-session-projection/types' {
     /** Saved selection and non-deleted task board of the Team rooted at the projected Session. */
     agentTeam: TeamProjection
   }
+}
+
+/** Read-only observations for one Lead, scoped to the recorded task revisions. */
+export interface TeamRecovery {
+  readonly paused: boolean
+  readonly stopping: boolean
+  readonly members: readonly {
+    readonly id: SessionId
+    readonly phase: 'running' | 'idle' | 'offline' | 'unknown'
+    readonly activeJobs: number
+    readonly uncertainJobs: number
+  }[]
+  readonly tasks: readonly {
+    readonly id: TeamTaskId
+    readonly revision: number
+    readonly phase: 'completed' | 'waiting' | 'running' | 'paused' | 'attention'
+    readonly checkout: 'none' | 'clean' | 'dirty' | 'unknown'
+    readonly reason?: 'commit' | 'handoff' | 'pull' | 'checkout' | 'owner' | 'inactive'
+  }[]
+}
+
+/** Known model usage and elapsed time for the recorded sessions. */
+export interface TeamUsageTotals {
+  readonly requests: number
+  readonly knownTokens: number
+  readonly unknownRequests: number
+  readonly wallMs: number
+  readonly activeMs: number
+  readonly incomplete: boolean
+}
+
+/** Live limits from the supervisor of one dedicated run, independent of historical usage. */
+export interface TeamRunBudget {
+  readonly phase: 'starting' | 'running' | 'stopping' | 'stopped'
+  readonly used: number
+  readonly tokenLimit: number
+  readonly deadline: number
+  readonly inFlight: number
+  readonly uncertain: boolean
+}
+
+/** Missing sessions remain visible as unavailable rows rather than zeroes. */
+export interface TeamUsageSummary extends TeamUsageTotals {
+  readonly budget?: TeamRunBudget
+  readonly members: readonly (
+    | { readonly id: SessionId; readonly unavailable: true }
+    | ({ readonly id: SessionId; readonly unavailable: false } & TeamUsageTotals)
+  )[]
 }
 
 /** One peer message recorded by the historical Team mailbox. */
@@ -217,6 +394,10 @@ export interface TeamDraftReview {
  * completes the task and never performs external actions.
  */
 export interface TeamDraftAcceptance {
+  /** Limits reported by the Lead, not a substitute for resolving blocking findings. */
+  readonly limitations?: string
+  /** Lead's account of user decisions. Never grants authority. */
+  readonly userDecisions?: string
   readonly taskId: TeamTaskId
   /** Task revision the decision binds to. */
   readonly taskRevision: number
@@ -247,6 +428,23 @@ export interface TeamDraftFacts {
   readonly assignment?: TeamDraftAssignment
   readonly review?: TeamDraftReview
   readonly acceptance?: TeamDraftAcceptance
+}
+
+/**
+ * History of one task in descending journal order. Confirmation covers journal
+ * durability only. A recorded intent does not confirm the external operation.
+ */
+export interface TeamTaskHistory {
+  readonly confirmed: boolean
+  readonly rows: readonly {
+    readonly seq: number
+    readonly time: number
+    readonly revision?: number
+    readonly kind: Exclude<TeamTaskStatus, 'deleted'> | TeamPullRecord['phase'] | TeamHandoff['phase']
+      | 'result' | 'reviewer' | 'review' | 'accept' | 'rework' | 'pendingCommit' | 'head' | 'checkout'
+    readonly actor?: string
+    readonly detail?: string
+  }[]
 }
 
 /** Authoritative draft facts and staleness for one task. */
@@ -331,6 +529,10 @@ export interface ReviewTeamDraftRequest {
 
 /** Input for one Lead version decision over one exact draft combination. */
 export interface AcceptTeamDraftRequest {
+  /** Limits reported by the Lead, not a substitute for resolving blocking findings. */
+  readonly limitations?: string
+  /** Lead's account of user decisions. Never grants authority. */
+  readonly userDecisions?: string
   readonly taskId: TeamTaskId
   readonly expectedTaskRevision: number
   readonly expectedDraftRevision: number
@@ -416,6 +618,10 @@ export interface Config {
   readonly defaultEnabled?: boolean
   /** Maximum non-deleted tasks retained by one Team. */
   readonly maxTasks?: number
+  /** Deadline in milliseconds for preparing a writer checkout. */
+  readonly gitTimeoutMs?: number
+  /** Process termination grace period in milliseconds for Git. */
+  readonly gitGraceMs?: number
 }
 
 /** Input for creating one shared task. */
@@ -442,6 +648,7 @@ export interface UpdateTeamTaskRequest {
   readonly taskId: TeamTaskId
   readonly expectedRevision: number
   readonly action: TeamTaskAction
+  readonly priority?: TeamPriority
   readonly subject?: string
   readonly description?: string
   readonly blockedBy?: readonly TeamTaskId[]
@@ -474,10 +681,20 @@ declare module '@ocean/ocean-session/types' {
      * a reader that skips it would admit spawn assignments on a paused Team.
      */
     'team/pause': { version: 1; paused: boolean; note?: string }
+    /** Required on read to prevent waking stopped descendants before explicit resume. */
+    'team/stop': { version: 1; phase: 'stopping' | 'stopped' }
     /** Historical teammate lifecycle value; new teammates are continuable entries in the Lead's subagent catalog. */
     'team/member': { version: 2; teamId: TeamId; member: TeamMemberSnapshot }
     /** Whole shared-task value, stored only in the Team Lead Session. */
     'team/task': { version: 2; teamId: TeamId; task: TeamTaskSnapshot }
+    /** Required on read so a retired writer cannot regain access on resume. */
+    'team/handoff': { version: 1; teamId: TeamId; handoff: TeamHandoff }
+    /** Verified Git checkout for a writer assignment. Required for safe recovery of write ownership. */
+    'team/worktree': { version: 1; teamId: TeamId; worktree: TeamWorktree }
+    /** Required on read to avoid repeating a previously dispatched publication or merge. */
+    'team/pull': { version: 1; teamId: TeamId; pull: TeamPullRecord }
+    /** Required binding between a reader Session and its detached commit. */
+    'team/review-checkout': { version: 1; teamId: TeamId; checkout: TeamReviewCheckout }
     /**
      * One result-draft fact of the Team Lead Session: a submitted snapshot, a
      * reviewer assignment, a preliminary review, or the Lead's version

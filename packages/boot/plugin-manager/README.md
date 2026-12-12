@@ -160,7 +160,7 @@ The [`plugin_manager` tool](../../../docs/tool-catalog.md#oceanocean-plugin-mana
 
 #### Token effect
 
-The tool declaration is present when its consumer is mounted; each invocation adds its returned inventory or change result.
+The tool declaration is present when its consumer is mounted; each invocation adds its returned inventory or change result. When this tool is admitted with full access, runtime context also lists selected bundle names and unselected profile dependencies. These labels describe the saved manifest without asserting that a package is installed or running. Only the current tool schemas indicate callable capabilities. Paths, package specifications and settings are omitted.
 
 #### KV Cache effect
 

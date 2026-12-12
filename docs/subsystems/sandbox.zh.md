@@ -96,6 +96,8 @@ interface SandboxPolicyRequest {
  * the consumer boundary; the provider treats the policy as fully specified.
  */
 interface SandboxPolicy extends SandboxExecutionPolicy {
+  /** Request the execution host's check for overlap with automatic temporary write grants. */
+  checkTemporaryRoots?: true
   /** The file-effect mode this execution runs under. */
   mode: ConfinedSandboxMode
 }
@@ -134,6 +136,8 @@ interface RunnerFailureRule {
  * achieves for it.
  */
 interface ConfinedArgv {
+  /** True only when the host confirmed that no temporary write grant overlaps the workspace. */
+  workspaceOutsideTemp?: boolean | undefined
   /** The wrapped argv (runner, profile, separator, then the caller's argv). */
   argv: string[]
   /** How completely the selected backend enforces the policy's file effects. */

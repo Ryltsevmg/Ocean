@@ -2,18 +2,22 @@
 import type { ReactNode } from 'react'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
-  Button, IconBrowseOutlineRegular, IconPlusOutlineRegular, Modal, Tag, Tooltip,
+  Button, IconBrowseOutlineRegular, IconChevronDownOutlineRegular, IconPlusOutlineRegular, Menu, Modal, Tag, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
+import type { WorkspaceId } from '@ocean/ocean-api-remotes/client'
 import type { ObservableSnapshot, SnapshotStore } from '@ocean/ocean-client-store'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { AgentPresetSectionState } from './section-store.ts'
 import { isBuiltInPreset, presetDisplayText } from './locales.ts'
 import { requiresCodingTools } from './settings-store.ts'
 import { PresetGuideDialog, presetGuide, trapPresetReaderTab, type PresetGuidePage } from './PresetGuideDialog.tsx'
+import { ProjectTeamEditor } from './ProjectTeamEditor.tsx'
+import { ProjectKnowledge } from './ProjectKnowledge.tsx'
+import type { KnowledgeActions, ProjectTeamActions } from './team-settings.ts'
 import css from './AgentPresetSection.module.css'
 
 /** Settings actions and their shared controller state. */
-export interface AgentPresetSectionInjected {
+export interface AgentPresetSectionInjected extends ProjectTeamActions, KnowledgeActions {
   hooks: {
     agentPresetSection: SnapshotStore<AgentPresetSectionState>
     /** Shared Coding Tools preference; off hides the built-in PTC and Minimal cards. */
@@ -21,15 +25,60 @@ export interface AgentPresetSectionInjected {
   }
   /** Stage the `cordis` preset and start a Creator-mode task; absent without a conversation flow. */
   startCreatorDraft?: () => void
+  /** Open the project coordinator, returning false until its list entry is visible. */
+  openTeamChat?: (workspaceId: WorkspaceId) => Promise<boolean>
   load: () => Promise<void>
   /** Open one preset's declared composition in the read-only viewer. */
   view: (id: string) => Promise<void>
   /** Close the read-only viewer. */
   closeView: () => void
   makeDefault: (id: string) => Promise<void>
+  loadProject: (workspaceId: WorkspaceId) => Promise<void>
+  saveProject: (workspaceId: WorkspaceId, preset: string | undefined) => Promise<void>
 }
 /** Props assembled by the settings renderer. */
 export type AgentPresetSectionProps = PropsRuntime<'settings.section'> & PropsLocale<'settings.agentPreset'> & InjectFace<AgentPresetSectionInjected>
+
+type ProjectProps = Pick<AgentPresetSectionProps, 'useWorkspaceAccess' | 'loadProject' | 'saveProject' | 't'> & {
+  state: AgentPresetSectionState
+  developerTools: boolean
+  workspaceId: WorkspaceId
+}
+
+function ProjectChoice({ workspaceId, state, developerTools, loadProject, saveProject, useWorkspaceAccess, t }: ProjectProps) {
+  const [open, setOpen] = useState(false)
+  const read = useWorkspaceAccess(workspaceId, 'workspace/getDefaultAgentPreset')
+  const write = useWorkspaceAccess(workspaceId, 'workspace/setDefaultAgentPreset')
+  const clear = useWorkspaceAccess(workspaceId, 'workspace/clearDefaultAgentPreset')
+  useEffect(() => { if (read) void loadProject(workspaceId) }, [read, workspaceId, loadProject])
+  if (!read) return <span className={css.error} role="alert">{t('projectDenied')}</span>
+  const project = state.project
+  if (project?.workspaceId !== workspaceId || project.status === 'loading') return <span role="status">{t('projectLoading')}</span>
+  if (project.status === 'error') return <>
+    <span role="alert" className={css.error}>{project.reason}</span>
+    <Button onClick={() => { void loadProject(workspaceId) }}>{t('projectRetry')}</Button>
+  </>
+  const options = state.rows.filter(row => !row.broken && (developerTools || !requiresCodingTools(row)))
+  const chosen = options.find(row => row.id === project.preset)
+  const label = project.preset === undefined ? t('inheritDefault')
+    : chosen === undefined ? `${t('projectUnavailable')} · ${project.preset}` : presetDisplayText(chosen, t).name
+  return <Menu open={open} onClose={() => { setOpen(false) }} selectedId={project.preset ?? ''}
+    items={[
+      { id: '', label: t('inheritDefault'), disabled: !clear },
+      ...options.map(row => ({ id: row.id, label: presetDisplayText(row, t).name, disabled: !write })),
+    ]}
+    portal autoFocus
+    onSelect={(id) => {
+      setOpen(false)
+      void saveProject(workspaceId, id === '' ? undefined : id)
+    }}
+    anchor={<Button variant="outline" disabled={project.status === 'saving' || (!write && !clear)}
+      aria-haspopup="menu" aria-expanded={open} aria-busy={project.status === 'saving'}
+      onClick={() => { setOpen(value => !value) }}>
+      <span className={css.choiceText} title={label}>{label}</span>
+      <IconChevronDownOutlineRegular size={14} />
+    </Button>} />
+}
 
 function CardDescription({ text }: { text: string }): ReactNode {
   const ref = useRef<HTMLSpanElement | null>(null)
@@ -63,10 +112,15 @@ function CardDescription({ text }: { text: string }): ReactNode {
  */
 export function AgentPresetSection({
   useAgentPresetSection, load, view, closeView, makeDefault, startCreatorDraft,
-  close: closeSettings, useDeveloperTools, t,
+  loadKnowledge, changeKnowledge,
+  close: closeSettings, useDeveloperTools, t, useWorkspaces, useWorkspaceAccess, loadProject, saveProject, loadTeam, saveTeam, openTeamChat,
 }: AgentPresetSectionProps) {
   const state = useAgentPresetSection(value => value)
   const developerTools = useDeveloperTools(enabled => enabled)
+  const workspaces = useWorkspaces(value => value.items)
+  const [workspaceId, chooseProject] = useState<WorkspaceId>()
+  const [choosingProject, setChoosingProject] = useState(false)
+  const workspace = workspaces.find(item => item.workspaceId === workspaceId)
   const [guide, setGuide] = useState<{
     content: NonNullable<ReturnType<typeof presetGuide>>
     page: PresetGuidePage
@@ -102,6 +156,30 @@ export function AgentPresetSection({
     <h2 className={css.title}>{t('nav')}</h2>
     <p className={css.intro}>{t('sectionIntro')}</p>
     {state.error === null ? null : <p className={css.error} role="alert">{state.error}</p>}
+    {workspaces.length > 0 && <section className={css.group}>
+      <h3 className={css.groupHead}>{t('projectHeading')}</h3>
+      <div className={css.projectChoices}>
+        <Menu open={choosingProject} onClose={() => { setChoosingProject(false) }} selectedId={workspace?.workspaceId}
+          items={workspaces.map(item => ({ id: item.workspaceId, label: item.title }))}
+          portal autoFocus
+          onSelect={(id) => {
+            setChoosingProject(false)
+            chooseProject(workspaces.find(item => item.workspaceId === id)?.workspaceId)
+          }}
+          anchor={<Button variant="outline" aria-haspopup="menu" aria-expanded={choosingProject}
+            disabled={state.project?.status === 'saving'} onClick={() => { setChoosingProject(value => !value) }}>
+            <span className={css.choiceText} title={workspace?.path}>{workspace?.title ?? t('chooseProject')}</span>
+            <IconChevronDownOutlineRegular size={14} />
+          </Button>} />
+        {workspace && <ProjectChoice key={`preset-${workspace.workspaceId}`} workspaceId={workspace.workspaceId}
+          {...{ state, developerTools, loadProject, saveProject, useWorkspaceAccess, t }} />}
+        {workspace && state.rows.some(row => row.id === 'teamwork-coordinator') &&
+          <ProjectTeamEditor key={workspace.workspaceId} workspaceId={workspace.workspaceId} title={workspace.title}
+            {...{ loadTeam, saveTeam, useWorkspaceAccess, t, openTeamChat, closeSettings }} />}
+        {workspace && <ProjectKnowledge key={`memory-${workspace.workspaceId}`} workspaceId={workspace.workspaceId} title={workspace.title}
+          {...{ loadKnowledge, changeKnowledge, useWorkspaceAccess, t }} />}
+      </div>
+    </section>}
     {([true, false] as const).map((builtIn) => {
       const rows = state.rows.filter(row => isBuiltInPreset(row) === builtIn
         && (developerTools || !requiresCodingTools(row)))

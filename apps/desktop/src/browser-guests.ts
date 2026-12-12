@@ -1,6 +1,7 @@
 /** Main-process ownership and fixed isolation policy for Sidebar webview guests. */
 import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync } from 'node:fs'
+import { existsSync, mkdirSync, rmdirSync } from 'node:fs'
+import { open } from 'node:fs/promises'
 import { basename, join } from 'node:path'
 import { app, session, type BrowserWindow, type Session, type WebContents } from 'electron'
 import type { DesktopBrowserProfileResult, DesktopBrowserLeaseId, DesktopBrowserOpenRequest, DesktopBrowserReservation } from '@ocean/ocean-client-ui-sidebar-browser/types'
@@ -98,9 +99,17 @@ export class DesktopBrowserGuests {
   private readonly guestLeases = new Map<number, GuestLease>()
 
   /** @param hostUrl - current authenticated OCEAN Host, which guests cannot request.
-   * @param ownerSend - delivers one handoff notice to the owning application window. */
+   * @param ownerSend - delivers one handoff notice to the owning application window.
+   * @param authorize - Operating system confirmation for password operations.
+   * @param chooseCsv - Native file picker, unavailable in headless fixtures. */
   constructor(private readonly hostUrl: () => string | undefined,
-    private readonly ownerSend: (request: { lease: DesktopBrowserLeaseId; message: string }) => void = () => {}) {}
+    private readonly ownerSend: (request: { lease: DesktopBrowserLeaseId; message: string }) => void = () => {},
+    private readonly authorize: () => Promise<void> = async () => {},
+    private readonly chooseCsv?: () => Promise<string | undefined>) {}
+
+  private blockPath(partition: string): string {
+    return join(app.getPath('userData'), 'desktop', 'browser-agent-disabled', partition.slice('persist:'.length))
+  }
 
   /**
    * Reserve one guest in a Host and workspace's persistent Chromium partition.
@@ -157,12 +166,61 @@ export class DesktopBrowserGuests {
     const key = id as DesktopBrowserLeaseId
     const lease = this.leases.get(key)
     if (lease === undefined || lease.owner !== owner) return { status: 'changed' }
-    if (request.action === 'clear-site-data') {
-      try {
-        await session.fromPartition(lease.partition).clearData()
+    const scope = lease.partition
+    const current = (): boolean => this.leases.get(key) === lease
+    try {
+      if (request.action === 'clear-site-data') {
+        await session.fromPartition(scope).clearData()
         return { status: 'ok' }
-      } catch { return { status: 'failed' } }
-    }
+      }
+      if (request.action === 'forget-site' || (request.action === 'manage' && request.operation === 'sites')) {
+        const profile = session.fromPartition(scope)
+        const domains = new Set((await profile.cookies.get({})).flatMap(cookie =>
+          cookie.domain ? [cookie.domain.replace(/^\./, '')] : []))
+        if (!current()) return { status: 'changed' }
+        if (request.action === 'forget-site') {
+          const domain = request.domain
+          if (!domains.has(domain) || URL.parse(`https://${domain}`)?.hostname !== domain) return { status: 'changed' }
+          await profile.clearData({ origins: [`https://${domain}`, `http://${domain}`] })
+          return { status: 'ok' }
+        }
+        return { status: 'ok', sites: [...domains].sort(), blocked: existsSync(this.blockPath(scope)) }
+      }
+      if (request.action === 'manage' && (request.operation === 'allow' || request.operation === 'block')) {
+        const path = this.blockPath(scope)
+        const blocked = request.operation === 'block'
+        if (blocked) {
+          mkdirSync(path, { recursive: true, mode: 0o700 })
+          await Promise.all([...this.leases].filter(([, item]) => item.partition === scope)
+            .map(([id, item]) => this.unbindAgent(item.owner, id)))
+        } else if (existsSync(path)) rmdirSync(path)
+        return { status: 'ok', blocked }
+      }
+      if (request.action === 'manage' || request.action === 'forget-account') {
+        if (!passwords.available) return { status: 'unavailable' }
+        await this.authorize()
+        if (!current()) return { status: 'changed' }
+        let imported: number | undefined
+        if (request.action === 'forget-account') {
+          await passwords.remove(scope, request.origin, request.username)
+          await passwords.record(scope, request.origin, 'remove-login')
+        } else if (request.operation === 'clear-log') await passwords.clearActivity(scope)
+        else if (request.operation === 'import') {
+          const path = await this.chooseCsv?.()
+          if (!current() || !path) return { status: 'changed' }
+          const file = await open(path, 'r')
+          try {
+            const info = await file.stat()
+            if (!info.isFile() || info.size > 10 * 1024 * 1024) return { status: 'failed' }
+            const csv = await file.readFile('utf8')
+            if (!current()) return { status: 'changed' }
+            imported = await passwords.importCsv(scope, csv)
+          } finally { await file.close() }
+        }
+        const metadata = await passwords.metadata(scope)
+        return current() ? { status: 'ok', ...metadata, ...(imported === undefined ? {} : { imported }) } : { status: 'changed' }
+      }
+    } catch { return { status: 'failed' } }
     const guest = lease.guest
     if (!guest || lease.agentBinding !== undefined || lease.profileBusy) return { status: 'changed' }
     let documentChanged = false
@@ -173,8 +231,15 @@ export class DesktopBrowserGuests {
     lease.profileBusy = true
     try {
       await lease.agentTail
-      return await runLoginAction(guest, lease.partition, request, passwords,
+      if (request.action !== 'detect-login' && request.action !== 'list-logins') await this.authorize()
+      const result = await runLoginAction(guest, lease.partition, request, passwords,
         () => !documentChanged && this.leases.get(key) === lease && lease.agentBinding === undefined && lease.guest === guest)
+      if (result.status === 'ok' && (request.action === 'fill-login' || request.action === 'save-login' || request.action === 'remove-login')) {
+        await passwords.record(scope, request.origin, request.action)
+      }
+      return result
+    } catch {
+      return { status: 'failed' }
     } finally {
       guest.off('did-start-navigation', onNavigate)
       delete lease.profileBusy
@@ -209,6 +274,7 @@ export class DesktopBrowserGuests {
     const key = id as DesktopBrowserLeaseId
     const lease = this.leases.get(key)
     if (lease === undefined || lease.owner !== owner) throw new Error('desktop browser: guest belongs to another window')
+    if (existsSync(this.blockPath(lease.partition))) throw new Error('desktop browser: sharing disabled for this profile')
     if (lease.profileBusy) throw new Error('desktop browser: password manager is busy')
     const shared = this.agentSessions.get(sessionId) ?? []
     if (lease.agentBinding?.sessionId === sessionId) return

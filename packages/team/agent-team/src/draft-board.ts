@@ -28,6 +28,35 @@ import type {
 } from './types.ts'
 import { requiredText } from './validation.ts'
 
+/**
+ * Require the assigned reviewer to have started on this exact writer commit.
+ * @param state - current Lead projection within the task transaction.
+ * @param taskId - task whose submission is under review.
+ * @param reviewerId - assigned reviewer Session.
+ * @throws TeamError if a checkout lacks a confirmed commit, current draft or matching review launch.
+ */
+export function assertReviewCheckout(state: TeamState, taskId: TeamTaskId, reviewerId: SessionId): void {
+  const failure = checkoutFailure(state, taskId, reviewerId)
+  if (failure) throw failure
+}
+
+function checkoutFailure(state: TeamState, taskId: TeamTaskId, reviewerId: SessionId): TeamError | undefined {
+  const checkout = state.worktrees?.find(record => record.taskId === taskId)
+  if (!checkout) return
+  if (checkout.commitPendingSha !== undefined || checkout.headSha === checkout.baseSha) {
+    return new TeamError('confirm the writer commit before assigning a review', 'TEAM_REVIEW_COMMIT_REQUIRED')
+  }
+  const draft = state.drafts.find(entry => entry.taskId === taskId)?.draft
+  if (!draft || draft.authorId !== checkout.ownerId || draft.taskRevision < checkout.taskRevision) {
+    return new TeamError('have the writer submit a new draft for the current commit', 'TEAM_DRAFT_STALE_REVISION')
+  }
+  if (reviewerId === checkout.ownerId) return new TeamError('the writer cannot review their own commit', 'TEAM_DRAFT_SELF_REVIEW')
+  if (!state.reviewCheckouts?.some(item => item.reviewerId === reviewerId && item.taskId === taskId && item.headSha === checkout.headSha)) {
+    return new TeamError('start a reviewer on this task and commit, then assign that reviewer', 'TEAM_REVIEW_STALE')
+  }
+  return undefined
+}
+
 /** Owns draft chain authorization, CAS revisions, and committed draft facts. */
 export class TeamDraftBoard {
   /**
@@ -83,6 +112,17 @@ export class TeamDraftBoard {
         ...authorName === caller.id ? {} : { authorName },
         snapshot: requiredText(request.snapshot, 'snapshot', 16_384),
       }
+      if (facts?.draft?.snapshot === draft.snapshot && facts.draft.taskRevision === task.revision) {
+        const { acceptance, review } = draftView(state, task)
+        if (acceptance?.decision === 'rework' && !acceptance.stale) {
+          const finding = review?.blocking?.[0] ?? acceptance.summary
+          throw new TeamError(
+            `Unchanged evidence for "${task.subject}". Try another allowed approach or ask the owner: `
+            + `What evidence can resolve ${JSON.stringify(finding)}?`,
+            'TEAM_DRAFT_NO_PROGRESS',
+          )
+        }
+      }
       await this.appendFact(root, { kind: 'submit', draft }, receipt)
       return { confirmed: true, draft }
     })
@@ -94,6 +134,7 @@ export class TeamDraftBoard {
    * @param request - task identity, expected revisions, and the reviewer identity.
    * @param signal - cancellation before append; omitted means no cancellation.
    * @param receipt - tool invocation receipt.
+   * @param prepared - New reviewer before first delivery and catalog publication.
    * @returns the committed assignment with its own strict receipt.
    */
   async assign(
@@ -101,7 +142,8 @@ export class TeamDraftBoard {
     root: Agent,
     request: AssignTeamDraftReviewerRequest,
     signal: AbortSignal | undefined,
-    receipt: TeamEffectReceipt,
+    receipt: TeamEffectReceipt | undefined,
+    prepared?: Agent,
   ): Promise<TeamDraftAssignResult> {
     return this.journal.transact(root.id, async () => {
       signal?.throwIfAborted()
@@ -116,10 +158,16 @@ export class TeamDraftBoard {
           'TEAM_DRAFT_STALE_REVISION',
         )
       }
-      const reviewer = await this.resolveReviewer(root, request.reviewer, signal)
+      if (draft.authorId === root.id) {
+        throw new TeamError('assign the task to another author and request a new draft before independent review', 'TEAM_DRAFT_SELF_ACCEPT')
+      }
+      const reviewer = prepared
+        ? { id: prepared.id, name: this.ctx.subagents.namesOf(prepared).self }
+        : await this.resolveReviewer(root, request.reviewer, signal)
       if (reviewer.id === draft.authorId) {
         throw new TeamError('the draft author cannot be assigned to review their own result', 'TEAM_DRAFT_SELF_REVIEW')
       }
+      assertReviewCheckout(state, task.id, reviewer.id)
       const assignment: TeamDraftAssignment = {
         revision: request.expectedAssignmentRevision + 1,
         taskId: task.id,
@@ -185,6 +233,7 @@ export class TeamDraftBoard {
           'TEAM_DRAFT_STALE_REVISION',
         )
       }
+      assertReviewCheckout(state, task.id, caller.id)
       const reviewerName = this.ctx.subagents.namesOf(caller).self
       const review: TeamDraftReview = {
         taskId: task.id,
@@ -241,12 +290,13 @@ export class TeamDraftBoard {
       }
       const review = facts?.review
       if (review === undefined || review.taskRevision !== task.revision || review.draftRevision !== draft.revision
-        || review.assignmentRevision !== assignment.revision) {
+        || review.assignmentRevision !== assignment.revision || review.reviewerId !== assignment.reviewerId) {
         throw new TeamError(
           `stale team draft review "${task.id}": ${review === undefined ? 'no review' : 'the latest review'} does not bind task revision ${task.revision}, draft revision ${draft.revision}, and assignment revision ${assignment.revision}; the Lead must assign again for the current combination`,
           'TEAM_DRAFT_STALE_REVISION',
         )
       }
+      assertReviewCheckout(state, task.id, review.reviewerId)
       if (request.decision === 'accept' && (review.blocking ?? []).length > 0) {
         throw new TeamError(
           `team draft "${task.id}" carries unresolved blocking findings; record "rework" or resolve them first`,
@@ -256,7 +306,7 @@ export class TeamDraftBoard {
       // The draft author never records any decision over their own snapshot,
       // including "rework"; another Lead owns the version decision.
       if (draft.authorId === caller.id) {
-        throw new TeamError('the draft author cannot accept their own draft; a different Lead must decide', 'TEAM_DRAFT_SELF_ACCEPT')
+        throw new TeamError('the draft author cannot accept their own draft; another author must submit a new draft', 'TEAM_DRAFT_SELF_ACCEPT')
       }
       const acceptedByName = this.ctx.subagents.namesOf(caller).self
       const acceptance: TeamDraftAcceptance = {
@@ -268,6 +318,8 @@ export class TeamDraftBoard {
         acceptedBy: root.id,
         ...acceptedByName === root.id ? {} : { acceptedByName },
         summary: requiredText(request.summary, 'summary', 16_384),
+        ...request.limitations !== undefined && { limitations: requiredText(request.limitations, 'limitations', 16_384) },
+        ...request.userDecisions !== undefined && { userDecisions: requiredText(request.userDecisions, 'userDecisions', 16_384) },
       }
       await this.appendFact(root, { kind: 'accept', acceptance }, receipt)
       return { confirmed: true, acceptance }
@@ -282,32 +334,11 @@ export class TeamDraftBoard {
   get(root: Agent, taskId: TeamTaskId): TeamDraftView {
     const state = this.state(root)
     const task = this.task(state, taskId)
-    const facts = this.facts(state, taskId)
-    const draft = facts?.draft
-    const assignment = facts?.assignment
-    const review = facts?.review
-    const acceptance = facts?.acceptance
-    const assignmentStale = assignment !== undefined
-      && (draft === undefined || assignment.draftRevision !== draft.revision || assignment.taskRevision !== task.revision)
-    const reviewStale = review !== undefined
-      && (review.taskRevision !== task.revision || draft === undefined || review.draftRevision !== draft.revision
-        || assignment === undefined || review.assignmentRevision !== assignment.revision)
-    const acceptanceStale = acceptance !== undefined
-      && (acceptance.taskRevision !== task.revision || draft === undefined || acceptance.draftRevision !== draft.revision
-        || assignment === undefined || acceptance.assignmentRevision !== assignment.revision)
-    return {
-      taskId: task.id,
-      taskRevision: task.revision,
-      ...draft === undefined ? {} : { draft },
-      ...assignment === undefined ? {} : { assignment: { ...assignment, stale: assignmentStale } },
-      ...review === undefined ? {} : { review: { ...review, stale: reviewStale } },
-      ...acceptance === undefined ? {} : { acceptance: { ...acceptance, stale: acceptanceStale } },
-      confirmed: false,
-    }
+    return draftView(state, task)
   }
 
   /** Append one committed draft fact and confirm exactly its event. */
-  private async appendFact(root: Agent, fact: TeamDraftFact, receipt: TeamEffectReceipt): Promise<void> {
+  private async appendFact(root: Agent, fact: TeamDraftFact, receipt?: TeamEffectReceipt): Promise<void> {
     await this.journal.appendDraftAndConfirm(root, fact, receipt)
   }
 
@@ -330,8 +361,14 @@ export class TeamDraftBoard {
   /** Resolve one task on the board and reject a stale expected task revision. */
   private taskAtRevision(state: TeamState, taskId: TeamTaskId, expectedTaskRevision: number): TeamTaskSnapshot {
     const task = this.task(state, taskId)
+    if (state.handoffs?.some(entry => entry.taskId === taskId && entry.ownerId === task.ownerId)) {
+      throw new TeamError('finish the writer replacement before reviewing', 'TEAM_HANDOFF_PENDING')
+    }
     if (task.revision !== expectedTaskRevision) {
       throw this.staleTask(task, expectedTaskRevision)
+    }
+    if (task.status === 'completed') {
+      throw new TeamError('reopen the completed task before changing its result', 'TEAM_TASK_INVALID_TRANSITION')
     }
     return task
   }
@@ -358,7 +395,7 @@ export class TeamDraftBoard {
   }
 
   /** Read the current draft facts of one task. */
-  private facts(state: TeamState, taskId: TeamTaskId): TeamDraftFacts | undefined {
+  private facts(state: TeamState, taskId: TeamTaskId): TeamState['drafts'][number] | undefined {
     return state.drafts.find(entry => entry.taskId === taskId)
   }
 
@@ -369,5 +406,41 @@ export class TeamDraftBoard {
     const member = descendants.find(entry => entry.kind !== 'diagnostic' && entry.mode === 'continuable' && entry.id === target)
     if (member !== undefined) return { id: target, ...member.path === undefined ? {} : { name: member.path } }
     throw new TeamError(`agent "${target}" is not a continuable descendant of this task board's root`, 'TEAM_MEMBER_NOT_FOUND')
+  }
+}
+
+/**
+ * Evaluate the decision against the task and checkout at one journal position.
+ * @param state - Team state at the selected event.
+ * @param task - non-deleted task in that state.
+ * @returns review and acceptance with version checks.
+ */
+export function draftView(state: TeamState, task: TeamTaskSnapshot): TeamDraftView {
+  const taskId = task.id
+  const facts = state.drafts.find(entry => entry.taskId === taskId)
+  const draft = facts?.draft
+  const assignment = facts?.assignment
+  const review = facts?.review
+  const acceptance = facts?.acceptance
+  // Completion advances the task once without changing the reviewed result.
+  const reviewedRevision = task.status === 'completed' ? task.revision - 1 : task.revision
+  const assignmentStale = assignment !== undefined
+    && (draft === undefined || assignment.draftRevision !== draft.revision || assignment.taskRevision !== reviewedRevision
+      || checkoutFailure(state, taskId, assignment.reviewerId) !== undefined)
+  const reviewStale = review !== undefined
+    && (assignmentStale || review.taskRevision !== reviewedRevision || draft === undefined || review.draftRevision !== draft.revision
+      || assignment === undefined || review.assignmentRevision !== assignment.revision || review.reviewerId !== assignment.reviewerId)
+  const acceptanceStale = acceptance !== undefined
+    && (assignmentStale || reviewStale || facts?.decisionSuperseded === true || acceptance.taskRevision !== reviewedRevision
+      || draft === undefined || acceptance.draftRevision !== draft.revision
+      || assignment === undefined || acceptance.assignmentRevision !== assignment.revision)
+  return {
+    taskId: task.id,
+    taskRevision: task.revision,
+    ...draft === undefined ? {} : { draft },
+    ...assignment === undefined ? {} : { assignment: { ...assignment, stale: assignmentStale } },
+    ...review === undefined ? {} : { review: { ...review, stale: reviewStale } },
+    ...acceptance === undefined ? {} : { acceptance: { ...acceptance, stale: acceptanceStale } },
+    confirmed: false,
   }
 }

@@ -72,7 +72,7 @@ export type ActivationResource =
     readonly handle: AgentHandle
     readonly outputStart: SessionLogOffset
     readonly structured: StructuredAttachment | undefined
-    /** Latest live failure not superseded by a later committed turn ending. */
+    /** Latest live failure until a non-error turn ending supersedes it. */
     failureAt: SessionLogOffset | undefined
     /** Renewed when local settlement must recheck input. */
     poke: PromiseWithResolvers<void>
@@ -121,7 +121,7 @@ export function requireLocalActivation(activation: Activation): LocalActivation 
 }
 
 /**
- * Retain local failures whose turn ending could not be committed.
+ * Retain local failures through error endings so returned input cannot stall settlement.
  * @param activation - exact local Agent and epoch receiving the scoped observers.
  * @param wake - notify its settlement watcher when failure changes readiness.
  */
@@ -133,7 +133,7 @@ export function observeLocalFailure(activation: LocalActivation, wake: () => voi
     wake()
   })
   child.ctx.on('session/event', (session, event) => {
-    if (session === child.session && event.type === 'turn/end'
+    if (session === child.session && event.type === 'turn/end' && event.data.reason.kind !== 'error'
       && activation.failureAt !== undefined && event.seq >= activation.failureAt) {
       activation.failureAt = undefined
     }
@@ -141,7 +141,7 @@ export function observeLocalFailure(activation: LocalActivation, wake: () => voi
 }
 
 /**
- * Capture local output and retain failures without a later committed turn ending.
+ * Capture local output and retain failures until a non-error turn ending.
  * @param activation - the settled local execution and any structured result.
  * @returns final output, stop reason, and committed structured value.
  */

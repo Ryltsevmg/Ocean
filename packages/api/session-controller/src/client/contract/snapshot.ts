@@ -73,6 +73,12 @@ export interface SessionSnapshot {
   readonly running: boolean
   readonly subagent: {
     readonly address: SubagentAddress
+    /** Latest local continuation attempt. Acceptance confirms admission, not execution. */
+    readonly delivery?: {
+      readonly requestId: SessionRequestId
+      readonly route: 'relay' | 'direct' | 'images' | 'mixed'
+      readonly state: 'sending' | 'accepted' | 'refused' | 'unknown'
+    }
   } | null
   readonly removed: boolean
   readonly openState: OpenState

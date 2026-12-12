@@ -42,6 +42,7 @@
 - button "Bad response"
 - button "Branch into a new conversation"
 - text: {{clock}}
+- status: Direct to member · Accepted by member
 - textbox "Message or run a task, / commands, @ files or sessions"
 - button "Add files or run commands"
 - 'button "Access mode, current: Custom"': Custom

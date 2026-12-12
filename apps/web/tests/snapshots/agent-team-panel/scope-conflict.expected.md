@@ -1,0 +1,19 @@
+- region "Task board":
+  - heading "Shared tasks 1 in progress · 1 pending" [level=3]
+  - group: Team usage
+  - group: Recovery check
+  - list:
+    - listitem:
+      - button "In progress Edit parser":
+        - img "In progress"
+        - text: Edit parser
+    - listitem:
+      - button "Another task is editing the same paths. Wait or change the write scope. Edit grammar" [expanded]:
+        - img "Another task is editing the same paths. Wait or change the write scope."
+        - text: Edit grammar
+      - paragraph: Check syntax
+      - paragraph: Another task is editing the same paths. Wait or change the write scope.
+      - paragraph: "Owner: Unowned"
+      - button "Refresh result"
+      - group: Task history
+      - button "Refine criterion"

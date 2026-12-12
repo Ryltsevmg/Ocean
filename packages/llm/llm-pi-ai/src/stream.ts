@@ -147,7 +147,7 @@ export function mapStopReason(message: AssistantMessage, contextWindow?: number)
  * @param prefixDigest - request-context digest recorded for durable replay.
  * @returns the harness chunks, ending with `usage` then `finish`; throws
  *   `LlmError` (`STREAM_CLOSED`) if the source ends without a terminal event, or
- *   `MALFORMED_RESPONSE` when completed tool arguments are invalid. Length-limited
+ *   `INVALID_TOOL_ARGUMENTS` when completed tool arguments are invalid. Length-limited
  *   output retains its terminal reason so the assembler can discard incomplete calls.
  */
 export async function* toStreamChunks(
@@ -160,7 +160,7 @@ export async function* toStreamChunks(
   // pi-ai contentIndex ↔ our block index map 1:1 (both count blocks from 0
   // in stream order), but we track ids per index for tool calls.
   const toolIds = new Map<number, { id: string; name: string }>()
-  let argumentsError: string | undefined
+  let invalidArguments = false
 
   for await (const event of events) {
     switch (event.type) {
@@ -206,7 +206,7 @@ export async function* toStreamChunks(
       }
       case 'toolcall_end':
         if (event.toolCall.argumentsError !== undefined) {
-          argumentsError ??= `Tool call "${event.toolCall.name}": ${event.toolCall.argumentsError}`
+          invalidArguments = true
           break
         }
         yield {
@@ -224,8 +224,8 @@ export async function* toStreamChunks(
         break
       case 'done':
         yield { type: 'usage', usage: mapUsage(event.message.usage) }
-        if (argumentsError !== undefined && event.message.stopReason !== 'length') {
-          throw new LlmError(argumentsError, 'MALFORMED_RESPONSE')
+        if (invalidArguments && event.message.stopReason !== 'length') {
+          throw new LlmError('Tool arguments must be a valid JSON object', 'INVALID_TOOL_ARGUMENTS')
         }
         yield {
           type: 'finish',

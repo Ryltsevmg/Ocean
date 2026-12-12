@@ -6,6 +6,7 @@
  * @module
  */
 
+import { addAbortListener } from 'node:events'
 import { isDeepStrictEqual } from 'node:util'
 import type { PtcDispatchLog } from './runtime-types.ts'
 import { symbols, type Context } from '@deepseek-ai/cordis'
@@ -596,7 +597,17 @@ export function createRunCodeTransport(
         // would be narrowed away by control flow analysis.
         const runOver = (): boolean => terminal !== undefined || runController.signal.aborted
 
-        const binding = (schema: ToolSchema): PtcBindingFunction => async (rawArgs: unknown): Promise<JsonValue> => {
+        const binding = (schema: ToolSchema): PtcBindingFunction => async (rawArgs, signal): Promise<JsonValue> => {
+          signal?.throwIfAborted()
+          const cancellation = signal && addAbortListener(signal, () => { runController.abort(signal.reason) })
+          try {
+            return await dispatchBinding(schema, rawArgs)
+          } finally {
+            cancellation?.[Symbol.dispose]()
+          }
+        }
+
+        const dispatchBinding = async (schema: ToolSchema, rawArgs: unknown): Promise<JsonValue> => {
           const { name } = schema
           // Image-producing tools declare program-image adaptation on their output;
           // read_image keeps the built-in adaptation for compatibility.

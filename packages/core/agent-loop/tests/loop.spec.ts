@@ -488,6 +488,31 @@ describe('agent loop', () => {
     expect(messages[2]!.content).toEqual([{ type: 'text', text: 'hello there' }])
   })
 
+  it('records available integrations for a task that does not name a plugin and clears them after unload', async () => {
+    const name = 'mcp__calendar__list_events'
+    const adapter = new MockAdapter([toolCallResponse('events', name, {}), textResponse('No meetings'), textResponse('Unavailable')])
+    const ctx = await harness(adapter)
+    onTestFinished(() => ctx.fiber.dispose())
+    const remove = ctx.tools.register(defineContentToolFixture({
+      name, description: 'List upcoming meetings', parameters: {},
+      async execute() { return [{ type: 'text', text: 'No meetings' }] },
+    }))
+    const agent = await ctx.agentLoop.create(SessionId('calendar'), { provider: 'mock', model: 'mock' })
+    send(agent, 'Какие встречи у меня завтра?')
+    await agent.whenIdle()
+    expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('calendar (1)')
+    expect(adapter.requests[1]?.messages.some(message => message.role === 'tool')).toBe(true)
+    remove()
+    send(agent, 'А в пятницу?')
+    await agent.whenIdle()
+    const reminders = userTexts(agent).filter(text => text.includes('<system-reminder>'))
+    expect(reminders).toHaveLength(2)
+    expect(reminders[0]).toContain('calendar (1)')
+    expect(reminders[1]).toContain('Earlier runtime-context snapshots no longer apply')
+    expect(adapter.requests).toHaveLength(3)
+    expect(adapter.requests[2]?.tools ?? []).toEqual([])
+  })
+
   it('round-trips tool calls: model requests tool → executes → result in next request', async () => {
     const adapter = new MockAdapter([
       toolCallResponse('c1', 'echo', { text: 'ping' }, 'calling echo'),
@@ -823,15 +848,16 @@ describe('agent loop', () => {
     }
   })
 
-  it('drops an uncommitted optional snapshot suppressed after the pre-step fallback', async () => {
+  it.each(['suppress', 'dispose'])('drops an uncommitted optional snapshot after pre-step action %s', async (action) => {
     const adapter = new MockAdapter([textResponse('done')])
     const ctx = await harness(adapter)
     try {
-      ctx.systemPrompt.context({ name: 'fact', order: 0, text: 'optional' })
+      const dispose = ctx.systemPrompt.context({ name: 'fact', order: 0, text: 'optional' })
       const agent = await ctx.agentLoop.create(SessionId('context-suppressed-at-admission'), { provider: 'mock', model: 'mock' })
       ctx.on('agent/pre-step', async (_payload, next) => {
         const decision = await next()
-        ctx.systemPrompt.suppressRuntimeContext()
+        if (action === 'dispose') dispose()
+        else ctx.systemPrompt.suppressRuntimeContext()
         return decision
       })
       send(agent, 'accepted user')
@@ -1069,7 +1095,7 @@ describe('agent loop', () => {
   })
 
   it('stops after a throwing pre-step listener and retains later steering until a wakeup', async () => {
-    const adapter = new MockAdapter([textResponse('recovered')])
+    const adapter = new MockAdapter([textResponse('recovered'), textResponse('resumed')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(SessionId('failed-steering'), { provider: 'mock', model: 'mock' })
     let fail = true
@@ -1091,8 +1117,9 @@ describe('agent loop', () => {
     send(agent, 'resume')
     await waitForIdle(ctx, agent)
 
-    expect(adapter.requests).toHaveLength(1)
-    expect(agent.session.snapshotEvents().filter(event => event.type === 'turn/start')).toHaveLength(2)
+    expect(adapter.requests).toHaveLength(2)
+    expect(userTexts(agent)).toEqual(['pending steering', 'prompt', 'resume'])
+    expect(agent.session.snapshotEvents().filter(event => event.type === 'turn/start')).toHaveLength(3)
     expect(JSON.stringify(adapter.requests[0]?.messages)).toContain('pending steering')
   })
 
@@ -1369,7 +1396,7 @@ describe('agent loop', () => {
   })
 
   it('a throwing agent/pre-step listener fails the proposal, not the loop', async () => {
-    const adapter = new MockAdapter([textResponse('second turn ok')])
+    const adapter = new MockAdapter([textResponse('first recovered'), textResponse('second turn ok')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(SessionId('a1'), { provider: 'mock', model: 'mock' })
 
@@ -1395,7 +1422,8 @@ describe('agent loop', () => {
     // The loop survived: a second prompt runs a normal completed turn.
     send(agent, 'second')
     await waitForIdle(ctx, agent)
-    expect(adapter.requests.length).toBe(1)
+    expect(adapter.requests.length).toBe(2)
+    expect(userTexts(agent)).toEqual(['first', 'second'])
     const lastTurnEnd = agent.session.snapshotEvents().findLast(e => e.type === 'turn/end')
     expect(lastTurnEnd?.type === 'turn/end' && lastTurnEnd.data.reason).toEqual({ kind: 'completed' })
   })

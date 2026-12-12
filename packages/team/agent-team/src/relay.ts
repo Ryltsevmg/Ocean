@@ -18,7 +18,7 @@ import type { TeamUserIntentSnapshot } from './types.ts'
  */
 export function buildIntentReconstruction(intent: TeamUserIntentSnapshot): ReturnType<typeof createUserMessage> {
   const member = intent.childName ?? intent.childId
-  const summary = `User sent teammate ${member} a message`
+  const summary = `User asked to send teammate ${member} a message`
   return createUserMessage({
     content: [{ type: 'text', text: `${summary}: ${intent.text}` }],
     source: {

@@ -4,27 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; form-action 'none'; base-uri 'none'">
+  <link rel="stylesheet" href="design-platform.css">
   <link rel="stylesheet" href="remote-connection.css">
   <script src="remote-connection.js" type="module"></script>
 </head>
 <body>
+  <script src="shell-theme.js"></script>
   <form autocomplete="off">
     <header>
-      <h1 id="title"></h1>
+      <div class="top">
+        <h1 id="title"></h1>
+        <button id="refresh" class="link" type="button"></button>
+      </div>
       <p id="hint" class="hint"></p>
     </header>
     <section id="machines" class="machines">
-      <h2 id="machines-label"></h2>
-      <div id="machine-list" role="list"></div>
-      <div class="status">
-        <p id="discover-status" class="hint" role="status"></p>
-        <button id="refresh" type="button"></button>
+      <div id="machine-list">
+        <h2 id="machines-label"></h2>
+        <div id="saved-machines" role="list" aria-labelledby="machines-label"></div>
+        <h2 id="nearby-label"></h2>
+        <div id="nearby-machines" role="list" aria-labelledby="nearby-label"></div>
       </div>
+      <p id="discover-status" class="hint" role="status"></p>
+      <button id="invite" type="button" class="link"></button>
+      <button id="relay-stop" type="button" class="link" hidden></button>
+      <template id="machine">
+        <div class="machine" role="listitem">
+          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+            <rect x="2" y="4" width="20" height="14" rx="2"/>
+            <path d="M12 18v3M7 21h10"/>
+          </svg>
+          <div><div class="name"></div><div class="badge"></div></div>
+          <button class="action link" type="button"></button>
+        </div>
+      </template>
     </section>
     <div class="field" id="password-field" hidden>
       <label><span id="password-label"></span><input id="password" type="password" autocomplete="off"></label>
-      <button id="back" class="link" type="button"></button>
     </div>
+    <div id="setup-progress" hidden>
+      <p id="setup-status" role="status"></p>
+      <progress aria-labelledby="setup-status"></progress>
+    </div>
+    <button id="back" class="link" type="button" hidden></button>
     <details id="other-ways">
       <summary id="other-ways-summary"></summary>
       <div class="fields">
@@ -44,6 +66,11 @@
         </div>
       </div>
     </details>
+    <details id="phone" hidden>
+      <summary id="show-qr"></summary>
+      <p class="hint" id="qr-hint"></p>
+      <svg id="qr" role="img" aria-labelledby="show-qr" shape-rendering="crispEdges" hidden></svg>
+    </details>
     <div class="feedback">
       <p id="failure" role="alert" hidden></p>
       <button id="forget-unreadable" class="link" type="button" hidden></button>
@@ -53,5 +80,15 @@
       <button id="connect" type="submit" disabled></button>
     </footer>
   </form>
+  <dialog aria-labelledby="phone-title">
+    <h1 id="phone-title"></h1>
+    <p id="phone-info" role="status"></p>
+    <svg id="phone-code" role="img" aria-labelledby="phone-title" shape-rendering="crispEdges" hidden></svg>
+    <footer>
+      <button id="phone-back" type="button"></button>
+      <button id="relay-start" type="button" hidden></button>
+      <button id="phone-retry" type="button" hidden></button>
+    </footer>
+  </dialog>
 </body>
 </html>

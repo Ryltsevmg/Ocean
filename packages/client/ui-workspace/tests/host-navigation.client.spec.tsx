@@ -13,6 +13,7 @@ const selection: HostSelection = {
   entries: [
     { id: 'local', label: 'Local', pendingApprovals: 0, pendingQuestions: 0 },
     { id: 'remote', label: 'Remote', pendingApprovals: 2, pendingQuestions: 3,
+      projects: [{ id: 'project-1', title: 'Ocean' }],
       sessions: [{ id: 'session-1', title: 'Waiting session' }] },
     { id: 'loading', label: 'Connecting' },
   ],
@@ -33,16 +34,43 @@ function mount(wide: boolean, error?: 'load' | 'select' | 'publish',
 }
 
 describe('Host navigation control', () => {
-  it.each([true, false])('shows all Host attention and opens a remote session with wide=%s', (wide) => {
+  it.each([true, false])('shows all Host attention and switches computers with wide=%s', (wide) => {
     const { select } = mount(wide)
     const trigger = screen.getByRole('button', { name: 'Local. Hosts: Waiting: 2 approvals, 3 questions' })
     expect(trigger.textContent).toContain('5')
     fireEvent.click(trigger)
-    expect(screen.getByText('Waiting: 2 approvals, 3 questions')).toBeTruthy()
+    expect(screen.getByRole('menuitem', { name: /Remote. Waiting: 2 approvals, 3 questions/ }).textContent).toBe('Remote5')
     expect(screen.getByText('Syncing pending requests…')).toBeTruthy()
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Waiting session Remote' }))
-    expect(select).toHaveBeenCalledWith('remote', 'session-1')
+    expect(screen.getAllByRole('menuitem')).toHaveLength(selection.entries.length + 1)
+    fireEvent.click(screen.getByRole('menuitem', { name: /^Remote\./ }))
+    expect(select).toHaveBeenCalledWith('remote')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it.each([true, false])('opens Devices from the Desktop selector with wide=%s', (wide) => {
+    const { select } = mount(wide)
+    fireEvent.click(screen.getByRole('button'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add device' }))
+    expect(select).toHaveBeenCalledWith()
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('uses a short local label even with an older Desktop menu caption', () => {
+    mount(true, undefined, { selection: { ...selection, selected: '', entries: [{ id: '', label: 'Use local Host' }] } })
+    const trigger = screen.getByRole('button')
+    expect(trigger.textContent).toBe('DevicesThis computer')
+    expect(trigger.querySelector('[data-icon="dsw-icon-monitor-outline-regular"]')).toBeTruthy()
+    expect(trigger.querySelector('[data-icon="dsw-icon-chevron-down-outline-regular"]')).toBeTruthy()
+  })
+
+  it('shows the remote computer name and keeps the full route available', () => {
+    const route = 'https://workstation.example:8443/mount/'
+    mount(true, undefined, { selection: { ...selection, selected: 'server', entries: [{ id: 'server', label: route }] } })
+    const trigger = screen.getByRole('button')
+    expect(trigger.textContent).toBe('Devicesworkstation.example:8443')
+    expect(trigger.title).toBe(route)
+    fireEvent.click(trigger)
+    expect(screen.getByText('workstation.example:8443/mount').title).toBe(route)
   })
 
   it('offers a visible retry when Host selection fails', () => {
@@ -62,8 +90,9 @@ describe('Host navigation control', () => {
     const { select } = mount(true, undefined, { selection: calm })
     const trigger = screen.getByRole('button', { name: 'Local. Waiting: 0 approvals, 0 questions' })
     fireEvent.click(trigger)
+    expect(screen.queryByText(/Waiting:/)).toBeNull()
     fireEvent.click(screen.getByRole('menuitem', { name: 'Remote. Waiting: 0 approvals, 0 questions' }))
-    expect(select).toHaveBeenCalledExactlyOnceWith('remote', undefined)
+    expect(select).toHaveBeenCalledExactlyOnceWith('remote')
     expect(trigger.getAttribute('aria-expanded')).toBe('false')
   })
 
@@ -80,6 +109,7 @@ describe('Host navigation control', () => {
     const { select } = mount(true, undefined, { selection: undefined, address: 'https://host.example/' })
     const trigger = screen.getByRole('button', { name: 'https://host.example/' })
     fireEvent.click(trigger)
+    expect(screen.queryByText('Devices')).toBeNull()
     fireEvent.click(screen.getByRole('menuitem', { name: 'https://host.example/' }))
     expect(screen.queryByRole('menu')).toBeNull()
     expect(select).not.toHaveBeenCalled()
@@ -87,8 +117,8 @@ describe('Host navigation control', () => {
 
   it('falls back to the local Host label without a selection or a browser address', () => {
     const { select } = mount(true, undefined, { selection: undefined })
-    fireEvent.click(screen.getByRole('button', { name: 'Local host' }))
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Local host' }))
+    fireEvent.click(screen.getByRole('button', { name: 'This computer' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'This computer' }))
     expect(screen.queryByRole('menu')).toBeNull()
     expect(select).not.toHaveBeenCalled()
   })

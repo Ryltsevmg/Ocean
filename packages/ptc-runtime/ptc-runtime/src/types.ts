@@ -22,9 +22,10 @@ export type PtcProgramFormat = 'function-body' | 'repl' | 'script' | 'scoped-rep
  * lossy or non-cloneable value with a descriptive error rather than corrupting
  * the run. No seam-level byte cap applies to a binding resolution. A rejection
  * of this function surfaces inside the program as a rejection of the
- * corresponding call.
+ * corresponding call. The optional Host-only signal expires when the evaluation
+ * ends, before runtime cleanup. Providers without this signal rely on run settlement.
  */
-export type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>
+export type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>
 
 /** A lossless JSON value transferable through the dependency-light Service Definition. */
 export type PtcJsonValue = null | boolean | number | string | PtcJsonValue[] | { [key: string]: PtcJsonValue }

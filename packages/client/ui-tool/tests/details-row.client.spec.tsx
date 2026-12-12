@@ -217,8 +217,9 @@ describe('DetailsRow', () => {
       for (const dispose of callback()) dispose()
     })
     detailsToolview.apply({ slots: { inject, register } } as never)
-    expect(register.mock.calls).toHaveLength(29)
+    expect(register.mock.calls).toHaveLength(30)
     const specs = register.mock.calls.map(([spec]) => spec)
+    expect(specs).toContainEqual({ name: 'tool.call.toolview', key: 'team_task_commit', locale: 'conversation' })
     expect(specs).toContainEqual({ name: 'tool.call.toolview', key: 'subagent_fork', locale: 'conversation' })
     expect(specs).toContainEqual({ name: 'tool.call.toolview', key: 'cordis_inspect_query', locale: 'conversation' })
     for (const key of ['schedule_create', 'schedule_list', 'schedule_view', 'schedule_edit', 'schedule_update', 'schedule_delete']) {

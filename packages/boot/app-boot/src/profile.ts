@@ -28,7 +28,9 @@ import type { EntryOptions } from '@deepseek-ai/cordis-plugin-loader'
 import { applyEntryPatches, type PatchOptions } from '@deepseek-ai/cordis-plugin-include'
 import { resolveOceanHome } from '@ocean/ocean-home-paths'
 import type { OceanBundleManifest, OceanPackageManifest } from '@ocean/ocean-package-manifest'
-import { INSTALLATION_OWNED_PROFILE_TUPLES, PROFILE_TEMPLATES, RETIRED_BUNDLES, REUSED_BUNDLE_VERSIONS } from '@ocean/ocean-official-bundles'
+import {
+  INSTALLATION_OWNED_PROFILE_TUPLES, INTEGRATED_PRESET, PROFILE_TEMPLATES, RETIRED_BUNDLES, REUSED_BUNDLE_VERSIONS,
+} from '@ocean/ocean-official-bundles'
 import { assertBundlePlatform } from './bundle-platform.ts'
 import { evaluatePluginCompatibility, pluginCompatibilityWarning } from './plugin-compatibility.ts'
 import { readProfileVersionExemptions } from './profile-compatibility.ts'
@@ -98,11 +100,11 @@ export interface Profile {
   skippedBundles: SkippedBundle[]
 }
 
-/** A selected bundle the profile could not load, or whose own OCEAN requirements the profile does not exempt. */
+/** A selected bundle that failed to load or whose preset is already provided by the installation. */
 export interface SkippedBundle {
   /** The bundle's package name from `ocean.profile.bundles`. */
   packageName: string
-  /** The resolution, manifest, compatibility, or patch-loading failure. */
+  /** The loading failure or integrated preset that supersedes this bundle. */
   reason: string
 }
 
@@ -681,8 +683,8 @@ export function resolveBundleDir(
  * the shared Harness home. This is used by application-owned profiles whose
  * package project and lifecycle belong to that application.
  * Remove retired selections except when a directly installed profile package matches an exact replacement version and
- * declares its own `ocean.bundle.patch`. Other bundle load failures leave the selection intact and appear in
- * `skippedBundles`; nothing is printed.
+ * declares its own `ocean.bundle.patch`. A superseded pilot or a bundle that failed to load stays selected
+ * and appears in `skippedBundles`; nothing is printed.
  * @param binName - the diagnostic prefix on thrown errors.
  * @param dir - absolute profile package directory.
  * @param installAnchor - absolute path of the owning ocean app's package.json.
@@ -708,8 +710,9 @@ export function loadProfileDirectory(
     return true
   })
   if (kept.length !== bundles.length) writeProfileManifest(dir, withBundles(manifest, kept))
-  const layers: ProfileLayer[] = []
-  const skippedBundles: SkippedBundle[] = []
+  // Decide precedence after resolution: a saved pilot can precede its replacement.
+  const candidates: ({ layer: ProfileLayer; pilot: boolean } | SkippedBundle)[] = []
+  let integrated = false
   const exemptions = kept.length === 0 ? {} : readProfileVersionExemptions(dir)
   for (const packageName of kept) {
     try {
@@ -726,10 +729,30 @@ export function loadProfileDirectory(
       if (issue !== undefined && !issue.exempted) throw new Error(pluginCompatibilityWarning(issue))
       const patchPaths = bundlePatchPaths(packageDir, bundle)
       const patches = patchPaths.flatMap(patchPath => loadOverlayPatches(binName, patchPath))
-      layers.push({ packageName, packageDir, patchPaths, patches })
+      const pilot = packageName === INTEGRATED_PRESET.pilot && bundleManifest.name === packageName
+        && bundleManifest.version === INTEGRATED_PRESET.version
+      if (packageName === INTEGRATED_PRESET.provider && bundleManifest.name === packageName && kept.includes(INTEGRATED_PRESET.pilot)) {
+        integrated ||= composeEntries([patches]).some((entry) => {
+          const config: unknown = entry.config
+          return entry.name === INTEGRATED_PRESET.plugin && !entry.disabled
+            && typeof config === 'object' && config !== null && 'id' in config && config.id === INTEGRATED_PRESET.id
+        })
+      }
+      candidates.push({ layer: { packageName, packageDir, patchPaths, patches }, pilot })
     } catch (error) {
-      skippedBundles.push({ packageName, reason: String(error) })
+      candidates.push({ packageName, reason: String(error) })
     }
+  }
+  const layers: ProfileLayer[] = []
+  const skippedBundles: SkippedBundle[] = []
+  for (const candidate of candidates) {
+    if ('reason' in candidate) skippedBundles.push(candidate)
+    else if (integrated && candidate.pilot) {
+      skippedBundles.push({
+        packageName: candidate.layer.packageName,
+        reason: `${INTEGRATED_PRESET.provider} already supplies ${INTEGRATED_PRESET.id}`,
+      })
+    } else layers.push(candidate.layer)
   }
   const patchPath = join(dir, PROFILE_PATCH_FILENAME)
   const patches = options.userLayer !== false && existsSync(patchPath)

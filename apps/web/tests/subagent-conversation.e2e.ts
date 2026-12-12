@@ -935,13 +935,26 @@ describe('web e2e: persisted subagent conversation and human continuation', () =
     const enabled = scaffold.ctx.agentTeams.isEnabled(parent)
     onTestFinished(() => scaffold.ctx.agentTeams.setEnabled(parent, enabled))
     await scaffold.ctx.agentTeams.setEnabled(parent, true)
-    await scaffold.ctx.agentTeams.createTask(parent, {
+    const shared = await scaffold.ctx.agentTeams.createTask(parent, {
       subject: 'Root-only shared task', description: 'Inspect from the root conversation.', writeScopes: [],
     })
     await page.getByRole('tree', { name: 'Sessions' })
       .getByRole('treeitem', { name: /Ask a research subagent to/ }).click()
     await page.getByRole('button', { name: '2 subagents', exact: true }).click()
-    await page.locator('[data-team-panel]').getByText('Root-only shared task', { exact: true }).waitFor()
+    const board = page.locator('[data-team-panel]')
+    await board.getByText(shared.subject, { exact: true }).waitFor()
+    await scaffold.ctx.agentTeams.updateTask(parent, {
+      taskId: shared.id, expectedRevision: shared.revision, action: 'reassign', owner: childId,
+    })
+    await board.getByText(shared.subject, { exact: true }).click()
+    await board.getByRole('button', { name: `Open ${CHILD_NAME} chat` }).press('Enter')
+    await board.waitFor({ state: 'detached' })
+    const aside = page.locator('[data-sidebar-chat]')
+    await aside.getByText(/^Explain event sourcing in one sentence\./).waitFor({ timeout: 15_000 })
+    expect(scaffold.ctx.agents.get(childId)).toBeUndefined()
+    await page.locator('[data-sidebar-right-panel] [data-dockkit-tab-close]').click()
+    await aside.waitFor({ state: 'detached' })
+    await page.getByRole('button', { name: '2 subagents', exact: true }).click()
     const rootHeader = page.locator('[data-subagent-section-header]')
     expect(await rootHeader.textContent()).toBe('Subagents1 completed\u2002·\u20021 not running')
     expect(await rootHeader.getByRole('button').count()).toBe(0)

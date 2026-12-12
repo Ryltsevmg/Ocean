@@ -13,7 +13,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
     'session/modelCatalog', 'deviceApproval/list', 'deviceQuestion/list', 'pendingInteractions/observe',
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
-    'agentTeams/getDraft', 'workspace/getDefaultAgentPreset',
+    'agentTeams/getDraft', 'agentTeams/getUsage', 'workspace/getDefaultAgentPreset', 'workspace/getTeamSettings',
     'event:api-session/activity', 'event:api-session/added', 'event:api-session/error',
     'event:api-session/removed', 'event:api-session/status',
     'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
@@ -45,6 +45,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
     'terminal/environment', 'terminal/shells', 'terminal/watch', 'terminal/retain', 'terminal/rename',
   ],
   'settings:manage': [
+    'workspace/setTeamSettings',
     'settings/describe', 'settings/update', 'settings/replace', 'settings/mutate', 'event:settings/document-updated',
     'credentials/describe', 'credentials/set', 'credentials/unset', 'event:credentials/reference-updated',
     'llm/listProviders', 'llm/listConfigurableProviders',

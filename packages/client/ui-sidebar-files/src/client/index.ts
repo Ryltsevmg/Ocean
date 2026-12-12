@@ -18,6 +18,8 @@ import type { TabId } from '@ocean/ocean-client-ui-dockkit'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { FILES_ID, FILES_KIND, filesDefinition } from './definition.tsx'
 import { canOpenOf, createList, createWatch, filesFace, type FilesInjected } from './face.ts'
+import { FilesGuide, type GuideSearch } from './FilesGuide.tsx'
+import { enabledPaths } from './search-rules.ts'
 import { createSearch } from './search-workspace.ts'
 import { FileTree } from './FileTree.tsx'
 import { FileNavigator } from './FileNavigator.tsx'
@@ -171,6 +173,23 @@ export function apply(ctx: ClientContext): void {
   ctx.effect(() => ctx.slots.registerFactory({
     name: 'sidebar.files.navigator.toggle', scope: 'session', locale: NS, store, inject: injectFace,
   }, NavigatorToggle), 'ui-sidebar-files: navigator toggle factory')
+  const search = createSearch(ctx.remote)
+  ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
+    name: 'sidebar.right.tab.guide.entry', key: FILES_ID, locale: NS,
+    inject: (sessionId): GuideSearch => ({
+      hooks: {
+        browser: {
+          subscribe: listener => ctx.sidebarRightTabs.subscribe(listener),
+          getSnapshot: () => ctx.sidebarRightTabs.get('browser') !== undefined,
+        },
+        canOpen: canOpenOf(ctx.sidebarRightTabs),
+      },
+      find: (cwd, query, signal) => {
+        const { rules, showHidden, respectGitignore } = preferences.source(cwd).getSnapshot()
+        return search(sessionId, { query, excludedPaths: enabledPaths(rules), includeHidden: showHidden, respectGitignore }, signal)
+      },
+    }),
+  }, FilesGuide)), 'ui-sidebar-files: guide search')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {
       name: 'sidebar.right.pane.tab', key: FILES_ID, locale: NS, store, inject: injectFace,

@@ -173,11 +173,13 @@ describe('package payload constraints', () => {
     ])
   })
 
-  it('publishes tools entry points and shared runtime chunks', () => {
-    const dir = 'packages/core/tools'
+  it.each([
+    ['packages/core/tools', 'pipeline'],
+    ['packages/mcp/mcp-client', 'review'],
+  ])('publishes %s entry points and shared runtime chunks', (dir, entry) => {
     const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
     expect(checkWorkspaceManifest({ dir, manifest })).toEqual([])
-    for (const omitted of ['lib/pipeline.js', 'lib/shared-*.js']) {
+    for (const omitted of [`lib/${entry}.js`, 'lib/shared-*.js']) {
       expect(checkWorkspaceManifest({ dir, manifest: {
         ...manifest, files: manifest.files!.filter(file => file !== omitted),
       } })).toEqual([expect.stringContaining('package.json files must be')])
@@ -186,9 +188,20 @@ describe('package payload constraints', () => {
       ...manifest,
       exports: {
         ...manifest.exports,
-        './pipeline': { types: './lib/types/pipeline.d.ts', default: './lib/index.js' },
+        [`./${entry}`]: { types: `./lib/types/${entry}.d.ts`, default: './lib/index.js' },
       },
-    } })).toContainEqual(expect.stringContaining('exports["./pipeline"] must expose'))
+    } })).toContainEqual(expect.stringContaining(`exports["./${entry}"] must expose`))
+  })
+
+  it.each([
+    ['packages/workspace/workspace', 'presets'],
+    ['packages/team/agent-team', 'types'],
+  ])('rejects a missing public helper entry in %s', (dir, entry) => {
+    const manifest = JSON.parse(readFileSync(new URL(`../${dir}/package.json`, import.meta.url), 'utf8')) as WorkspaceManifest['manifest']
+    const exports = { ...manifest.exports }
+    delete exports[`./${entry}`]
+    expect(checkWorkspaceManifest({ dir, manifest: { ...manifest, exports } }))
+      .toContainEqual(expect.stringContaining(`exports["./${entry}"] must expose`))
   })
 
   it('publishes the reusable program factory and its shared implementation', () => {

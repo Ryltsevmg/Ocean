@@ -161,3 +161,18 @@ it('keeps creation resources alive until an interrupted creation listener finish
     stop()
   }
 })
+
+it('reports retained resource failure after releasing the exact agent and session', async () => {
+  const { ctx, agent, handle } = await harness()
+  agent.followup(input('persist this session'))
+  await agent.whenIdle()
+  const failure = new Error('process exit unconfirmed')
+  ctx.agents.recordCleanupFailure(agent, failure)
+  ctx.agents.recordCleanupFailure(agent, new Error('secondary failure'))
+  await expect(handle.dispose()).rejects.toBe(failure)
+  expect(ctx.agents.get(agent.id)).toBeUndefined()
+  expect(ctx.sessions.get(agent.id)).toBeUndefined()
+  const resumed = await ctx.agents.resume({ resumeSessionId: agent.id })
+  expect(ctx.agents.cleanupFailure(resumed.agent)).toBeUndefined()
+  await resumed.dispose()
+})

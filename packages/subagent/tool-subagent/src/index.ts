@@ -9,9 +9,10 @@
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@ocean/ocean-agent-preset-registry'
-import { defineTool } from '@ocean/ocean-tools'
+import type { TeamTaskId } from '@ocean/ocean-agent-team'
+import { defineTool, ToolArgsError, ToolContextUnavailableError } from '@ocean/ocean-tools'
 import type { ToolDefinition } from '@ocean/ocean-tools'
-import type { AgentOptions } from '@ocean/ocean-agent'
+import type { Agent, AgentOptions } from '@ocean/ocean-agent'
 import { ReasoningEffortId } from '@ocean/ocean-llm'
 import type { ContentBlock } from '@ocean/ocean-llm'
 import {
@@ -27,6 +28,8 @@ import {
   requestedAgentOptions,
 } from './model-selection.ts'
 import type { DelegationModelRequest } from './model-selection.ts'
+import { assessmentTool } from './assess.ts'
+import { specialistRoute, startInProject, teamProject } from './project-team.ts'
 import { SubagentToolError } from './error.ts'
 import { registerListAgentPresets } from './list-presets.ts'
 import { registerListSubagentModels } from './list-models.ts'
@@ -94,6 +97,14 @@ export interface Config extends PresetSelectionConfig {
    * a distinct name.
    */
   toolName?: string
+  /** Expose optional task_id and expected_revision together for local Team owner assignments. Defaults to false. */
+  teamTask?: boolean
+  /** Enforce workspace role, route and concurrency settings for this coordinator. */
+  projectTeam?: boolean
+  /** Presets requiring a Team task with explicit write scopes. Each must be an allowed preset on this instance. */
+  writerPresets?: string[] | undefined
+  /** Presets whose local sandbox may only read files. Readers and writers must be disjoint. */
+  readerPresets?: string[] | undefined
   /**
    * Expose optional child `provider`, `model`, and `reasoning_effort` fields.
    * Requires provider `agentOptions` support. Execution enforces the Session
@@ -141,6 +152,10 @@ export interface Config extends PresetSelectionConfig {
 export const Config: z<Config> = z.object({
   provider: z.string().required(),
   toolName: z.string().default('subagent'),
+  projectTeam: z.boolean().default(false),
+  teamTask: z.boolean().default(false),
+  writerPresets: (z.array(z.string().min(1)).min(1) as z<string[] | undefined>).default(undefined),
+  readerPresets: (z.array(z.string().min(1)).min(1) as z<string[] | undefined>).default(undefined),
   modelSelection: z.boolean().default(false),
   modelDiscovery: z.boolean().default(false),
   presetDiscovery: z.boolean().default(false),
@@ -200,6 +215,16 @@ function providerWording(inheritsConversation: boolean): { description: string; 
   }
 }
 
+function resolveAssignment(config: Config, args: object, writer: boolean) {
+  const { task_id: id, expected_revision: revision } = args as { task_id?: unknown; expected_revision?: unknown }
+  if (!writer && id === undefined && revision === undefined) return
+  if (!config.teamTask || typeof id !== 'string' || !id.trim()
+    || typeof revision !== 'number' || !Number.isSafeInteger(revision) || revision < 1) {
+    throw new ToolArgsError(['supply a non-empty task_id and positive expected_revision together on a Team delegation tool'])
+  }
+  return { id: id as TeamTaskId, revision }
+}
+
 /**
  * Install one delegation-tool composition.
  * The owning composition shares its registrations across Agents; child startup resolves the selected preset.
@@ -212,6 +237,16 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     if (Object.hasOwn(config, field)) {
       throw new Error(`tool-subagent: ${field} is no longer supported; configure persona and tool plugins in an Agent Preset and select it with agentPreset (spawn only)`)
     }
+  }
+  if (config.teamTask && ctx.get('agentTeams') === undefined) {
+    throw new SubagentToolError('tool-subagent: teamTask requires agentTeams', 'SUBAGENT_TOOL_INVALID_CONFIG')
+  }
+  if (config.writerPresets && (!config.teamTask || config.writerPresets.some(id => !config.allowedAgentPresets?.includes(id)))) {
+    throw new SubagentToolError('tool-subagent: writerPresets requires teamTask and allowedAgentPresets containing every writer',
+      'SUBAGENT_TOOL_INVALID_CONFIG')
+  }
+  if (config.readerPresets?.some(id => !config.allowedAgentPresets?.includes(id) || config.writerPresets?.includes(id))) {
+    throw new SubagentToolError('tool-subagent: readerPresets must be allowed non-writer presets', 'SUBAGENT_TOOL_INVALID_CONFIG')
   }
   const presetDiscovery = resolvePresetDiscovery(config)
   const presets = new SubagentPresetSelection(config)
@@ -228,6 +263,9 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
 
   const assertSubagentProviderConfiguration = (subagentProvider: SubagentProvider): void => {
     presets.assertProvider(subagentProvider)
+    if (config.teamTask && subagentProvider.prepareContinuable === undefined) {
+      throw new SubagentToolError('tool-subagent: teamTask requires a local provider', 'SUBAGENT_TOOL_INVALID_CONFIG')
+    }
     if (ctx.subagents.resolveMaxDepth(config.maxDepth) !== undefined && !subagentProvider.capabilities.depthLimit) {
       throw new Error(
         `tool-subagent: provider "${subagentProvider.name}" cannot enforce maxDepth (no depthLimit capability) — `
@@ -263,6 +301,7 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     registerListAgentPresets(ctx, {
       toolName,
       allowedAgentPresets: presetDiscovery.allowedAgentPresets,
+      projectTeam: config.projectTeam === true,
       agentPreset: config.agentPreset,
       maxBytes: presetDiscovery.maxBytes,
       ownerDefinition: () => mounted?.definition,
@@ -272,6 +311,42 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
     assertSubagentProviderConfiguration(subagentProvider)
     const wording = providerWording(subagentProvider.inheritsParentContext)
     const providerRouteDefaults = subagentProvider.agentRouteDefaults
+    const route = async (parent: Agent, modelRequest: DelegationModelRequest, signal: AbortSignal) => {
+      const routes = subagentModelSelectionPolicy(subagentModelSelectionProjectionHandle, parent.session)
+      const modelSelectionPolicy = routes === undefined ? undefined : { routes }
+      const parentOptions = parentAgentOptionsForDelegation(parent)
+      const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
+        || hasConfiguredLlmSelection(config.agentOptions)
+      const configuredChildAgentOptions = requiresRoutePreflight && providerRouteDefaults !== undefined
+        ? { ...providerRouteDefaults, ...config.agentOptions }
+        : config.agentOptions
+      const requestedChildAgentOptions = requestedAgentOptions(
+        configuredChildAgentOptions,
+        modelRequest,
+        modelSelectionEnabled,
+        modelSelectionPolicy,
+        parentOptions,
+      )
+      if (requiresRoutePreflight) {
+        const llm = ctx.get('llm')
+        if (llm === undefined) {
+          throw new Error('cannot resolve the selected child LLM route because the `llm` service is unavailable')
+        }
+        const inheritParentReasoningEffort = providerRouteDefaults === undefined && !hasDelegationModelRequest(modelRequest)
+        await preflightChildLlmRoute(
+          llm,
+          parentOptions,
+          requestedChildAgentOptions,
+          signal,
+          inheritParentReasoningEffort,
+        )
+        if (ctx.subagents.getProvider(config.provider) !== subagentProvider) {
+          throw new Error(`subagent provider "${config.provider}" changed while resolving the child LLM route; retry the delegation`)
+        }
+      }
+      signal.throwIfAborted()
+      return requestedChildAgentOptions
+    }
     const selectionDescription = providerRouteDefaults !== undefined
       ? ' Omit `provider`, `model`, and `reasoning_effort` to use child defaults, falling back to this backend\'s route defaults.'
       : ' Omit `provider`, `model`, and `reasoning_effort` to use child defaults, falling back to compatible parent values.'
@@ -307,6 +382,27 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           required: true,
           description: wording.promptDescription,
         },
+        ...config.teamTask ? {
+          ...config.writerPresets ? {
+            replace_writer: {
+              type: 'boolean' as const,
+              description: 'Only for explicit replacement. Stop the assigned writer and descendants and reuse their checkout at expected_revision.',
+            },
+          } : {},
+          task_id: {
+            type: 'string' as const,
+            description: 'Assign a ready Team task to this new owner before delivery. Supply expected_revision. Omit both for a one-off delegation.'
+              + (config.writerPresets ? ` Required with explicit write scopes for: ${config.writerPresets.join(', ')}.` : ''),
+          },
+          expected_revision: {
+            type: 'integer' as const,
+            description: 'Current revision from team_task_get. Requires task_id.',
+          },
+        } : {},
+        ...config.teamTask && config.readerPresets ? {
+          review_task_id: { type: 'string' as const, description: 'Inspect the writer task in a detached read-only checkout. Supply review_sha and omit task_id and cwd.' },
+          review_sha: { type: 'string' as const, description: 'Full headSha from the writer task. Requires review_task_id.' },
+        } : {},
         ...presets.choices === undefined ? {} : {
           agent_preset: {
             type: 'string' as const,
@@ -349,41 +445,22 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           throw new Error('subagent tool requires a calling agent (exec.agent was undefined)')
         }
 
-        const routes = subagentModelSelectionPolicy(subagentModelSelectionProjectionHandle, parent.session)
-        const modelSelectionPolicy = routes === undefined ? undefined : { routes }
         const agentPreset = presets.resolve(args as PresetSelectionRequest)
-        const modelRequest = args as DelegationModelRequest
-        const parentOptions = parentAgentOptionsForDelegation(parent)
-        const requiresRoutePreflight = hasDelegationModelRequest(modelRequest)
-          || hasConfiguredLlmSelection(config.agentOptions)
-        const configuredChildAgentOptions = requiresRoutePreflight && providerRouteDefaults !== undefined
-          ? { ...providerRouteDefaults, ...config.agentOptions }
-          : config.agentOptions
-        const requestedChildAgentOptions = requestedAgentOptions(
-          configuredChildAgentOptions,
-          modelRequest,
-          modelSelectionEnabled,
-          modelSelectionPolicy,
-          parentOptions,
-        )
-        if (requiresRoutePreflight) {
-          const llm = ctx.get('llm')
-          if (llm === undefined) {
-            throw new Error('cannot resolve the selected child LLM route because the `llm` service is unavailable')
-          }
-          const inheritParentReasoningEffort = providerRouteDefaults === undefined && !hasDelegationModelRequest(modelRequest)
-          await preflightChildLlmRoute(
-            llm,
-            parentOptions,
-            requestedChildAgentOptions,
-            exec.signal,
-            inheritParentReasoningEffort,
-          )
-          if (ctx.subagents.getProvider(config.provider) !== subagentProvider) {
-            throw new Error(`subagent provider "${config.provider}" changed while resolving the child LLM route; retry the delegation`)
-          }
+        const writer = agentPreset !== undefined && config.writerPresets?.includes(agentPreset) === true
+        const reader = agentPreset !== undefined && config.readerPresets?.includes(agentPreset) === true
+        const assignment = resolveAssignment(config, args, writer)
+        const replace = (args as { replace_writer?: unknown }).replace_writer
+        if (replace !== undefined && (!writer || typeof replace !== 'boolean')) throw new ToolArgsError(['replace_writer requires a writer preset and boolean'])
+        const { review_task_id: reviewId, review_sha: sha } = args as { review_task_id?: unknown; review_sha?: unknown }
+        const reviewing = reviewId !== undefined || sha !== undefined
+        if (reviewing && (!reader || !config.teamTask || assignment || args.cwd !== undefined
+          || typeof reviewId !== 'string' || !reviewId.trim() || typeof sha !== 'string' || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u.test(sha))) {
+          throw new ToolArgsError(['use review_task_id and full review_sha together with a reader preset, without task_id or cwd'])
         }
-        exec.signal.throwIfAborted()
+        if (writer && args.cwd !== undefined) throw new ToolArgsError(['omit cwd for a writer; the Team prepares an isolated worktree'])
+        const project = config.projectTeam ? teamProject(ctx, parent) : undefined
+        const modelRequest = specialistRoute(project?.settings, agentPreset, args as DelegationModelRequest)
+        const requestedChildAgentOptions = await route(parent, modelRequest, exec.signal)
         const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
         const request = {
           ...args.cwd === undefined ? {} : { cwd: args.cwd },
@@ -394,21 +471,65 @@ export async function apply(ctx: Context, config: Config): Promise<void> {
           ...maxDepth !== undefined ? { maxDepth } : {},
         }
 
-        const started = await ctx.subagents.startActivation({
+        const activation = {
           provider: config.provider,
+          ...reader ? { localSandbox: { mode: 'read-only' as const } } : {},
           label: args.description,
           ...args.name === undefined ? {} : { name: args.name },
           ...request,
           signal: exec.signal,
-          delivery: 'parent',
-        })
+          delivery: 'parent' as const,
+        }
+        const start = () => {
+          if (!assignment && !reviewing) return ctx.subagents.startActivation(activation)
+          const team = ctx.get('agentTeams')
+          if (team === undefined) throw new ToolContextUnavailableError('the Team service is unavailable; check the task before retrying')
+          if (!assignment) return team.startReview(activation, reviewId as TeamTaskId, sha as string)
+          return team.startTask(activation, assignment.id, assignment.revision, writer, replace === true)
+        }
+        const replacing = config.projectTeam && replace && assignment
+          ? ctx.get('agentTeams')?.getTask(parent, assignment.id).ownerId
+          : undefined
+        const started = config.projectTeam
+          ? await startInProject(ctx.root, project, teamProject(ctx, parent), start, replacing)
+          : await start()
         return { kind: 'activation' as const, name: started.name }
       },
     })
     const disposeTool = ctx.effect(() => {
       const unregister = ctx.tools.register(definition)
+      const choices = config.allowedAgentPresets?.filter(id => !config.readerPresets?.includes(id) && !config.writerPresets?.includes(id))
+      const unregisterAssessment = config.projectTeam && config.teamTask && choices?.length
+        ? ctx.tools.register(assessmentTool(ctx, {
+          delegation: definition, provider: config.provider, maxDepth: config.maxDepth, choices, route,
+        }))
+        : undefined
+      const unregisterSpecialist = config.projectTeam && config.teamTask
+        ? ctx.on('agent-team/specialist', (parent, action) => {
+          const agentPreset = (action === 'handoff' ? config.writerPresets : config.readerPresets)?.[0]
+          if (!agentPreset || ctx.tools.executable(toolName, parent) !== definition) return
+          return async (signal, replacing, start) => {
+            const project = teamProject(ctx, parent)
+            const agentOptions = await route(parent, specialistRoute(project?.settings, agentPreset, {}), signal)
+            if (ctx.tools.executable(toolName, parent) !== definition) {
+              throw new ToolContextUnavailableError('The coordinator changed. Refresh the task before retrying.')
+            }
+            const maxDepth = ctx.subagents.resolveMaxDepth(config.maxDepth)
+            const text = action === 'handoff'
+              ? 'Continue the assigned task. Check the latest review, preserve local edits and submit the revised result.'
+              : 'Read the task and assigned draft. Verify the exact commit independently and record findings with team_draft_review.'
+            return startInProject(ctx.root, project, teamProject(ctx, parent), () => start({
+              parent, signal, agentPreset, provider: config.provider, label: agentPreset, delivery: 'parent',
+              ...agentOptions && { agentOptions }, ...maxDepth !== undefined && { maxDepth },
+              prompt: [{ type: 'text', text }],
+            }), replacing)
+          }
+        })
+        : undefined
       delegationTools.add(definition)
       return () => {
+        unregisterSpecialist?.()
+        unregisterAssessment?.()
         delegationTools.delete(definition)
         unregister()
       }

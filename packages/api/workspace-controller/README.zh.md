@@ -23,6 +23,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+`workspace/getTeamSettings` 返回项目策略及其修订号，或返回 null。通过 `workspace/setTeamSettings` 提交修订号与完整替换策略。编辑器收到 `workspace/team-conflict` 后必须先重新加载再保存。无效并发数、重复角色和相同的主备模型配置都会被拒绝。项目设置无法授予新的 Session 模型权限。 只有所有者才能通过 `workspace/getKnowledge` 读取记录，通过 `workspace/changeKnowledge` 编辑单项。提供当前修订号，追加时使用列表长度作为位置，删除时传入 null。
+
 首次创建工作区使用 `<Documents>/Ocean/default-workspace`。已注册的工作区保留已保存的路径。若 Ocean 目录不存在而 `<Documents>/deepseek-harness/default-workspace` 已存在，则直接复用旧目录，不移动或删除任何数据。两个目录同时存在时优先使用 Ocean；检查目录失败时报告错误，不会静默选择新位置。
 
 Host 控制器会串行执行正确性取决于当前注册表状态的变更，并为预期失败抛出带有稳定错误码的 `RemoteError`。它的 `follow()` 流先刷新共享注册表，再订阅本地 Workspace 变更并发出完整 baseline，再按顺序发出 `upsert`、`remove`、`order`、`archived` 和 `pinned` 增量。归档与置顶集合都是会话 id 数组，置顶数组把最近置顶的 id 放在前面。重连会以替换 baseline 开始新一代，因此消费方不依赖收到断线期间的每个增量。不带 `stopActivity` 的 `archiveSession` 会以 `workspace/session-active` 拒绝仍有工作在跑的会话，其 details 按族（`turn`、`subagent`、`job`、`schedule`）列出这些工作及各项的 id 与名称；带 `stopActivity: true` 时注册表的提供方先停止这些工作，归档集合持久化后即返回响应，停止在后台收敛。`workspace/create` 的存储并发冲突返回 `gateway/internal`，并提示等待写入者完成，或重启状态过时的 Host。

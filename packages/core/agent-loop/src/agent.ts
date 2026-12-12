@@ -14,13 +14,12 @@ import type {
   ModelSelection,
   ModelSelectionProjectionState,
   InboxTarget,
-  InboxState,
   PreStepDecision,
   RequestErrorAction,
 } from '@ocean/ocean-agent'
 import { AgentModel, agentEvents, assembleContextFor } from '@ocean/ocean-agent'
 import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
-import type { GenerateOptions, LlmCallConfig, Message, MessageId, PreparedLlmCall } from '@ocean/ocean-llm'
+import type { GenerateOptions, LlmCallConfig, Message, PreparedLlmCall } from '@ocean/ocean-llm'
 import {
   LlmError,
   createAssistantMessage,
@@ -38,7 +37,7 @@ import type { PromptAssembly } from '@ocean/ocean-system-prompt'
 import { ToolActivationError, ToolBatchExecutionError } from '@ocean/ocean-tools'
 import type { ResolvedToolSet } from '@ocean/ocean-tools'
 import type { Context } from '@deepseek-ai/cordis'
-import { ReactLoopInbox } from './inbox.ts'
+import { ReactLoopInbox, type InboxProjectionState } from './inbox.ts'
 import { RuntimeContextProjection } from './runtime-context.ts'
 import { AssistantStreamAttempt } from './assistant-stream.ts'
 import { SystemPromptProjection } from './runtime-context.ts'
@@ -48,7 +47,7 @@ interface LoopProjections {
   /** Current model selection, including pending changes. */
   readonly modelSelection: () => ModelSelectionProjectionState
   /** Current queued and claimed input. */
-  readonly inbox: () => InboxState
+  readonly inbox: () => InboxProjectionState
 }
 
 type Phase =
@@ -63,14 +62,24 @@ type Phase =
 
 type StepEndReason = Extract<TurnEndReason, { kind: 'completed' | 'max-tokens' }>
 
+type ToolView = ReturnType<ResolvedToolSet['view']>
+
+/** A step admits only original registrations, even when a name is reused. */
+function changedTool(before: ToolView, after: ToolView): string | undefined {
+  for (const name of before.keys()) if (!after.has(name)) return name
+  for (const name of after.keys()) if (!before.has(name)) return name
+  return undefined
+}
+
 type PreparedStep =
   | { kind: 'reject' }
   | {
     kind: 'enter'
     messages: UserMessage[]
-    inputMessageIds?: readonly MessageId[]
+    inputMessages?: UserMessage[]
     startsRequestSeries?: true
     assembly: PromptAssembly
+    declaredView: ToolView
     selection: Readonly<ModelSelection>
     /** Admission shared by the step's declarations and dispatch; the turn disposes it after the step. */
     toolSet: ResolvedToolSet
@@ -300,13 +309,14 @@ export class ReactLoopAgent implements Agent {
     if (this.phase.kind !== 'running') throw new Error(`agent "${this.id}": pre-step outside running phase`)
     const signal = this.phase.abort.signal
     const claimed = this.inbox.claim(target, position.turn)
-    const claimedHumanIds = claimed.filter(message => message.source.kind === 'user').map(message => message.id)
+    const claimedUsers = claimed.filter(message => message.source.kind === 'user')
     const selection = this.model.current()
     if (selection === undefined) {
       throw new Error(`agent "${this.id}" has no provider/model: set AgentOptions.provider and AgentOptions.model or record a model selection`)
     }
     const toolSet = await this.loopCtx.tools.resolve({ agent: this, modelSelection: selection, signal })
     try {
+      const declaredView = toolSet.view(this)
       const assembly = await this.loopCtx.systemPrompt.assemble({ ...assembleContextFor(this, signal), modelSelection: selection, toolSet })
       signal.throwIfAborted()
       const decision = await this.dispatch.waterfall(
@@ -325,9 +335,10 @@ export class ReactLoopAgent implements Agent {
         toolSet.dispose()
         return decision
       }
-      if (claimedHumanIds.length === 0) return { ...decision, assembly, selection, toolSet }
+      if (claimedUsers.length === 0) return { ...decision, assembly, declaredView, selection, toolSet }
       const enteredIds = new Set(decision.messages.filter(message => message.source.kind === 'user').map(message => message.id))
-      return { ...decision, assembly, selection, toolSet, inputMessageIds: claimedHumanIds.filter(id => enteredIds.has(id)) }
+      const inputMessages = claimedUsers.filter(message => enteredIds.has(message.id))
+      return { ...decision, assembly, declaredView, selection, toolSet, inputMessages }
     } catch (error: unknown) {
       toolSet.dispose()
       throw error
@@ -376,7 +387,7 @@ export class ReactLoopAgent implements Agent {
             return false
           }
           signal.throwIfAborted()
-          const { inputMessageIds } = decision
+          const inputMessageIds = decision.inputMessages?.map(message => message.id)
           this.session.append('step/start', { turn, step, ...inputMessageIds === undefined ? {} : { inputMessageIds } })
           phase.step = step
           const toolRecovery = new ToolCallRecovery()
@@ -425,6 +436,11 @@ export class ReactLoopAgent implements Agent {
         turnEnds = { kind: 'aborted', reason: cause }
         throw error
       }
+      try {
+        this.inbox.returnClaims()
+      } catch (recoveryError: unknown) {
+        this.dispatch.emit('agent/error', { turn, step: phase.step, error: recoveryError })
+      }
       // Every failure is structured: an `LlmError` keeps its facts, a tool
       // activation failure keeps its code, and anything else flattens to
       // `errorChain` text under the `UNKNOWN` code.
@@ -457,14 +473,32 @@ export class ReactLoopAgent implements Agent {
     const { turn, step, abort: { signal } } = this.phase
     signal.throwIfAborted()
 
-    const { assembly } = decision
-    const renderedPrompt = renderPrompt(assembly)
+    let { assembly, declaredView } = decision
+    let renderedPrompt = renderPrompt(assembly)
     let firstAttempt = true
     while (true) {
       const { config, preparedCall } = await this.prepareRequest(turn, step, decision.selection, signal)
-      const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, {
-        ...assembleContextFor(this, signal), modelSelection: decision.selection, toolSet: decision.toolSet,
-      })
+      const promptContext = { ...assembleContextFor(this, signal), modelSelection: decision.selection, toolSet: decision.toolSet }
+      const currentView = decision.toolSet.view(this)
+      if (changedTool(declaredView, currentView) !== undefined) {
+        declaredView = currentView
+        try {
+          assembly = await this.loopCtx.systemPrompt.assemble(promptContext)
+          signal.throwIfAborted()
+          const unstable = changedTool(declaredView, decision.toolSet.view(this))
+          if (unstable !== undefined) {
+            throw new ToolActivationError(unstable, new Error('Tool access changed again during prompt assembly. Retry the request.'))
+          }
+        } catch (error: unknown) {
+          // step/start retired the claim, but the first attempt has not logged its users yet.
+          if (firstAttempt && !signal.aborted && decision.inputMessages?.length) {
+            this.inbox.returnClaims(decision.inputMessages)
+          }
+          throw error
+        }
+        renderedPrompt = renderPrompt(assembly)
+      }
+      const currentContext = this.loopCtx.systemPrompt.refreshContext(assembly, promptContext)
       const sections = renderContextSections(currentContext)
       const context = this.runtimeContext.project(sections)
       signal.throwIfAborted()

@@ -844,6 +844,20 @@ enter(agent: Agent): () => void
 async announce(agent: Agent, source: SessionStartSource, signal?: AbortSignal): Promise<void>
 
 /**
+ * Retain the first unconfirmed resource release until this exact Agent is collected.
+ * @param agent - owner of the resource.
+ * @param error - cleanup failure that must also reject lifecycle disposal.
+ */
+recordCleanupFailure(agent: Agent, error: Error): void
+
+/**
+ * Read a retained cleanup failure without consuming it.
+ * @param agent - exact Agent instance, including during teardown.
+ * @returns the first failure, or undefined if none was reported.
+ */
+cleanupFailure(agent: Agent): Error | undefined
+
+/**
  * Look up a live agent.
  * @param id - the shared agent/session id to look up.
  * @returns the agent, or undefined when no live agent has that id.
@@ -1164,6 +1178,45 @@ Source: [`packages/core/agent-loop/src/index.ts`](../../packages/core/agent-loop
 <a id="agent-preset-events"></a>
 
 ### `agent-preset/*` events
+
+<a id="agent-presetinitialize--serial"></a>
+
+#### `agent-preset/initialize` — serial
+
+Initialize the mounted preset after selection in a blank Session.
+
+```ts cordis-catalog
+/**
+ * Initialize the mounted preset after selection in a blank Session.
+ * @mode serial
+ * @param agent - target Agent with its selection already recorded.
+ */
+'agent-preset/initialize'(this: Scoped<Agent>, agent: Agent): undefined | Promise<undefined>
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/preset/agent-preset-registry/src/index.ts`](../../packages/preset/agent-preset-registry/src/index.ts)
+
+<a id="agent-presetrequired--bail"></a>
+
+#### `agent-preset/required` — bail
+
+Query the preset required by an owner of a blank Session.
+
+```ts cordis-catalog
+/**
+ * Query the preset required by an owner of a blank Session.
+ * @mode bail
+ * @param agent - Agent about to change its preset.
+ * @returns Required preset id, or undefined for a free choice.
+ */
+'agent-preset/required'(this: Scoped<Agent>, agent: Agent): string | undefined
+```
+
+Types: [Scoped](scope.zh.md)
+
+Source: [`packages/preset/agent-preset-registry/src/index.ts`](../../packages/preset/agent-preset-registry/src/index.ts)
 
 <a id="agent-presetselected--emit"></a>
 

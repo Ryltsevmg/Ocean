@@ -18,13 +18,26 @@ export interface DesktopBrowserOpenRequest {
 
 /** User-initiated actions on the current browser profile. Passwords never cross this bridge. */
 export type DesktopBrowserProfileRequest =
+  | { readonly action: 'manage'; readonly operation: 'sites' | 'vault' | 'import' | 'clear-log' | 'allow' | 'block' }
+  | { readonly action: 'forget-site'; readonly domain: string }
+  | { readonly action: 'forget-account'; readonly origin: string; readonly username: string }
+  | { readonly action: 'detect-login'; readonly origin: string }
   | { readonly action: 'clear-site-data' }
   | { readonly action: 'list-logins' | 'save-login'; readonly origin: string }
   | { readonly action: 'fill-login' | 'remove-login'; readonly origin: string; readonly username: string }
 
-/** The only credential metadata returned to the application window is a list of account names. */
+/** Profile metadata excludes passwords and cookie values. */
 export type DesktopBrowserProfileResult =
-  | { readonly status: 'ok'; readonly accounts?: readonly string[] }
+  | {
+    readonly status: 'ok'
+    readonly accounts?: readonly string[]
+    readonly formVisible?: boolean
+    readonly sites?: readonly string[]
+    readonly blocked?: boolean
+    readonly imported?: number
+    readonly logins?: readonly { origin: string; username: string }[]
+    readonly activity?: readonly { origin: string; time: number; action: 'save-login' | 'fill-login' | 'remove-login' }[]
+  }
   | { readonly status: 'unavailable' | 'changed' | 'form' | 'failed' }
 
 /** Origin-scoped operations; no Electron objects or arbitrary IPC cross this interface. */

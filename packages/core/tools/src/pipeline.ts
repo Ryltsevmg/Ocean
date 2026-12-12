@@ -16,6 +16,7 @@ import { EffectFrame } from './effect-frame.ts'
 import { protectedEffect } from './schema.ts'
 import type { ProtectedEffectDefinition } from './schema.ts'
 export { EffectFrame } from './effect-frame.ts'
+export { defineEffectTool, protectedEffect } from './schema.ts'
 export { ProgramLifetime, programLifetime, runProgramPolicy } from './program-invocation.ts'
 
 /** Fixed disclosure for a program whose nested-call record or begun effect cannot be confirmed by its result. */

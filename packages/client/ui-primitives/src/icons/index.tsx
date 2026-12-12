@@ -54,6 +54,12 @@ export const IconEyeOffOutlineRegular = productIcon('eye-off-outline', 'regular'
 /** Medium IconEyeOffOutline artwork with a 1.3px stroke. */
 export const IconEyeOffOutlineMedium = productIcon('eye-off-outline', 'medium')
 
+/** Regular one-pixel monitor for the current computer. */
+export const IconMonitorOutlineRegular = productIcon('monitor-outline', 'regular')
+
+/** Medium monitor for emphasized computer controls. */
+export const IconMonitorOutlineMedium = productIcon('monitor-outline', 'medium')
+
 /** Regular one-pixel IconGlobeOutline artwork. */
 export const IconGlobeOutlineRegular = productIcon('globe-outline', 'regular')
 

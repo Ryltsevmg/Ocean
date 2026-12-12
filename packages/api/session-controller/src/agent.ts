@@ -242,6 +242,34 @@ export class ApiSessionAgentController {
   }
 
   /**
+   * Validate a reserved chat or finish its first creation under the Session claim.
+   * @param sessionId - Identity assigned by the Workspace registry.
+   * @param workspace - Project path and current Session membership.
+   * @returns Completion after the coordinator is stored or its history verified.
+   */
+  ensureTeamChat(sessionId: SessionId, workspace: { path: string; sessionIds: readonly SessionId[] }): Promise<void> {
+    return this.inOrder(sessionId, async () => {
+      const preset = 'teamwork-coordinator'
+      let observation: SessionObservation
+      try {
+        observation = await this.ctx.sessionQuery.observeSession(sessionId)
+      } catch (error) {
+        if (!(error instanceof SessionQueryError) || error.code !== 'SESSION_QUERY_SESSION_NOT_FOUND'
+          || workspace.sessionIds.includes(sessionId)) throw error
+        const composition = await this.composeAgent(preset)
+        if (composition.agentPreset !== preset) throw new ApiSessionPresetConflict(sessionId, preset)
+        const agent = await this.createAgent(sessionId, workspace.path, composition)
+        await this.ctx.sessions.flush(agent.session)
+        return
+      }
+      using observed = observation
+      if (observed.header.cwd !== workspace.path) throw new ApiSessionCwdConflict(sessionId, workspace.path, observed.header.cwd)
+      if (hasApiSessionSubagentOwner({ header: observed.header })) throw new ApiSessionSubagentOwnership(sessionId)
+      if (this.presetForObservation(observed) !== preset) throw new Error('The saved team chat no longer uses the coordinator preset.')
+    })
+  }
+
+  /**
    * Read the current Agent preset from the Session projection.
    * @param session - live Session whose projection state is available.
    * @returns the current preset, or undefined without a preset service or recorded selection.

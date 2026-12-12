@@ -148,6 +148,19 @@ describe('release families', () => {
     expect(() => { ocean.verifyVersions([members[0]!]) }).not.toThrow()
   })
 
+  it('rejects bundled plugins that the candidate runtime would disable', () => {
+    const ocean = releaseFamily('ocean')
+    const plugin = { ...member('packages/extensions/catalog', 'catalog'), version: '1.3.0-rc.1' }
+    const verify = (oceanRange: string) => {
+      ocean.verifyVersions([
+        { ...plugin, manifest: { engines: { ocean: oceanRange } } },
+      ])
+    }
+    expect(() => { verify('>=1.1.0 <1.2.0') }).toThrow(/catalog.*engines.ocean.*1.3.0-rc.1/)
+    expect(() => { verify('') }).toThrow(/engines.ocean/)
+    expect(() => { verify('>=1.1.0 <1.4.0-0') }).not.toThrow()
+  })
+
   it('accepts independent vendored versions and rejects an unpublishable one', () => {
     const vendor = releaseFamily('vendor')
     const members = [

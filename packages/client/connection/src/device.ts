@@ -10,3 +10,4 @@ export {
   DEVICE_EPOCH_HEADER, DEVICE_HOST_HEADER, DEVICE_PROTOCOL_HEADER, DEVICE_PROTOCOL_VERSION,
   type HostId, type HostEpoch, type HostIdentity,
 } from './connect-protocol.ts'
+export { advertiseLanHost, browseLanHosts, isLanEndpoint } from './device-lan.ts'

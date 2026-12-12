@@ -1,13 +1,25 @@
 /** Client-safe Agent Teams task views plus the `agentTeam` projection vocabulary. */
 
 export type {
+  EnqueueTeamTaskRequest,
+  TeamOperationId,
+  TeamPriority,
   SetTeamPauseRequest,
   TeamDraftView,
   TeamMemberPhase,
   TeamPauseResult,
   TeamProjection,
+  TeamPullRecord,
+  TeamPullRequest,
+  TeamPullStatus,
   TeamTaskId,
   TeamTaskStatus,
   TeamTaskView,
+  TeamGoalReport,
+  TeamRecovery,
+  TeamTaskHistory,
+  TeamSpecialistRequest,
+  TeamUsageSummary,
+  TeamUsageTotals,
   UpdateTeamTaskRequest,
 } from './types.ts'

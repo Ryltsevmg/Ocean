@@ -1,25 +1,6 @@
-/**
- * The guide tab's body: a chain host, and the guide it falls back to.
- *
- * The chain is the replacement seam. A product with its own idea of what an
- * empty sidebar should say registers into `sidebar.right.tab.guide`, and its entry
- * takes the whole body; with no entry, or with every entry declining, the guide
- * below renders. The shipped guide is the owner's fallback rather than a chain
- * entry of its own, so there is always exactly one body and the shipped one
- * cannot be outvoted by accident.
- *
- * The shipped guide is a muted compass over the pinned entry capsules every
- * registered type contributed, centred in the body, with no heading, as a
- * browser start page shows its doors without a caption. While at most four
- * capsules are visible, a capsule with a description shows it under the title;
- * a longer list drops every description to stay light. A More card follows
- * while `sidebar.right.tab.guide.actions` has registrations.
- * Picking one opens that type as a page
- * in this tab's place, so the guide is a doorway rather than a page that stays
- * open.
- */
+/** Providers can replace the entire new tab or individual cards. */
 import { useState } from 'react'
-import { Menu, ShortcutKeys } from '@ocean/ocean-client-ui-primitives'
+import { Menu, IconEllipsisOutlineRegular } from '@ocean/ocean-client-ui-primitives'
 import type { ShortcutCatalogEntry } from '@ocean/ocean-client-shortcuts/client'
 import type { ReactNode } from 'react'
 import type { ObservableSnapshot } from '@ocean/ocean-client-store'
@@ -28,8 +9,7 @@ import type {
 } from '@ocean/ocean-client-ui-slots'
 import type { SidebarRightGuideActionsOwnerProps } from '../../contract/slots.ts'
 import type { SidebarRightGuideBox } from '../../tab-registry.ts'
-import { CompassGlyph, CubeGlyph } from './GuideTitle.tsx'
-import { GuideMoreIcon } from './GuideMoreIcon.tsx'
+import { CubeGlyph } from './GuideTitle.tsx'
 import { FIXED_GUIDE_KIND, guideEntryId } from './guide-pins.ts'
 import css from './GuideBody.module.css'
 
@@ -75,18 +55,16 @@ function EntryBox({ entry, described, onPick, shortcut }: {
       type="button"
       className={css.entry}
       data-sidebar-right-guide-entry={entry.kind}
-      aria-keyshortcuts={shortcut?.aria}
+      title={shortcut?.keys.join(' ')} aria-keyshortcuts={shortcut?.aria}
       onClick={() => { onPick(entry) }}
     >
-      {/* The glyph rides the capsule's height: 22 beside a bare title, 26 beside two lines. */}
       <span className={css.entryIcon}>
         <Icon size={description === undefined ? 22 : 26} className={entry.icon === undefined ? css.placeholderInk : undefined} />
       </span>
-      <span className={css.entryText}>
+      <span>
         <span className={css.entryTitle}>{entry.title()}</span>
         {description !== undefined && <span className={css.entryDescription}>{description}</span>}
       </span>
-      {shortcut !== undefined && shortcut.keys.length > 0 && <ShortcutKeys keys={shortcut.keys} />}
     </button>
   )
 }
@@ -96,7 +74,7 @@ type GuideMoreMenuProps =
   & Pick<GuideBodyProps, 'renderSlot'>
   & { readonly label: string }
 
-/** The guide's More card; its menu rows come from `sidebar.right.tab.guide.actions` and span at least the card width. */
+/** The Open heading hosts the menu contributed by guide action providers. */
 function GuideMoreMenu({ label, entries, onOpen, onPinnedChange, renderSlot }: GuideMoreMenuProps): ReactNode {
   const [open, setOpen] = useState(false)
   const onDismiss = (): void => { setOpen(false) }
@@ -104,24 +82,13 @@ function GuideMoreMenu({ label, entries, onOpen, onPinnedChange, renderSlot }: G
     <Menu open={open} onClose={onDismiss} portal autoFocus minWidthFromAnchor align="end"
       className={css.moreAnchor} listClassName={css.moreMenu}
       anchor={(
-        <button type="button" className={css.entry} aria-label={label} aria-haspopup="menu" aria-expanded={open}
+        <button type="button" className={css.more} aria-label={label} aria-haspopup="menu" aria-expanded={open}
           onClick={() => { setOpen(value => !value) }}>
-          <span className={css.entryIcon}><GuideMoreIcon /></span>
-          <span className={css.entryText}><span className={css.entryTitle}>{label}</span></span>
+          <IconEllipsisOutlineRegular size={16} />
         </button>
       )}>
       {renderSlot('sidebar.right.tab.guide.actions', { entries, onOpen, onPinnedChange, onDismiss })}
     </Menu>
-  )
-}
-
-/** The shipped guide: the tab's own compass over the doors out of the column. */
-function ShippedGuide({ children }: { children: ReactNode }): ReactNode {
-  return (
-    <div className={css.guide} data-sidebar-right-guide>
-      <span className={css.hero} aria-hidden="true"><CompassGlyph size={56} /></span>
-      {children}
-    </div>
   )
 }
 
@@ -140,37 +107,47 @@ export function GuideBody({
     tab.actions.close()
   }
   const visibleEntries = entries.filter(entry => entry.kind === FIXED_GUIDE_KIND || !unpinned.includes(guideEntryId(entry)))
+  const renderEntry = (entry: SidebarRightGuideBox): ReactNode => {
+    const described = visibleEntries.length <= MAX_DESCRIBED_ENTRIES
+    const description = described ? entry.description?.() : undefined
+    return <div key={JSON.stringify([entry.providerId, entry.id])} className={css.entryCell}>
+      {renderSlot('sidebar.right.tab.guide.entry', {
+        entryId: entry.id, kind: entry.kind, title: entry.title(),
+        ...description === undefined ? {} : { description },
+      }, {
+        entryKey: entry.providerId, hookContext: useTabInfo,
+        fallback: <EntryBox entry={entry} described={described} shortcut={shortcuts.find(shortcut => shortcut.id === entry.commandId)}
+          onPick={(selected) => { open(selected.kind) }} />,
+      })}
+    </div>
+  }
   const options = {
     hookContext: useTabInfo,
     fallback: (
-      <ShippedGuide>{visibleEntries.map((entry) => {
-        const described = visibleEntries.length <= MAX_DESCRIBED_ENTRIES
-        const description = described ? entry.description?.() : undefined
-        return <div key={JSON.stringify([entry.providerId, entry.id])} className={css.entryCell}>
-          {renderSlot('sidebar.right.tab.guide.entry', {
-            entryId: entry.id, kind: entry.kind, title: entry.title(),
-            ...description === undefined ? {} : { description },
-          }, {
-            entryKey: entry.providerId, hookContext: useTabInfo,
-            fallback: <EntryBox entry={entry} described={described} shortcut={shortcuts.find(shortcut => shortcut.id === entry.commandId)}
-              onPick={(selected) => { open(selected.kind) }} />,
-          })}
+      <div className={css.guide} data-sidebar-right-guide>
+        <div className={css.content}>
+          {visibleEntries.filter(entry => entry.kind === FIXED_GUIDE_KIND).map(renderEntry)}
+          <div className={css.heading}>
+            {t('tab.guide.open')}
+            {hasEntryActions && (
+              <GuideMoreMenu
+                label={t('tab.guide.more')}
+                entries={entries.filter(entry => entry.kind !== FIXED_GUIDE_KIND)
+                  .map(entry => ({ id: guideEntryId(entry), label: entry.title(), pinned: !unpinned.includes(guideEntryId(entry)) }))}
+                onOpen={(id) => {
+                  const entry = entries.find(candidate => guideEntryId(candidate) === id)
+                  if (entry !== undefined) open(entry.kind)
+                }}
+                onPinnedChange={setPinned}
+                renderSlot={renderSlot}
+              />
+            )}
+          </div>
+          <div className={css.cards}>
+            {visibleEntries.filter(entry => entry.kind !== FIXED_GUIDE_KIND).map(renderEntry)}
+          </div>
         </div>
-      })}
-      {hasEntryActions && (
-        <GuideMoreMenu
-          label={t('tab.guide.more')}
-          entries={entries.filter(entry => entry.kind !== FIXED_GUIDE_KIND)
-            .map(entry => ({ id: guideEntryId(entry), label: entry.title(), pinned: !unpinned.includes(guideEntryId(entry)) }))}
-          onOpen={(id) => {
-            const entry = entries.find(candidate => guideEntryId(candidate) === id)
-            if (entry !== undefined) open(entry.kind)
-          }}
-          onPinnedChange={setPinned}
-          renderSlot={renderSlot}
-        />
-      )}
-      </ShippedGuide>
+      </div>
     ),
   } satisfies ChainRenderOpts & { hookContext: HookContextOf<'sidebar.right.tab.guide'> }
   return renderSlotChain('sidebar.right.tab.guide', {}, options)

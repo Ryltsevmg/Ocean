@@ -55,6 +55,7 @@
     "@ocean/ocean-commands": "workspace:*",
     "@ocean/ocean-client-ui-conversation": "workspace:*",
     "@ocean/ocean-client-ui-chat": "workspace:*",
+    "@ocean/ocean-util-crypto": "workspace:*",
     "@ocean/ocean-util-values": "workspace:*",
     "@ocean/ocean-client-ui-primitives": "workspace:*",
     "@ocean/ocean-client-ui-renderer": "workspace:*",

@@ -7,10 +7,16 @@ const publication = { revision: 0, sessions: [{ id: 'session', title: 'Project' 
 
 it('accepts independent pending totals beyond the recent-session list', () => {
   expect(readDesktopHostPublication(publication)).toEqual(publication)
+  const withProjects = { ...publication, running: 1, projects: [{ id: 'a', title: 'Ocean' }] }
+  expect(readDesktopHostPublication(withProjects)).toEqual(withProjects)
   expect(readDesktopHostPublication({ ...publication, sessions: [] })).toMatchObject({ pendingApprovals: 2 })
 })
 
 it.each([
+  { ...publication, running: -1 },
+  { ...publication, projects: [{ id: 'x', title: 'Ocean', path: '/private' }] },
+  { ...publication, projects: [{ id: 'x', title: 'Ocean' }, { id: 'x', title: 'Two' }] },
+  { ...publication, projects: Array.from({ length: 51 }, (_, id) => ({ id: String(id), title: 'Project' })) },
   null, [], {}, { ...publication, revision: -1 }, { ...publication, revision: 0.5 },
   { ...publication, revision: Number.MAX_SAFE_INTEGER + 1 },
   { ...publication, pendingApprovals: -1 }, { ...publication, pendingQuestions: 0.5 },

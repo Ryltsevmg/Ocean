@@ -41,6 +41,26 @@
   color: var(--dsw-alias-label-tertiary);
 }
 
+.projectChoices {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+
+.projectChoices > *,
+.projectChoices button {
+  max-width: 100%;
+}
+
+.choiceText {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 .cards {
   list-style: none;
   margin: 0;
@@ -380,7 +400,8 @@
   --ocean-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
 }
 
-.error {
+.error,
+.editorError {
   margin: 0;
   font-size: 12px;
   color: var(--dsw-alias-state-error-primary);
@@ -416,4 +437,30 @@
 .creatorButton:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+.teamRole {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-block: 8px;
+  border-bottom: 0.5px solid var(--dsw-alias-settings-card-stroke);
+  overflow-wrap: anywhere;
+}
+
+.teamDialog {
+  width: min(620px, 100%);
+  max-height: 100%;
+  overflow-wrap: anywhere;
+}
+
+.teamContent {
+  min-height: 0;
+  overflow-y: auto;
+  --ocean-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --ocean-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.editorError {
+  margin-bottom: 8px;
 }

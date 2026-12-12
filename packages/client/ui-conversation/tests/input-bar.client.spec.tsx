@@ -548,6 +548,21 @@ describe('composer placeholder visibility', () => {
 })
 
 describe('image draft rail', () => {
+  it.each([
+    ['sending', '正在请求发送'], ['refused', '发送被拒绝'], ['accepted', '执行者已接收'], ['unknown', '送达情况未知，请检查聊天记录'],
+  ] as const)('shows a distinct relay status for %s', (state, label) => {
+    const { view } = bench({ subagent: {
+      ...CONTINUABLE_CHILD, delivery: { requestId: 'relay' as SessionRequestId, route: 'relay', state },
+    } })
+    expect(view.getByText('通过协调者 · ' + label)).toBeTruthy()
+  })
+
+  it.each([['', '图片直接发送给执行者'], ['说明', '图片和文字一起直接发送给执行者']])('shows the direct image route for draft %s', (draft, label) => {
+    const attachments = [{ kind: 'image' as const, id: 'image' as DraftAttachmentId, file: new File([], 'x.png'), previewUrl: 'blob:test' }]
+    const { view } = bench({ subagent: CONTINUABLE_CHILD, attachments, draft })
+    expect(view.getByText(label)).toBeTruthy()
+  })
+
   it.each([false, true])('accepts pasted and dropped images for a continuable child (running=%s)', async (running) => {
     const addFiles = vi.fn(() => null)
     const { textarea, shell, slotCalls } = bench({ subagent: CONTINUABLE_CHILD, running, addFiles })

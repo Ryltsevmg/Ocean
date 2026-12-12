@@ -115,3 +115,20 @@ it('leaves the encrypted file intact and redacts provider errors', async () => {
     expect(await readFile(path)).toEqual(bytes)
   }
 })
+
+it('imports only new HTTPS accounts and isolates activity and account metadata', async () => {
+  const { store, open } = await fixture()
+  const csv = ['name,url,username,password,note', ...[origin, origin, 'http://example.org'].map(site =>
+    ['test', site, username, password, ''].join(','))].join('\n')
+  expect(await store.importCsv(partition, csv)).toBe(1)
+  expect(await open().importCsv(partition, csv)).toBe(0)
+  await store.record(partition, origin, 'fill-login')
+  const metadata = await open().metadata(partition)
+  const time = metadata.activity[0]?.time
+  expect(typeof time).toBe('number')
+  expect(metadata).toEqual({ logins: [{ origin, username }], activity: [{ origin, time, action: 'fill-login' }] })
+  expect(await store.metadata('other')).toEqual({ logins: [], activity: [] })
+  await store.clearActivity(partition)
+  expect((await store.metadata(partition)).activity).toEqual([])
+  expect(await store.read(partition, origin, username)).toBe(password)
+})

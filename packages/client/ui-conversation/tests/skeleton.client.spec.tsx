@@ -561,7 +561,7 @@ describe('ConversationRoot resident composer', () => {
     expect(seat?.contains(textarea)).toBe(true)
     expect(b.slotCalls).toContain('conversation.session.header.lineage')
     expect(b.slotCalls).toContain('conversation.header.leading')
-    expect(b.slotCalls).toContain('conversation.session.header.actions')
+    expect(b.view.getByTestId('view-conversation.session.header.actions')).toBeTruthy()
     expect(b.slotCalls).toContain('conversation.session.header.utilities')
     expect(b.slotCalls).toContain('conversation.session.header.corner')
     expect(b.headerFactory).toHaveBeenCalledWith('contextMenu.button', expect.objectContaining({
@@ -578,7 +578,7 @@ describe('ConversationRoot resident composer', () => {
     expect(seat?.contains(fallback)).toBe(true)
   })
 
-  it('hero phase: keeps real breadcrumbs and sidebar controls while hiding session actions', () => {
+  it('hero phase: keeps real breadcrumbs and sidebar controls while limiting actions to the subagent catalog', () => {
     const b = mount(
       sessionSnapshotOf({ blank: true }),
       [
@@ -601,7 +601,8 @@ describe('ConversationRoot resident composer', () => {
     expect(b.view.queryByRole('tablist')).toBeNull()
     expect(b.slotCalls).not.toContain('conversation.session.header.utilities')
     expect(b.headerFactory).not.toHaveBeenCalled()
-    expect(b.slotCalls).not.toContain('conversation.session.header.actions')
+    expect(b.view.getByTestId('view-subagent-catalog')).toBeTruthy()
+    expect(b.view.queryByTestId('view-conversation.session.header.actions')).toBeNull()
     expect(b.view.getByText('探索未至之境')).toBeTruthy()
     expect(b.view.getByText('开始新对话')).toBeTruthy()
     expect(b.view.queryByTestId('view-chat')).toBeNull()

@@ -11,6 +11,7 @@ import { syncNativeTheme } from './preload-theme.ts'
 import { syncWindowsAppearance } from './preload-windows.ts'
 import { installMandatoryUpdateOverlay } from './preload-mandatory-overlay.ts'
 import { createDesktopBrowserBridge } from './preload-browser.ts'
+import type { RemoteSshProgress } from './remote-ssh.ts'
 import type { FileDragHandle } from '@ocean/ocean-util-file-drag'
 
 function createProductApi(): OceanDesktopProductApi {
@@ -104,10 +105,19 @@ if (process.isMainFrame && location.href === `${SCHEME}://shell/remote-connectio
     forget: (address?: string) => ipcRenderer.invoke(DESKTOP_IPC.remoteForget, address),
     probe: (address: string) => ipcRenderer.invoke(DESKTOP_IPC.remoteProbe, address),
     startSsh: (host: string) => ipcRenderer.invoke(DESKTOP_IPC.remoteSshStart, host),
+    onSshProgress: (listener: (progress: RemoteSshProgress) => void) => {
+      const notify = (_event: Electron.IpcRendererEvent, progress: RemoteSshProgress): void => { listener(progress) }
+      ipcRenderer.on(DESKTOP_IPC.remoteSshProgress, notify)
+      return () => { ipcRenderer.off(DESKTOP_IPC.remoteSshProgress, notify) }
+    },
+    relay: (enable: boolean) => ipcRenderer.invoke(DESKTOP_IPC.remoteRelay, enable),
+    phone: () => ipcRenderer.invoke(DESKTOP_IPC.remotePhone),
+    qr: () => ipcRenderer.invoke(DESKTOP_IPC.remoteQr),
     pairLink: (link: string) => ipcRenderer.invoke(DESKTOP_IPC.remotePairLink, link),
     pair: () => ipcRenderer.invoke(DESKTOP_IPC.remotePair),
     discover: () => ipcRenderer.invoke(DESKTOP_IPC.remoteDiscover),
-    pairPassword: (address: string, password: string) => ipcRenderer.invoke(DESKTOP_IPC.remotePairPassword, address, password),
+    pairPassword: (address: string, password: string, expectedHostId?: string) =>
+      ipcRenderer.invoke(DESKTOP_IPC.remotePairPassword, address, password, expectedHostId),
     close: () => ipcRenderer.invoke(DESKTOP_IPC.remoteClose),
   })
 }
@@ -138,9 +148,16 @@ if (location.protocol === `${SCHEME}:` && location.hostname === 'app') {
   })
   if (process.isMainFrame) contextBridge.exposeInMainWorld('oceanDesktopHosts', {
     read: () => ipcRenderer.invoke(DESKTOP_IPC.hostSelection),
+    openDevices: () => ipcRenderer.invoke(DESKTOP_IPC.openDevices),
     select: (id: string) => ipcRenderer.invoke(DESKTOP_IPC.selectHost, id),
     publishSessions: (publication: import('./remote-publication.ts').DesktopHostPublication) =>
       ipcRenderer.invoke(DESKTOP_IPC.publishHostSessions, publication),
+    startSession: (hostId: string, workspaceId: string) => ipcRenderer.invoke(DESKTOP_IPC.startHostSession, hostId, workspaceId),
+    onStartOwnedSession: (listener: (id: string) => void) => {
+      const notify = (_event: Electron.IpcRendererEvent, id: string): void => { listener(id) }
+      ipcRenderer.on(DESKTOP_IPC.startOwnedSession, notify)
+      return () => ipcRenderer.off(DESKTOP_IPC.startOwnedSession, notify)
+    },
     openSession: (hostId: string, sessionId: string) => ipcRenderer.invoke(DESKTOP_IPC.openHostSession, hostId, sessionId),
     onOpenOwnedSession: (listener: (id: string) => void) => {
       const notify = (_event: Electron.IpcRendererEvent, id: string): void => { listener(id) }

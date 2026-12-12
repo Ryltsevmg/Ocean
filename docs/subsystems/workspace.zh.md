@@ -390,6 +390,34 @@ Host service backing the generated `ctx.remote.workspace` namespace.
 @Remote('insertBefore') insertBefore(request: WorkspaceInsertBeforeRequest): Promise<WorkspaceOrderValue>
 
 /**
+ * Read the current project notes or null before the first edit.
+ * @param request - Project and any requested change.
+ * @returns Latest committed collection or null if absent.
+ */
+@Remote('getKnowledge') getKnowledge(request: WorkspaceTeamRequest): Promise<WorkspaceKnowledge | null>
+
+/**
+ * Apply an owner-confirmed note edit.
+ * @param request - Project and any requested change.
+ * @returns Latest committed collection or null if absent.
+ */
+@Remote('changeKnowledge') changeKnowledge(request: WorkspaceKnowledgeChange): Promise<WorkspaceKnowledge>
+
+/**
+ * Read one project's team policy, independent of the default preset.
+ * @param request - Workspace identity.
+ * @returns the committed settings or null for an unconfigured project.
+ */
+@Remote('getTeamSettings') getTeamSettings(request: WorkspaceTeamRequest): Promise<WorkspaceTeamSettings | null>
+
+/**
+ * Replace or clear one project's team settings, preserving other projects.
+ * @param request - Workspace, last observed revision and replacement policy.
+ * @returns the new committed settings or null after removal.
+ */
+@Remote('setTeamSettings') setTeamSettings(request: WorkspaceSetTeamSettingsRequest): Promise<WorkspaceTeamSettings | null>
+
+/**
  * Read the project default agent preset stored for one Workspace. New
  * Sessions created for this Workspace run it when their request names no
  * preset; reuse and resume never apply it. An unknown Workspace reads as
@@ -664,6 +692,62 @@ setDefaultAgentPreset(id: WorkspaceId, preset: string): Promise<void>
  * @returns resolution after durability.
  */
 clearDefaultAgentPreset(id: WorkspaceId): Promise<void>
+
+/**
+ * Read the last committed team policy of a registered project.
+ * @param id - Workspace identity.
+ * @returns the configured policy, or undefined for an unknown or unconfigured project.
+ */
+getTeamSettings(id: WorkspaceId): WorkspaceTeamSettings | undefined
+
+/**
+ * Replace a project team policy only if the editor still holds the current revision.
+ * @param id - Workspace identity.
+ * @param expectedRevision - revision read by the editor, or null for initial configuration.
+ * @param policy - explicit role allowance and parallelism, or null to remove the override.
+ * @returns the resulting settings or null after removal.
+ */
+setTeamSettings( id: WorkspaceId, expectedRevision: WorkspaceTeamRevision | null, policy: WorkspaceTeamPolicy | null, ): Promise<WorkspaceTeamSettings | null>
+
+/**
+ * Read owner-confirmed notes.
+ * @param id - Workspace identity.
+ * @returns Committed collection if the project still exists and has been edited.
+ */
+getKnowledge(id: WorkspaceId): WorkspaceKnowledge | undefined
+
+/**
+ * Resolve notes for a directly attached, reserved coordinator only.
+ * @param sessionId - Current Session identity.
+ * @param cwd - Current Session working directory.
+ * @returns Latest notes, including an explicit empty list after deletion, or undefined without a matching collection.
+ */
+chatKnowledge(sessionId: SessionId, cwd: string): readonly WorkspaceKnowledgeEntry[] | undefined
+
+/**
+ * Change one note without accepting client timestamps or rewriting other notes.
+ * @param id - Workspace identity.
+ * @param expectedRevision - Last observed revision, null before the first write.
+ * @param index - Position in that revision, or the collection length to append.
+ * @param input - Owner-confirmed fields, or null to delete.
+ * @returns The committed collection, retaining a revision even when empty.
+ */
+changeKnowledge( id: WorkspaceId, expectedRevision: WorkspaceTeamRevision | null, index: number, input: WorkspaceKnowledgeInput | null, ): Promise<WorkspaceKnowledge>
+
+/**
+ * Check actual reservations before reusing a blank Session or changing its preset.
+ * @param sessionId - Candidate Session.
+ * @returns Whether a current project owns the coordinator reservation.
+ */
+isTeamChat(sessionId: SessionId): boolean
+
+/**
+ * Reserve the coordinator identity before creating its Session. A retry after
+ * an interrupted creation uses the same identity, even after a Host restart.
+ * @param id - Owning Workspace.
+ * @returns The project's only reserved Team chat id.
+ */
+reserveTeamChat(id: WorkspaceId): Promise<SessionId>
 
 /**
  * Archive one session durably. The session must exist (live or in session

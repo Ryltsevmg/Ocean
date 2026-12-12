@@ -388,6 +388,12 @@ class JsonlSessionPersistence extends SessionPersistence {
   }
 
   /** @inheritdoc */
+  override prepareResumedWriter(session: Session, handle: SessionHandle): void {
+    const writer = this.tracker.writerFor(session.id)
+    if (writer && writer === handle && !this.ctx.get('sessions')?.get(session.id)) writer.prepareResume(session)
+  }
+
+  /** @inheritdoc */
   override bindFreshWriter(session: Session, handle: SessionHandle, lifetime: AbortSignal): void {
     const writer = this.tracker.writerFor(session.id)
     const membership = this.ctx.get('sessions')?.membershipOf(session)

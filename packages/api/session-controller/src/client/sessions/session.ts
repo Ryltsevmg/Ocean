@@ -132,6 +132,7 @@ export class Session implements SessionFace {
   private readonly assistantStream = new ClientAssistantStream()
   private running = false
   private address: SubagentAddress | undefined
+  private delivery: NonNullable<SessionSnapshot['subagent']>['delivery']
   /**
    * Sticky send marker, private input of the composerPhase derivation: set
    * when the Host accepts a prompt, never reset — the blank → engaging edge of
@@ -153,6 +154,7 @@ export class Session implements SessionFace {
    *  Inbox projection and its durable event cannot both retire one echo. */
   private readonly submissionSettlements = new Map<SessionRequestId, {
     readonly placement: PendingSubmission['placement']
+    relay?: { lead: SessionId; address: SubagentAddress; text: string; mode: 'queue' | 'steer' }
     /** Latest received Inbox position; null means removed from that queue. */
     receipt?: {
       readonly target: InboxTarget
@@ -276,7 +278,7 @@ export class Session implements SessionFace {
    * @param content - text, browser-owned temporary image uploads, and staged-file receipts.
    * @param mode - queue appends after the current turn; steer interrupts it.
    * @param signal - optional caller cancellation for the complete admission round-trip.
-   * @param requestId - identity from {@link beginSubmission}; an identified refusal retires its echo.
+   * @param requestId - identity from {@link beginSubmission}; terminal refusals retire their echoes.
    * @returns the prompt result (also mirrored into promptError on failure).
    */
   async prompt(
@@ -291,7 +293,9 @@ export class Session implements SessionFace {
     const firstPrompt = this.blankBit && !this.firstPromptPendingTurn
     if (firstPrompt) this.firstPromptPendingTurn = true
     let result: RemoteResult<{ accepted: true }>
-    if (this.address === undefined) {
+    const settlement = requestId === undefined ? undefined : this.submissionSettlements.get(requestId)
+    const address = settlement?.relay?.address ?? this.address
+    if (address === undefined) {
       const clientTimeZone = resolvedClientTimeZone()
       result = await this.remote.session.prompt({
         requestId: requestId ?? randomUUID() as SessionRequestId,
@@ -301,6 +305,7 @@ export class Session implements SessionFace {
         clientTimeZone,
       }, signal)
     } else if (content.some(part => part.type === 'file')) {
+      this.delivery = undefined
       result = {
         ok: false,
         error: new RemoteError(
@@ -313,16 +318,44 @@ export class Session implements SessionFace {
       // The preceding branches reject file parts before the narrower subagent
       // wire types are used; this array is not filtered or reordered.
       const routedContent = content as Exclude<PromptContentPart, { readonly type: 'file' }>[]
-      const address = this.address
-      const relay = this.relayRoute(address, routedContent)
-      result = relay === undefined
-        ? await this.sendSubagentPrompt(address, routedContent, mode, signal, requestId)
-        : await this.relayPrompt({ ...relay, address }, mode, signal, requestId)
+      requestId ??= randomUUID() as SessionRequestId
+      const relay = settlement?.relay ?? this.relayRoute(address, routedContent)
+      const route = relay !== undefined ? 'relay'
+        : !content.some(part => part.type === 'image') ? 'direct'
+          : content.some(part => part.type === 'text') ? 'mixed' : 'images'
+      const attempt = { requestId, route, state: 'sending' } as const
+      this.delivery = attempt
+      this.notifier.markDirty()
+      try {
+        if (relay === undefined) {
+          result = await this.sendSubagentPrompt(address, routedContent, mode, signal, requestId)
+        } else {
+          const target = settlement?.relay ?? { ...relay, address, mode }
+          if (settlement !== undefined) settlement.relay = target
+          result = await this.relayPrompt(target, target.mode, signal, requestId)
+        }
+      } catch (error) {
+        // Remote assembly faults reject before dispatch. Carrier failures arrive as results.
+        if (this.delivery === attempt) {
+          this.delivery = undefined
+          this.notifier.markDirty()
+        }
+        this.retireFailedSubmission(requestId)
+        throw error
+      }
+      if (settlement?.accepted === true) return { ok: true, value: { accepted: true } }
+      if (!result.ok && this.delivery === attempt) {
+        this.delivery = { requestId, route, state: this.isPromptOutcomeUnknown(result.error) ? 'unknown' : 'refused' }
+      }
     }
     if (!result.ok) {
       // Rejection must leave a first prompt blank and eligible for workspace reuse.
       if (firstPrompt) this.firstPromptPendingTurn = false
-      if (requestId !== undefined && !this.isPromptOutcomeUnknown(result.error)) this.retireFailedSubmission(requestId)
+      const retryable = this.isPromptOutcomeUnknown(result.error)
+        ? address === undefined || settlement?.relay !== undefined
+        : settlement?.relay !== undefined && result.error.code === 'subagent/delivery-unavailable'
+      if (requestId !== undefined && !retryable) this.retireFailedSubmission(requestId)
+      if (address !== undefined && this.delivery !== undefined && this.delivery.requestId !== requestId) return result
       this.promptError = { op: 'send', error: result.error }
       this.notifier.markDirty()
       return result
@@ -357,10 +390,10 @@ export class Session implements SessionFace {
     content: readonly Exclude<PromptContentPart, { readonly type: 'file' }>[],
     mode: 'queue' | 'steer',
     signal: AbortSignal | undefined,
-    requestId: SessionRequestId | undefined,
+    requestId: SessionRequestId,
   ): Promise<RemoteResult<{ accepted: true }>> {
     const routed = await this.remote.subagents.prompt({
-      requestId: requestId ?? randomUUID() as SessionRequestId,
+      requestId,
       childSessionId: address.childSessionId,
       delivery: mode,
       content,
@@ -383,9 +416,9 @@ export class Session implements SessionFace {
     route: { lead: SessionId; address: SubagentAddress; text: string },
     mode: 'queue' | 'steer',
     signal: AbortSignal | undefined,
-    requestId: SessionRequestId | undefined,
+    requestId: SessionRequestId,
   ): Promise<RemoteResult<{ accepted: true }>> {
-    const operationId = echoOperationId(requestId ?? randomUUID() as SessionRequestId)
+    const operationId = echoOperationId(requestId)
     const routed = await this.remote.agentTeams.sendUserMessage(route.lead, {
       childId: route.address.childSessionId,
       text: route.text,
@@ -410,8 +443,8 @@ export class Session implements SessionFace {
   }
 
   private isPromptOutcomeUnknown(error: RemoteFailure): boolean {
-    return this.address === undefined && (error.code === 'session/prompt-checkpoint-failed'
-      || error.code === 'gateway/internal' || error.code === 'gateway/cancelled')
+    return error.code === 'session/prompt-checkpoint-failed'
+      || error.code === 'gateway/internal' || error.code === 'gateway/cancelled'
   }
 
   /**
@@ -427,6 +460,10 @@ export class Session implements SessionFace {
     if (settlement !== undefined) {
       settlement.accepted = true
       this.refreshAcceptedSubmissions()
+    }
+    if (this.delivery !== undefined && this.delivery.requestId === requestId) {
+      this.delivery = { ...this.delivery, state: 'accepted' }
+      this.promptError = null
     }
     this.promptAttempted = true
     this.blankBit = false
@@ -1015,7 +1052,8 @@ export class Session implements SessionFace {
       return
     }
     settlement.admitted = attachmentRefsIn(message.content)
-    this.retireAdmittedSubmission(echoId)
+    if (settlement.relay !== undefined && !settlement.accepted) this.acceptPrompt(echoId)
+    else this.retireAdmittedSubmission(echoId)
   }
 
   /** Retire admitted Chat identities only after stale Inbox rows can no longer reappear. */
@@ -1111,6 +1149,7 @@ export class Session implements SessionFace {
       subagent: this.address === undefined
         ? null
         : {
+          ...(this.delivery === undefined ? {} : { delivery: this.delivery }),
           address: this.address.mode === 'unknown' && identity != null
             ? { ...this.address, mode: identity.mode }
             : this.address,

@@ -1,5 +1,6 @@
 /** Electron shell: desktop project ownership, custom protocol, windows, and lifecycle. */
 
+import { encode } from 'uqr'
 import { BrowserPasswordStore } from './browser-password-store.ts'
 import { installFileActions } from './file-actions.ts'
 import { setMacDockIcon } from './mac-dock-icon.ts'
@@ -20,6 +21,7 @@ import {
   BrowserWindow,
   WebContentsView,
   dialog,
+  systemPreferences,
   ipcMain,
   Menu,
   powerMonitor,
@@ -38,7 +40,7 @@ import {
 } from 'electron'
 import { DeviceClient, parsePairing, type PairingLink } from '@ocean/ocean-client-connection/device'
 import { provisionRemoteHost, SERVE_PORT_CANDIDATES } from './remote-ssh.ts'
-import { discoverHosts, readSshTargets, readTailscalePeers, type RemoteDiscovery } from './remote-discovery.ts'
+import { discoverHosts, discoverLanHosts, readSshTargets, readTailscalePeers, type RemoteDiscovery } from './remote-discovery.ts'
 import { HarnessError } from '@ocean/ocean-error'
 import { resolveDesktopPaths } from './paths.ts'
 import { DesktopProjectManager } from './project-manager.ts'
@@ -49,6 +51,8 @@ import { installDesktopDirectoryPicker } from './directory-picker.ts'
 import { installMicrophonePermissions } from './microphone-permissions.ts'
 import { DesktopPendingPrompts, installPendingPromptIpc } from './pending-prompts.ts'
 import { RemoteConnectionStore } from './remote-connection-store.ts'
+import { DesktopRelay } from './remote-relay.ts'
+import { phoneCode } from './remote-phone.ts'
 import { findPairingArgument } from './remote-pairing.ts'
 import { answeringRoute, probeRoute } from './remote-routes.ts'
 import { currentHost, forwardHostPort, type PortForward } from './remote-port-forward.ts'
@@ -590,6 +594,13 @@ async function main(): Promise<void> {
     for (const window of BrowserWindow.getAllWindows()) {
       if (!window.isDestroyed()) window.webContents.send(DESKTOP_IPC.browserAgentHandoff, request)
     }
+  }, async () => {
+    if (process.platform === 'darwin' && systemPreferences.canPromptTouchID()) {
+      await systemPreferences.promptTouchID(app.getLocale().startsWith('ru') ? 'управлять паролями Ocean' : 'manage Ocean passwords')
+    }
+  }, async () => {
+    const result = await dialog.showOpenDialog({ properties: ['openFile'], filters: [{ name: 'Chrome CSV', extensions: ['csv'] }] })
+    return result.canceled ? undefined : result.filePaths[0]
   })
   let injections: readonly unknown[] = []
   let welcomeBackend: DesktopWelcomeBackend | undefined
@@ -1688,6 +1699,28 @@ async function main(): Promise<void> {
       || event.senderFrame.url !== remoteDialogUrl) throw new Error('Rejected remote connection command')
     return window
   }
+  const relayRoot = join(app.getPath('home'), '.config', 'ocean-relay')
+  const relay = app.isPackaged && process.platform !== 'win32'
+    ? new DesktopRelay(relayRoot, join(process.resourcesPath, 'runtime', 'cli', 'bin', 'ocean')) : undefined
+  app.on('will-quit', () => { relay?.stop() })
+  ipcMain.handle(DESKTOP_IPC.remoteRelay, async (event, enable: unknown) => {
+    assertRemoteDialog(event)
+    if (!relay || typeof enable !== 'boolean') return false
+    if (!enable) {
+      relay.stop()
+      return true
+    }
+    if (isQuitting() || isMandatory()) return false
+    const cancel = (): void => { relay.stop() }
+    event.sender.once('destroyed', cancel)
+    event.sender.once('did-start-loading', cancel)
+    try {
+      return await relay.start()
+    } finally {
+      event.sender.off('destroyed', cancel)
+      event.sender.off('did-start-loading', cancel)
+    }
+  })
   ipcMain.handle(DESKTOP_IPC.remoteForm, async (event) => {
     assertRemoteDialog(event)
     const disconnectedAddress = disconnectedRemoteAddress
@@ -1700,11 +1733,17 @@ async function main(): Promise<void> {
       () => ({ addresses: [], machines: [], unreadable: true }),
     )
     return {
+      relay: await relay?.status(),
       ...saved, address: disconnectedAddress ?? saved.addresses.at(-1), canSave: remoteStore.canSave,
       pairing: pendingPairing === undefined ? undefined : { address: pendingPairing.address },
       notice: disconnectedAddress !== undefined ? locale.messages.remoteSessionEnded
         : saved.unreadable ? locale.messages.remoteSavedUnreadable : undefined,
       messages: {
+        relayStart: locale.messages.remoteRelayStart, relayStop: locale.messages.remoteRelayStop,
+        relayHint: locale.messages.remoteRelayHint, relayFailed: locale.messages.remoteRelayFailed,
+        phone: locale.messages.remotePhone, phoneHint: locale.messages.remotePhoneHint,
+        phoneUnavailable: locale.messages.remotePhoneUnavailable, phoneExpired: locale.messages.remotePhoneExpired,
+        showQr: locale.messages.remoteShowQr, qrHint: locale.messages.remoteQrHint,
         title: locale.messages.remoteDialogTitle, hint: locale.messages.remoteDialogHint, pairHint: locale.messages.remotePairHint,
         address: locale.messages.remoteAddress, token: locale.messages.remoteToken, remember: locale.messages.remoteRemember,
         connect: locale.messages.remoteConnect, forget: locale.messages.remoteForget,
@@ -1715,10 +1754,19 @@ async function main(): Promise<void> {
         hostDifferent: locale.messages.remoteHostDifferent,
         sshLabel: locale.messages.remoteSshLabel, sshHint: locale.messages.remoteSshHint,
         sshStart: locale.messages.remoteSshStart, sshStarting: locale.messages.remoteSshStarting,
+        sshSteps: {
+          inspect: locale.messages.remoteSshInspect, download: locale.messages.remoteSshDownload,
+          verify: locale.messages.remoteSshVerify, extract: locale.messages.remoteSshExtract,
+          serve: locale.messages.remoteSshStarting, pair: locale.messages.remoteSshPair,
+        },
+        setupHint: locale.messages.remoteSetupHint, sshInstall: locale.messages.remoteSshInstall,
+        nearby: locale.messages.remoteNearby, retry: locale.messages.remoteRetry,
+        empty: locale.messages.remoteEmpty, discoveryFailed: locale.messages.remoteDiscoveryFailed,
         logoutUnconfirmed: locale.messages.remoteLogoutUnconfirmed,
         done: locale.messages.remoteDone, connecting: locale.messages.remoteConnecting,
         machines: locale.messages.remoteMachinesLabel, savedBadge: locale.messages.remoteSavedBadge,
         sshBadge: locale.messages.remoteSshBadge, tailscaleBadge: locale.messages.remoteTailscaleBadge,
+        lanBadge: locale.messages.remoteLanBadge,
         setup: locale.messages.remoteSetupAction, pair: locale.messages.remotePairAction,
         forgetMachine: locale.messages.remoteForgetMachine, discovering: locale.messages.remoteDiscovering,
         refresh: locale.messages.remoteRefresh, tailscaleMissing: locale.messages.remoteTailscaleMissing,
@@ -1746,24 +1794,49 @@ async function main(): Promise<void> {
     } catch (error) { return remoteErrorResult(error, messages) }
   })
   ipcMain.handle(DESKTOP_IPC.remoteSshStart, async (event, host: unknown) => {
-    assertRemoteDialog(event)
+    const window = assertRemoteDialog(event)
     const messages = currentDesktopLocale().messages
     if (switchingHost || remoteConnectionsClosing || isQuitting() || isMandatory()) return remoteFailure('busy', messages)
     if (typeof host !== 'string' || host.length > 255) return remoteFailure('invalid-input', messages)
     // Preparing a machine downloads and unpacks a release, so the deadline covers the whole run.
-    const signal = AbortSignal.timeout(REMOTE_SSH_TIMEOUT_MS)
+    const cancellation = new AbortController()
+    const signal = AbortSignal.any([cancellation.signal, AbortSignal.timeout(REMOTE_SSH_TIMEOUT_MS)])
+    const cancel = (): void => { cancellation.abort() }
+    switchingHost = true
+    remoteConnectAbort = cancellation
+    event.sender.once('did-start-loading', cancel)
+    event.sender.once('destroyed', cancel)
+    refreshApplicationMenu()
     let provisioned: Awaited<ReturnType<typeof provisionRemoteHost>>
     try {
-      provisioned = await provisionRemoteHost({ host, version: app.getVersion(), signal })
+      provisioned = await provisionRemoteHost({
+        host, version: app.getVersion(), signal,
+        onProgress: ({ step, done }) => {
+          if (!signal.aborted) event.sender.send(DESKTOP_IPC.remoteSshProgress, { step, done })
+        },
+      })
+      signal.throwIfAborted()
     } catch (error) {
-      console.error('[desktop] remote SSH provisioning failed:', error)
       return remoteErrorResult(error, messages)
+    } finally {
+      event.sender.off('did-start-loading', cancel)
+      event.sender.off('destroyed', cancel)
+      remoteConnectAbort = undefined
+      switchingHost = false
+      if (!isQuitting()) refreshApplicationMenu()
     }
     const pairing = parsePairing(provisioned.link)
-    if (pairing === undefined) return remoteFailure('pair-link-invalid', messages)
-    pendingPairing = pairing
+    if (pairing === undefined || URL.parse(provisioned.address)?.href !== pairing.address) {
+      return remoteFailure('pair-link-invalid', messages)
+    }
     queuedPairing = undefined
-    // The form then confirms the address it can reach, exactly as for a link typed by the user.
+    const endpoint = new URL(pairing.address)
+    if (endpoint.hostname.endsWith('.ts.net') && endpoint.pathname === '/') {
+      return connectRemoteHost({
+        address: pairing.address, token: '', remember: remoteStore.canSave, window, pairing: pairing.secret,
+      })
+    }
+    pendingPairing = pairing
     return { kind: 'pairing', address: pairing.address }
   })
   ipcMain.handle(DESKTOP_IPC.remoteClose, (event) => {
@@ -1806,6 +1879,19 @@ async function main(): Promise<void> {
       || typeof remember !== 'boolean') return remoteFailure('invalid-input', currentDesktopLocale().messages)
     return connectRemoteHost({ address, token, remember, window })
   })
+  ipcMain.handle(DESKTOP_IPC.remotePhone, async (event) => {
+    assertRemoteDialog(event)
+    if (await relay?.status() === 'active') return phoneCode(join(relayRoot, 'admin.sock'))
+    const path = process.env.OCEAN_DESKTOP_DEVICE_ADMIN_SOCKET
+      ?? join(app.getPath('home'), '.ocean-server', process.platform === 'darwin' ? 'macos' : 'run', 'admin.sock')
+    return phoneCode(path)
+  })
+  ipcMain.handle(DESKTOP_IPC.remoteQr, (event) => {
+    assertRemoteDialog(event)
+    if (pendingPairing === undefined) return undefined
+    const { address, secret } = pendingPairing
+    return encode(`${address}#pair=${secret}`, { border: 4, ecc: 'L' }).data
+  })
   ipcMain.handle(DESKTOP_IPC.remotePairLink, (event, link: unknown) => {
     assertRemoteDialog(event)
     const messages = currentDesktopLocale().messages
@@ -1826,30 +1912,43 @@ async function main(): Promise<void> {
   })
   ipcMain.handle(DESKTOP_IPC.remoteDiscover, async (event): Promise<RemoteDiscovery> => {
     assertRemoteDialog(event)
-    const [targets, peers, machines] = await Promise.all([
-      readSshTargets(app.getPath('home')), readTailscalePeers(), remoteStore.machines().catch(() => []),
+    const [targets, peers, machines, local] = await Promise.all([
+      readSshTargets(app.getPath('home')), readTailscalePeers(), remoteStore.machines().catch(() => []), discoverLanHosts(probeRoute),
     ])
-    // An SSH destination or a Tailscale route that reaches a saved machine is that machine, already paired.
-    const paired = new Set(machines.flatMap(machine => machine.routes).map(route => new URL(route).hostname.toLowerCase()))
+    const tailscaleAvailable = Array.isArray(peers)
+    const hosts = tailscaleAvailable ? await discoverHosts({ peers, ports: SERVE_PORT_CANDIDATES, probe: probeRoute }) : []
+    const addresses = [...machines.flatMap(machine => machine.routes), ...[...hosts, ...local].map(host => host.address)]
+    const knownNames = new Set(addresses.map(route => new URL(route).hostname.toLowerCase()))
     const identities = new Set(machines.map(machine => machine.hostId))
-    const ssh = targets.filter(target => !paired.has(target.hostName.toLowerCase())).map(({ host, label }) => ({ host, label }))
-    if (!Array.isArray(peers)) return { kind: 'discovered', ssh, tailscale: [], tailscaleAvailable: false }
-    const hosts = await discoverHosts({ peers, ports: SERVE_PORT_CANDIDATES, probe: probeRoute })
+    // LAN advertisements can add a pairing choice, never a new destination for an existing token.
+    const seen = new Set([...identities, ...hosts.map(host => host.hostId)])
+    const lan = local.filter(({ hostId }) => {
+      if (seen.has(hostId)) return false
+      seen.add(hostId)
+      return true
+    })
+    const ssh = targets.filter(target => !knownNames.has(target.hostName.toLowerCase())).map(({ host, label }) => ({ host, label }))
     return {
-      kind: 'discovered', ssh, tailscaleAvailable: true,
+      kind: 'discovered', ssh, tailscaleAvailable,
+      ...lan.length > 0 && { lan },
       tailscale: hosts.map(host => ({ ...host, known: identities.has(host.hostId) })),
     }
   })
-  ipcMain.handle(DESKTOP_IPC.remotePairPassword, async (event, address: unknown, password: unknown): Promise<DesktopRemoteResult> => {
+  ipcMain.handle(DESKTOP_IPC.remotePairPassword, async (
+    event, address: unknown, password: unknown, expectedHostId?: unknown,
+  ): Promise<DesktopRemoteResult> => {
     const window = assertRemoteDialog(event)
     const messages = currentDesktopLocale().messages
-    if (typeof address !== 'string' || address.length > 2048 || typeof password !== 'string' || password.length === 0 || password.length > 256) {
+    if (typeof address !== 'string' || address.length > 2048 || typeof password !== 'string' || password.length === 0 || password.length > 256
+      || (expectedHostId !== undefined && (typeof expectedHostId !== 'string' || !expectedHostId || expectedHostId.length > 256))) {
       return remoteFailure('invalid-input', messages)
     }
     let token: string
     try {
       const signal = AbortSignal.timeout(REMOTE_PAIR_PASSWORD_TIMEOUT_MS)
-      const paired = await new DeviceClient(address).pairWithPassword({ password, label: deviceLabel(), signal })
+      const paired = await new DeviceClient(address).pairWithPassword({
+        password, label: deviceLabel(), signal, ...expectedHostId !== undefined && { expectedHostId },
+      })
       token = paired.token
     } catch (error) { return remotePasswordErrorResult(error, address, messages) }
     return connectRemoteHost({ address, token, remember: remoteStore.canSave, window })
@@ -2033,13 +2132,21 @@ async function main(): Promise<void> {
       publicationRevision: (local ? localHostPublication : remoteByContents.get(event.sender)?.publication)?.revision ?? -1,
       selected: remoteConnection?.host.hostId ?? '',
       entries: [
-        ...(remoteOnly ? [] : [{ id: '', label: remoteLocalMenu, ...pendingHostWork(localHostPublication) }]),
+        ...(remoteOnly ? [] : [{ id: '', label: remoteLocalMenu, ...pendingHostWork(localHostPublication),
+          ...(local && localHostPublication?.projects !== undefined ? { projects: localHostPublication.projects } : {}) }]),
         ...[...remoteConnections.values()].map(({ host, publication }) => ({
           id: host.hostId, label: host.address, ...pendingHostWork(publication),
-          ...(local && publication !== undefined ? { sessions: publication.sessions } : {}),
+          ...(local && publication !== undefined ? {
+            sessions: publication.sessions, projects: publication.projects, running: publication.running,
+          } : {}),
         })),
       ],
     }
+  })
+  ipcMain.handle(DESKTOP_IPC.openDevices, (event) => {
+    assertProductSender(event)
+    if (switchingHost || remoteConnectionsClosing || isQuitting() || isMandatory()) throw hostNavigationUnavailable()
+    return openRemoteDialog()
   })
   ipcMain.handle(DESKTOP_IPC.selectHost, (event, id: unknown) => {
     assertProductSender(event)
@@ -2056,6 +2163,16 @@ async function main(): Promise<void> {
     if (connection === undefined) localHostPublication = publication
     else connection.publication = publication
     publishHostSelection()
+  })
+  ipcMain.handle(DESKTOP_IPC.startHostSession, (event, hostId: unknown, workspaceId: unknown) => {
+    const owner = assertProductSender(event)
+    if (event.sender !== owner.webContents || typeof workspaceId !== 'string') throw hostNavigationUnavailable()
+    const connection = resolveHostNavigation(hostId)
+    const publication = connection === undefined ? localHostPublication : connection.publication
+    const target = connection === undefined ? owner.webContents : connection.contents
+    if (target === undefined || !publication?.projects?.some(row => row.id === workspaceId)) throw hostNavigationUnavailable()
+    selectRemoteConnection(connection)
+    target.send(DESKTOP_IPC.startOwnedSession, workspaceId)
   })
   ipcMain.handle(DESKTOP_IPC.openHostSession, (event, hostId: unknown, sessionId: unknown) => {
     const owner = assertProductSender(event)

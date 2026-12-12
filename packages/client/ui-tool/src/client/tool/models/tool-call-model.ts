@@ -105,6 +105,7 @@ const TOOL_TITLE_KEYS: Record<string, ToolTitleKey> = {
   spawn_teammate: 'tool.title.spawnTeammate',
   team_task_create: 'tool.title.createTeamTask',
   team_task_get: 'tool.title.getTeamTask',
+  team_task_commit: 'tool.title.commitTeamTask',
   team_task_update: 'tool.title.updateTeamTask',
   team_task_list: 'tool.title.listTeamTasks',
   wait_agent: 'tool.title.waitAgent',

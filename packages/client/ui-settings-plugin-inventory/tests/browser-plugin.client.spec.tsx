@@ -157,7 +157,7 @@ describe('ui-settings-plugin-inventory browser plugin', () => {
     expect(entry?.component).toBe(McpContractReviewTab)
     expect(entry?.options).toMatchObject({ order: 20 })
     expect(resolveSlotLabel(entry!.options.label)).toBe('MCP 工具变更')
-    const injected = (entry!.inject as unknown as () => McpContractReviewTabInjected)()
+    const injected = entry!.inject!() as McpContractReviewTabInjected & Record<string, unknown>
     await expect(injected.listReviews()).resolves.toEqual(['alpha'])
     await expect(injected.inspectReview('alpha')).resolves.toEqual({ revision: 'r1', changes: [] })
     await expect(injected.approveReview('alpha', 'r1')).resolves.toBeUndefined()

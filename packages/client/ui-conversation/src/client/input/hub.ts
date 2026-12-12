@@ -55,6 +55,7 @@ interface ConversationAttachmentFace {
     pending?: { store: PendingPrompts; draft: DraftSnapshot },
   ): Promise<SubmitOutcome>
   serializeDraftAttachments(attachmentIds: readonly DraftAttachmentId[]): Promise<DraftAttachmentSerializationResult>
+  createDrafts(sessionId: SessionId, files: readonly File[], uploadImages: boolean): readonly { readonly id: DraftAttachmentId }[]
   releaseDraftAttachment(id: DraftAttachmentId): void
 }
 
@@ -197,6 +198,11 @@ export class InputHub implements SessionInputResolver {
           return this.retrySaved(binding, restoredPrompt, signal)
         }
         return this.conversation().sendSession(session, text, attachmentIds, mode, signal, accept, { store, draft })
+      },
+      createImageDraft: (file) => {
+        const [draft] = this.conversation().createDrafts(session.sessionId, [file], false)
+        if (!draft) throw new Error('conversation.input: missing draft for the selected image')
+        return draft.id
       },
       quoteRemoveLabel: () => this.t('quote.remove'),
       quoteInsertionAllowed: () => {

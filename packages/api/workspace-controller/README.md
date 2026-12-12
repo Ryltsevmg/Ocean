@@ -22,6 +22,8 @@ English | [中文](README.zh.md)
 <a id="use-this-package"></a>
 ## Use this package
 
+`workspace/getTeamSettings` returns the project policy with its revision or null. Send that revision and the full replacement policy to `workspace/setTeamSettings`. A stale editor receives `workspace/team-conflict` and must reload before saving. Invalid parallelism, duplicate roles and identical primary and fallback profiles are rejected. Project choices cannot grant new Session model permissions. Only the owner can read notes with `workspace/getKnowledge` and edit one position with `workspace/changeKnowledge`. Supply the current revision and use the list length to append or null input to delete.
+
 New first-use Workspaces use `<Documents>/Ocean/default-workspace`. Registered Workspaces retain their stored paths. If the Ocean directory is absent and `<Documents>/deepseek-harness/default-workspace` exists, first-use initialization reuses that legacy directory in place. Nothing is moved or deleted; when both directories exist, Ocean wins. Filesystem inspection failures are reported instead of silently selecting a new location.
 
 

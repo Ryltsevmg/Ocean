@@ -54,6 +54,8 @@ ocean --profile web --no-open --port 8080
 
 ### 配置
 
+在新聊天中选择团队协作即可启动协调员和共享看板。在空白聊天中切换预设也会初始化看板，除非用户已明确关闭它。选择器隐藏全部十四个专家预设。十一种角色只获得任务和评审工具。工程师、代码评审人和测试员还可使用平台 Shell。只有持有进行中任务且工作树已确认的工程师可以使用 `team_task_commit`。项目成员列表和会话模型策略限制任务委派。个人任务仍可使用普通预设。 工程师仅在前台运行 Bash，每条命令结束后允许受管进程在十秒内退出。无法确认退出时，后续 Bash 调用被阻止，激活清理也会报告失败。 委派插件会等待团队服务就绪后再注册任务工具。 用户明确要求处理队列时，协调员在每次分配前读取就绪任务。 仅当预留的协调员会话关联到匹配的项目和目录时，才会以记录的用户上下文接收已确认的条目。编辑会在下次更新上下文时替换列表。之前的会话记录保持不变。协调员要求对独立结果进行综合检查，并报告已验收的版本、证据、限制和用户决定。验收时，协调员分别记录已知限制和用户的明确决定。需要独立评估时，协调员向两名禁用工具的专家提供相同材料，再比较各自的答复。
+
 `minimal` agent preset 使用持久 Shell、`read_image` 工具和固定 persona，支持自动历史压缩以及会话空闲时的 `/compact` 命令。它复用 Host token meter，并拥有隔离的压缩后端。[压缩配置与保留策略](../../compaction/compaction-basic/README.zh.md#use-this-package) 沿用现有后端。图片读取复用 Host 文件系统和附件存储，要求模型支持图片输入；不加载文本读取、写入和编辑工具。
 
 `--host` 与 `--port` 配置监听器；`--tls-cert` 与 `--tls-key` 让它直接提供 HTTPS；`--public-url` 指定 GUI 在剥离前缀的代理之后对外公告的公开 HTTP(S) 根，`--trusted-host` 则添加更多被接受的 authority。这些都在[监听、信任与公开部署](#public-deployments)中说明，而这些 flag 设置的 `tls` 字段记录在[载体的配置](../../../docs/subsystems/web-server.zh.md#config)中：
@@ -92,6 +94,8 @@ ocean --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --publi
 
 无论是公告 URL 还是浏览器信任栅栏都不保护端口本身，因此请把端口限制在可信代理或网络内。
 
+`ocean serve` 的 `--advertise-lan` 选项允许受信任局域网中的其他设备发现监听器。它要求 `--host` 为 RFC 1918 私有 IPv4 地址，直接在端口 443、3080、8443、9443 或 10443 上提供 TLS，且不设置 `--public-url`。客户端必须信任覆盖该 IP 地址的证书。若组播不可用，请通过 HTTPS 地址连接。本地设备管理服务使用该 HTTPS 地址生成手机邀请。手机必须信任同一证书。
+
 `ocean serve --tailscale-serve` 用 Tailscale 代替代理。它从 `tailscale status --json` 读取本节点的 MagicDNS 名称，让监听器保持在回环地址的纯 HTTP 上，将 `https://<node>.<tailnet>.ts.net/` 作为 `--public-url` 公告并信任该名称，监听器就绪后运行 `tailscale serve --bg --https=<port> http://127.0.0.1:<监听端口>`。TLS 由 Tailscale 用自己的证书终结。`--tailscale-serve-port` 可选择其他 HTTPS 端口（默认 443），该端口会出现在公告的 URL 中。该端口已被其他 `tailscale serve` 站点或 TCP 转发占用时，启动会在不做任何更改的情况下失败，因此不会替换已有映射；请改用空闲的 `--tailscale-serve-port`，或自行释放该端口。该 flag 与 `--public-url`、`--tls-cert`、`--tls-key` 以及非回环的 `--host` 互斥。`tailscale` 缺失、未运行、未启用 MagicDNS 或 HTTPS 证书，或无权配置 serve（在 Linux 上用 `tailscale set --operator=$USER` 授权）时，启动会连同原因一起失败。Host 停止时会读取当前映射。只有 HTTPS 主机名、端口和唯一处理程序仍将流量转发到自己的回环监听器时，Host 才会移除映射。若路由已更改或无法读取，Host 会保留配置并说明原因。CLI 分别执行读取和移除命令，请避免在 Host 停止期间同时修改 Tailscale 路由。默认可执行文件是 `PATH` 中的 `tailscale`。`--tailscale-command <path>` 可指定其他可执行文件，例如运行 `sudo -n /usr/bin/tailscale "$@"` 的包装脚本：当节点的 serve 配置已经在提供某个目录或文件路径时，Tailscale 只允许 root 修改该配置，因此普通的 operator 账号需要这样的包装脚本。它也可用于指定 macOS 和 Windows 上的 Tailscale 可执行文件。
 
 打印的 URL 包含进程凭据，只应与预期用户分享。`printUrl: false` 无论是否配置 `--public-url` 都会抑制该行，凭据也绝不会出现在模型上下文或 `OCEAN_WEB_URL` 中。
@@ -116,7 +120,7 @@ ocean --profile web --no-open --host "$(hostname -i | awk '{print $1}')" --publi
 <details>
 <summary>实现细节——点击展开</summary>
 
-此 bundle 由一层五个文件的补丁和一个运行时胶水插件组成：`cordis.patch.yml` 承载宿主行和 preset 注册表，每个 `presets/<id>.patch.yml` 插入一条随发行版交付的 preset 声明，按 `ocean.bundle.patch` 列出的顺序应用。存储栈与投影缓存来自 `ocean-base`；Web 叠加层的工作区和消息反馈条目消费共享的 `storageDomain` 服务。补丁重述 base 有意省略的界面专用值，插入 Web 专用宿主条目和浏览器插件列表，再将 Agent 层移到预设后面。胶水插件负责 dist 服务、公告应用 URL、明文 HTTP 暴露警告、bash 变量和就绪通知。`office-kit` 条目为宿主消费者挂载一个延迟创建引擎的 [Office 转换提供方](../../document/office-kit/README.zh.md)，使用此 bundle 的 Desktop 组合也共享该提供方，转换后的文件保存在 `$OCEAN_HOME/office-kit/outputs`。`standard` 和 `ptc` 预设在所有 profile 中挂载 [Office 工具](../../document/tool-office/README.zh.md)，无论是否安装 Kit，并在加载 Office 技能后声明它们；`minimal` 预设不挂载它们。转换服务的 Remote 方法负责预览读取授权，Document Preview 负责 Office 查看器和客户端缓存。
+此 bundle 由一层六个文件的补丁和一个运行时胶水插件组成：`cordis.patch.yml` 承载宿主行和 preset 注册表，每个 `presets/<id>.patch.yml` 插入一条或多条随发行版交付的 preset 声明，按 `ocean.bundle.patch` 列出的顺序应用。存储栈与投影缓存来自 `ocean-base`；Web 叠加层的工作区和消息反馈条目消费共享的 `storageDomain` 服务。补丁重述 base 有意省略的界面专用值，插入 Web 专用宿主条目和浏览器插件列表，再将 Agent 层移到预设后面。胶水插件负责 dist 服务、公告应用 URL、明文 HTTP 暴露警告、bash 变量和就绪通知。`office-kit` 条目为宿主消费者挂载一个延迟创建引擎的 [Office 转换提供方](../../document/office-kit/README.zh.md)，使用此 bundle 的 Desktop 组合也共享该提供方，转换后的文件保存在 `$OCEAN_HOME/office-kit/outputs`。`standard` 和 `ptc` 预设在所有 profile 中挂载 [Office 工具](../../document/tool-office/README.zh.md)，无论是否安装 Kit，并在加载 Office 技能后声明它们；`minimal` 预设不挂载它们。转换服务的 Remote 方法负责预览读取授权，Document Preview 负责 Office 查看器和客户端缓存。
 
 `skill-office` 行在所有 profile 中从包内 assets 挂载 [Office 技能](../../skill/skill-office/README.zh.md)。`OCEAN_PRIMARY_RUNTIME` 非空的 Desktop 还挂载内置依赖查询行，并选择 `pythonEnvironment: 'workspace-dependencies'`；其他 profile 以及没有主运行时的 Desktop 选择 `pythonEnvironment: 'user'`，并禁用依赖查询行。资源打包由 [Desktop 应用](../../../apps/desktop/README.zh.md#bundled-workspace-dependencies)负责。
 
@@ -140,7 +144,7 @@ URL 行与浏览器交接都是就绪信号：监督方一观察到该行就发�
 | [`src/public-url.ts`](src/public-url.ts) | 公告根的校验与尾斜杠归一化；供本地导入的叶子模块，不属于包 API |
 | [`src/startup.ts`](src/startup.ts) | `web-startup` 提供方：`--host`、`--port`、`--tls-cert`、`--tls-key`、`--public-url`、`--trusted-host`、`--no-open`、`--help` |
 | [`cordis.patch.yml`](cordis.patch.yml) | Web patch：重述的基础值、Web 宿主行、浏览器名录、preset 注册表 |
-| [`presets/`](presets) | 每个随发行版交付的 preset（`standard`、`ptc`、`minimal`、`cordis`）各一条 `@ocean/ocean-agent-preset` 声明，各自一个补丁文件 |
+| [`presets/`](presets) | 标准、PTC、极简、创造和团队协作的预设声明，包括隐藏的专家角色 |
 | [`tests/web-app.spec.ts`](tests/web-app.spec.ts) | dist index 锚定、公告 URL 发布与警告、bash 变量、就绪宣告发布 |
 | [`tests/startup.spec.ts`](tests/startup.spec.ts) | 在真实 Loader 树上的命令行解析 |
 | [`tests/public-url.spec.ts`](tests/public-url.spec.ts) | 公告根的解析与归一化 |

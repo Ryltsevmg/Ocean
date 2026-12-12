@@ -25,6 +25,8 @@ Choose an Agent’s tools, prompt sections and skills through declarative preset
 <a id="use-this-package"></a>
 ## Use this package
 
+Blank-session selection awaits scoped `agent-preset/initialize` listeners after recording the selection. On failure the selection remains recorded. Selecting it again retries initialization without duplicating the event. Listeners must tolerate retries. The first scoped `agent-preset/required` listener returning a preset id restricts selection to that id, even before the first turn.
+
 ### Minimal configuration
 
 ```yaml

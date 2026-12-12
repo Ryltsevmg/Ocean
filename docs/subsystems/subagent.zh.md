@@ -41,6 +41,18 @@ interface SubagentActivationSpec extends Omit<SubagentStartRequest, 'label' | 's
   readonly name?: string
   /** Optional reserved identity for a local child; external backends allocate their own ids. */
   readonly childId?: SessionId
+  /**
+   * Optional local-only preparation after child creation, before its first prompt.
+   * Return a synchronous check to run at inbox admission. Rejection disposes the
+   * child without delivering the prompt. Callers own any independent writes.
+   */
+  readonly prepareInitialPrompt?: (child: Agent, signal: AbortSignal) => Promise<() => void>
+  /**
+   * Restrict an unseeded local child to read-only or a Host-provisioned checkout.
+   * Only trusted code may supply the absolute checkout path. The model's cwd
+   * never grants a write root. Omission retains ordinary policy inheritance.
+   */
+  readonly localSandbox?: { readonly mode: 'read-only' } | { readonly mode: 'workspace-write'; readonly checkout: string }
   /** Cancellation before publication; callers own later cancellation through dispose. */
   readonly signal: AbortSignal
   /** Parent delivery notifies the model; caller delivery only returns the result. Local children always enter the parent catalog. */
@@ -540,6 +552,25 @@ async sendMessage( sender: Agent, targetId: SessionId, content: ContentBlock[], 
 interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void
 
 /**
+ * Permanently retire one live branch in this root instance, including creation descendants.
+ * The caller owns durable revocation across root restarts and process-level exit verification.
+ * @param root - exact live tree root.
+ * @param id - live branch member, or a previously retired member of this root.
+ * @returns after managed activations and their tracked startup settle.
+ * @throws when ownership is unconfirmed or activation cleanup fails.
+ */
+async retireBranch(root: Agent, id: SessionId): Promise<void>
+
+/**
+ * Stop all managed descendants of a live root and join pending startup.
+ * The caller owns any persistent pause after confirmed cleanup.
+ * @param root - exact live root of the selected tree.
+ * @returns after every managed release settles.
+ * @throws on unconfirmed cleanup, leaving admission closed for this root.
+ */
+async stopDescendants(root: Agent): Promise<void>
+
+/**
  * Close admission and stop all instances in the selected subagent trees, then await
  * pending startup and cleanup. Ordinary members are ignored. The cutoff lasts
  * until each exact root leaves the registry; unrelated subagent trees remain live.
@@ -641,6 +672,51 @@ Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/suba
 <a id="subagent-events"></a>
 
 ### `subagent/*` events
+
+<a id="subagentbefore-input--bail"></a>
+
+#### `subagent/before-input` — bail
+
+Check a local destination before restoration and immediately before delivery. Listeners must tolerate repeated checks and return undefined to abstain.
+
+```ts cordis-catalog
+/**
+ * Check a local destination before restoration and immediately before delivery.
+ * Listeners must tolerate repeated checks and return undefined to abstain.
+ * @param root - exact live root of the destination tree.
+ * @param path - creation ancestry from the root through the destination, inclusive.
+ * @returns the first refusal, or undefined to admit input.
+ * @mode bail
+ */
+'subagent/before-input'(this: Scoped<SubagentRuntime>, root: Agent, path: readonly SessionId[]): SubagentError | undefined
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md) · [SessionId](core.zh.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
+
+<a id="subagentbefore-start--bail"></a>
+
+#### `subagent/before-start` — bail
+
+Check a fresh assignment synchronously before preparation and again before initial inbox delivery or external execution. Listeners must tolerate repeated checks and return undefined to abstain.
+
+```ts cordis-catalog
+/**
+ * Check a fresh assignment synchronously before preparation and again
+ * before initial inbox delivery or external execution. Listeners must
+ * tolerate repeated checks and return undefined to abstain.
+ * @param root - exact live root of the requesting agent's tree.
+ * @param path - creation ancestry through the requesting agent, inclusive.
+ * @returns the first refusal, or undefined to admit the assignment.
+ * @mode bail
+ */
+'subagent/before-start'(this: Scoped<SubagentRuntime>, root: Agent, path: readonly SessionId[]): SubagentError | undefined
+```
+
+Types: [Agent](core.zh.md) · [Scoped](scope.zh.md) · [SessionId](core.zh.md)
+
+Source: [`packages/subagent/subagent/src/index.ts`](../../packages/subagent/subagent/src/index.ts)
 
 <a id="subagentend--emit"></a>
 

@@ -9,14 +9,14 @@
   en: 7a4a66da864b718d
   zh: a3f2d0853f0c7d0c
 /ocean-ocean-tool-agent-team/summary:
-  en: 05dcb8f19ba938c7
-  zh: 0f67351cce3da452
+  en: ff6f6f4fe38642be
+  zh: 977dbf49bd5ef912
 /ocean-ocean-tool-agent-team/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /ocean-ocean-tool-agent-team/use-this-package:
-  en: f68ff2b5bff78176
-  zh: 0f4af045595bdffc
+  en: a5ef2228d58a8217
+  zh: e1f213444b150731
 /ocean-ocean-tool-agent-team/use-this-package/when-to-choose-it:
   en: 6b0708f9c8286deb
   zh: 44b3384c6b52af09
@@ -24,11 +24,11 @@
   en: 92320969e293ffe2
   zh: f71ddc9b91f78634
 /ocean-ocean-tool-agent-team/use-this-package/what-the-model-can-do:
-  en: 9e7a9c3a3afdbc90
-  zh: c5bd4262b5e14357
+  en: 7775f8c9d5e0e010
+  zh: 4ed6793967ae7388
 /ocean-ocean-tool-agent-team/use-this-package/what-success-and-failure-look-like:
-  en: 86cb3fad9f2f4f03
-  zh: 4941fd9fb27acce0
+  en: 4b4f03801b409e28
+  zh: aa8c618560303f09
 /ocean-ocean-tool-agent-team/understand-the-implementation:
   en: 3952eb1d9de1f988
   zh: 789d51b88f41b710
@@ -69,14 +69,14 @@
   en: d6918434714cf05a
   zh: eef799d16e0c8f4b
 /ocean-ocean-tool-agent-team/model-experience/task-tool-schemas/what-the-model-sees:
-  en: b30193ca53e4998b
-  zh: 9e8e734931132c7d
+  en: 43ddf0e4f754191a
+  zh: d35a092087939923
 /ocean-ocean-tool-agent-team/model-experience/task-tool-schemas/token-effect:
-  en: 9a398a6bfd7e1981
-  zh: 7fb40f3e3a7be6ba
+  en: fda2750e417dbafa
+  zh: ef9f9ffebe54ae1c
 /ocean-ocean-tool-agent-team/model-experience/task-tool-schemas/kv-cache-effect:
-  en: 41bfcd6adb8058f5
-  zh: 73363ee21021a96a
+  en: 9171ee3a5bf64f1f
+  zh: 6aeb290b76c18839
 /ocean-ocean-tool-agent-team/known-limitations-and-deferred-work:
   en: 863e528107d3b510
   zh: bd0551f1f7e4607f

@@ -1,4 +1,6 @@
 /** Register the HTTP(S) Browser tab type in the right Sidebar. */
+import type {} from '@ocean/ocean-client-ui-settings/client'
+import { browserProfiles, BrowserSettings } from './browser/view/BrowserSettings.tsx'
 import type { ShortcutCommandId } from '@ocean/ocean-client-shortcuts/client'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@ocean/ocean-client-locale/client'
@@ -68,7 +70,7 @@ export function apply(ctx: Context): void {
   }), 'ui-sidebar-browser: forwarded ports command')
   ctx.inject(['shortcuts'], (ctx) => {
     ctx.effect(() => ctx.shortcuts.register({
-      id: 'browser.new' as ShortcutCommandId, label: () => t('guide.title'), aliases: ['browser', 'new browser tab'],
+      id: 'browser.new' as ShortcutCommandId, label: () => t('type.label'), aliases: ['browser', 'new browser tab'],
       defaults: {
         'desktop:macos': { code: 'KeyT', modifiers: ['primary'] },
         'desktop:windows': { code: 'KeyT', modifiers: ['primary'] },
@@ -87,12 +89,14 @@ export function apply(ctx: Context): void {
       /* jscpd:ignore-end */
     }), 'ui-sidebar-browser: shortcut')
   })
-  const store = createBrowserStore()
   const openTabs = ctx.sidebarRight.openTabs
   const carrier = (globalThis as typeof globalThis & {
     oceanDesktop?: { readonly protocolVersion: number; readonly browser?: DesktopBrowserBridge }
   }).oceanDesktop
   const desktop = carrier?.protocolVersion === 1 ? carrier.browser : undefined
+  const active = desktop ? browserProfiles().selected : 'project'
+  const shared = active === 'project' ? undefined : active
+  const store = createBrowserStore(shared)
   ctx.effect(() => ctx.locale.register(namespace, { zh, en, ja, es, fr, de, ru, pt }), 'ui-sidebar-browser.copy')
   ctx.effect(() => ctx.sidebarRightTabs.register({ ...browserDefinition(t), keepMounted: desktop !== undefined }), 'ui-sidebar-browser.type')
   const installFrames = (scope: Context, factory: (sessionId: BrowserBodyProps['sessionId']) => BrowserPageFactory): void => {
@@ -110,7 +114,7 @@ export function apply(ctx: Context): void {
           existing.rebind(actions)
           return existing
         }
-        const controller = createBrowserControllers(sessionId, actions, factory(sessionId), tabId =>
+        const controller = createBrowserControllers(shared ?? sessionId, actions, factory(sessionId), tabId =>
           openTabs.getSnapshot().some(tab => tab.sessionId === sessionId && tab.tabId === tabId))
         controllers.set(sessionId, controller)
         return controller
@@ -119,8 +123,12 @@ export function apply(ctx: Context): void {
   }
   if (desktop === undefined) installFrames(ctx, () => createIframePage)
   else ctx.inject(['workspaces'], (scope) => {
+    scope.effect(() => scope.slots.inject('settings.section', () => scope.slots.register({
+      name: 'settings.section', id: 'browser', order: 14, locale: namespace, label: () => t('type.label'),
+      inject: () => ({ desktop, active, projects: scope.workspaces.list.getSnapshot().items.map(item => item.path) }),
+    }, BrowserSettings)), 'ui-sidebar-browser.settings')
     installFrames(scope, sessionId => options => createElectronPage(options, desktop,
-      signal => browserWorkspace(scope.workspaces.list, sessionId, signal)))
+      signal => shared ? Promise.resolve(shared) : browserWorkspace(scope.workspaces.list, sessionId, signal)))
   })
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab.title', key: BROWSER_ID, store,

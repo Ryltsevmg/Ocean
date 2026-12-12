@@ -1,21 +1,26 @@
 /** Deployment configuration and model-facing selection for spawn presets. */
 import { mountWorkingDirectoryFixture } from '../../subagent/tests/working-directory-fixture.ts'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import * as JsonlSessionPersistence from '@ocean/ocean-session-persistence-jsonl'
 import { Context } from '@deepseek-ai/cordis'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
+import TeamService from '@ocean/ocean-agent-team'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
 import AgentPresets from '@ocean/ocean-agent-preset-registry'
 import SubagentRuntime, { applyChildComposition } from '@ocean/ocean-subagent'
-import { assembleContextFor } from '@ocean/ocean-agent'
+import { assembleContextFor, type Agent } from '@ocean/ocean-agent'
+import SandboxPolicyService, { setSandboxMode } from '@ocean/ocean-sandbox-policy'
+import SandboxedFileSystem from '@ocean/ocean-fs-sandbox'
+import * as ToolFs from '@ocean/ocean-tool-fs'
+import ApprovalService from '@ocean/ocean-user-approval'
 import { SessionId } from '@ocean/ocean-session'
 import { createUserMessage } from '@ocean/ocean-llm'
 import * as SubagentSpawn from '@ocean/ocean-subagent-spawn-in-process'
-import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
+import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as tool from '../src/index.ts'
 import { SubagentPresetSelection } from '../src/preset-selection.ts'
@@ -69,6 +74,77 @@ async function setup(config: Omit<tool.Config, 'provider'>, providerConfig: Part
 const args = { description: 'review task', prompt: 'Review this change.' }
 
 describe('spawn preset selection', () => {
+  it.each(['teamwork-qa', 'teamwork-code-reviewer'])('denies file changes by %s under a full-access parent', async (id) => {
+    const { ctx } = await setup({ toolName: 'unrelated' })
+    await mountSpawn(ctx, 'spawn')
+    const workspace = realpathSync(roots.at(-1)!)
+    const file = join(workspace, 'input.txt')
+    writeFileSync(file, 'unchanged')
+    await ctx.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: workspace })
+    await ctx.plugin(SandboxedFileSystem, { cwd: workspace })
+    await ctx.plugin(ToolFs)
+    await ctx.plugin(ApprovalService)
+    await ctx.agentPresets.register({ id, plugins: [] })
+    await ctx.plugin(tool, { provider: 'spawn', allowedAgentPresets: [id], readerPresets: [id] })
+    ctx.llm.registerAdapter(['mock'], new MockAdapter([
+      toolCallResponse('write', 'write', { file_path: file, content: 'changed' }), textResponse('denied'),
+    ]))
+    const agent = await ctx.agentLoop.create(SessionId('reader-parent'), { provider: 'mock', model: 'mock' }, { cwd: workspace })
+    setSandboxMode(agent.session, 'danger-full-access')
+    let child: Agent | undefined
+    ctx.on('subagent/start', (info) => { child = ctx.agents.get(info.id) })
+    const result = await callSubagent(ctx, { ...args, agent_preset: id }, { agent })
+    expect(result.isError, text(result)).toBe(false)
+    if (!child) throw new Error('reader did not start')
+    await child.whenIdle()
+    expect(ctx.sandboxPolicy.overrideOf(child.session)).toBe('read-only')
+    expect(ctx.sandboxPolicy.overrideOf(agent.session)).toBe('danger-full-access')
+    const failures = child.session.ownEvents().filter(event => event.type === 'tool/result')
+    expect(JSON.stringify(failures)).toContain('file access denied under read-only mode')
+    expect(readFileSync(file, 'utf8')).toBe('unchanged')
+  })
+
+  it('requires task identity and explicit scopes for both selected and default writers', async () => {
+    const { ctx } = await setup({})
+    await mountSpawn(ctx, 'spawn')
+    const team = await ctx.plugin(TeamService, { defaultEnabled: true })
+    await ctx.agentPresets.register({
+      id: 'coordinator',
+      plugins: [{ name: 'cordis:subagentTool', config: {
+        provider: 'spawn', agentPreset: 'writer', allowedAgentPresets: ['writer', 'reviewer'],
+        teamTask: true, writerPresets: ['writer'], readerPresets: ['reviewer'],
+      } }],
+    })
+    const { agent } = await ctx.agents.create({
+      sessionId: SessionId('team-coordinator'),
+      setup: async (agentCtx) => { await ctx.agentPresets.mount(agentCtx, 'coordinator') },
+    })
+    const task = await ctx.agentTeams.createTask(agent, { subject: 'work', description: 'fix' })
+    const assigned = { ...args, task_id: task.id, expected_revision: 1, agent_preset: 'writer' }
+    expect(text(await callSubagent(ctx, args, { agent }))).toContain('task_id')
+    expect(text(await callSubagent(ctx, { ...assigned, cwd: 'other' }, { agent }))).toContain('omit cwd')
+    expect(text(await callSubagent(ctx, assigned, { agent }))).toContain('write_scopes')
+    const review = { ...args, agent_preset: 'reviewer', review_task_id: task.id, review_sha: 'a'.repeat(40) }
+    for (const invalid of [{ review_sha: 'abc' }, { review_task_id: '' }, { cwd: 'other' }, { task_id: task.id, expected_revision: 1 }]) {
+      expect(text(await callSubagent(ctx, { ...review, ...invalid }, { agent }))).toContain('review_sha')
+    }
+    expect(text(await callSubagent(ctx, review, { agent }))).toContain('latest task checkout')
+    await team.dispose()
+    expect(text(await callSubagent(ctx, assigned, { agent }))).toContain('service is unavailable')
+    expect(ctx.agents.list()).toEqual([agent])
+  })
+
+  it('refuses assignment when the service, local provider or writer allowlist is missing', async () => {
+    const { ctx } = await setup({})
+    await expect(tool.apply(ctx, { provider: 'custom-spawn', teamTask: true })).rejects.toThrow('requires agentTeams')
+    await mountSpawn(ctx, 'spawn')
+    await ctx.plugin(TeamService)
+    await expect(tool.apply(ctx, { provider: 'custom-spawn', teamTask: true })).rejects.toThrow('requires a local provider')
+    await expect(tool.apply(ctx, { provider: 'spawn', teamTask: true, writerPresets: ['writer'] })).rejects.toThrow('writerPresets')
+    await expect(tool.apply(ctx, { provider: 'spawn', teamTask: true, writerPresets: ['writer'], readerPresets: ['writer'],
+      allowedAgentPresets: ['writer'] })).rejects.toThrow('readerPresets')
+  })
+
   it.each([false, true])('selects presets with modelSelection=%s and enforces route authorization', async (modelSelection) => {
     const { ctx, onStart } = await setup({
       allowedAgentPresets: ['writer', 'reviewer'],

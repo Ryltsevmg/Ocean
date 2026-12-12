@@ -64,6 +64,25 @@ afterEach(() => {
 })
 
 describe('device sign-in document', () => {
+  it('keeps the form unavailable while a scanned link is pairing and restores it without opening the keyboard on failure', async () => {
+    const pending = Promise.withResolvers<Response>()
+    fetchMock.mockImplementationOnce(() => pending.promise)
+    await open(`${mount}#pair=${grant}`)
+    const form = document.querySelector('form')!
+    expect(document.querySelector<HTMLButtonElement>('button')!.disabled).toBe(true)
+    expect(form.hidden).toBe(true)
+    expect(document.querySelector<HTMLElement>('[role="status"]')!.hidden).toBe(false)
+    await submit(token)
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    pending.resolve(new Response(null, { status: 401 }))
+    await settled()
+    expect(form.hidden).toBe(false)
+    expect(document.activeElement).not.toBe(document.querySelector('input'))
+    expect(document.querySelector<HTMLElement>('[data-failed]')!.hidden).toBe(false)
+    await submit(`${mount}#pair=${grant}`)
+    expect(calls).toEqual([call(PAIR, grant), call(ENTER, token)])
+  })
+
   it('pairs from the grant in its address bar, then signs in with the new token', async () => {
     const replaceState = vi.spyOn(history, 'replaceState')
     await open(`${mount}#pair=${grant}`)

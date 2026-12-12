@@ -21,6 +21,7 @@ import {
   LocalSandboxProvider,
 } from '@ocean/ocean-sandbox-local'
 import type { Config } from '@ocean/ocean-sandbox-local'
+import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from '../src/profiles.ts'
 
 const RO: SandboxPolicy = { mode: 'read-only', workspaceRoot: '/ws' }
@@ -169,6 +170,22 @@ describe('profile dialects', () => {
     const grant = `(subpath "${realpathSync(tmpdir())}")`
     expect(profile).toContain(grant)
     expect(profile.split(grant)).toHaveLength(2)
+  })
+})
+
+describe('temporary write grants', () => {
+  it('detects overlap on the execution host only when requested', async () => {
+    const { sandbox } = await setup({}, { platform: 'linux', probeBwrap: () => true })
+    const probe = (workspaceRoot: string) => sandbox.confine(['git'], { mode: 'workspace-write', workspaceRoot, checkTemporaryRoots: true })
+    const inside = mkdtempSync(join(tmpdir(), 'sandbox-inside-'))
+    tempDirs.push(inside)
+    const outside = mkdtempSync(join(outsideTempWorkspaceParent(), 'sandbox-outside-'))
+    tempDirs.push(outside)
+    expect((await probe(tmpdir())).workspaceOutsideTemp).toBe(false)
+    expect((await probe(inside)).workspaceOutsideTemp).toBe(false)
+    expect((await probe(outside)).workspaceOutsideTemp).toBe(true)
+    await expect(probe(join(outside, 'missing'))).rejects.toThrow()
+    expect((await sandbox.confine(['git'], WW)).workspaceOutsideTemp).toBeUndefined()
   })
 })
 

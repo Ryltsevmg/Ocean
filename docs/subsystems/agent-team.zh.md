@@ -58,10 +58,12 @@ interface TeamMessageSource {
 ```ts type-equiv
 /** Whole durable task snapshot; every mutation increments {@link revision}. */
 interface TeamTaskSnapshot {
+  readonly intakeId?: TeamOperationId
   readonly id: TeamTaskId
   readonly revision: number
   readonly subject: string
   readonly description: string
+  readonly priority?: TeamPriority
   readonly status: TeamTaskStatus
   readonly ownerId?: SessionId
   /** Immutable agent path captured at assignment; absent on unnamed historical owners. */
@@ -165,6 +167,10 @@ interface TeamDraftReview {
  * completes the task and never performs external actions.
  */
 interface TeamDraftAcceptance {
+  /** Limits reported by the Lead, not a substitute for resolving blocking findings. */
+  readonly limitations?: string
+  /** Lead's account of user decisions. Never grants authority. */
+  readonly userDecisions?: string
   readonly taskId: TeamTaskId
   /** Task revision the decision binds to. */
   readonly taskRevision: number
@@ -251,6 +257,7 @@ interface TeamTaskView {
   readonly revision: number
   readonly subject: string
   readonly description: string
+  readonly priority?: TeamPriority
   readonly status: TeamTaskStatus
   readonly blockedBy: TeamTaskId[]
   readonly writeScopes: string[]
@@ -259,6 +266,10 @@ interface TeamTaskView {
   readonly ownerName?: string
   readonly ready: boolean
   readonly writeScopeWarnings: string[]
+  /** Last verified checkout of the current assignment, including completed work. */
+  readonly handoff?: TeamHandoff
+  readonly worktree?: TeamWorktree
+  readonly pull?: TeamPullRecord
 }
 ```
 
@@ -271,8 +282,13 @@ interface TeamTaskView {
  * to this area.
  */
 interface TeamProjection {
+  /** Completion event of the latest reviewed Team goal. Full evidence stays on the Host. */
+  readonly reportSeq?: number
+  /** Latest draft event sequence. Refresh an open card even when its task revision is unchanged. */
+  readonly draftSeq?: number
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  readonly stopPhase?: 'stopping' | 'stopped'
   readonly paused?: boolean
   readonly note?: string
   readonly failure?: string
@@ -299,11 +315,42 @@ Agent Teams service backed by the exact live Lead Session log.
 
 ```ts cordis-catalog
 /**
+ * Read the latest accepted Team goal even after the board has been disabled.
+ * @param agent - Lead owning the journal.
+ * @returns completion evidence, absent before the first accepted Team goal.
+ */
+@Remote getGoalReport(agent: Agent): TeamGoalReport | undefined
+
+/**
+ * Inspect recorded work without waking descendants, moving Git refs or contacting GitHub.
+ * @param agent - Live Lead of this board.
+ * @param signal - Cancellation while reading sessions and checking worktrees.
+ * @returns Owner and task observations for the selected team.
+ */
+@Remote async getRecovery(agent: Agent, signal?: AbortSignal): Promise<TeamRecovery>
+
+/**
+ * Read recorded work across the Lead and reachable nested agents without resuming them.
+ * @param agent - live root authorizing this Team read.
+ * @param signal - cancellation while enumerating and preparing member Sessions.
+ * @returns totals and member rows, with gaps for unavailable or external histories.
+ */
+@Remote async getUsage(agent: Agent, signal?: AbortSignal): Promise<TeamUsageSummary>
+
+/**
  * Read the Team selection shared by the caller's subagent tree.
  * @param caller - exact live root or descendant.
  * @returns whether Team tools and guidance are enabled.
  */
 isEnabled(caller: Agent): boolean
+
+/**
+ * Apply the coordinator preset's initial choice only to a fresh root.
+ * @param agent - newly created or explicitly recomposed Agent.
+ * @param signal - cancellation before appending the selection.
+ * @returns fulfillment once the selection has a participating writer.
+ */
+async initializeBoard(agent: Agent, signal?: AbortSignal): Promise<void>
 
 /**
  * Save a root Session's Team selection without stopping children or deleting tasks.
@@ -325,6 +372,14 @@ isEnabled(caller: Agent): boolean
  * @returns whether the Team-level pause is set; an area without a pause fact reads false.
  */
 isPaused(caller: Agent): boolean
+
+/**
+ * Stop the active Lead and its managed descendants. Resume explicitly with setPaused.
+ * @param agent - exact live Lead whose user requested shutdown.
+ * @param signal - cancellation before accepting the stop.
+ * @throws TEAM_STOP_UNCONFIRMED when shutdown or persistence could not be verified.
+ */
+@Remote async stopTeam(agent: Agent, signal?: AbortSignal): Promise<void>
 
 /**
  * Set or clear the Team-level pause without touching the Team on/off selection,
@@ -361,6 +416,15 @@ async setPausedForTool(agent: Agent, request: SetTeamPauseRequest, signal: Abort
  */
 async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
 
+/**
+ * Queue one user instruction without starting a turn or assigning an owner.
+ * @param agent - Live coordinator.
+ * @param request - Goal, criterion, priority and retry identity.
+ * @param signal - Cancellation before the task is recorded.
+ * @returns Latest task view after confirming the original creation.
+ */
+@Remote async enqueueTask(agent: Agent, request: EnqueueTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
+
 /** Create a task on behalf of a protected tool invocation.
  * @param caller - exact live Team member.
  * @param request - task fields.
@@ -371,6 +435,74 @@ async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSi
 async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>
 
 /**
+ * Start one task owner from the Lead. Before the first prompt, confirm the
+ * assignment through the strict Lead checkpoint. On failure read the task.
+ * A recorded owner blocks another start even when delivery is uncertain.
+ * @param spec - local activation with the Lead as parent.
+ * @param taskId - ready, unclaimed task.
+ * @param expectedRevision - observed pending revision.
+ * @param writer - require a scoped write assignment and a separate worktree. Omission keeps the supplied activation policy.
+ * @param replaceWriter - explicitly stop the current writer and reuse its checkout.
+ * @returns activation of the assigned child.
+ */
+async startTask( spec: SubagentActivationSpec, taskId: TeamTaskId, expectedRevision: number, writer?: boolean, replaceWriter?: boolean, ): Promise<SubagentActivation>
+
+/**
+ * Verify an unconfirmed writer commit without retrying any Git mutation.
+ * @param agent - Live Lead of the selected task.
+ * @param taskId - Task whose pending commit is visible to the owner.
+ * @param expectedRevision - Revision shown in the board.
+ * @param signal - Cancellation before recording verification.
+ */
+@Remote async reconcileCommit(agent: Agent, taskId: TeamTaskId, expectedRevision: number, signal?: AbortSignal): Promise<void>
+
+/**
+ * Stop the current writer and descendants while retaining the task and checkout.
+ * @param agent - live Lead whose user confirmed shutdown.
+ * @param taskId - task selected in the board.
+ * @param expectedRevision - revision shown at confirmation.
+ * @param signal - cancellation before recording intent.
+ */
+@Remote async stopWriter(agent: Agent, taskId: TeamTaskId, expectedRevision: number, signal?: AbortSignal): Promise<void>
+
+/**
+ * Apply an owner-only GitHub command. No device scope or model tool grants this operation.
+ * @param agent - live Lead of the completed task.
+ * @param request - selected action, destination and exact reviewed commit.
+ * @param signal - cancellation before or during the external action.
+ * @returns the recorded intent or a fresh GitHub observation.
+ */
+@Remote async pullRequest(agent: Agent, request: TeamPullRequest, signal?: AbortSignal): Promise<TeamPullRecord>
+
+/**
+ * Commit selected files for the current writer at its observed revision.
+ * @param caller - exact live writer Session.
+ * @param request - task, expected commit, paths and message.
+ * @param signal - cancellation during Git preparation.
+ * @param receipt - invocation receipt when called by the writer tool.
+ * @returns the next task revision with its verified commit.
+ */
+async commitTask( caller: Agent, request: CommitTeamTaskRequest, signal: AbortSignal, receipt?: TeamEffectReceipt, ): Promise<TeamTaskView>
+
+/**
+ * Replace a writer or assign a fresh independent reviewer from the owner's task card.
+ * @param agent - live coordinator.
+ * @param request - task and observed checkout, draft and assignment revisions.
+ * @param signal - cancellation before specialist publication.
+ * @returns the specialist Session after initial inbox admission.
+ */
+@Remote async launchSpecialist(agent: Agent, request: TeamSpecialistRequest, signal?: AbortSignal): Promise<SessionId>
+
+/**
+ * Inspect a detached checkout without claiming the author's task.
+ * @param spec - local activation requested by the Lead.
+ * @param taskId - task with the recorded writer checkout.
+ * @param expectedSha - complete commit ID selected for review.
+ * @returns a read-only activation pinned to the requested commit.
+ */
+async startReview(spec: SubagentActivationSpec, taskId: TeamTaskId, expectedSha: string): Promise<SubagentActivation>
+
+/**
  * Return one task, including a deleted tombstone.
  * @param caller - exact live Team member reading the task.
  * @param id - Team-local task identity.
@@ -379,7 +511,7 @@ async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: A
 getTask(caller: Agent, id: TeamTaskId): TeamTaskView
 
 /**
- * List current non-deleted tasks in numeric creation order.
+ * List current non-deleted tasks with waiting tasks in stable priority order.
  * @param caller - exact live Team member reading the board.
  * @returns detached current task views.
  */
@@ -424,6 +556,7 @@ async submitDraftForTool(caller: Agent, request: SubmitTeamDraftRequest, signal:
  * Assign or replace the independent reviewer of one exact draft version.
  * Only the Lead assigns; the reviewer must be a live member of the same tree
  * and must differ from the draft author.
+ * @throws TEAM_DRAFT_SELF_ACCEPT when the Lead authored the draft and cannot decide it.
  * @param caller - exact live Team member assigning the reviewer.
  * @param request - task identity, expected revisions, and the reviewer identity.
  * @param signal - cancellation before the assignment event is appended; omitted means no cancellation.
@@ -472,6 +605,15 @@ async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal:
 async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftAcceptResult>
 
 /**
+ * Read the Lead's own task history, including superseded decisions after reopening.
+ * @param agent - live Lead whose writer can confirm the journal offset.
+ * @param taskId - task on this board.
+ * @param signal - cancellation during observation.
+ * @returns newest entries first and whether the writer confirms their journal prefix.
+ */
+@Remote async getTaskHistory(agent: Agent, taskId: TeamTaskId, signal?: AbortSignal): Promise<TeamTaskHistory>
+
+/**
  * Read the authoritative draft facts of one task. Reading never confirms the
  * draft chain: `confirmed` stays false even when earlier mutation responses
  * carried strict receipts. Staleness marks name facts whose bound task
@@ -512,7 +654,52 @@ async acceptDraftForTool(caller: Agent, request: AcceptTeamDraftRequest, signal:
 @Remote async sendUserMessage(agent: Agent, request: SendTeamUserMessageRequest, signal?: AbortSignal): Promise<TeamUserMessageResult>
 ```
 
+Types: [Agent](core.zh.md) · [SessionId](core.zh.md) · [SubagentActivation](subagent.zh.md) · [SubagentActivationSpec](subagent.zh.md)
+
+Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
+
+<a id="agent-team-events"></a>
+
+### `agent-team/*` events
+
+<a id="agent-teambudget--bail"></a>
+
+#### `agent-team/budget` — bail
+
+Read the supervising plugin’s live counters without reserving or charging usage.
+
+```ts cordis-catalog
+/**
+ * Read the supervising plugin’s live counters without reserving or charging usage.
+ * @param root - exact live root of the inspected team.
+ * @returns the owning supervisor’s snapshot, or undefined for unrelated sessions.
+ * @mode bail
+ */
+'agent-team/budget'(root: Agent): TeamRunBudget | undefined
+```
+
 Types: [Agent](core.zh.md)
+
+Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
+
+<a id="agent-teamspecialist--bail"></a>
+
+#### `agent-team/specialist` — bail
+
+Resolve the coordinator's project-scoped delegation policy before an owner action.
+
+```ts cordis-catalog
+/**
+ * Resolve the coordinator's project-scoped delegation policy before an owner action.
+ * @param root - Exact coordinator requesting the specialist.
+ * @param action - Role selected by the task card.
+ * @returns An admission function from the active coordinator tool, if available.
+ * @mode bail
+ */
+'agent-team/specialist'(root: Agent, action: TeamSpecialistRequest['action']): (( signal: AbortSignal, replacing: SessionId | undefined, start: (spec: SubagentActivationSpec) => Promise<SubagentActivation>, ) => Promise<SubagentActivation>) | undefined
+```
+
+Types: [Agent](core.zh.md) · [SessionId](core.zh.md) · [SubagentActivation](subagent.zh.md) · [SubagentActivationSpec](subagent.zh.md)
 
 Source: [`packages/team/agent-team/src/index.ts`](../../packages/team/agent-team/src/index.ts)
 <!-- END GENERATED cordis-surface -->

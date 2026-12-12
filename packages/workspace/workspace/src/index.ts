@@ -8,7 +8,7 @@
 import { randomUUID } from 'node:crypto'
 import { mkdir, stat } from 'node:fs/promises'
 import { Context, Service } from '@deepseek-ai/cordis'
-import type { SessionHeader, SessionId } from '@ocean/ocean-session'
+import { SessionId, type SessionHeader } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-session-persistence'
 import { DomainError, type Domain, type DomainGlobal, type KvTable } from '@ocean/ocean-storage-domain'
 import { WorkspaceEntity } from './entity.ts'
@@ -16,16 +16,15 @@ import type { WorkspaceEntityHost } from './entity.ts'
 
 export { WorkspaceMoveInvalidError } from './entity.ts'
 import { defaultWorkspaceTitle, fullyQualifiedWorkspacePath, realpathNormalize } from './paths.ts'
-import { workspaceDomainSpec, workspacePresetDomainSpec } from './spec.ts'
+import { knowledgeRecord, workspaceDomainSpec, workspacePresetDomainSpec, workspaceTeamDomainSpec, workspaceTeamRecord } from './spec.ts'
 import type { WorkspaceDomainState, WorkspacePresetRecord, WorkspaceRecord } from './spec.ts'
-import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand } from './types.ts'
+import type { SessionActivity, Workspace, WorkspaceId as WorkspaceIdBrand, WorkspaceKnowledge, WorkspaceKnowledgeEntry, WorkspaceKnowledgeInput, WorkspaceTeamPolicy, WorkspaceTeamRevision, WorkspaceTeamSettings } from './types.ts'
 
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap, Workspace,
 } from './types.ts'
 export { workspaceDomainState, workspaceRecord, workspaceDomainSpec } from './spec.ts'
 export type { WorkspaceDomainState, WorkspaceRecord } from './spec.ts'
-export { workspacePresetRecord, workspacePresetDomainSpec } from './spec.ts'
 export type { WorkspacePresetRecord } from './spec.ts'
 export { realpathNormalize } from './paths.ts'
 
@@ -103,6 +102,12 @@ export class WorkspaceTitleConflictError extends Error {
     this.name = 'WorkspaceTitleConflictError'
   }
 }
+
+/** An editor tried to overwrite a newer project team policy. */
+export class WorkspaceTeamConflictError extends Error {}
+
+/** Team settings failed structural validation before the write. */
+export class WorkspaceTeamValidationError extends Error {}
 
 /** A project-preset write named a workspace that is not registered; nothing was written. */
 export class WorkspacePresetTargetError extends Error {
@@ -212,6 +217,7 @@ export class WorkspaceRegistry extends Service {
   static inject = ['storageDomain', 'sessionPersistence']
 
   private domain?: Domain<typeof workspaceDomainSpec>
+  private teamDomain?: Domain<typeof workspaceTeamDomainSpec>
   private presetDomain?: Domain<typeof workspacePresetDomainSpec>
   private table?: KvTable<WorkspaceId, WorkspaceRecord>
   private presetTable?: KvTable<WorkspaceId, WorkspacePresetRecord>
@@ -243,22 +249,27 @@ export class WorkspaceRegistry extends Service {
     super(ctx, 'workspaceRegistry')
   }
 
-  /** Open both domains, finish bootstrap when required, and rebuild the ordered cache. */
+  /** Open the registry domains, finish bootstrap when required, and rebuild the ordered cache. */
   protected async [Service.init](): Promise<void> {
     const domain = await this.ctx.storageDomain.open(workspaceDomainSpec)
-    let presetDomain: Domain<typeof workspacePresetDomainSpec>
+    let presetDomain: Domain<typeof workspacePresetDomainSpec> | undefined
+    let teamDomain: Domain<typeof workspaceTeamDomainSpec>
     try {
       presetDomain = await this.ctx.storageDomain.open(workspacePresetDomainSpec)
+      teamDomain = await this.ctx.storageDomain.open(workspaceTeamDomainSpec)
     } catch (error) {
+      await presetDomain?.close()
       await domain.close()
       throw error
     }
     this.domain = domain
     this.presetDomain = presetDomain
+    this.teamDomain = teamDomain
     this.ctx.effect(() => async () => {
       this.closing = true
       await Promise.all(this.archiveTransitions.values())
       await this.operationTail
+      await teamDomain.close()
       await presetDomain.close()
       await domain.close()
     }, 'workspace.domainClose')
@@ -491,6 +502,153 @@ export class WorkspaceRegistry extends Service {
         await this.requirePresetTable().delete(id)
       })
     })
+  }
+
+  /**
+   * Read the last committed team policy of a registered project.
+   * @param id - Workspace identity.
+   * @returns the configured policy, or undefined for an unknown or unconfigured project.
+   */
+  getTeamSettings(id: WorkspaceId): WorkspaceTeamSettings | undefined {
+    this.requirePresetId(id)
+    if (!this.entities.has(id)) return undefined
+    return this.requireTeamDomain().table('teams').get(id)
+  }
+
+  /**
+   * Replace a project team policy only if the editor still holds the current revision.
+   * @param id - Workspace identity.
+   * @param expectedRevision - revision read by the editor, or null for initial configuration.
+   * @param policy - explicit role allowance and parallelism, or null to remove the override.
+   * @returns the resulting settings or null after removal.
+   */
+  setTeamSettings(
+    id: WorkspaceId,
+    expectedRevision: WorkspaceTeamRevision | null,
+    policy: WorkspaceTeamPolicy | null,
+  ): Promise<WorkspaceTeamSettings | null> {
+    this.requirePresetId(id)
+    return this.enqueueOperation(async () => {
+      if (!this.entities.has(id)) throw new WorkspacePresetTargetError(id)
+      const domain = this.requireTeamDomain()
+      return domain.withWriterLock(async () => {
+        const table = domain.table('teams')
+        if ((table.get(id)?.revision ?? null) !== expectedRevision) {
+          throw new WorkspaceTeamConflictError('team settings changed; reload the project before saving')
+        }
+        if (policy === null) {
+          await table.delete(id)
+          return null
+        }
+        const parsed = workspaceTeamRecord.safeParse({ ...policy, revision: randomUUID() })
+        if (!parsed.success) throw new WorkspaceTeamValidationError('invalid project team settings', { cause: parsed.error })
+        await table.put(id, parsed.data)
+        return parsed.data
+      })
+    })
+  }
+
+  /**
+   * Read owner-confirmed notes.
+   * @param id - Workspace identity.
+   * @returns Committed collection if the project still exists and has been edited.
+   */
+  getKnowledge(id: WorkspaceId): WorkspaceKnowledge | undefined {
+    this.requirePresetId(id)
+    return this.entities.has(id) ? this.requireTeamDomain().table('knowledge').get(id) : undefined
+  }
+
+  /**
+   * Resolve notes for a directly attached, reserved coordinator only.
+   * @param sessionId - Current Session identity.
+   * @param cwd - Current Session working directory.
+   * @returns Latest notes, including an explicit empty list after deletion, or undefined without a matching collection.
+   */
+  chatKnowledge(sessionId: SessionId, cwd: string): readonly WorkspaceKnowledgeEntry[] | undefined {
+    const chats = this.requireTeamDomain().table('chats')
+    for (const [id, project] of this.entities) {
+      if (project.path === cwd && chats.get(id) === sessionId && project.sessionIds.includes(sessionId)) {
+        return this.getKnowledge(id)?.entries
+      }
+    }
+    return undefined
+  }
+
+  /**
+   * Change one note without accepting client timestamps or rewriting other notes.
+   * @param id - Workspace identity.
+   * @param expectedRevision - Last observed revision, null before the first write.
+   * @param index - Position in that revision, or the collection length to append.
+   * @param input - Owner-confirmed fields, or null to delete.
+   * @returns The committed collection, retaining a revision even when empty.
+   */
+  changeKnowledge(
+    id: WorkspaceId,
+    expectedRevision: WorkspaceTeamRevision | null,
+    index: number,
+    input: WorkspaceKnowledgeInput | null,
+  ): Promise<WorkspaceKnowledge> {
+    this.requirePresetId(id)
+    return this.enqueueOperation(async () => {
+      if (!this.entities.has(id)) throw new WorkspacePresetTargetError(id)
+      const domain = this.requireTeamDomain()
+      return domain.withWriterLock(async () => {
+        const table = domain.table('knowledge')
+        const current = table.get(id)
+        if ((current?.revision ?? null) !== expectedRevision) {
+          throw new WorkspaceTeamConflictError('project knowledge changed; reload before saving')
+        }
+        const entries = [...(current?.entries ?? [])]
+        if (!Number.isInteger(index) || index < 0 || index > entries.length || (input === null && index === entries.length)) {
+          throw new WorkspaceTeamValidationError('invalid project knowledge')
+        }
+        if (input === null) entries.splice(index, 1)
+        else entries[index] = { ...input, confirmedAt: new Date().toISOString() }
+        const result = knowledgeRecord.safeParse({ revision: randomUUID(), entries })
+        if (!result.success) throw new WorkspaceTeamValidationError('invalid project knowledge')
+        await table.put(id, result.data)
+        return result.data
+      })
+    })
+  }
+
+  /**
+   * Check actual reservations before reusing a blank Session or changing its preset.
+   * @param sessionId - Candidate Session.
+   * @returns Whether a current project owns the coordinator reservation.
+   */
+  isTeamChat(sessionId: SessionId): boolean {
+    const chats = this.requireTeamDomain().table('chats')
+    for (const id of this.entities.keys()) if (chats.get(id) === sessionId) return true
+    return false
+  }
+
+  /**
+   * Reserve the coordinator identity before creating its Session. A retry after
+   * an interrupted creation uses the same identity, even after a Host restart.
+   * @param id - Owning Workspace.
+   * @returns The project's only reserved Team chat id.
+   */
+  reserveTeamChat(id: WorkspaceId): Promise<SessionId> {
+    this.requirePresetId(id)
+    return this.enqueueOperation(async () => {
+      if (!this.entities.has(id)) throw new WorkspacePresetTargetError(id)
+      const domain = this.requireTeamDomain()
+      return domain.withWriterLock(async () => {
+        const chats = domain.table('chats')
+        const existing = chats.get(id)
+        if (existing) return existing
+        const sessionId = SessionId(`session-team-${randomUUID()}`)
+        await chats.put(id, sessionId)
+        return sessionId
+      })
+    })
+  }
+
+  private requireTeamDomain(): Domain<typeof workspaceTeamDomainSpec> {
+    /* v8 ignore next -- The registry publishes its workspace entities only after opening all three domains. */
+    if (!this.teamDomain) throw new Error('workspace registry is not started yet')
+    return this.teamDomain
   }
 
   /** An empty workspace id names no record; reject it before any read or write. */
@@ -810,6 +968,16 @@ export class WorkspaceRegistry extends Service {
       this.ctx.logger.warn(
         `workspace '${id}' was deleted but its pending marker could not be cleared: ${String(error)}`,
       )
+    }
+    try {
+      const team = this.requireTeamDomain()
+      await team.withWriterLock(async () => {
+        await team.table('knowledge').delete(id)
+        await team.table('chats').delete(id)
+        await team.table('teams').delete(id)
+      })
+    } catch (error) {
+      this.ctx.logger.warn(`workspace '${id}' was deleted but its team settings could not be removed: ${String(error)}`)
     }
     try {
       await this.writePreset(() => this.requirePresetTable().delete(id))

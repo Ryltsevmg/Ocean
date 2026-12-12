@@ -129,7 +129,7 @@ describe.skipIf(process.platform === 'win32')('Web sidebar shortcuts', () => {
       const shellMenu = terminalEntry.getByRole('button', { name: 'Choose shell', exact: true })
       // Sample both rectangles in one layout instead of crossing the panel's transition frames.
       await expect.poll(() => terminalEntry.evaluate((entry) => {
-        const title = [...entry.querySelectorAll('span[aria-hidden="true"]')].find(element => element.textContent === 'New terminal')
+        const title = [...entry.querySelectorAll('span[aria-hidden="true"]')].find(element => element.textContent === 'Terminal')
         const arrow = entry.querySelector('button[aria-label="Choose shell"]')
         if (title === undefined || arrow === null) return null
         const titleBounds = title.getBoundingClientRect()

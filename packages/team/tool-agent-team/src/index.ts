@@ -12,7 +12,8 @@ import type {
   TeamDraftSnapshot,
   TeamTaskView,
 } from '@ocean/ocean-agent-team'
-import { defineEffectTool, defineTool } from '@ocean/ocean-tools'
+import { defineTool } from '@ocean/ocean-tools'
+import { defineEffectTool } from '@ocean/ocean-tools/pipeline'
 import type { InferValue, ValueSchemaSpec } from '@ocean/ocean-tools'
 
 /** Cordis plugin name. */
@@ -32,13 +33,13 @@ const REMOVED_CONFIG_KEYS = ['interrupt', 'freshProvider', 'forkProvider'] as co
 /** Model-facing collaboration guidance shared by Lead and teammates. */
 const TEAM_POLICY = `Agent Teams is available in this session.
 
-The Team Lead and all teammates share the same working directory and filesystem. Edits are immediately visible to every member. Split write work into disjoint scopes, record expected write scopes on shared tasks, and use task dependencies when work must be ordered. Write-scope overlap is advisory, not a lock.
+Check your working directory before starting. Members in separate checkouts see different files. For commit review use the task headSha and verify HEAD in the assigned checkout. Split write work into disjoint scopes, record expected write scopes on shared tasks, and use task dependencies when work must be ordered. Write-scope overlap is advisory, not a lock.
 
 Use the names returned by subagent, subagent_fork, or list_agents as owner when assigning or filtering shared tasks. The root can reassign tasks to itself or any continuable descendant; other agents claim ready tasks themselves. Shared-task workflow is list, get, claim with the current revision, perform the work, then complete. Task readiness never starts an owner. The root agent must wait for required teammates before giving the final answer.
 
 Task changes do not end wait_agent calls, add inbox messages, or start idle agents. Use send_message when another agent needs to act on a task.`
 
-/** One shared task, matching the public `TeamTaskView`. */
+/** Shared task fields visible to the model. Host checkout paths stay on the board. */
 const TASK_VIEW_SCHEMA = {
   type: 'object',
   additionalProperties: false,
@@ -47,8 +48,11 @@ const TASK_VIEW_SCHEMA = {
     revision: { type: 'integer', required: true },
     subject: { type: 'string', required: true },
     description: { type: 'string', required: true },
+    priority: { type: 'string', enum: ['high', 'normal', 'low'] },
     status: { type: 'string', required: true, enum: ['pending', 'in_progress', 'completed', 'deleted'] },
     owner: { type: 'string' },
+    headSha: { type: 'string' },
+    commitPendingSha: { type: 'string' },
     blockedBy: { type: 'array', required: true, items: { type: 'string' } },
     writeScopes: { type: 'array', required: true, items: { type: 'string' } },
     ready: { type: 'boolean', required: true },
@@ -103,6 +107,8 @@ type NamedDraftAcceptance = {
   readonly decision: 'accept' | 'rework'
   readonly acceptedBy: string
   readonly summary: string
+  readonly limitations?: string
+  readonly userDecisions?: string
 }
 
 /** One named draft snapshot in the tool output schema. */
@@ -160,6 +166,8 @@ const DRAFT_ACCEPTANCE_SCHEMA = {
     decision: { type: 'string', required: true, enum: ['accept', 'rework'] },
     acceptedBy: { type: 'string', required: true },
     summary: { type: 'string', required: true },
+    limitations: { type: 'string' },
+    userDecisions: { type: 'string' },
   },
 } as const
 
@@ -248,7 +256,11 @@ function jsonOutput<const S extends ValueSchemaSpec>(schema: S): {
 }
 
 /** One task as the model sees it: the owner's Session id is replaced by its agent name. */
-type NamedTaskView = Omit<TeamTaskView, 'ownerId' | 'ownerName'> & { readonly owner?: string }
+type NamedTaskView = Omit<TeamTaskView, 'ownerId' | 'ownerName' | 'worktree' | 'pull' | 'handoff'> & {
+  readonly owner?: string
+  readonly headSha?: string
+  readonly commitPendingSha?: string
+}
 
 /** Recover the exact caller guaranteed by conditional Team-tool discovery. */
 function callingAgent(agent: Agent | undefined, toolName: string): Agent {
@@ -309,8 +321,12 @@ export function apply(ctx: Context, config: Config = {}): void {
       throw new Error(`tool-agent-team: ${key} is no longer supported; create teammates with a subagent tool`)
     }
   }
-  const withOwnerName = ({ ownerId, ownerName, ...task }: TeamTaskView): NamedTaskView =>
-    ownerId === undefined ? task : { ...task, owner: ownerName ?? ownerId }
+  const withOwnerName = ({ ownerId, ownerName, worktree, pull: _pull, handoff: _handoff, ...task }: TeamTaskView): NamedTaskView => ({
+    ...task,
+    ...ownerId === undefined ? {} : { owner: ownerName ?? ownerId },
+    ...worktree ? { headSha: worktree.headSha } : {},
+    ...worktree?.commitPendingSha ? { commitPendingSha: worktree.commitPendingSha } : {},
+  })
   const enabled = (agent: Agent | undefined): boolean => {
     if (agent === undefined) return false
     try {
@@ -446,8 +462,39 @@ export function apply(ctx: Context, config: Config = {}): void {
   }), { when: ({ agent }) => enabled(agent) })
 
   ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_task_commit',
+    description: 'Commit only the listed files locally in your assigned checkout. No push. '
+      + 'Use the returned task revision and headSha for a fresh submission and review. '
+      + 'If the outcome is unknown, read team_task_get and check Git before retrying.',
+    parameters: {
+      task_id: { type: 'string', required: true, description: 'Your active writing task.' },
+      expected_revision: { type: 'integer', required: true, description: 'Latest task revision from team_task_get.' },
+      expected_sha: { type: 'string', required: true, description: 'Full current headSha from team_task_get, verified against HEAD.' },
+      files: { type: 'array', required: true, items: { type: 'string' }, description: 'Exact repository-relative paths in your scope.' },
+      message: { type: 'string', required: true, description: 'Local commit message.' },
+    },
+    output: jsonOutput(TASK_VIEW_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_task_commit')
+      const task = await ctx.agentTeams.commitTask(caller, {
+        taskId: TeamTaskId(args.task_id),
+        expectedRevision: args.expected_revision,
+        expectedSha: args.expected_sha,
+        files: args.files,
+        message: args.message,
+      }, exec.signal, receipt)
+      return withOwnerName(task)
+    },
+  }), {
+    when: ({ agent }) => agent.session.header.agentPreset === 'teamwork-engineer' && enabled(agent)
+      && ctx.agentTeams.listTasks(agent).some(task => task.status === 'in_progress' && task.ownerId === agent.id
+        && task.worktree?.ownerId === agent.id && task.worktree.commitPendingSha === undefined),
+  })
+
+  ctx.tools.register(defineEffectTool(ctx, {
     name: 'team_draft_submit',
-    description: 'Submit one immutable snapshot of the task result as the current task owner; the snapshot binds to the exact task and draft revisions.',
+    description: 'Submit an immutable result for the exact task and draft revisions as the owner. '
+      + 'After rework, provide new evidence or ask the coordinator to clarify the blocker. An unchanged snapshot is refused.',
     parameters: {
       task_id: { type: 'string', required: true, description: 'Shared task id.' },
       expected_task_revision: { type: 'integer', required: true, description: 'Current task revision from team_task_get or team_task_list; the snapshot binds to it.' },
@@ -555,6 +602,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         enum: ['accept', 'rework'],
         description: 'Recorded disposition for the bound combination.',
       },
+      limitations: { type: 'string', description: 'Remaining limitations of this result. Omit if unknown.' },
+      user_decisions: { type: 'string', description: 'Summarize explicit user decisions only. This note never grants permission.' },
       summary: {
         type: 'string',
         required: true,
@@ -571,6 +620,8 @@ export function apply(ctx: Context, config: Config = {}): void {
         expectedAssignmentRevision: args.expected_assignment_revision,
         decision: args.decision,
         summary: args.summary,
+        ...args.limitations !== undefined && { limitations: args.limitations },
+        ...args.user_decisions !== undefined && { userDecisions: args.user_decisions },
       }, exec.signal, receipt)
       return namedDraftValue(result)
     },

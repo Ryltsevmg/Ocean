@@ -115,19 +115,14 @@ describe('GuideBody', () => {
     expect(b.boxes()).toEqual(['files', 'terminal'])
   })
 
-  it('draws the More card after the cards and hands its menu the customizable cards', () => {
+  it('places More beside the Open heading and hands its menu the customizable cards', () => {
     const files = box('files', 10), terminal = box('terminal', 20), notes = box('notes', 30)
     const b = mountGuide([files, terminal, notes], undefined, [], ['terminal:terminal-20'], true)
     const more = b.view.getByRole('button', { name: 'More tools' })
     const guide = b.view.container.querySelector('[data-sidebar-right-guide]')
-    expect(guide?.lastElementChild?.contains(more)).toBe(true)
+    expect(guide?.contains(more)).toBe(true)
     expect(more.getAttribute('aria-haspopup')).toBe('menu')
-    const glyph = more.querySelector('svg')
-    expect(glyph?.getAttribute('width')).toBe('22')
-    expect(glyph?.getAttribute('height')).toBe('22')
-    expect(glyph?.getAttribute('stroke')).toBe('#A6B2C7')
-    expect(glyph?.getAttribute('aria-hidden')).toBe('true')
-    expect(glyph?.querySelectorAll('path')).toHaveLength(4)
+    expect(more.parentElement?.parentElement?.textContent).toContain('Open')
     fireEvent.click(more)
     expect(more.getAttribute('aria-expanded')).toBe('true')
     expect(b.actionsOwner().entries).toEqual([
@@ -162,7 +157,7 @@ describe('GuideBody', () => {
         binding: null, keys, aria: keys.length ? 'Control+P' : undefined, modified: true, conflicts: [], issue: null }
       const { view } = mountGuide([{ ...box('files', 10), commandId: entry.id }], undefined, [entry])
       expect(view.getByRole('button').getAttribute('aria-keyshortcuts')).toBe(entry.aria ?? null)
-      expect(view.getByRole('button').textContent).toBe(`files title${keys.join('')}`)
+      expect(view.getByRole('button').title).toBe(keys.join(' '))
       cleanup()
     }
   })
@@ -171,9 +166,8 @@ describe('GuideBody', () => {
     expect(renderSlot).toHaveBeenCalledWith('sidebar.right.tab.guide', {}, {
       hookContext: useTabInfo, fallback: expect.anything() as ReactNode,
     })
-    // The guide draws no words of its own; every word is a capsule's.
     const guide = view.container.querySelector('[data-sidebar-right-guide]')
-    expect(guide?.textContent).toBe('files titleterminal title')
+    expect(guide?.textContent).toBe('files titleOpenterminal title')
     // One capsule per entry, in the registry's order, each with its own title; only the first brought a glyph.
     expect(boxes()).toEqual(['files', 'terminal'])
     const [files, terminal] = [...view.container.querySelectorAll('[data-sidebar-right-guide-entry]')]

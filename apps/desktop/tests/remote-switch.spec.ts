@@ -13,7 +13,8 @@ const nodeRelative = 'resources/runtime/primary-runtime/dependencies/node/bin/no
 const cliRelative = 'resources/ocean/node_modules/@ocean/ocean-desktop-host/lib/cli.js'
 
 function fixture() {
-  const home = realpathSync(mkdtempSync(join(tmpdir(), 'ocean-switch-')))
+  // Leave room for /.ocean-server/run/admin.sock under macOS per-user temporary paths.
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'osw-')))
   const root = join(home, '.ocean-server')
   const data = join(home, '.ocean')
   const bin = join(home, 'bin')

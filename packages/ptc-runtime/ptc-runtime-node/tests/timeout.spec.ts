@@ -142,6 +142,29 @@ describe.each(['timeout', 'abort'] as const)('retained %s', (action) => {
     } finally { await h.runtime.release(h.request.stateOwner); vi.useRealTimers() }
   })
 
+  it('signals the active binding before worker revocation settles', async () => {
+    const h = await retainedChild()
+    const entered = Promise.withResolvers<AbortSignal | undefined>()
+    const release = Promise.withResolvers<number>()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    try {
+      const pending = h.start({ ...h.request, bindings: [{ global: 'tools', functions: {
+        value: (_args: unknown, signal?: AbortSignal) => { entered.resolve(signal); return release.promise },
+      } }] })
+      await h.booted.promise
+      h.emit({ t: 'q', i: 'active', m: 'invoke', a: ['tools', 'value', encodePtcJsonWire(null)] })
+      const signal = await entered.promise
+      if (action === 'timeout') await vi.advanceTimersByTimeAsync(100)
+      else h.controller.abort()
+      const cancelled = signal?.aborted
+      expect(h.terminate).not.toHaveBeenCalled()
+      release.resolve(42)
+      h.complete({})
+      expect((await pending).error?.kind).toBe(action)
+      expect(cancelled).toBe(true)
+    } finally { release.resolve(42); await h.runtime.release(h.request.stateOwner); vi.useRealTimers() }
+  })
+
   it('rejects queued activity after revocation and waits for the original run without terminating the process', async () => {
     const h = await retainedChild()
     const binding = vi.fn(async () => 42)

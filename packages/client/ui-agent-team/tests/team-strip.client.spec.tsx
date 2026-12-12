@@ -42,6 +42,7 @@ const unownedTask = (() => {
 const team: TeamProjection = { enabled: true, tasks: [task] }
 
 interface BenchOptions {
+  coordinator?: boolean
   value?: TeamProjection
   catalog?: SessionListState['projectionsBySession'][SessionId]['values']['subagentCatalog']
   statuses?: ReadonlyMap<SessionId, { readonly running: boolean | undefined }>
@@ -58,6 +59,7 @@ function summary(id: SessionId, running = false, origin?: 'subagent'): SessionSu
 function bench(options: BenchOptions = {}) {
   const sessionId = options.sessionId ?? SESSION
   const byId: Record<SessionId, SessionSummary> = { [SESSION]: summary(SESSION), [WORKER]: summary(WORKER, options.running === true, options.childOrigin === true ? 'subagent' : undefined) }
+  if (options.coordinator) byId[sessionId] = { ...summary(sessionId), projectionValues: { agentPreset: 'teamwork-coordinator' } }
   const sessions = createSnapshotStore<SessionListState>({
     ids: Object.keys(byId) as SessionId[],
     byId,
@@ -77,6 +79,9 @@ function bench(options: BenchOptions = {}) {
     subagent: options.child === undefined ? null : { address: options.child },
   }
   const actions: TeamStripActions = {
+    enqueue: vi.fn().mockResolvedValue(null),
+    prioritize: vi.fn().mockResolvedValue(null),
+    stopTeam: vi.fn().mockResolvedValue(null),
     pauseTeam: vi.fn().mockResolvedValue(null),
     openOwnerChat: vi.fn(),
   }
@@ -109,6 +114,57 @@ function setProjection(sessions: ReturnType<typeof bench>['sessions'], value: Te
 }
 
 describe('TeamDelegationStrip', () => {
+  it('keeps the submitted goal and retry identity after a lost reply on an empty board', async () => {
+    const b = bench({ coordinator: true, value: { enabled: true, tasks: [] } })
+    const enqueue = vi.mocked(b.actions.enqueue)
+    enqueue.mockRejectedValueOnce(new Error('offline'))
+    render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(screen.getByRole('button', { name: zh['queue.add'] }))
+    const save = screen.getByRole('button', { name: zh['queue.save'] }) as HTMLButtonElement
+    expect(save.disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(zh['queue.goal']), { target: { value: 'Compare' } })
+    fireEvent.change(screen.getByLabelText(zh['queue.criteria']), { target: { value: 'Include delivery' } })
+    fireEvent.click(save)
+    expect((await screen.findByRole('alert')).textContent).toContain('offline')
+    fireEvent.click(save)
+    await vi.waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    expect(enqueue.mock.calls[0]).toEqual(enqueue.mock.calls[1])
+    expect(enqueue.mock.calls[0]?.[0]).toMatchObject({ subject: 'Compare', description: 'Include delivery', priority: 'normal' })
+  })
+
+  it('allows stopping a running child without a task and reports an uncertain reply', async () => {
+    const b = bench({
+      value: { enabled: true, tasks: [] },
+      catalog: [{ id: WORKER, createdAt: 1, mode: 'continuable', label: 'Worker', name: 'worker' }],
+      running: true,
+    })
+    vi.mocked(b.actions.stopTeam).mockResolvedValueOnce('offline')
+    render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    fireEvent.click(screen.getByText(zh['teamStop.action']))
+    fireEvent.click(screen.getByText(zh['teamStop.confirm']))
+    expect((await screen.findByRole('alert')).textContent).toContain(zh['teamStop.stopping'])
+  })
+
+  it('requires confirmation and blocks resume until shutdown is confirmed', async () => {
+    const b = bench()
+    render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
+    const clickStop = () => { fireEvent.click(screen.getByText(zh['teamStop.action'])) }
+    clickStop()
+    fireEvent.click(screen.getByText(zh['pr.cancel']))
+    expect(b.actions.stopTeam).not.toHaveBeenCalled()
+    clickStop()
+    fireEvent.click(screen.getByText(zh['teamStop.confirm']))
+    expect(b.actions.stopTeam).toHaveBeenCalledTimes(1)
+    setProjection(b.sessions, { ...team, paused: true, stopPhase: 'stopping' })
+    const resume = screen.getByRole('button', { name: zh['pause.resume'] }) as HTMLButtonElement
+    expect(resume.disabled).toBe(true)
+    setProjection(b.sessions, { ...team, paused: true, stopPhase: 'stopped' })
+    await vi.waitFor(() => { expect(resume.disabled).toBe(false) })
+    expect(screen.getByRole('status').textContent).toContain(zh['teamStop.stopped'])
+  })
+
   it('shows the pause caption with the note and resumes through the callback', async () => {
     const b = bench({ value: { ...team, paused: true, note: 'hold assignments' } })
     const view = render(<TeamDelegationStrip {...b.props} />)
@@ -147,6 +203,7 @@ describe('TeamDelegationStrip', () => {
       ] },
     })
     const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
     const rows = view.container.querySelectorAll('[data-team-strip-task]')
     expect(rows).toHaveLength(2)
     expect(rows[0]!.getAttribute('data-status')).toBe('in_progress')
@@ -166,6 +223,7 @@ describe('TeamDelegationStrip', () => {
   it('falls back to the saved owner name and the owner id without catalog records', () => {
     const b = bench({ statuses: new Map([[WORKER, { running: false }]]) })
     const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
     const row = view.container.querySelector('[data-team-strip-task]')!
     expect(row.textContent).toContain('worker/checker')
     expect(row.textContent).toContain(zh['owner.inactive'])
@@ -174,6 +232,7 @@ describe('TeamDelegationStrip', () => {
       value: { ...team, tasks: [{ ...unownedTask }] },
     })
     const historicalView = render(<TeamDelegationStrip {...historical.props} />)
+    fireEvent.click(historicalView.container.querySelector('[aria-expanded]')!)
     const historicalRow = historicalView.container.querySelector('[data-team-strip-task]')!
     expect(historicalRow.textContent).toContain('Implement runtime')
     expect(historicalRow.textContent).not.toContain(zh['owner.inactive'])
@@ -183,6 +242,7 @@ describe('TeamDelegationStrip', () => {
   it('marks a dependency-blocked pending task with the warning glyph and the blocked label', () => {
     const b = bench({ statuses: new Map([[WORKER, { running: true }]]) })
     const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
     const row = view.container.querySelector('[data-team-strip-task]')!
     expect(row.getAttribute('data-status')).toBe('in_progress')
     expect(screen.queryByRole('img', { name: zh['blocked'] })).toBeNull()
@@ -190,6 +250,7 @@ describe('TeamDelegationStrip', () => {
       value: { ...team, tasks: [{ ...task, status: 'pending' as const, ready: false }] },
     })
     const blockedView = render(<TeamDelegationStrip {...blockedBench.props} />)
+    fireEvent.click(blockedView.container.querySelector('[aria-expanded]')!)
     const blockedRow = blockedView.container.querySelector('[data-team-strip-task]')!
     expect(blockedRow.getAttribute('data-status')).toBe('pending')
     expect(screen.getByRole('img', { name: zh['blocked'] })).toBeTruthy()
@@ -205,6 +266,7 @@ describe('TeamDelegationStrip', () => {
       value: { ...team, tasks: [idOnlyOwnerTask] },
     })
     const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
     const row = view.container.querySelector('[data-team-strip-task]')!
     expect(row.textContent).toContain(WORKER)
     expect(row.textContent).not.toContain('worker/checker')
@@ -249,6 +311,7 @@ describe('TeamDelegationStrip', () => {
       ] },
     })
     render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(screen.getByRole('button', { expanded: false }))
     const chatButtons = screen.getAllByRole('button', { name: b.props.t('open.chat.owner', { name: 'worker' }) })
     expect(chatButtons).toHaveLength(1)
     fireEvent.click(chatButtons[0]!)
@@ -259,7 +322,8 @@ describe('TeamDelegationStrip', () => {
     // Without a catalog record for the owner the chat action is hidden, not disabled.
     const noCatalog = bench()
     const noCatalogView = render(<TeamDelegationStrip {...noCatalog.props} />)
-    expect(noCatalogView.container.querySelectorAll('button')).toHaveLength(1)
+    fireEvent.click(noCatalogView.container.querySelector('[aria-expanded]')!)
+    expect(noCatalogView.container.querySelector('[data-team-strip-task] button')).toBeNull()
   })
 
   it('hides the strip when Team is off, nothing is reportable, or the conversation is a child', () => {
@@ -283,6 +347,7 @@ describe('TeamDelegationStrip', () => {
   it('keeps the failure beside live tasks and updates with the projection', () => {
     const b = bench({ value: { ...team, failure: 'invalid task' } })
     const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
     expect(view.container.querySelector('[role="alert"]')!.textContent).toBe(b.props.t('failure', { message: 'invalid task' }))
     expect(view.container.querySelectorAll('[data-team-strip-task]')).toHaveLength(1)
     setProjection(b.sessions, { ...team, enabled: false, failure: 'invalid task' })
@@ -295,4 +360,24 @@ describe('TeamDelegationStrip', () => {
     expect(screen.getByRole('button', { name: en['pause.resume'] })).toBeTruthy()
     expect(document.querySelector('[data-team-paused]')!.textContent).toContain(en['pause.active'])
   })
+})
+
+it('starts compact and toggles the task list without pausing the team', () => {
+  const b = bench()
+  render(<TeamDelegationStrip {...b.props} />)
+  const header = screen.getByRole('button', { expanded: false })
+  expect(header.textContent).toContain(b.props.t('progress.active', { count: 1 }))
+  expect(screen.queryByRole('list')).toBeNull()
+  fireEvent.click(header)
+  expect(screen.getByRole('list').textContent).toContain(task.subject)
+  fireEvent.click(header)
+  expect(screen.queryByRole('list')).toBeNull()
+  expect(b.actions.pauseTeam).not.toHaveBeenCalled()
+})
+
+it('allows resuming a paused team without tasks', () => {
+  const b = bench({ value: { enabled: true, paused: true, tasks: [] } })
+  render(<TeamDelegationStrip {...b.props} />)
+  fireEvent.click(screen.getByRole('button', { name: zh['pause.resume'] }))
+  expect(b.actions.pauseTeam).toHaveBeenCalledWith(false)
 })

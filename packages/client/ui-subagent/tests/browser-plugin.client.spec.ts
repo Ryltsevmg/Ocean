@@ -118,7 +118,7 @@ describe('apply', () => {
     const registerTab = vi.fn(() => () => {})
     ctx.provide('resources', { register: registerResource } as never)
     ctx.provide('sidebarRightTabs', { register: registerTab } as never)
-    await vi.waitFor(() => { expect(registerResource).toHaveBeenCalledOnce() })
+    await vi.waitFor(() => { expect(registerResource).toHaveBeenCalledTimes(2) })
     expect(registerTab).toHaveBeenCalledOnce()
     expect(ctx.slots.entries('conversation.session.header.actions.subagent.footer')).toHaveLength(1)
   })

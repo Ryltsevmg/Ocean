@@ -5,7 +5,7 @@ import { join } from 'node:path'
 import type { Browser, Page } from 'playwright'
 import { chromium } from 'playwright'
 import { afterAll, beforeAll, describe, expect, it, onTestFailed, onTestFinished, vi } from 'vitest'
-import type {} from '@ocean/ocean-agent-team'
+import { TeamId, TeamTaskId } from '@ocean/ocean-agent-team'
 import { SessionId } from '@ocean/ocean-session'
 import { CommandId } from '@ocean/ocean-commands/brand'
 import { createMessage, createUserMessage } from '@ocean/ocean-llm'
@@ -67,6 +67,7 @@ async function seedTeamConversation(page: Page, scaffold: WebScaffold): Promise<
 async function withTeamReceiptPage(
   locale: ReceiptLocale,
   run: (page: Page, scaffold: WebScaffold, tripwire: ReturnType<typeof watchConsole>) => Promise<void>,
+  coordinator = false,
 ): Promise<void> {
   const scaffold = await launchWebScaffold()
   let browser: Browser | undefined
@@ -79,6 +80,7 @@ async function withTeamReceiptPage(
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await locale.connect(page, scaffold.workspaceCwd)
     try {
+      if (coordinator) await scaffold.ctx.agentPresets.select(scaffold.ctx.agents.list()[0]!, 'teamwork-coordinator')
       await seedTeamConversation(page, scaffold)
       await run(page, scaffold, tripwire)
       expect(tripwire.pageErrors).toEqual([])
@@ -240,7 +242,7 @@ describe('web e2e: agent teamwork panel', () => {
     const task = await scaffold.ctx.agentTeams.createTask(agent, {
       subject: 'Plan before delegation', description: 'Prepare shared work before creating subagents',
     })
-    await page.getByRole('button', { name: '0 subagents', exact: true }).click()
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
     const board = page.locator('[data-team-panel]')
     await board.getByText(task.subject, { exact: true }).waitFor()
     const panel = page.locator('[data-subagent-panel]')
@@ -257,6 +259,34 @@ describe('web e2e: agent teamwork panel', () => {
     })).toEqual({ border: '0px', margin: '0px' })
     await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'task-only.expected.md'),
       await captureStableAria(page, '[data-subagent-panel]', scaffold.workspaceCwd), MODE)
+    const recovery = board.getByText('Recovery check', { exact: true })
+    await recovery.click()
+    const report = board.locator('[data-team-recovery]')
+    await report.getByText('Waiting · 1').waitFor()
+    await report.getByText(task.subject, { exact: true }).waitFor()
+    await recovery.click()
+    await report.waitFor({ state: 'detached' })
+    const budget = { phase: 'stopping' as const, used: 120, tokenLimit: 100, deadline: Date.now(), inFlight: 1, uncertain: true }
+    const off = scaffold.ctx.on('agent-team/budget', root => root === agent ? budget : undefined)
+    await board.getByText('Team usage', { exact: true }).click()
+    const limits = board.locator('[data-team-budget]')
+    await limits.getByText('Stopping', { exact: true }).waitFor()
+    await limits.getByText('Tokens over limit 20').waitFor()
+    expect(await limits.textContent()).toContain('Remaining tokens unknown')
+    expect(await limits.textContent()).not.toContain('Remaining before')
+    off()
+    await board.getByText('Coordinator', { exact: true }).waitFor()
+    expect(await board.getByText(/Known tokens 0/u).count()).toBe(2)
+    expect(await board.evaluate(element => element.scrollWidth <= element.clientWidth)).toBe(true)
+    await page.keyboard.press('Escape')
+    const strip = page.locator('[data-team-strip]')
+    await strip.locator('button[aria-expanded]').press('Enter')
+    await strip.getByRole('button', { name: 'Stop team' }).press('Enter')
+    await strip.getByRole('button', { name: 'Confirm stop' }).press('Enter')
+    await strip.getByText(/Team stopped/u).waitFor()
+    await strip.locator('[data-team-pause-toggle]').press('Enter')
+    await strip.locator('[data-team-paused]').waitFor({ state: 'hidden' })
+    await strip.getByText(task.subject, { exact: true }).waitFor()
     await scaffold.ctx.agentTeams.updateTask(agent, { taskId: task.id, expectedRevision: task.revision, action: 'delete' })
     await page.locator('[data-subagent-action]').waitFor({ state: 'hidden' })
     await page.locator('[data-subagent-panel]').waitFor({ state: 'hidden' })
@@ -697,12 +727,13 @@ describe('web e2e: agent teamwork panel', () => {
     expect(expandedScroll.trackRight).toBeLessThanOrEqual(expandedScroll.panelRight - 1)
     expect(await panel.evaluate(element => element.getBoundingClientRect().width)).toBe(360)
     const details = row.locator('[data-team-task-details]')
-    expect(await details.locator('p:not([data-team-task-owner])').textContent()).toBe(description)
+    expect(await details.locator(':scope > p:first-child').textContent()).toBe(description)
     expect(await details.locator('[data-team-task-owner]').textContent()).toBe('Owner: Unowned')
     expect(await details.locator(':scope > *').evaluateAll(elements => elements.map(element =>
-      element.hasAttribute('data-team-task-owner') ? 'owner' : element.tagName))).toEqual(['P', 'owner', 'DIV'])
+      element.hasAttribute('data-team-task-owner') ? 'owner' : element.tagName))).toEqual(['P', 'DIV', 'P', 'owner', 'DIV', 'DIV'])
+    await expect.poll(() => details.getByRole('button', { name: 'Refresh result' }).isEnabled()).toBe(true)
     expect(await details.locator('dl, dt, dd').count()).toBe(0)
-    for (const omitted of [task.id, blocker.subject, 'Readiness', 'Write scopes', 'Write scope warnings', 'src/web/components']) {
+    for (const omitted of [task.id, 'Readiness', 'Write scopes', 'Write scope warnings', 'src/web/components']) {
       expect(await details.textContent()).not.toContain(omitted)
     }
     // The task-row toggle carries aria-controls; card actions (Refine criterion) do not.
@@ -742,9 +773,9 @@ describe('web e2e: agent teamwork panel', () => {
       await expect.poll(() => scroller.evaluate(element => element.scrollTop)).toBe(0)
       expect(await row.getByText(subject, { exact: true }).evaluate(element =>
         element.scrollWidth <= element.clientWidth && getComputedStyle(element).whiteSpace === 'pre-wrap')).toBe(true)
-      expect(await details.locator('p:not([data-team-task-owner])').evaluate(element => element.scrollHeight === element.clientHeight)).toBe(true)
+      expect(await details.locator(':scope > p:first-child').evaluate(element => element.scrollHeight === element.clientHeight)).toBe(true)
       const ownerBounds = await details.locator('[data-team-task-owner]').boundingBox()
-      const descriptionBounds = await details.locator('p:not([data-team-task-owner])').boundingBox()
+      const descriptionBounds = await details.locator(':scope > p:first-child').boundingBox()
       expect(ownerBounds).not.toBeNull()
       expect(descriptionBounds).not.toBeNull()
       expect(ownerBounds!.height).toBeLessThanOrEqual(18)
@@ -760,6 +791,10 @@ describe('web e2e: agent teamwork panel', () => {
       expect(countBounds).not.toBeNull()
       expect(countBounds!.y).toBeGreaterThanOrEqual(titleBounds!.y + titleBounds!.height)
       await compareOrRefreshGolden(RESIZE_EXPECTED, await captureStableAria(page, '[data-subagent-panel]', scaffold.workspaceCwd), MODE)
+      await details.getByRole('button', { name: blocker.subject }).press('Enter')
+      const prerequisite = board.locator(`[data-team-task="${blocker.id}"] button[aria-controls]`)
+      await expect.poll(() => prerequisite.getAttribute('aria-expanded')).toBe('true')
+      expect(await prerequisite.evaluate(element => element === document.activeElement)).toBe(true)
       await emptyRow.locator('button[aria-controls]').click()
       expect(await row.getAttribute('data-expanded')).toBe('false')
       expect(await row.locator('[data-team-task-details]').count()).toBe(0)
@@ -843,7 +878,8 @@ describe('web e2e: agent teamwork panel', () => {
 
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     await assertFixtureInventory(SNAPSHOT_DIR, [
-      'task.expected.md', 'resize.expected.md', 'info.expected.md', 'task-only.expected.md',
+      'blank-board.expected.md',
+      'handoff.expected.md', 'scope-conflict.expected.md', 'goal-report.expected.md', 'task.expected.md', 'resize.expected.md', 'info.expected.md', 'task-only.expected.md',
       'disable-confirmation.expected.md', 'collaboration.zh.expected.md',
       'command-error.en.expected.md', 'command-error.zh.expected.md',
     ])
@@ -978,7 +1014,7 @@ it('shows the Chinese empty subagent section above compact shared tasks', async 
     await scaffold.ctx.agentTeams.createTask(agent, {
       subject: '准备协作', description: '先准备共享任务，再创建子智能体。',
     })
-    await page.getByRole('button', { name: '0 个子智能体', exact: true }).click()
+    await page.getByRole('button', { name: '任务看板', exact: true }).click()
     const panel = page.locator('[data-subagent-panel]')
     await panel.getByText('暂无子智能体', { exact: true }).waitFor()
     expect(await panel.locator('[data-subagent-section-header]').textContent()).toBe('子智能体')
@@ -1026,4 +1062,173 @@ it('uses the Chinese collaboration name in the switch and disable confirmation',
   } finally {
     try { await browser?.close() } finally { await scaffold.close() }
   }
+})
+
+it('shows a path conflict before assigning the second task', async () => {
+  await withTeamReceiptPage(RECEIPT_LOCALES[0], async (page, scaffold) => {
+    const lead = scaffold.ctx.agents.list()[0]!
+    const team = scaffold.ctx.agentTeams
+    await team.setEnabled(lead, true)
+    const first = await team.createTask(lead, { subject: 'Edit parser', description: 'Parse input', writeScopes: ['src/parser'] })
+    await team.updateTask(lead, { action: 'claim', taskId: first.id, expectedRevision: first.revision })
+    const next = await team.createTask(lead, { subject: 'Edit grammar', description: 'Check syntax', writeScopes: ['src/Parser/rules'] })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
+    await page.getByText(next.subject, { exact: true }).click()
+    const warning = page.getByText('Another task is editing the same paths. Wait or change the write scope.', { exact: true })
+    await warning.waitFor()
+    await expect.poll(() => page.getByRole('button', { name: 'Refresh result' }).isEnabled()).toBe(true)
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'scope-conflict.expected.md'),
+      await captureStableAria(page, '[data-team-panel]', scaffold.workspaceCwd), MODE)
+    await team.updateTask(lead, { action: 'complete', taskId: first.id, expectedRevision: first.revision + 1 })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await warning.waitFor({ state: 'detached' })
+  })
+})
+
+it('confirms writer handoff on a narrow coordinator card without starting on cancel', async () => {
+  await withTeamReceiptPage(RECEIPT_LOCALES[0], async (page, scaffold) => {
+    await page.setViewportSize({ width: 390, height: 844 })
+    const lead = scaffold.ctx.agents.list()[0]!
+    const teamId = TeamId(lead.id)
+    const task = { id: TeamTaskId('task-1'), revision: 1, subject: 'Fix bounds', description: 'Both limits',
+      ownerId: SessionId('writer'), writeScopes: ['clamp.sh'], blockedBy: [], status: 'in_progress' as const }
+    const headSha = 'b'.repeat(40)
+    lead.session.append('team/task', { version: 2, teamId, task })
+    lead.session.append('team/worktree', { version: 1, teamId, worktree: {
+      taskId: task.id, taskRevision: 1, ownerId: task.ownerId, baseSha: 'a'.repeat(40), headSha,
+      repository: '/repo', path: '/repo/.git/fixture', branch: 'codex/team-' + 'd'.repeat(32),
+    } })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
+    await page.locator('[data-subagent-panel]').getByText(task.subject, { exact: true }).click()
+    await page.getByText('Hand off task…', { exact: true }).press('Enter')
+    const launchButton = page.getByText('Start specialist', { exact: true })
+    await launchButton.waitFor()
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'handoff.expected.md'),
+      await captureStableAria(page, '[role="group"]:has-text("Start specialist")', scaffold.workspaceCwd), MODE)
+    await page.getByText('Cancel', { exact: true }).press('Enter')
+    await launchButton.waitFor({ state: 'hidden' })
+    expect(scaffold.ctx.agentTeams.getTask(lead, task.id).handoff).toBeUndefined()
+  }, true)
+})
+
+it('distinguishes an uncertain writer stop from checkout verification', async () => {
+  await withTeamReceiptPage(RECEIPT_LOCALES[0], async (page, scaffold) => {
+    const lead = scaffold.ctx.agents.list()[0]!
+    const teamId = TeamId(lead.id)
+    await scaffold.ctx.agentTeams.setEnabled(lead, true)
+    const task = { id: TeamTaskId('task-1'), revision: 1, subject: 'Fix bounds', description: 'Both limits',
+      ownerId: SessionId('writer'), writeScopes: ['clamp.sh'], blockedBy: [], status: 'in_progress' as const }
+    const headSha = 'b'.repeat(40)
+    lead.session.append('team/task', { version: 2, teamId, task })
+    lead.session.append('team/worktree', { version: 1, teamId, worktree: {
+      taskId: task.id, taskRevision: 1, ownerId: task.ownerId, baseSha: 'a'.repeat(40), headSha,
+      repository: '/repo', path: '/repo/.git/fixture', branch: 'codex/team-' + 'd'.repeat(32),
+    } })
+    const binding = { taskId: task.id, taskRevision: 1, ownerId: task.ownerId }
+    await scaffold.ctx.sessions.flush(lead.session)
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
+    await page.getByText(task.subject, { exact: true }).click()
+    await page.getByText('Stop task…', { exact: true }).press('Enter')
+    await page.getByText('Confirm stop', { exact: true }).press('Enter')
+    await page.getByText(/Stop unconfirmed.*absent writer/u).waitFor()
+    lead.session.append('team/handoff', { version: 1, teamId, handoff: { ...binding, phase: 'stopping' } })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await page.getByText('Writer stop unconfirmed.', { exact: false }).waitFor()
+    lead.session.append('team/handoff', { version: 1, teamId, handoff: { ...binding, phase: 'stopped' } })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await page.getByText('Writer stopped.', { exact: false }).waitFor()
+  })
+})
+
+it('withdraws the open merge confirmation when the observed head moves', async () => {
+  await withTeamReceiptPage(RECEIPT_LOCALES[0], async (page, scaffold) => {
+    const lead = scaffold.ctx.agents.list()[0]!
+    const teamId = TeamId(lead.id)
+    await scaffold.ctx.agentTeams.setEnabled(lead, true)
+    const task = { id: TeamTaskId('task-1'), revision: 1, subject: 'Fix bounds', description: 'Both limits',
+      ownerId: SessionId('writer'), writeScopes: ['clamp.sh'], blockedBy: [], status: 'in_progress' as const }
+    const headSha = 'b'.repeat(40)
+    lead.session.append('team/task', { version: 2, teamId, task })
+    lead.session.append('team/worktree', { version: 1, teamId, worktree: {
+      taskId: task.id, taskRevision: 1, ownerId: task.ownerId, baseSha: 'a'.repeat(40), headSha,
+      repository: '/repo', path: '/repo/.git/fixture', branch: 'codex/team-' + 'd'.repeat(32),
+    } })
+    lead.session.append('team/task', { version: 2, teamId, task: { ...task, revision: 2, status: 'completed' } })
+    const pull = { taskId: task.id, taskRevision: 2, repository: 'example/project', base: 'main', headSha, phase: 'tracking' as const,
+      status: { number: 7, headSha, ci: 'passed' as const, state: 'open' as const, checks: ['bounds: success'] } }
+    lead.session.append('team/pull', { version: 1, teamId, pull })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
+    await page.getByText(task.subject, { exact: true }).click()
+    const card = page.locator('[data-team-pull]')
+    await card.getByText('CI passed').waitFor()
+    expect(await card.getByText('View changes').getAttribute('href')).toBe('https://github.com/example/project/pull/7/files')
+    await card.getByText('Merge PR…').press('Enter')
+    await card.getByText('Confirm merge').waitFor()
+    expect(await card.textContent()).toContain(headSha)
+    expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+    lead.session.append('team/pull', { version: 1, teamId, pull: {
+      ...pull, phase: 'changed', status: { ...pull.status, headSha: 'c'.repeat(40), ci: 'unknown', checks: [] },
+    } })
+    await scaffold.ctx.sessions.flush(lead.session)
+    await card.getByText('Commit or task changed. Review again.').waitFor()
+    expect(await card.getByText('Confirm merge').count()).toBe(0)
+  })
+})
+
+it('shows the accepted goal evidence after reopening the task', async () => {
+  await withTeamReceiptPage(RECEIPT_LOCALES[0], async (page, scaffold) => {
+    const { ctx } = scaffold
+    const lead = ctx.agents.list()[0]!
+    const teamId = TeamId(lead.id)
+    await ctx.agentTeams.setEnabled(lead, true)
+    const goal = ctx.goals.create(lead, { objective: 'Check both prices' })
+    const task = { id: TeamTaskId('task-1'), revision: 1, subject: 'Compare quotes', description: '40 units',
+      ownerId: SessionId('finance'), writeScopes: [], blockedBy: [], status: 'in_progress' as const }
+    lead.session.append('team/task', { version: 2, teamId, task })
+    const target = { taskId: task.id, taskRevision: 1 }
+    const draft = { ...target, draftRevision: 1 }
+    const checked = { ...draft, assignmentRevision: 1 }
+    const reviewerId = SessionId('audit')
+    lead.session.append('team/draft', { version: 1, teamId, fact: { kind: 'submit', draft: {
+      ...target, revision: 1, authorId: task.ownerId, snapshot: 'A=4500, B=4600',
+    } } })
+    lead.session.append('team/draft', { version: 1, teamId, fact: { kind: 'assign', assignment: {
+      ...draft, revision: 1, reviewerId,
+    } } })
+    lead.session.append('team/draft', { version: 1, teamId, fact: { kind: 'review', review: {
+      ...checked, reviewerId, verdict: 'Delivery included',
+    } } })
+    lead.session.append('team/draft', { version: 1, teamId, fact: { kind: 'accept', acceptance: {
+      ...checked, acceptedBy: lead.id, decision: 'accept', summary: 'Choose A', limitations: 'Stock unknown',
+      userDecisions: 'Do not buy',
+    } } })
+    lead.session.append('team/task', { version: 2, teamId, task: { ...task, revision: 2, status: 'completed' } })
+    ctx.goals.complete(lead, goal)
+    await ctx.agentTeams.updateTask(lead, { taskId: task.id, action: 'reopen', expectedRevision: 2 })
+    await ctx.sessions.flush(lead.session)
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
+    await page.getByText('Last team goal report', { exact: true }).click()
+    const report = page.locator('[data-team-report]')
+    await report.locator('summary').click()
+    await report.getByText('Stock unknown').waitFor()
+    expect(await report.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'goal-report.expected.md'),
+      await captureStableAria(page, '[data-team-report]', scaffold.workspaceCwd), MODE)
+    const card = page.locator('[data-team-task="task-1"]')
+    await card.getByText(task.subject, { exact: true }).click()
+    await card.getByText('Task history', { exact: true }).press('Enter')
+    const history = card.locator('[data-team-history]')
+    await history.getByText('Last confirmed action').waitFor()
+    const rows = history.locator('p')
+    await expect.poll(() => rows.count()).toBe(7)
+    expect(await rows.first().textContent()).toContain('Pending')
+    expect(await rows.nth(1).textContent()).toContain('Completed')
+    expect(await rows.nth(2).textContent()).toContain('Choose A')
+    expect(await rows.nth(3).textContent()).toContain('Delivery included')
+    expect(await history.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+  })
 })

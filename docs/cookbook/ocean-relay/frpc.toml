@@ -1,0 +1,17 @@
+# Only Ocean's HTTPS listener. The relay never terminates browser TLS.
+serverAddr = "{{ .Envs.OCEAN_RELAY_SERVER }}"
+serverPort = 7443
+auth.method = "token"
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "{{ .Envs.OCEAN_RELAY_DIR }}/token"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+transport.tls.enable = true
+transport.tls.trustedCaFile = "{{ .Envs.OCEAN_RELAY_DIR }}/control-ca.crt"
+transport.tls.serverName = "{{ .Envs.OCEAN_RELAY_SERVER }}"
+
+[[proxies]]
+name = "ocean-https"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 18443
+remotePort = 8443

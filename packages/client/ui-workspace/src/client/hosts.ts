@@ -3,13 +3,18 @@ import { createSnapshotStore } from '@ocean/ocean-client-store'
 import type { HostObservable, InjectFace, PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { SessionListState } from '@ocean/ocean-api-session-controller/client'
 import type { SessionPendingInteractionBase } from '@ocean/ocean-client-ui-session/client'
-import type { SessionId } from '@ocean/ocean-session/types'
+import type { WorkspaceId, WorkspaceSnapshot } from '@ocean/ocean-api-workspace-controller/client'
+
+type HostDestination = string | { readonly workspaceId: string }
+type HostRows = readonly { readonly id: string; readonly title: string }[]
 
 /** One independently connected Host visible to this renderer. */
 export interface HostEntry {
   readonly id: string
   readonly label: string
-  readonly sessions?: readonly { readonly id: string; readonly title: string }[]
+  readonly sessions?: HostRows
+  readonly projects?: HostRows
+  readonly running?: number
   readonly pendingApprovals?: number
   readonly pendingQuestions?: number
 }
@@ -26,7 +31,9 @@ export interface HostSelection {
 /** Session metadata published by one renderer, without cross-Host identifiers. */
 export interface HostPublication {
   readonly revision: number
-  readonly sessions: readonly { readonly id: string; readonly title: string }[]
+  readonly sessions: HostRows
+  readonly projects: HostRows
+  readonly running: number
   readonly pendingApprovals: number
   readonly pendingQuestions: number
 }
@@ -34,7 +41,10 @@ export interface HostPublication {
 /** Narrow Electron preload API; every mutation is authorized by the main process. */
 export interface DesktopHostsBridge {
   read(this: void): Promise<HostSelection>
+  openDevices(this: void): Promise<void>
   select(this: void, id: string): Promise<void>
+  startSession(this: void, hostId: string, workspaceId: string): Promise<void>
+  onStartOwnedSession(this: void, listener: (workspaceId: string) => void): () => void
   openSession(this: void, hostId: string, sessionId: string): Promise<void>
   subscribe(this: void, listener: () => void): () => void
   publishSessions(this: void, value: HostPublication): Promise<void>
@@ -51,7 +61,8 @@ interface HostView {
 /** Private sources and actions for the Host navigation entry. */
 export interface HostNavigationInjected {
   hooks: { hosts: HostObservable<HostView> }
-  select(hostId: string, sessionId?: string): void
+  /** Omit the Host to open the Desktop device picker. */
+  select(hostId?: string, destination?: HostDestination): void
   retry(): void
 }
 
@@ -74,7 +85,7 @@ export function createHostNavigation(bridge: DesktopHostsBridge | undefined, add
   const state = createSnapshotStore<HostView>({ address, selection: undefined, error: undefined, busy: false })
   let active = false
   let request = 0
-  let failedNavigation: { id: string; sessionId: string | undefined } | undefined
+  let failedNavigation: Parameters<HostNavigationInjected['select']> | undefined
   const failures = new Set<NonNullable<HostView['error']>>()
   const update = (value: Partial<Omit<HostView, 'error'>> = {}): void => {
     const error = failures.has('select') ? 'select' : failures.has('publish') ? 'publish' : failures.has('load') ? 'load' : undefined
@@ -94,21 +105,24 @@ export function createHostNavigation(bridge: DesktopHostsBridge | undefined, add
   const injected: HostNavigationInjected = {
     hooks: { hosts: state },
     retry: () => {
-      if (failedNavigation !== undefined) injected.select(failedNavigation.id, failedNavigation.sessionId)
+      if (failedNavigation !== undefined) injected.select(...failedNavigation)
       else { refresh(); retryPublication() }
     },
-    select: (id, sessionId) => {
+    select: (id, destination) => {
       if (bridge === undefined || !active || state.getSnapshot().busy) return
       failedNavigation = undefined
       failures.delete('select')
       update({ busy: true })
-      void (sessionId === undefined ? bridge.select(id) : bridge.openSession(id, sessionId)).then(() => {
+      const navigation = id === undefined ? bridge.openDevices()
+        : destination === undefined ? bridge.select(id)
+          : typeof destination === 'string' ? bridge.openSession(id, destination) : bridge.startSession(id, destination.workspaceId)
+      void navigation.then(() => {
         if (!active) return
         update({ busy: false })
         refresh()
       }, () => {
         if (active) {
-          failedNavigation = { id, sessionId }
+          failedNavigation = [id, destination]
           failures.add('select')
           update({ busy: false })
         }
@@ -136,7 +150,8 @@ export function createHostNavigation(bridge: DesktopHostsBridge | undefined, add
 export function publishHostSessions(options: {
   bridge: DesktopHostsBridge
   sessions: HostObservable<SessionListState>
-  archived: HostObservable<readonly SessionId[]>
+  workspaces: HostObservable<Pick<WorkspaceSnapshot, 'items' | 'archivedSessionIds'>>
+  canStart: (workspaceId: WorkspaceId) => HostObservable<boolean>
   pending: HostObservable<readonly SessionPendingInteractionBase[]>
   failed: () => void
   succeeded: () => void
@@ -162,14 +177,17 @@ export function publishHostSessions(options: {
       }
       const { ids, byId, phase } = options.sessions.getSnapshot()
       if (phase !== 'ready') return
-      const archived = new Set(options.archived.getSnapshot())
+      const { items, archivedSessionIds } = options.workspaces.getSnapshot()
+      const archived = new Set(archivedSessionIds)
+      const projects = items.slice(0, 50).flatMap(({ workspaceId, title }) => options.canStart(workspaceId).getSnapshot()
+        ? [{ id: workspaceId, title: title.slice(0, 256) }] : [])
       const sessions = ids.flatMap((id) => {
         const row = byId[id]
         return row === undefined || row.blank || row.parentId !== undefined || archived.has(id)
           ? [] : [{ id, title: row.displayTitle.slice(0, 256) }]
       }).slice(0, 50)
       const pending = options.pending.getSnapshot()
-      const value = { sessions,
+      const value = { sessions, projects, running: ids.filter(id => byId[id]?.running).length,
         pendingApprovals: pending.filter(row => row.kind === 'approval' || row.kind === 'plan-review').length,
         pendingQuestions: pending.filter(row => row.kind === 'question').length,
       }
@@ -192,7 +210,14 @@ export function publishHostSessions(options: {
     queued = true
     queueMicrotask(() => { void flush() })
   }
-  const stops = [options.sessions.subscribe(schedule), options.archived.subscribe(schedule), options.pending.subscribe(schedule)]
-  schedule()
-  return { retry: schedule, dispose: () => { active = false; for (const stop of stops) stop() } }
+  let accessStops: (() => void)[] = []
+  const observeProjects = (): void => {
+    for (const stop of accessStops) stop()
+    accessStops = options.workspaces.getSnapshot().items.slice(0, 50)
+      .map(row => options.canStart(row.workspaceId).subscribe(schedule))
+    schedule()
+  }
+  const stops = [options.sessions.subscribe(schedule), options.workspaces.subscribe(observeProjects), options.pending.subscribe(schedule)]
+  observeProjects()
+  return { retry: schedule, dispose: () => { active = false; for (const stop of [...stops, ...accessStops]) stop() } }
 }

@@ -310,6 +310,17 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['if `agent` is not the exact live registry entry for its id, or its creation announcement already began (including a reentrant call from a creation listener).'],
       },
       {
+        signature: 'recordCleanupFailure(agent: Agent, error: Error): void',
+        description: 'Retain the first unconfirmed resource release until this exact Agent is collected.',
+        parameters: [{ name: 'agent', description: 'owner of the resource.' }, { name: 'error', description: 'cleanup failure that must also reject lifecycle disposal.' }],
+      },
+      {
+        signature: 'cleanupFailure(agent: Agent): Error | undefined',
+        description: 'Read a retained cleanup failure without consuming it.',
+        parameters: [{ name: 'agent', description: 'exact Agent instance, including during teardown.' }],
+        returns: 'the first failure, or undefined if none was reported.',
+      },
+      {
         signature: 'get(id: SessionId): Agent | undefined',
         description: 'Look up a live agent.',
         parameters: [{ name: 'id', description: 'the shared agent/session id to look up.' }],
@@ -329,10 +340,34 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     description: 'Agent Teams service backed by the exact live Lead Session log.',
     methods: [
       {
+        signature: '@Remote getGoalReport(agent: Agent): TeamGoalReport | undefined',
+        description: 'Read the latest accepted Team goal even after the board has been disabled.',
+        parameters: [{ name: 'agent', description: 'Lead owning the journal.' }],
+        returns: 'completion evidence, absent before the first accepted Team goal.',
+      },
+      {
+        signature: '@Remote async getRecovery(agent: Agent, signal?: AbortSignal): Promise<TeamRecovery>',
+        description: 'Inspect recorded work without waking descendants, moving Git refs or contacting GitHub.',
+        parameters: [{ name: 'agent', description: 'Live Lead of this board.' }, { name: 'signal', description: 'Cancellation while reading sessions and checking worktrees.' }],
+        returns: 'Owner and task observations for the selected team.',
+      },
+      {
+        signature: '@Remote async getUsage(agent: Agent, signal?: AbortSignal): Promise<TeamUsageSummary>',
+        description: 'Read recorded work across the Lead and reachable nested agents without resuming them.',
+        parameters: [{ name: 'agent', description: 'live root authorizing this Team read.' }, { name: 'signal', description: 'cancellation while enumerating and preparing member Sessions.' }],
+        returns: 'totals and member rows, with gaps for unavailable or external histories.',
+      },
+      {
         signature: 'isEnabled(caller: Agent): boolean',
         description: 'Read the Team selection shared by the caller\'s subagent tree.',
         parameters: [{ name: 'caller', description: 'exact live root or descendant.' }],
         returns: 'whether Team tools and guidance are enabled.',
+      },
+      {
+        signature: 'async initializeBoard(agent: Agent, signal?: AbortSignal): Promise<void>',
+        description: 'Apply the coordinator preset\'s initial choice only to a fresh root.',
+        parameters: [{ name: 'agent', description: 'newly created or explicitly recomposed Agent.' }, { name: 'signal', description: 'cancellation before appending the selection.' }],
+        returns: 'fulfillment once the selection has a participating writer.',
       },
       {
         signature: '@Remote async setEnabled(agent: Agent, enabled: boolean, signal?: AbortSignal): Promise<void>',
@@ -346,6 +381,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read whether the caller\'s Team refuses new spawn assignments.',
         parameters: [{ name: 'caller', description: 'exact live root or descendant.' }],
         returns: 'whether the Team-level pause is set; an area without a pause fact reads false.',
+      },
+      {
+        signature: '@Remote async stopTeam(agent: Agent, signal?: AbortSignal): Promise<void>',
+        description: 'Stop the active Lead and its managed descendants. Resume explicitly with setPaused.',
+        parameters: [{ name: 'agent', description: 'exact live Lead whose user requested shutdown.' }, { name: 'signal', description: 'cancellation before accepting the stop.' }],
+        throws: ['TEAM_STOP_UNCONFIRMED when shutdown or persistence could not be verified.'],
       },
       {
         signature: '@Remote async setPaused(agent: Agent, request: SetTeamPauseRequest, signal?: AbortSignal): Promise<TeamPauseResult>',
@@ -368,10 +409,56 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['TEAM_TASK_PERSISTENCE_UNCONFIRMED when the task is visible but durability is unknown; read it before retrying.'],
       },
       {
+        signature: '@Remote async enqueueTask(agent: Agent, request: EnqueueTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>',
+        description: 'Queue one user instruction without starting a turn or assigning an owner.',
+        parameters: [{ name: 'agent', description: 'Live coordinator.' }, { name: 'request', description: 'Goal, criterion, priority and retry identity.' }, { name: 'signal', description: 'Cancellation before the task is recorded.' }],
+        returns: 'Latest task view after confirming the original creation.',
+      },
+      {
         signature: 'async createTaskForTool(caller: Agent, request: CreateTeamTaskRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamTaskView>',
         description: 'Create a task on behalf of a protected tool invocation.',
         parameters: [{ name: 'caller', description: 'exact live Team member.' }, { name: 'request', description: 'task fields.' }, { name: 'signal', description: 'invocation cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
         returns: 'the revision-one task view.',
+      },
+      {
+        signature: 'async startTask( spec: SubagentActivationSpec, taskId: TeamTaskId, expectedRevision: number, writer?: boolean, replaceWriter?: boolean, ): Promise<SubagentActivation>',
+        description: 'Start one task owner from the Lead. Before the first prompt, confirm the assignment through the strict Lead checkpoint. On failure read the task. A recorded owner blocks another start even when delivery is uncertain.',
+        parameters: [{ name: 'spec', description: 'local activation with the Lead as parent.' }, { name: 'taskId', description: 'ready, unclaimed task.' }, { name: 'expectedRevision', description: 'observed pending revision.' }, { name: 'writer', description: 'require a scoped write assignment and a separate worktree. Omission keeps the supplied activation policy.' }, { name: 'replaceWriter', description: 'explicitly stop the current writer and reuse its checkout.' }],
+        returns: 'activation of the assigned child.',
+      },
+      {
+        signature: '@Remote async reconcileCommit(agent: Agent, taskId: TeamTaskId, expectedRevision: number, signal?: AbortSignal): Promise<void>',
+        description: 'Verify an unconfirmed writer commit without retrying any Git mutation.',
+        parameters: [{ name: 'agent', description: 'Live Lead of the selected task.' }, { name: 'taskId', description: 'Task whose pending commit is visible to the owner.' }, { name: 'expectedRevision', description: 'Revision shown in the board.' }, { name: 'signal', description: 'Cancellation before recording verification.' }],
+      },
+      {
+        signature: '@Remote async stopWriter(agent: Agent, taskId: TeamTaskId, expectedRevision: number, signal?: AbortSignal): Promise<void>',
+        description: 'Stop the current writer and descendants while retaining the task and checkout.',
+        parameters: [{ name: 'agent', description: 'live Lead whose user confirmed shutdown.' }, { name: 'taskId', description: 'task selected in the board.' }, { name: 'expectedRevision', description: 'revision shown at confirmation.' }, { name: 'signal', description: 'cancellation before recording intent.' }],
+      },
+      {
+        signature: '@Remote async pullRequest(agent: Agent, request: TeamPullRequest, signal?: AbortSignal): Promise<TeamPullRecord>',
+        description: 'Apply an owner-only GitHub command. No device scope or model tool grants this operation.',
+        parameters: [{ name: 'agent', description: 'live Lead of the completed task.' }, { name: 'request', description: 'selected action, destination and exact reviewed commit.' }, { name: 'signal', description: 'cancellation before or during the external action.' }],
+        returns: 'the recorded intent or a fresh GitHub observation.',
+      },
+      {
+        signature: 'async commitTask( caller: Agent, request: CommitTeamTaskRequest, signal: AbortSignal, receipt?: TeamEffectReceipt, ): Promise<TeamTaskView>',
+        description: 'Commit selected files for the current writer at its observed revision.',
+        parameters: [{ name: 'caller', description: 'exact live writer Session.' }, { name: 'request', description: 'task, expected commit, paths and message.' }, { name: 'signal', description: 'cancellation during Git preparation.' }, { name: 'receipt', description: 'invocation receipt when called by the writer tool.' }],
+        returns: 'the next task revision with its verified commit.',
+      },
+      {
+        signature: '@Remote async launchSpecialist(agent: Agent, request: TeamSpecialistRequest, signal?: AbortSignal): Promise<SessionId>',
+        description: 'Replace a writer or assign a fresh independent reviewer from the owner\'s task card.',
+        parameters: [{ name: 'agent', description: 'live coordinator.' }, { name: 'request', description: 'task and observed checkout, draft and assignment revisions.' }, { name: 'signal', description: 'cancellation before specialist publication.' }],
+        returns: 'the specialist Session after initial inbox admission.',
+      },
+      {
+        signature: 'async startReview(spec: SubagentActivationSpec, taskId: TeamTaskId, expectedSha: string): Promise<SubagentActivation>',
+        description: 'Inspect a detached checkout without claiming the author\'s task.',
+        parameters: [{ name: 'spec', description: 'local activation requested by the Lead.' }, { name: 'taskId', description: 'task with the recorded writer checkout.' }, { name: 'expectedSha', description: 'complete commit ID selected for review.' }],
+        returns: 'a read-only activation pinned to the requested commit.',
       },
       {
         signature: 'getTask(caller: Agent, id: TeamTaskId): TeamTaskView',
@@ -381,7 +468,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'listTasks(caller: Agent): TeamTaskView[]',
-        description: 'List current non-deleted tasks in numeric creation order.',
+        description: 'List current non-deleted tasks with waiting tasks in stable priority order.',
         parameters: [{ name: 'caller', description: 'exact live Team member reading the board.' }],
         returns: 'detached current task views.',
       },
@@ -410,7 +497,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Assign or replace the independent reviewer of one exact draft version. Only the Lead assigns; the reviewer must be a live member of the same tree and must differ from the draft author.',
         parameters: [{ name: 'caller', description: 'exact live Team member assigning the reviewer.' }, { name: 'request', description: 'task identity, expected revisions, and the reviewer identity.' }, { name: 'signal', description: 'cancellation before the assignment event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
         returns: 'the committed assignment with its own receipt.',
-        throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+        throws: ['TEAM_DRAFT_SELF_ACCEPT when the Lead authored the draft and cannot decide it.', 'TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
       },
       {
         signature: 'async reviewDraftForTool(caller: Agent, request: ReviewTeamDraftRequest, signal: AbortSignal, receipt: TeamEffectReceipt): Promise<TeamDraftReviewResult>',
@@ -425,6 +512,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         parameters: [{ name: 'caller', description: 'exact live Team member recording the decision.' }, { name: 'request', description: 'task identity, expected revisions, disposition, and the bounded summary text.' }, { name: 'signal', description: 'cancellation before the decision event is appended; omitted means no cancellation.' }, { name: 'receipt', description: 'invocation-owned effect receipt.' }],
         returns: 'the committed decision with its own receipt.',
         throws: ['TEAM_LEAD_REQUIRED when the caller is not the Team Lead.', 'TEAM_DRAFT_BLOCKING_FINDINGS when `accept` answers a review with unresolved blocking findings.', 'TEAM_DRAFT_SELF_ACCEPT when the draft author records any decision over their own snapshot.', 'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED when the event is visible but its strict checkpoint does not confirm it; read the draft before retrying.'],
+      },
+      {
+        signature: '@Remote async getTaskHistory(agent: Agent, taskId: TeamTaskId, signal?: AbortSignal): Promise<TeamTaskHistory>',
+        description: 'Read the Lead\'s own task history, including superseded decisions after reopening.',
+        parameters: [{ name: 'agent', description: 'live Lead whose writer can confirm the journal offset.' }, { name: 'taskId', description: 'task on this board.' }, { name: 'signal', description: 'cancellation during observation.' }],
+        returns: 'newest entries first and whether the writer confirms their journal prefix.',
       },
       {
         signature: '@Remote getDraft(agent: Agent, taskId: TeamTaskId): TeamDraftView',
@@ -2434,6 +2527,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'authorized bounded Session search results.',
       },
       {
+        signature: '@Remote openTeamChat(workspaceId: WorkspaceId): Promise<SessionId>',
+        description: 'Open the persistent project coordinator without sending a prompt.',
+        parameters: [{ name: 'workspaceId', description: 'Project selected by the owner.' }],
+        returns: 'The same Session identity across retries and restarts.',
+      },
+      {
         signature: '@Remote(\'create\') create(request: SessionCreateRequest): Promise<SessionCreateValue>',
         description: 'Create one ordinary Session for a new conversation, reusing the named blank Session while it is reusable.',
         parameters: [{ name: 'request', description: 'optional blank Session to reuse, location, and Agent preset.' }],
@@ -2632,9 +2731,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{SessionAlreadyExistsError} when the id already exists.'],
       },
       {
+        signature: 'prepareResumedWriter?(session: Session, handle: SessionHandle): void',
+        description: 'Verify a restored Session against the exclusive writer\'s original read before any repair append.',
+        parameters: [{ name: 'session', description: 'Unpublished Session prepared from this handle\'s complete log and any repair events.' }, { name: 'handle', description: 'Exact writer retained from the read through publication.' }],
+      },
+      {
         signature: 'bindFreshWriter?(session: Session, handle: SessionHandle, lifetime: AbortSignal): void',
-        description: 'Activate strict checkpoints after announcement. Only the same provider may bind its fresh create handle and the Session it was given at creation. Ordinary persistence requires no binding; reopening or replacing a writer cannot bind it.',
-        parameters: [{ name: 'session', description: 'the exact, now announced Session.' }, { name: 'handle', description: 'the original owned create handle.' }, { name: 'lifetime', description: 'owner retirement; the provider must not confirm after abort.' }],
+        description: 'Activate strict checkpoints after announcement for the Session supplied at creation or verified by prepareResumedWriter. Reopening alone cannot bind it.',
+        parameters: [{ name: 'session', description: 'the exact, now announced Session.' }, { name: 'handle', description: 'the owned handle prepared for this Session.' }, { name: 'lifetime', description: 'owner retirement; the provider must not confirm after abort.' }],
       },
       {
         signature: 'checkpointWriter(_session: Session): Promise<SessionWriterCheckpointResult>',
@@ -3159,6 +3263,13 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the prepared handle, including its result projection; preparation timeout yields an already-settled handle with no output.',
         throws: ['on preparation failure or caller cancellation before process publication.'],
       },
+      {
+        signature: 'terminateAndWait?(execution: ShellExecution, signal: AbortSignal): Promise<boolean>',
+        description: 'Terminate remaining managed processes even after the direct command exits.',
+        parameters: [{ name: 'execution', description: 'exact handle produced by this executor.' }, { name: 'signal', description: 'independent observation deadline.' }],
+        returns: 'true only when the managed range is empty or no process started.',
+        throws: ['if the handle is foreign or process observation failed.'],
+      },
     ],
   },
   {
@@ -3390,6 +3501,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['{SubagentError} `UNAUTHORIZED` when the authority does not own the live target.'],
       },
       {
+        signature: 'async retireBranch(root: Agent, id: SessionId): Promise<void>',
+        description: 'Permanently retire one live branch in this root instance, including creation descendants. The caller owns durable revocation across root restarts and process-level exit verification.',
+        parameters: [{ name: 'root', description: 'exact live tree root.' }, { name: 'id', description: 'live branch member, or a previously retired member of this root.' }],
+        returns: 'after managed activations and their tracked startup settle.',
+        throws: ['when ownership is unconfirmed or activation cleanup fails.'],
+      },
+      {
+        signature: 'async stopDescendants(root: Agent): Promise<void>',
+        description: 'Stop all managed descendants of a live root and join pending startup. The caller owns any persistent pause after confirmed cleanup.',
+        parameters: [{ name: 'root', description: 'exact live root of the selected tree.' }],
+        returns: 'after every managed release settles.',
+        throws: ['on unconfirmed cleanup, leaving admission closed for this root.'],
+      },
+      {
         signature: 'async drainDescendants(parents: readonly Agent[]): Promise<void>',
         description: 'Close admission and stop all instances in the selected subagent trees, then await pending startup and cleanup. Ordinary members are ignored. The cutoff lasts until each exact root leaves the registry; unrelated subagent trees remain live.',
         parameters: [{ name: 'parents', description: 'exact live subagent tree roots entering teardown.' }],
@@ -3519,7 +3644,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'refreshContext(assembly: PromptAssembly, context: AssembleContext = {}): PromptAssembly',
-        description: 'Refresh accepted registered runtime facts for request admission. Contexts added only by the assembly waterfall retain their accepted values. Current suppression removes optional contexts, and missing required registrations are restored in registry order. Sections, tools, and interpolation variables retain the accepted assembly; their providers and waterfall do not rerun.',
+        description: 'Refresh registered facts for request admission, dropping disposed providers. Contexts added only by the assembly waterfall retain their accepted values. Current suppression removes optional contexts, and missing required registrations are restored in registry order. Sections, tools, and interpolation variables retain the accepted assembly; their providers and waterfall do not rerun.',
         parameters: [{ name: 'assembly', description: 'accepted assembly for this scope and step.' }, { name: 'context', description: 'the same scope and current plugin-defined assembly fields.' }],
         returns: 'the accepted assembly with current runtime-context provider text.',
       },
@@ -4208,6 +4333,30 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the complete resulting Workspace order.',
       },
       {
+        signature: '@Remote(\'getKnowledge\') getKnowledge(request: WorkspaceTeamRequest): Promise<WorkspaceKnowledge | null>',
+        description: 'Read the current project notes or null before the first edit.',
+        parameters: [{ name: 'request', description: 'Project and any requested change.' }],
+        returns: 'Latest committed collection or null if absent.',
+      },
+      {
+        signature: '@Remote(\'changeKnowledge\') changeKnowledge(request: WorkspaceKnowledgeChange): Promise<WorkspaceKnowledge>',
+        description: 'Apply an owner-confirmed note edit.',
+        parameters: [{ name: 'request', description: 'Project and any requested change.' }],
+        returns: 'Latest committed collection or null if absent.',
+      },
+      {
+        signature: '@Remote(\'getTeamSettings\') getTeamSettings(request: WorkspaceTeamRequest): Promise<WorkspaceTeamSettings | null>',
+        description: 'Read one project\'s team policy, independent of the default preset.',
+        parameters: [{ name: 'request', description: 'Workspace identity.' }],
+        returns: 'the committed settings or null for an unconfigured project.',
+      },
+      {
+        signature: '@Remote(\'setTeamSettings\') setTeamSettings(request: WorkspaceSetTeamSettingsRequest): Promise<WorkspaceTeamSettings | null>',
+        description: 'Replace or clear one project\'s team settings, preserving other projects.',
+        parameters: [{ name: 'request', description: 'Workspace, last observed revision and replacement policy.' }],
+        returns: 'the new committed settings or null after removal.',
+      },
+      {
         signature: '@Remote(\'getDefaultAgentPreset\') getDefaultAgentPreset(request: WorkspaceDefaultAgentPresetRequest): Promise<WorkspaceDefaultAgentPresetValue>',
         description: 'Read the project default agent preset stored for one Workspace. New Sessions created for this Workspace run it when their request names no preset; reuse and resume never apply it. An unknown Workspace reads as absent, like the registry read.',
         parameters: [{ name: 'request', description: 'Workspace identity.' }],
@@ -4384,6 +4533,48 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'resolution after durability.',
       },
       {
+        signature: 'getTeamSettings(id: WorkspaceId): WorkspaceTeamSettings | undefined',
+        description: 'Read the last committed team policy of a registered project.',
+        parameters: [{ name: 'id', description: 'Workspace identity.' }],
+        returns: 'the configured policy, or undefined for an unknown or unconfigured project.',
+      },
+      {
+        signature: 'setTeamSettings( id: WorkspaceId, expectedRevision: WorkspaceTeamRevision | null, policy: WorkspaceTeamPolicy | null, ): Promise<WorkspaceTeamSettings | null>',
+        description: 'Replace a project team policy only if the editor still holds the current revision.',
+        parameters: [{ name: 'id', description: 'Workspace identity.' }, { name: 'expectedRevision', description: 'revision read by the editor, or null for initial configuration.' }, { name: 'policy', description: 'explicit role allowance and parallelism, or null to remove the override.' }],
+        returns: 'the resulting settings or null after removal.',
+      },
+      {
+        signature: 'getKnowledge(id: WorkspaceId): WorkspaceKnowledge | undefined',
+        description: 'Read owner-confirmed notes.',
+        parameters: [{ name: 'id', description: 'Workspace identity.' }],
+        returns: 'Committed collection if the project still exists and has been edited.',
+      },
+      {
+        signature: 'chatKnowledge(sessionId: SessionId, cwd: string): readonly WorkspaceKnowledgeEntry[] | undefined',
+        description: 'Resolve notes for a directly attached, reserved coordinator only.',
+        parameters: [{ name: 'sessionId', description: 'Current Session identity.' }, { name: 'cwd', description: 'Current Session working directory.' }],
+        returns: 'Latest notes, including an explicit empty list after deletion, or undefined without a matching collection.',
+      },
+      {
+        signature: 'changeKnowledge( id: WorkspaceId, expectedRevision: WorkspaceTeamRevision | null, index: number, input: WorkspaceKnowledgeInput | null, ): Promise<WorkspaceKnowledge>',
+        description: 'Change one note without accepting client timestamps or rewriting other notes.',
+        parameters: [{ name: 'id', description: 'Workspace identity.' }, { name: 'expectedRevision', description: 'Last observed revision, null before the first write.' }, { name: 'index', description: 'Position in that revision, or the collection length to append.' }, { name: 'input', description: 'Owner-confirmed fields, or null to delete.' }],
+        returns: 'The committed collection, retaining a revision even when empty.',
+      },
+      {
+        signature: 'isTeamChat(sessionId: SessionId): boolean',
+        description: 'Check actual reservations before reusing a blank Session or changing its preset.',
+        parameters: [{ name: 'sessionId', description: 'Candidate Session.' }],
+        returns: 'Whether a current project owns the coordinator reservation.',
+      },
+      {
+        signature: 'reserveTeamChat(id: WorkspaceId): Promise<SessionId>',
+        description: 'Reserve the coordinator identity before creating its Session. A retry after an interrupted creation uses the same identity, even after a Host restart.',
+        parameters: [{ name: 'id', description: 'Owning Workspace.' }],
+        returns: 'The project\'s only reserved Team chat id.',
+      },
+      {
         signature: 'archiveSession(sessionId: SessionId, options: ArchiveSessionOptions = {}): Promise<void>',
         description: 'Archive one session durably. The session must exist (live or in session persistence); its workspace accounting — or lack of one — is irrelevant. Without `stopActivity` the session must also be inactive: the `workspace/session-activity` waterfall is asked once, and any reported activity rejects with WorkspaceActiveSessionError before anything is written. With `stopActivity` the archive is written without an activity check, and the `workspace/session-stop` providers are then asked to stop the session\'s work: the durable archive set is what a provider\'s `agent/pre-step` gate reads, so every wake the stops induce is already blocked. Archiving drops the session\'s pin in the same durable write (pinning and archival are mutually exclusive). An already archived id resolves without writing, asking, or stopping.',
         parameters: [{ name: 'sessionId', description: 'The session to archive.' }, { name: 'options', description: 'Whether running work is stopped instead of refusing.' }],
@@ -4428,12 +4619,44 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: '.error - persistence, setup, or publication failure.' }],
   },
   {
+    name: 'agent-preset/initialize',
+    mode: 'serial',
+    signature: '\'agent-preset/initialize\'(this: Scoped<Agent>, agent: Agent): undefined | Promise<undefined>',
+    summary: 'Initialize the mounted preset after selection in a blank Session.',
+    description: 'Initialize the mounted preset after selection in a blank Session.',
+    parameters: [{ name: 'agent', description: 'target Agent with its selection already recorded.' }],
+  },
+  {
+    name: 'agent-preset/required',
+    mode: 'bail',
+    signature: '\'agent-preset/required\'(this: Scoped<Agent>, agent: Agent): string | undefined',
+    summary: 'Query the preset required by an owner of a blank Session.',
+    description: 'Query the preset required by an owner of a blank Session.',
+    parameters: [{ name: 'agent', description: 'Agent about to change its preset.' }],
+  },
+  {
     name: 'agent-preset/selected',
     mode: 'emit',
     signature: '\'agent-preset/selected\'(sessionId: SessionId, agentPreset: string): void',
     summary: 'One session committed a different agent preset to its durable log.',
     description: 'One session committed a different agent preset to its durable log. Consumers invalidate only state derived from that session\'s composition.',
     parameters: [{ name: 'sessionId', description: 'the session whose composition changed.' }, { name: 'agentPreset', description: 'the preset recorded by the committed selection.' }],
+  },
+  {
+    name: 'agent-team/budget',
+    mode: 'bail',
+    signature: '\'agent-team/budget\'(root: Agent): TeamRunBudget | undefined',
+    summary: 'Read the supervising plugin’s live counters without reserving or charging usage.',
+    description: 'Read the supervising plugin’s live counters without reserving or charging usage.',
+    parameters: [{ name: 'root', description: 'exact live root of the inspected team.' }],
+  },
+  {
+    name: 'agent-team/specialist',
+    mode: 'bail',
+    signature: '\'agent-team/specialist\'(root: Agent, action: TeamSpecialistRequest[\'action\']): (( signal: AbortSignal, replacing: SessionId | undefined, start: (spec: SubagentActivationSpec) => Promise<SubagentActivation>, ) => Promise<SubagentActivation>) | undefined',
+    summary: 'Resolve the coordinator\'s project-scoped delegation policy before an owner action.',
+    description: 'Resolve the coordinator\'s project-scoped delegation policy before an owner action.',
+    parameters: [{ name: 'root', description: 'Exact coordinator requesting the specialist.' }, { name: 'action', description: 'Role selected by the task card.' }],
   },
   {
     name: 'agent/assistant-stream',
@@ -4756,6 +4979,14 @@ export const EVENT_API: readonly EventApiEntry[] = [
     parameters: [{ name: 'payload', description: 'session id and the exact current goal activation, or no goal after a clear.' }],
   },
   {
+    name: 'goal/before-complete',
+    mode: 'bail',
+    signature: '\'goal/before-complete\'(this: import(\'@ocean/ocean-scope\').Scoped<Agent>, agent: Agent, ref: GoalRef): string | undefined',
+    summary: 'Synchronous completion policies run after revision and phase validation.',
+    description: 'Synchronous completion policies run after revision and phase validation.',
+    parameters: [{ name: 'agent', description: 'live goal owner.' }, { name: 'ref', description: 'validated goal identity and revision.' }],
+  },
+  {
     name: 'goal/changed',
     mode: 'emit',
     signature: '\'goal/changed\'(this: import(\'@ocean/ocean-scope\').Scoped<Agent>, payload: { agent: Agent; change: GoalChanged }): void',
@@ -4938,6 +5169,22 @@ export const EVENT_API: readonly EventApiEntry[] = [
     summary: 'A skill provider, runtime contribution, or provider-backed catalog may have changed.',
     description: 'A skill provider, runtime contribution, or provider-backed catalog may have changed. This is an unfiltered invalidation notification; consumers refetch the catalog for their own lookup options. Listener failures are contained and cannot veto the registry mutation.',
     parameters: [],
+  },
+  {
+    name: 'subagent/before-input',
+    mode: 'bail',
+    signature: '\'subagent/before-input\'(this: Scoped<SubagentRuntime>, root: Agent, path: readonly SessionId[]): SubagentError | undefined',
+    summary: 'Check a local destination before restoration and immediately before delivery.',
+    description: 'Check a local destination before restoration and immediately before delivery. Listeners must tolerate repeated checks and return undefined to abstain.',
+    parameters: [{ name: 'root', description: 'exact live root of the destination tree.' }, { name: 'path', description: 'creation ancestry from the root through the destination, inclusive.' }],
+  },
+  {
+    name: 'subagent/before-start',
+    mode: 'bail',
+    signature: '\'subagent/before-start\'(this: Scoped<SubagentRuntime>, root: Agent, path: readonly SessionId[]): SubagentError | undefined',
+    summary: 'Check a fresh assignment synchronously before preparation and again before initial inbox delivery or external execution.',
+    description: 'Check a fresh assignment synchronously before preparation and again before initial inbox delivery or external execution. Listeners must tolerate repeated checks and return undefined to abstain.',
+    parameters: [{ name: 'root', description: 'exact live root of the requesting agent\'s tree.' }, { name: 'path', description: 'creation ancestry through the requesting agent, inclusive.' }],
   },
   {
     name: 'subagent/end',
@@ -5161,7 +5408,7 @@ export const EVENT_API: readonly EventApiEntry[] = [
 export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'AcceptTeamDraftRequest',
-    declaration: 'export interface AcceptTeamDraftRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly summary: string;\n}',
+    declaration: 'export interface AcceptTeamDraftRequest {\n    readonly limitations?: string;\n    readonly userDecisions?: string;\n    readonly taskId: TeamTaskId;\n    readonly expectedTaskRevision: number;\n    readonly expectedDraftRevision: number;\n    readonly expectedAssignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly summary: string;\n}',
   },
   {
     name: 'AccountClientMetadata',
@@ -5560,6 +5807,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type CommandSubmitAttachment = ({\n    readonly type: \'image\';\n} & EncodedImageAttachment) | {\n    readonly type: \'file\';\n    readonly receiptId: string;\n};',
   },
   {
+    name: 'CommitTeamTaskRequest',
+    declaration: 'export interface CommitTeamTaskRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly expectedSha: string;\n    readonly files: readonly string[];\n    readonly message: string;\n}',
+  },
+  {
     name: 'CompactionAgentContext',
     declaration: 'export interface CompactionAgentContext {\n    session: Session;\n    options: {\n        provider?: string;\n        model?: string;\n    };\n}',
   },
@@ -5589,7 +5840,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ConfinedArgv',
-    declaration: 'export interface ConfinedArgv {\n    argv: string[];\n    enforcement: SandboxEnforcement;\n    denialSignatures: readonly string[];\n    runnerFailureRules: readonly RunnerFailureRule[];\n}',
+    declaration: 'export interface ConfinedArgv {\n    workspaceOutsideTemp?: boolean | undefined;\n    argv: string[];\n    enforcement: SandboxEnforcement;\n    denialSignatures: readonly string[];\n    runnerFailureRules: readonly RunnerFailureRule[];\n}',
   },
   {
     name: 'ConfinedSandboxMode',
@@ -5918,6 +6169,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'EncodedImageAttachment',
     declaration: 'export interface EncodedImageAttachment {\n    mediaType: ImageMediaType;\n    data: string;\n    name?: string;\n}',
+  },
+  {
+    name: 'EnqueueTeamTaskRequest',
+    declaration: 'export interface EnqueueTeamTaskRequest {\n    readonly operationId: TeamOperationId;\n    readonly subject: string;\n    readonly description: string;\n    readonly priority: TeamPriority;\n}',
   },
   {
     name: 'EpochHeader',
@@ -7053,7 +7308,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PromptContext',
-    declaration: 'export interface PromptContext {\n    readonly name: string;\n    readonly order: number;\n    readonly text: string | ((context: AssembleContext) => string);\n    readonly interpolate?: boolean;\n    readonly required?: boolean;\n}',
+    declaration: 'export interface PromptContext {\n    readonly name: string;\n    readonly order: number;\n    readonly text: string | ((context: AssembleContext, schemaNames: ReadonlySet<string>) => string);\n    readonly interpolate?: boolean;\n    readonly required?: boolean;\n}',
   },
   {
     name: 'PromptContextOrderName',
@@ -7093,7 +7348,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'PtcBindingFunction',
-    declaration: 'export type PtcBindingFunction = (args: unknown) => Promise<PtcJsonValue>;',
+    declaration: 'export type PtcBindingFunction = (args: unknown, signal?: AbortSignal) => Promise<PtcJsonValue>;',
   },
   {
     name: 'PtcBindingNamespace',
@@ -7385,7 +7640,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SandboxPolicy',
-    declaration: 'export interface SandboxPolicy extends SandboxExecutionPolicy {\n    mode: ConfinedSandboxMode;\n}',
+    declaration: 'export interface SandboxPolicy extends SandboxExecutionPolicy {\n    checkTemporaryRoots?: true;\n    mode: ConfinedSandboxMode;\n}',
   },
   {
     name: 'SandboxPolicyRequest',
@@ -8377,7 +8632,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentActivationSpec',
-    declaration: 'export interface SubagentActivationSpec extends Omit<SubagentStartRequest, \'label\' | \'signal\'> {\n    readonly provider: string;\n    readonly label: string;\n    readonly name?: string;\n    readonly childId?: SessionId;\n    readonly signal: AbortSignal;\n    readonly delivery: \'parent\' | \'caller\';\n}',
+    declaration: 'export interface SubagentActivationSpec extends Omit<SubagentStartRequest, \'label\' | \'signal\'> {\n    readonly provider: string;\n    readonly label: string;\n    readonly name?: string;\n    readonly childId?: SessionId;\n    readonly prepareInitialPrompt?: (child: Agent, signal: AbortSignal) => Promise<() => void>;\n    readonly localSandbox?: {\n        readonly mode: \'read-only\';\n    } | {\n        readonly mode: \'workspace-write\';\n        readonly checkout: string;\n    };\n    readonly signal: AbortSignal;\n    readonly delivery: \'parent\' | \'caller\';\n}',
   },
   {
     name: 'SubagentCapabilities',
@@ -8394,6 +8649,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'SubagentDescendantListEntry',
     declaration: 'export type SubagentDescendantListEntry = SubagentListEntry & {\n    readonly parentId: SessionId;\n    readonly depth: number;\n    readonly path?: string;\n};',
+  },
+  {
+    name: 'SubagentError',
+    declaration: 'export class SubagentError extends HarnessError {\n    constructor(message: string, code: string, options?: ErrorOptions);\n}',
   },
   {
     name: 'SubagentInterruptAuthority',
@@ -8453,7 +8712,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SubagentRuntime',
-    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    async relayPrompt(childSessionId: SessionId, content: ContentBlock[], operationId: SubagentPromptOperationId, delivery: SubagentDelivery, signal: AbortSignal): Promise<Su /* …truncated — full shape in source */',
+    declaration: 'export class SubagentRuntime extends TypertRemoteService {\n    static Config;\n    static inject;\n    constructor(ctx: Context, private config: Config);\n    resolveMaxDepth(configured?: number | \'provider-managed\'): number | undefined;\n    startActivation(spec: SubagentActivationSpec & {\n        readonly childId: SessionId;\n    }): Promise<SubagentActivation & {\n        readonly messageId: MessageId;\n    }>;\n    startActivation(spec: SubagentActivationSpec): Promise<SubagentActivation>;\n    rootOf(caller: Agent): Agent;\n    namesOf(agent: Agent): SubagentMemberNames;\n    async resolveName(caller: Agent, name: string, signal: AbortSignal): Promise<SessionId>;\n    async waitForTreeWork(root: Agent): Promise<boolean>;\n    async sendMessage(sender: Agent, targetId: SessionId, content: ContentBlock[], options: SubagentSendMessageOptions): Promise<MessageId>;\n    interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void;\n    async retireBranch(root: Agent, id: SessionId): Promise<void>;\n    async stopDescendants(root: Agent): Promise<void>;\n    async drainDescendants(parents: readonly Agent[]): Promise<void>;\n    listDescendants(rootSessionId: SessionId, signal?: AbortSignal): Promise<SubagentDescendantListEntry[]>;\n    @Remote({ name: \'prompt\', resources: { session: request => request.childSessionId } })\n    async prompt(request: SubagentPromptRequest, signal: AbortSignal): Promise<SubagentPromptReceipt>;\n    async relayPrompt(childSessionId: SessionId, con /* …truncated — full shape in source */',
   },
   {
     name: 'SubagentSendMessageOptions',
@@ -8580,8 +8839,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export type TableValueOf<S extends DomainSpec, N extends keyof S[\'tables\']> = S[\'tables\'][N] extends DomainTableSpec<string, infer V> ? V : never;',
   },
   {
+    name: 'TeamCheckout',
+    declaration: 'export interface TeamCheckout {\n    readonly repository: string;\n    readonly baseSha: string;\n    readonly branch: string;\n    readonly path: string;\n    readonly headSha: string;\n    readonly commitPendingSha?: string;\n    readonly pullRequest?: string;\n}',
+  },
+  {
     name: 'TeamDraftAcceptance',
-    declaration: 'export interface TeamDraftAcceptance {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly acceptedBy: SessionId;\n    readonly acceptedByName?: string;\n    readonly summary: string;\n}',
+    declaration: 'export interface TeamDraftAcceptance {\n    readonly limitations?: string;\n    readonly userDecisions?: string;\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n    readonly decision: \'accept\' | \'rework\';\n    readonly acceptedBy: SessionId;\n    readonly acceptedByName?: string;\n    readonly summary: string;\n}',
   },
   {
     name: 'TeamDraftAcceptResult',
@@ -8620,6 +8883,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TeamEffectReceipt {\n    begin(): void;\n    recordUnconfirmed(error: Error): boolean;\n}',
   },
   {
+    name: 'TeamGoalReport',
+    declaration: 'export interface TeamGoalReport {\n    readonly seq: number;\n    readonly original: string;\n    readonly objective: string;\n    readonly results: {\n        readonly id: TeamTaskId;\n        readonly subject: string;\n        readonly criteria: string;\n        readonly originalCriteria: string;\n        readonly taskRevision: number;\n        readonly draftRevision: number;\n        readonly headSha?: string;\n        readonly evidence: string;\n        readonly reviewer: string;\n        readonly verdict: string;\n        readonly summary: string;\n        readonly limitations?: string;\n        readonly userDecisions?: string;\n    }[];\n}',
+  },
+  {
+    name: 'TeamHandoff',
+    declaration: 'export interface TeamHandoff {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly ownerId: SessionId;\n    readonly phase: \'stopping\' | \'stopped\';\n}',
+  },
+  {
     name: 'TeamOperationId',
     declaration: 'export type TeamOperationId = SubagentPromptOperationId;',
   },
@@ -8628,8 +8899,40 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface TeamPauseResult {\n    readonly paused: boolean;\n    readonly note?: string;\n}',
   },
   {
+    name: 'TeamPriority',
+    declaration: 'export type TeamPriority = \'high\' | \'normal\' | \'low\';',
+  },
+  {
+    name: 'TeamPullRecord',
+    declaration: 'export interface TeamPullRecord {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly repository: string;\n    readonly base: string;\n    readonly headSha: string;\n    readonly phase: \'publishing\' | \'published\' | \'creating\' | \'tracking\' | \'merging\' | \'merged\' | \'closed\' | \'changed\';\n    readonly status?: TeamPullStatus;\n}',
+  },
+  {
+    name: 'TeamPullRequest',
+    declaration: 'export interface TeamPullRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly expectedSha: string;\n    readonly repository: string;\n    readonly base: string;\n    readonly action: \'publish\' | \'refresh\' | \'merge\';\n    readonly expectedNumber?: number;\n}',
+  },
+  {
+    name: 'TeamPullStatus',
+    declaration: 'export interface TeamPullStatus {\n    readonly number: number;\n    readonly headSha: string;\n    readonly state: \'open\' | \'closed\' | \'merged\';\n    readonly ci: \'pending\' | \'failed\' | \'passed\' | \'unknown\';\n    readonly checks: readonly string[];\n}',
+  },
+  {
+    name: 'TeamRecovery',
+    declaration: 'export interface TeamRecovery {\n    readonly paused: boolean;\n    readonly stopping: boolean;\n    readonly members: readonly {\n        readonly id: SessionId;\n        readonly phase: \'running\' | \'idle\' | \'offline\' | \'unknown\';\n        readonly activeJobs: number;\n        readonly uncertainJobs: number;\n    }[];\n    readonly tasks: readonly {\n        readonly id: TeamTaskId;\n        readonly revision: number;\n        readonly phase: \'completed\' | \'waiting\' | \'running\' | \'paused\' | \'attention\';\n        readonly checkout: \'none\' | \'clean\' | \'dirty\' | \'unknown\';\n        readonly reason?: \'commit\' | \'handoff\' | \'pull\' | \'checkout\' | \'owner\' | \'inactive\';\n    }[];\n}',
+  },
+  {
+    name: 'TeamRunBudget',
+    declaration: 'export interface TeamRunBudget {\n    readonly phase: \'starting\' | \'running\' | \'stopping\' | \'stopped\';\n    readonly used: number;\n    readonly tokenLimit: number;\n    readonly deadline: number;\n    readonly inFlight: number;\n    readonly uncertain: boolean;\n}',
+  },
+  {
+    name: 'TeamSpecialistRequest',
+    declaration: 'export interface TeamSpecialistRequest {\n    readonly action: \'handoff\' | \'review\';\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly expectedSha: string;\n    readonly draftRevision: number;\n    readonly assignmentRevision: number;\n}',
+  },
+  {
     name: 'TeamTaskAction',
     declaration: 'export type TeamTaskAction = \'claim\' | \'release\' | \'edit\' | \'set_dependencies\' | \'complete\' | \'reopen\' | \'reassign\' | \'delete\';',
+  },
+  {
+    name: 'TeamTaskHistory',
+    declaration: 'export interface TeamTaskHistory {\n    readonly confirmed: boolean;\n    readonly rows: readonly {\n        readonly seq: number;\n        readonly time: number;\n        readonly revision?: number;\n        readonly kind: Exclude<TeamTaskStatus, \'deleted\'> | TeamPullRecord[\'phase\'] | TeamHandoff[\'phase\'] | \'result\' | \'reviewer\' | \'review\' | \'accept\' | \'rework\' | \'pendingCommit\' | \'head\' | \'checkout\';\n        readonly actor?: string;\n        readonly detail?: string;\n    }[];\n}',
   },
   {
     name: 'TeamTaskId',
@@ -8641,7 +8944,15 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'TeamTaskView',
-    declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerId?: SessionId;\n    readonly ownerName?: string;\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n}',
+    declaration: 'export interface TeamTaskView {\n    readonly id: TeamTaskId;\n    readonly revision: number;\n    readonly subject: string;\n    readonly description: string;\n    readonly priority?: TeamPriority;\n    readonly status: TeamTaskStatus;\n    readonly blockedBy: TeamTaskId[];\n    readonly writeScopes: string[];\n    readonly ownerId?: SessionId;\n    readonly ownerName?: string;\n    readonly ready: boolean;\n    readonly writeScopeWarnings: string[];\n    readonly handoff?: TeamHandoff;\n    readonly worktree?: TeamWorktree;\n    readonly pull?: TeamPullRecord;\n}',
+  },
+  {
+    name: 'TeamUsageSummary',
+    declaration: 'export interface TeamUsageSummary extends TeamUsageTotals {\n    readonly budget?: TeamRunBudget;\n    readonly members: readonly ({\n        readonly id: SessionId;\n        readonly unavailable: true;\n    } | ({\n        readonly id: SessionId;\n        readonly unavailable: false;\n    } & TeamUsageTotals))[];\n}',
+  },
+  {
+    name: 'TeamUsageTotals',
+    declaration: 'export interface TeamUsageTotals {\n    readonly requests: number;\n    readonly knownTokens: number;\n    readonly unknownRequests: number;\n    readonly wallMs: number;\n    readonly activeMs: number;\n    readonly incomplete: boolean;\n}',
   },
   {
     name: 'TeamUserMessageDelivery',
@@ -8650,6 +8961,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'TeamUserMessageResult',
     declaration: 'export interface TeamUserMessageResult {\n    readonly operationId: TeamOperationId;\n    readonly delivery: TeamUserMessageDelivery;\n}',
+  },
+  {
+    name: 'TeamWorktree',
+    declaration: 'export interface TeamWorktree extends TeamCheckout {\n    readonly taskId: TeamTaskId;\n    readonly taskRevision: number;\n    readonly ownerId: SessionId;\n}',
   },
   {
     name: 'TerminalBackend',
@@ -8833,7 +9148,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ToolDefinition',
-    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
+    declaration: 'export interface ToolDefinition extends ToolSchema {\n    readonly mcpServerName?: string;\n    readonly output: ToolOutputDefinition;\n    execute(args: unknown, exec: ToolRunContext): Promise<unknown>;\n    projectContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    finalizeContent?(exec: Readonly<ToolExecution>, result: Readonly<ToolExecutionResult>): ContentBlock[] | undefined;\n    timeoutMs?: number;\n    isConcurrencySafe?(args: unknown): boolean;\n    presentCall?(args: unknown): ToolCallView | undefined;\n    presentResult?(args: unknown, result: ToolResult): ToolResultView | undefined;\n}',
   },
   {
     name: 'ToolDispatchExecution',
@@ -9097,7 +9412,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'UpdateTeamTaskRequest',
-    declaration: 'export interface UpdateTeamTaskRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly action: TeamTaskAction;\n    readonly subject?: string;\n    readonly description?: string;\n    readonly blockedBy?: readonly TeamTaskId[];\n    readonly writeScopes?: readonly string[];\n    readonly owner?: SessionId;\n}',
+    declaration: 'export interface UpdateTeamTaskRequest {\n    readonly taskId: TeamTaskId;\n    readonly expectedRevision: number;\n    readonly action: TeamTaskAction;\n    readonly priority?: TeamPriority;\n    readonly subject?: string;\n    readonly description?: string;\n    readonly blockedBy?: readonly TeamTaskId[];\n    readonly writeScopes?: readonly string[];\n    readonly owner?: SessionId;\n}',
   },
   {
     name: 'UserMessage',
@@ -9392,6 +9707,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface WorkspaceInsertSessionBeforeRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly sessionId: SessionId;\n    readonly beforeSessionId?: SessionId;\n}',
   },
   {
+    name: 'WorkspaceKnowledge',
+    declaration: 'export interface WorkspaceKnowledge {\n    readonly revision: WorkspaceTeamRevision;\n    readonly entries: readonly WorkspaceKnowledgeEntry[];\n}',
+  },
+  {
+    name: 'WorkspaceKnowledgeChange',
+    declaration: 'export interface WorkspaceKnowledgeChange extends WorkspaceTeamRequest {\n    readonly expectedRevision: WorkspaceTeamRevision | null;\n    readonly index: number;\n    readonly input: WorkspaceKnowledgeInput | null;\n}',
+  },
+  {
+    name: 'WorkspaceKnowledgeEntry',
+    declaration: 'export interface WorkspaceKnowledgeEntry extends WorkspaceKnowledgeInput {\n    readonly confirmedAt: string;\n}',
+  },
+  {
+    name: 'WorkspaceKnowledgeInput',
+    declaration: 'export interface WorkspaceKnowledgeInput {\n    readonly kind: \'decision\' | \'rule\' | \'finding\';\n    readonly text: string;\n    readonly source: string;\n}',
+  },
+  {
     name: 'WorkspaceOrderValue',
     declaration: 'export interface WorkspaceOrderValue {\n    readonly workspaceIds: readonly WorkspaceId[];\n}',
   },
@@ -9410,6 +9741,34 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'WorkspaceSetDefaultAgentPresetRequest',
     declaration: 'export interface WorkspaceSetDefaultAgentPresetRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly agentPreset: string;\n}',
+  },
+  {
+    name: 'WorkspaceSetTeamSettingsRequest',
+    declaration: 'export interface WorkspaceSetTeamSettingsRequest {\n    readonly workspaceId: WorkspaceId;\n    readonly expectedRevision: WorkspaceTeamRevision | null;\n    readonly policy: WorkspaceTeamPolicy | null;\n}',
+  },
+  {
+    name: 'WorkspaceTeamPolicy',
+    declaration: 'export interface WorkspaceTeamPolicy {\n    readonly maxParallel: number;\n    readonly roles: readonly WorkspaceTeamRole[];\n}',
+  },
+  {
+    name: 'WorkspaceTeamRequest',
+    declaration: 'export interface WorkspaceTeamRequest {\n    readonly workspaceId: WorkspaceId;\n}',
+  },
+  {
+    name: 'WorkspaceTeamRevision',
+    declaration: 'export type WorkspaceTeamRevision = Branded<\'WorkspaceTeamRevision\'>;',
+  },
+  {
+    name: 'WorkspaceTeamRole',
+    declaration: 'export interface WorkspaceTeamRole {\n    readonly preset: string;\n    readonly primary?: WorkspaceTeamRoute;\n    readonly fallback?: WorkspaceTeamRoute;\n}',
+  },
+  {
+    name: 'WorkspaceTeamRoute',
+    declaration: 'export interface WorkspaceTeamRoute {\n    readonly provider: string;\n    readonly model: string;\n    readonly reasoningEffort?: string;\n}',
+  },
+  {
+    name: 'WorkspaceTeamSettings',
+    declaration: 'export interface WorkspaceTeamSettings extends WorkspaceTeamPolicy {\n    readonly revision: WorkspaceTeamRevision;\n}',
   },
   {
     name: 'WorkspaceUnarchiveSessionRequest',

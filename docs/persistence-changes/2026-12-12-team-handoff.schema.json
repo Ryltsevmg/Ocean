@@ -1,0 +1,20 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:team/handoff","kind":"event","event":"team/handoff","surface":false,"digest":"ab5893b49e73fa655536b7977fad55a83d6b1836de94fc74920f0a57d233c215"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "0bb88306253b762a": {"kind":"literal","value":"team/handoff"},
+    "2bbd3d3671781d44": {"kind":"literal","value":"stopping"},
+    "3b7a3f55c819a400": {"kind":"object","properties":[{"name":"handoff","type":"822a6402cf409542","optional":false},{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "71d92bb3f006e9f1": {"kind":"literal","value":"stopped"},
+    "822a6402cf409542": {"kind":"object","properties":[{"name":"ownerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"phase","type":"f90e6d1dcd86f0f7","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "ab5893b49e73fa65": {"kind":"object","properties":[{"name":"data","type":"3b7a3f55c819a400","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"0bb88306253b762a","optional":false}],"indices":[]},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "f88f1b7b6bb733f6": {"kind":"literal","value":1},
+    "f90e6d1dcd86f0f7": {"kind":"union","types":["2bbd3d3671781d44","71d92bb3f006e9f1"]}
+  }
+}

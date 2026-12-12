@@ -289,10 +289,28 @@ describe('provider-routed retry policy', () => {
     })
   })
 
-  it('leaves partial failed chunks on their step without committing a message or tool side effect', async () => {
+  it('ends the turn before dispatch when invalid arguments are excluded from retries', async () => {
+    const adapter = new ScriptedAdapter([
+      partialToolFailure(new LlmError('failed request', 'INVALID_TOOL_ARGUMENTS')),
+      textResponse('recovered'),
+    ])
+    ;({ ctx: context } = await harness(adapter, { mock: normalConfig({ retryableCodes: ['TRANSPORT'] }) }))
+    const agent = await context.agentLoop.create(SessionId('invalid-no-retry'), { provider: 'mock', model: 'mock' })
+    const idle = waitForIdle(context, agent)
+    agent.followup(createUserMessage({ content: [{ type: 'text', text: 'go' }], source: { kind: 'user' } }))
+    await idle
+    expect(adapter.requests).toHaveLength(1)
+    const events = agent.session.snapshotEvents()
+    expect(events.some(event => event.type === 'tool/call' || event.type === 'llm/retry')).toBe(false)
+    expect(events.at(-1)).toMatchObject({
+      type: 'turn/end', data: { reason: { kind: 'error', error: { code: 'INVALID_TOOL_ARGUMENTS' } } },
+    })
+  })
+
+  it.each(['TRANSPORT', 'INVALID_TOOL_ARGUMENTS'] as const)('retries %s without committing a message or tool side effect', async (code) => {
     vi.useFakeTimers()
     const adapter = new ScriptedAdapter([
-      partialToolFailure(new LlmError('stream interrupted', 'TRANSPORT')),
+      partialToolFailure(new LlmError('failed request', code)),
       textResponse('recovered'),
     ])
     ;({ ctx: context } = await harness(adapter))

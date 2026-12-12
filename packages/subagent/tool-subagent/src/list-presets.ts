@@ -4,6 +4,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import type AgentPresetRegistry from '@ocean/ocean-agent-preset-registry'
 import { defineTool, ToolContextUnavailableError } from '@ocean/ocean-tools'
 import type { ToolDefinition } from '@ocean/ocean-tools'
+import { teamProject } from './project-team.ts'
 import { SubagentToolError } from './error.ts'
 
 /** Declared preset metadata the registry publishes without an activation audit. */
@@ -16,6 +17,8 @@ const DIAGNOSTIC_CODE_POINTS = 64
 export interface PresetDiscoverySource {
   /** Delegation tool whose `agent_preset` the rows describe. */
   readonly toolName: string
+  /** Limit discovery to the active project roster. */
+  readonly projectTeam?: boolean
   /** Allowlist whose order the result follows. */
   readonly allowedAgentPresets: readonly string[]
   /**
@@ -144,11 +147,15 @@ export function registerListAgentPresets(ctx: Context, source: PresetDiscoverySo
       // that transient document is proportional to the declaration and is never surfaced or logged here.
       const lines: string[] = []
       let bytes = 0
+      const settings = source.projectTeam && exec.agent ? teamProject(ctx, exec.agent)?.settings : undefined
       for (const id of allowedAgentPresets) {
+        const role = settings?.roles.find(item => item.preset === id)
+        if (settings && !role) continue
         exec.signal.throwIfAborted()
         const document = await readDeclaration(presets, id)
         exec.signal.throwIfAborted()
         const line = presetLine(id, document, id === agentPreset)
+          + (role?.primary ? ' ' + JSON.stringify({ primary: role.primary, fallback: role.fallback }) : '')
         bytes += Buffer.byteLength(line, 'utf8') + (lines.length === 0 ? 0 : 1)
         if (bytes > maxBytes) {
           // A cut description could invert its meaning, so an oversized list is refused rather than truncated.

@@ -9,6 +9,7 @@
  * @module
  */
 
+import { isDeepStrictEqual } from 'node:util'
 import type { Context } from '@deepseek-ai/cordis'
 import { errorChain } from '@ocean/ocean-llm'
 import type { Session, SessionEvent, SessionHeader, SessionId, SessionLogOffset } from '@ocean/ocean-session'
@@ -107,8 +108,22 @@ export class JsonlSessionHandle implements SessionHandle {
   private uncertainty: { cause: unknown } | undefined
 
   /**
-   * Activate once after store announcement; reopening never supplies a bound Session.
-   * @param session - the exact Session this create handle was opened for.
+   * Adopt the exact shared-frozen prefix before repairs retire the primed read.
+   * @param session - Session prepared by the Agent owner before store entry.
+   */
+  prepareResume(session: Session): void {
+    const prefix = this.state.primed
+    if (this.boundSession || this.closing || this.access !== 'write' || !prefix || prefix.eventState !== 'shared-frozen'
+      || this.buffered.length || this.observedLength !== this.state.cursor || prefix.events.length !== this.state.cursor
+      || session.id !== this.id || !isDeepStrictEqual(session.header, this.header)
+      || session.inheritedEventCount !== this.inheritedEventCount
+      || session.firstLiveSeq < this.state.cursor || !prefix.events.every(event => session.ownsEvent(event))) return
+    this.boundSession = session
+  }
+
+  /**
+   * Activate once after store announcement.
+   * @param session - the exact Session prepared for this writer.
    * @param membership - identity of its live store entry; a checkpoint requires the same identity.
    * @param lifetime - owner retirement; an aborted lifetime leaves this handle unbound and never confirms.
    */
@@ -161,8 +176,8 @@ export class JsonlSessionHandle implements SessionHandle {
     private readonly state: StorageHandleState,
     /** The cross-process write lock; a create handle acquires it lazily at first materialization. */
     private lease?: SessionWriteLease,
-    /** Supplied only by create, after checking the Session's original header. */
-    private readonly boundSession?: Session,
+    /** Set by create or verified once against the original write-open prefix. */
+    private boundSession?: Session,
   ) {}
 
   /** Exact fork-inherited prefix length stored with this session's log. */

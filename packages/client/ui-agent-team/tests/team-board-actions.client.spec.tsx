@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { TeamDraftView, TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
+import type { TeamDraftView, TeamPullRecord, TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
 import type { SessionListState, SessionSummary } from '@ocean/ocean-api-session-controller/client'
 import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@ocean/ocean-client-test-runtime'
@@ -42,11 +42,13 @@ function summary(id: SessionId): SessionSummary {
 }
 
 function bench(options: {
+  coordinator?: boolean
   value?: TeamProjection
   catalog?: NonNullable<Projections[SessionId]>['values']['subagentCatalog']
   readTaskDraft?: TeamBoardProps['readTaskDraft']
 } = {}) {
   const byId: Record<SessionId, SessionSummary> = { [SESSION]: summary(SESSION) }
+  if (options.coordinator) byId[SESSION] = { ...summary(SESSION), projectionValues: { agentPreset: 'teamwork-coordinator' } }
   const sessions = createSnapshotStore<SessionListState>({
     ids: Object.keys(byId) as SessionId[], byId, phase: 'ready',
     projectionsBySession: {
@@ -60,11 +62,21 @@ function bench(options: {
     },
   })
   const actions = {
+    openOwnerChat: vi.fn<TeamBoardProps['openOwnerChat']>(),
+    reconcileCommit: vi.fn<TeamBoardProps['reconcileCommit']>().mockResolvedValue(null),
+    stopWriter: vi.fn<TeamBoardProps['stopWriter']>().mockResolvedValue(null),
+    pullRequest: vi.fn<TeamBoardProps['pullRequest']>(),
     reassignTask: vi.fn<(taskId: TeamTaskId, owner: SessionId, expectedRevision: number) => Promise<string | null>>()
       .mockResolvedValue(null),
     editTaskCriterion: vi.fn<(taskId: TeamTaskId, description: string, expectedRevision: number) => Promise<string | null>>()
       .mockResolvedValue(null),
-    readTaskDraft: options.readTaskDraft ?? vi.fn<(taskId: TeamTaskId) => Promise<TeamDraftView | null>>().mockResolvedValue(null),
+    readGoalReport: vi.fn<TeamBoardProps['readGoalReport']>().mockResolvedValue(null),
+    launchSpecialist: vi.fn<TeamBoardProps['launchSpecialist']>().mockResolvedValue(null),
+    readHistory: vi.fn<TeamBoardProps['readHistory']>().mockResolvedValue(null),
+    readRecovery: vi.fn<TeamBoardProps['readRecovery']>().mockResolvedValue(null),
+    readUsage: vi.fn<TeamBoardProps['readUsage']>().mockResolvedValue(null),
+    readTaskDraft: options.readTaskDraft ?? vi.fn<(taskId: TeamTaskId) => Promise<TeamDraftView | null>>()
+      .mockResolvedValue({ taskId: TASK_1, taskRevision: 3, confirmed: false }),
   }
   const props = {
     sessionId: SESSION,
@@ -78,6 +90,16 @@ function bench(options: {
     t: makeTranslate(zh, commonZh),
   } as TeamBoardProps & typeof actions
   return { props, sessions, actions }
+}
+
+function revise(sessions: ReturnType<typeof bench>['sessions']): void {
+  const state = sessions.getSnapshot()
+  const snapshot = state.projectionsBySession[SESSION]!
+  const agentTeam = { enabled: true, tasks: [{ ...task, revision: 4, description: 'theirs' }] }
+  sessions.set({ ...state, projectionsBySession: {
+    ...state.projectionsBySession,
+    [SESSION]: { ...snapshot, values: { ...snapshot.values, agentTeam } },
+  } })
 }
 
 function expand(): HTMLElement {
@@ -109,7 +131,288 @@ function acceptanceView(stale: boolean): TeamDraftView {
   }
 }
 
+const headSha = 'b'.repeat(40)
+const checkout = {
+  taskId: TASK_1, taskRevision: 2, ownerId: WORKER, repository: '/repo', path: '/checkout',
+  branch: 'codex/team-' + 'a'.repeat(32), baseSha: 'a'.repeat(40), headSha,
+}
+const pull: TeamPullRecord = {
+  taskId: TASK_1, taskRevision: 3, repository: 'org/project', base: 'main', headSha,
+  phase: 'tracking', status: { number: 17, headSha, state: 'open', ci: 'passed', checks: ['unit · passed'] },
+}
+const complete: TeamTask = { ...task, status: 'completed', worktree: checkout }
+
+describe('TeamBoard pull requests', () => {
+  it('publishes only after entering a destination and confirming the checkout commit', async () => {
+    const b = bench({ value: { enabled: true, tasks: [complete] } })
+    b.actions.pullRequest.mockResolvedValueOnce(pull)
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['pr.prepare']))
+    fireEvent.click(screen.getByText(zh['pr.cancel']))
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(b.actions.pullRequest).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['pr.prepare']))
+    const publish = screen.getByRole('button', { name: zh['pr.publish'] })
+    expect(publish.hasAttribute('disabled')).toBe(true)
+    const repository = screen.getByLabelText(zh['pr.repository'])
+    fireEvent.change(repository, { target: { value: 'org/..' } })
+    fireEvent.change(screen.getByLabelText(zh['pr.base']), { target: { value: 'main' } })
+    expect(publish.hasAttribute('disabled')).toBe(true)
+    fireEvent.change(repository, { target: { value: 'org/project' } })
+    expect(b.actions.pullRequest).not.toHaveBeenCalled()
+    fireEvent.click(publish)
+    expect((await screen.findByRole('link', { name: zh['pr.files'] })).getAttribute('href'))
+      .toBe('https://github.com/org/project/pull/17/files')
+    expect(screen.getByText('unit · passed')).toBeTruthy()
+    expect(b.actions.pullRequest).toHaveBeenCalledExactlyOnceWith({
+      action: 'publish', repository: 'org/project', base: 'main', expectedRevision: 3, taskId: TASK_1, expectedSha: headSha,
+    })
+  })
+
+  it('keeps the destination editable after a preflight failure with no recorded intent', async () => {
+    const b = bench({ value: { enabled: true, tasks: [complete] } })
+    b.actions.pullRequest.mockResolvedValueOnce('repository not found').mockResolvedValueOnce(pull)
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['pr.prepare']))
+    fireEvent.change(screen.getByLabelText(zh['pr.repository']), { target: { value: 'org/wrong' } })
+    fireEvent.change(screen.getByLabelText(zh['pr.base']), { target: { value: 'main' } })
+    fireEvent.click(screen.getByText(zh['pr.publish']))
+    expect((await screen.findByRole('alert')).textContent).toContain('repository not found')
+    fireEvent.click(screen.getByText(zh['pr.prepare']))
+    const input = screen.getByLabelText(zh['pr.repository']) as HTMLInputElement
+    expect(input.value).toBe('org/wrong')
+    fireEvent.change(input, { target: { value: 'org/project' } })
+    expect(b.actions.pullRequest).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText(zh['pr.publish']))
+    await screen.findByText(zh['pr.tracking'])
+    expect(b.actions.pullRequest.mock.calls[1]?.[0].repository).toBe('org/project')
+  })
+
+  it.each(['publishing', 'creating', 'merging', 'changed', 'closed', 'merged'] as const)(
+    'only offers a status check for %s',
+    async (phase) => {
+      const value = { ...pull, phase }
+      const b = bench({ value: { enabled: true, tasks: [{ ...complete, pull: value }] } })
+      b.actions.pullRequest.mockResolvedValueOnce('not confirmed')
+      render(<TeamBoard {...b.props} />)
+      expand()
+      expect(screen.queryByText(zh['pr.prepare'])).toBeNull()
+      expect(screen.queryByText(zh['pr.merge'])).toBeNull()
+      expect(b.actions.pullRequest).not.toHaveBeenCalled()
+      fireEvent.click(screen.getByText(zh['pr.refresh']))
+      expect((await screen.findByRole('alert')).textContent).toContain('not confirmed')
+      expect(b.actions.pullRequest.mock.calls.map(([input]) => input.action)).toEqual(['refresh'])
+    },
+  )
+
+  it('continues a confirmed push only on explicit request without editing the destination', async () => {
+    const b = bench({ value: { enabled: true, tasks: [{ ...complete, pull: { ...pull, phase: 'published' } }] } })
+    b.actions.pullRequest.mockResolvedValueOnce({ ...pull, status: { ...pull.status!, ci: 'pending' } })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['pr.create']))
+    expect(screen.queryByRole('textbox')).toBeNull()
+    expect(b.actions.pullRequest).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['pr.create']))
+    await screen.findByText(zh['pr.ci.pending'])
+    expect(screen.queryByText(zh['pr.merge'])).toBeNull()
+    expect(b.actions.pullRequest.mock.calls[0]?.[0]).toMatchObject({ action: 'publish', repository: 'org/project', base: 'main' })
+  })
+
+  it('rejects unsafe link targets and blocks merge when checks fail', () => {
+    const invalid = { ...pull, repository: 'org/../bad', status: { ...pull.status!, ci: 'failed' as const } }
+    const b = bench({ value: { enabled: true, tasks: [{ ...complete, pull: invalid }] } })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.getByText(zh['pr.ci.failed'])).toBeTruthy()
+    expect(screen.queryByText(zh['pr.merge'])).toBeNull()
+  })
+
+  it('requires fresh consent for the exact PR and only reads after an unknown merge', async () => {
+    const b = bench({ value: { enabled: true, tasks: [{ ...complete, pull }] } })
+    b.actions.pullRequest.mockRejectedValueOnce(new Error('lost')).mockResolvedValueOnce({ ...pull, phase: 'merged' })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['pr.merge']))
+    fireEvent.click(screen.getByText(zh['pr.cancel']))
+    expect(b.actions.pullRequest).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['pr.merge']))
+    fireEvent.click(screen.getByText(zh['pr.confirm']))
+    await screen.findByRole('alert')
+    expect(screen.queryByText(zh['pr.merge'])).toBeNull()
+    expect(b.actions.pullRequest).toHaveBeenCalledExactlyOnceWith({
+      action: 'merge', repository: 'org/project', base: 'main', expectedRevision: 3,
+      taskId: TASK_1, expectedSha: headSha, expectedNumber: 17,
+    })
+    fireEvent.click(screen.getByText(zh['pr.refresh']))
+    await screen.findByText(zh['pr.merged'])
+    expect(b.actions.pullRequest.mock.calls.map(([input]) => input.action)).toEqual(['merge', 'refresh'])
+  })
+
+  it('loads accepted evidence only on expansion, even with the board disabled', async () => {
+    const b = bench({ value: { enabled: false, tasks: [], reportSeq: 42 } })
+    b.actions.readGoalReport.mockResolvedValueOnce({
+      original: 'start', objective: 'revised goal', seq: 42,
+      results: [{
+        id: TASK_1, subject: 'verify', originalCriteria: 'first', criteria: 'second', taskRevision: 5, draftRevision: 3,
+        evidence: 'both pass', reviewer: 'QA', verdict: 'verified', summary: 'accepted', limitations: 'local only',
+        userDecisions: 'defer publication',
+      }],
+    })
+    render(<TeamBoard {...b.props} />)
+    expect(b.actions.readGoalReport).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['report.title']))
+    fireEvent.click(await screen.findByText(/verify/))
+    expect(screen.getByText('both pass')).toBeTruthy()
+    expect(screen.getByText('local only')).toBeTruthy()
+    expect(screen.getByText('defer publication')).toBeTruthy()
+  })
+
+  it('reads history on demand and never labels a merge intent or an unconfirmed journal as success', async () => {
+    const b = bench()
+    const rows = [
+      { seq: 4, time: 4000, kind: 'merging' },
+      { seq: 3, time: 3000, kind: 'tracking', revision: 7 },
+    ] as const
+    b.actions.readHistory.mockResolvedValueOnce({ confirmed: true, rows }).mockResolvedValueOnce({ confirmed: false, rows })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    expect(b.actions.readHistory).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['history.title']))
+    const latest = await screen.findByText(zh['history.latest'])
+    expect(latest.parentElement!.textContent).toContain(zh['pr.tracking'])
+    expect(latest.parentElement!.textContent).toContain(zh['history.revision'].replace('{revision}', '7'))
+    expect(screen.queryByText(zh['pr.merged'])).toBeNull()
+    expect(screen.getByText(zh['pr.merging'])).toBeTruthy()
+    fireEvent.click(screen.getByText(zh['history.refresh']))
+    await screen.findByText(zh['history.unconfirmed'])
+    expect(screen.queryByText(zh['history.latest'])).toBeNull()
+    fireEvent.click(screen.getByText(zh['history.refresh']))
+    await screen.findByText(zh.unavailable)
+    expect(screen.queryByText(zh['pr.tracking'])).toBeNull()
+  })
+
+  it('suggests manual cleanup only after a quiet, clean completion and withdraws it on refresh', async () => {
+    const b = bench({ value: { enabled: true, tasks: [complete] } })
+    const snapshot = {
+      paused: false, stopping: false,
+      tasks: [{ id: TASK_1, revision: 3, phase: 'completed', checkout: 'clean' }],
+      members: [{ id: WORKER, phase: 'idle', activeJobs: 0, uncertainJobs: 0 }],
+    } as const
+    b.actions.readRecovery.mockResolvedValueOnce(snapshot)
+      .mockResolvedValueOnce({ ...snapshot, tasks: [{ ...snapshot.tasks[0], checkout: 'dirty' }] })
+      .mockResolvedValueOnce({ ...snapshot, members: [{ ...snapshot.members[0], activeJobs: 1 }] })
+    render(<TeamBoard {...b.props} />)
+    const title = screen.getByText(zh['recovery.title'])
+    fireEvent.click(title)
+    const report = within(title.parentElement!)
+    await report.findByText(zh['recovery.cleanup'])
+    fireEvent.click(report.getByRole('button'))
+    await report.findByText(zh['recovery.dirty'], { exact: false })
+    expect(report.queryByText(zh['recovery.cleanup'])).toBeNull()
+    fireEvent.click(report.getByRole('button'))
+    await report.findByText(zh['recovery.clean'], { exact: false })
+    expect(report.queryByText(zh['recovery.cleanup'])).toBeNull()
+  })
+
+  it('shows unknown jobs, changed worktrees and stale recovery rows separately', async () => {
+    const b = bench()
+    b.actions.readRecovery.mockResolvedValueOnce({
+      paused: true, stopping: true,
+      tasks: [{ id: TASK_1, revision: 3, phase: 'attention', reason: 'owner', checkout: 'dirty' }],
+      members: [{ id: WORKER, phase: 'offline', activeJobs: 0, uncertainJobs: 1 }],
+    }).mockResolvedValueOnce({ paused: false, stopping: false, tasks: [], members: [] })
+    render(<TeamBoard {...b.props} />)
+    expect(b.actions.readRecovery).not.toHaveBeenCalled()
+    const title = screen.getByText(zh['recovery.title'])
+    fireEvent.click(title)
+    const report = within(title.parentElement!)
+    await report.findByText(zh['teamStop.stopping'])
+    expect(title.parentElement!.textContent).toContain(zh['recovery.dirty'])
+    expect(title.parentElement!.textContent).toContain(zh['recovery.offline'])
+    fireEvent.click(report.getByRole('button'))
+    await report.findByText(zh['draft.outdated'])
+    fireEvent.click(report.getByRole('button'))
+    await report.findByText(zh.unavailable)
+  })
+
+  it('keeps PR checks separate from late and failed usage reads when reopening the report', async () => {
+    const b = bench({
+      value: { enabled: true, tasks: [{ ...complete, pull }] },
+      catalog: [{ id: WORKER, createdAt: 1, mode: 'continuable', label: 'Engineer' }],
+    })
+    const first = Promise.withResolvers<null>()
+    const totals = { knownTokens: 5, requests: 1, unknownRequests: 0, activeMs: 40, wallMs: 60, incomplete: false }
+    b.actions.readUsage.mockReturnValueOnce(first.promise).mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ...totals, members: [{ ...totals, unavailable: false, id: WORKER }] })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    const report = screen.getByText(zh['usage.title'])
+    fireEvent.click(report)
+    await vi.waitFor(() => { expect(b.actions.readUsage).toHaveBeenCalledOnce() })
+    fireEvent.click(report)
+    await vi.waitFor(() => { expect(within(report.parentElement!).queryByRole('button')).toBeNull() })
+    fireEvent.click(report)
+    await screen.findByRole('alert')
+    fireEvent.click(within(report.parentElement!).getByRole('button'))
+    await screen.findByText('Engineer')
+    await act(async () => { first.resolve(null); await first.promise })
+    expect(screen.getByText('Engineer')).toBeTruthy()
+    expect(screen.getByText(zh['pr.merge'])).toBeTruthy()
+    expect(b.actions.pullRequest).not.toHaveBeenCalled()
+  })
+
+  it('drops merge consent when the remote head changes', () => {
+    const b = bench({ value: { enabled: true, tasks: [{ ...complete, pull }] } })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['pr.merge']))
+    const state = b.sessions.getSnapshot()
+    const root = state.projectionsBySession[SESSION]!
+    const changed = { ...pull, status: { ...pull.status!, headSha: 'd'.repeat(40) } }
+    const agentTeam = { enabled: true, tasks: [{ ...complete, pull: changed }] }
+    act(() => {
+      b.sessions.set({ ...state, projectionsBySession: {
+        [SESSION]: { ...root, values: { ...root.values, agentTeam } },
+      } })
+    })
+    expect(screen.getByText(zh['pr.changed'])).toBeTruthy()
+    expect(screen.queryByText(zh['pr.confirm'])).toBeNull()
+    expect(screen.queryByText(zh['pr.merge'])).toBeNull()
+    expect(b.actions.pullRequest).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    { ...task, worktree: checkout }, { ...task, status: 'completed' as const }, { ...complete, worktree: { ...checkout, commitPendingSha: headSha } },
+  ])('hides publication outside a completed and confirmed checkout', (candidate) => {
+    const b = bench({ value: { enabled: true, tasks: [candidate] } })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    expect(screen.queryByText(zh['pr.prepare'])).toBeNull()
+  })
+})
+
 describe('TeamBoard card actions', () => {
+  it('loads known usage on demand and separates incomplete and missing reports', async () => {
+    const b = bench()
+    const totals = { knownTokens: 123, requests: 4, unknownRequests: 1, activeMs: 8000, wallMs: 5100, incomplete: true }
+    b.actions.readUsage.mockResolvedValueOnce({
+      ...totals, members: [{ ...totals, unavailable: false, id: SESSION }, { unavailable: true, id: OTHER }],
+    })
+    render(<TeamBoard {...b.props} />)
+    expect(b.actions.readUsage).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['usage.title']))
+    await screen.findByText(zh['usage.missing'])
+    expect(screen.getAllByText(/123/u)).toHaveLength(2)
+    expect(screen.getAllByText(/5[.,]1/u)).toHaveLength(2)
+    fireEvent.click(screen.getByText(zh['draft.refresh']))
+    await screen.findByRole('alert')
+    expect(screen.queryByText(/123/u)).toBeNull()
+  })
+
   it('reads the draft when the card opens and shows the stale acceptance marker without hiding the read semantics', async () => {
     const readTaskDraft = vi.fn<(taskId: TeamTaskId) => Promise<TeamDraftView | null>>().mockResolvedValue(acceptanceView(true))
     const b = bench({ readTaskDraft })
@@ -127,12 +430,155 @@ describe('TeamBoard card actions', () => {
 
   it('keeps the marker away when the read fails or reports a current acceptance', async () => {
     const readTaskDraft = vi.fn<(taskId: TeamTaskId) => Promise<null>>().mockRejectedValue(new Error('read failed'))
-    const b = bench({ readTaskDraft: readTaskDraft as unknown as TeamBoardProps['readTaskDraft'] })
+    const b = bench({ readTaskDraft })
     render(<TeamBoard {...b.props} />)
     fireEvent.click(screen.getByRole('button', { name: new RegExp(task.subject, 'u') }))
     await vi.waitFor(() => { expect(readTaskDraft).toHaveBeenCalled() })
     expect(screen.queryByRole('status')).toBeNull()
     expect(document.querySelector('[data-team-task-actions]')).toBeTruthy()
+  })
+
+  it('refreshes an open decision on a later review without losing the criterion editor', async () => {
+    const readTaskDraft = vi.fn<TeamBoardProps['readTaskDraft']>()
+      .mockResolvedValueOnce(acceptanceView(false)).mockResolvedValue(acceptanceView(true))
+    const b = bench({ readTaskDraft })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    await screen.findByText('ok')
+    fireEvent.click(screen.getByText(zh['criterion.edit']))
+    const state = b.sessions.getSnapshot()
+    const snapshot = state.projectionsBySession[SESSION]!
+    act(() => {
+      b.sessions.set({ ...state, projectionsBySession: {
+        [SESSION]: { ...snapshot, values: { ...snapshot.values, agentTeam: { ...team, draftSeq: 42 } } },
+      } })
+    })
+    expect(await screen.findByText(zh['draft.stale'])).toBeTruthy()
+    expect(screen.getByLabelText(zh['criterion.label'])).toBeTruthy()
+  })
+
+  it.each(['review', 'handoff'] as const)('confirms %s against the displayed assignment and commit', async (action) => {
+    const b = bench({ coordinator: true, value: { enabled: true, tasks: [{ ...task, worktree: checkout }] },
+      readTaskDraft: async () => acceptanceView(false) })
+    b.actions.launchSpecialist.mockResolvedValueOnce('expired')
+    render(<TeamBoard {...b.props} />)
+    expand()
+    const label = zh[action === 'review' ? 'launch.review' : 'launch.handoff']
+    fireEvent.click(await screen.findByText(label))
+    fireEvent.click(screen.getByText(zh['pr.cancel']))
+    expect(b.actions.launchSpecialist).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(label))
+    fireEvent.click(screen.getByText(zh['launch.confirm']))
+    expect(b.actions.launchSpecialist).toHaveBeenCalledExactlyOnceWith({
+      action, taskId: TASK_1, expectedRevision: 3, expectedSha: headSha, draftRevision: 1, assignmentRevision: 1,
+    })
+    expect((await screen.findByRole('alert')).textContent).toContain('expired')
+  })
+
+  it('confirms the task and writer before stopping and reports a lost reply', async () => {
+    const worktree = { ownerId: WORKER, taskId: TASK_1, taskRevision: 3, branch: 'codex/test', repository: '/repo',
+      baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), path: '/repo/.git/test' }
+    const b = bench({ value: { enabled: true, tasks: [{ ...task, worktree }] } })
+    b.actions.stopWriter.mockResolvedValueOnce('lost reply')
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['writer.stop']))
+    expect(screen.getByText(zh['writer.warn'].replace('{owner}', 'worker').replace('{task}', task.subject))).toBeTruthy()
+    fireEvent.click(screen.getByText(zh['pr.cancel']))
+    expect(b.actions.stopWriter).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['writer.stop']))
+    fireEvent.click(screen.getByText(zh['writer.confirm']))
+    expect(b.actions.stopWriter).toHaveBeenCalledExactlyOnceWith(TASK_1, 3)
+    expect((await screen.findByRole('alert')).textContent).toContain('lost reply')
+  })
+
+  it('flags an unconfirmed ref change even with checkout details collapsed', async () => {
+    const worktree = { ownerId: WORKER, taskId: TASK_1, taskRevision: 3, branch: 'codex/test', repository: '/repo',
+      baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), path: '/repo/.git/test', commitPendingSha: 'c'.repeat(40) }
+    const b = bench({ value: { enabled: true, tasks: [{ ...task, worktree }] } })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    const warning = await screen.findByRole('alert')
+    expect(warning.textContent).toContain(zh['checkout.pending'])
+    expect(warning.textContent).toContain(worktree.commitPendingSha)
+    b.actions.reconcileCommit.mockResolvedValueOnce('index mismatch')
+    fireEvent.click(screen.getByText(zh['checkout.verify']))
+    expect(b.actions.reconcileCommit).toHaveBeenCalledExactlyOnceWith(TASK_1, 3)
+    expect(await screen.findByText(/index mismatch/)).toBeDefined()
+  })
+
+  it('shows the verified checkout and keeps the accepted draft current after completion', async () => {
+    const worktree = { ownerId: WORKER, taskId: TASK_1, taskRevision: 3, branch: 'codex/test', repository: '/repo',
+      baseSha: 'a'.repeat(40), headSha: 'b'.repeat(40), path: '/repo/.git/test', pullRequest: 'https://example.org/pull/1' }
+    const b = bench({
+      value: { enabled: true, tasks: [{ ...task, revision: 4, status: 'completed', worktree }] },
+      readTaskDraft: async () => ({ ...acceptanceView(false), taskRevision: 4 }),
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    await screen.findByText('done')
+    expect(screen.queryByText(new RegExp(zh['draft.outdated'], 'u'))).toBeNull()
+    for (const text of [worktree.path, worktree.headSha, worktree.baseSha, worktree.pullRequest]) {
+      expect(screen.getByText(text)).toBeTruthy()
+    }
+  })
+
+  it('keeps edits on a revision change and requires explicit reconciliation before saving once', async () => {
+    const b = bench()
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['criterion.edit']))
+    const editor = screen.getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
+    fireEvent.change(editor, { target: { value: 'mine' } })
+    act(() => { revise(b.sessions) })
+    expect(screen.getByText('theirs')).toBeTruthy()
+    expect(editor.value).toBe('mine')
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(b.actions.editTaskCriterion).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByText(zh['criterion.rebase']))
+    fireEvent.click(screen.getByText(zh['criterion.save']))
+    fireEvent.keyDown(editor, { key: 'Enter' })
+    expect(b.actions.editTaskCriterion).toHaveBeenCalledTimes(1)
+    expect(b.actions.editTaskCriterion).toHaveBeenCalledWith(TASK_1, 'mine', 4)
+    await vi.waitFor(() => { expect(screen.queryByLabelText(zh['criterion.label'])).toBeNull() })
+  })
+
+  it('retries an unavailable draft and shows result, review, blockers and decision', async () => {
+    const readTaskDraft = vi.fn<TeamBoardProps['readTaskDraft']>().mockResolvedValueOnce(null).mockResolvedValue({
+      ...acceptanceView(false),
+      review: { taskId: TASK_1, taskRevision: 3, draftRevision: 1, assignmentRevision: 1,
+        reviewerId: OTHER, verdict: 'check logs', blocking: ['missing evidence'], stale: false },
+    })
+    render(<TeamBoard {...bench({ readTaskDraft }).props} />)
+    expand()
+    expect(await screen.findByText(zh['draft.failed'])).toBeTruthy()
+    fireEvent.click(screen.getByText(zh['draft.refresh']))
+    expect(await screen.findByText('done')).toBeTruthy()
+    expect(screen.getByText('check logs')).toBeTruthy()
+    expect(screen.getByText('missing evidence')).toBeTruthy()
+    expect(screen.getByText('ok')).toBeTruthy()
+  })
+
+  it('ignores late reads and identifies historical review facts on a newer task revision', async () => {
+    const gate = Promise.withResolvers<TeamDraftView>()
+    const readTaskDraft = vi.fn<TeamBoardProps['readTaskDraft']>().mockReturnValueOnce(gate.promise).mockResolvedValue({
+      taskId: TASK_1, taskRevision: 4, confirmed: false,
+      draft: { revision: 1, taskRevision: 3, taskId: TASK_1, authorId: WORKER, snapshot: 'prior result' },
+      assignment: { revision: 1, taskRevision: 3, taskId: TASK_1, draftRevision: 1, reviewerId: OTHER, stale: true },
+      review: { taskRevision: 3, taskId: TASK_1, draftRevision: 1, assignmentRevision: 1, reviewerId: OTHER,
+        reviewerName: 'other', stale: true, verdict: 'historical' },
+      acceptance: { taskRevision: 3, taskId: TASK_1, draftRevision: 1, assignmentRevision: 1, acceptedBy: SESSION,
+        decision: 'rework', stale: true, summary: 'revise' },
+    })
+    const b = bench({ readTaskDraft })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    act(() => { revise(b.sessions) })
+    expect(await screen.findByText('historical')).toBeTruthy()
+    await act(async () => { gate.resolve(acceptanceView(false)); await gate.promise })
+    expect(screen.getByText('revise')).toBeTruthy()
+    expect(screen.queryByText('ok')).toBeNull()
+    expect(screen.getAllByText(new RegExp(zh['draft.outdated'], 'u'))).toHaveLength(3)
   })
 
   it('refines the criterion on the displayed revision and reports a refused save', async () => {
@@ -149,14 +595,24 @@ describe('TeamBoard card actions', () => {
       expect(screen.getByRole('alert').textContent).toBe(b.props.t('criterion.failed', { message: 'stale revision' }))
     })
     expect(b.actions.editTaskCriterion).toHaveBeenCalledWith(TASK_1, 'Tighter criterion', task.revision)
-    // A saved criterion closes the editor; Escape cancels without a call.
-    expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
-    fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.edit'] }))
     const reopened = within(details()).getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
-    fireEvent.change(reopened, { target: { value: 'Discard me' } })
+    expect(reopened.value).toBe('Tighter criterion')
     fireEvent.keyDown(reopened, { key: 'Escape' })
     expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
     expect(b.actions.editTaskCriterion).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['continuable', 'external', 'one-shot'] as const)('opens only a continuable owner from the card (%s)', (mode) => {
+    const b = bench({ catalog: [{ id: WORKER, createdAt: 1, mode, label: 'Engineer' }] })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    const chat = within(details()).queryByRole('button', { name: b.props.t('open.chat.owner', { name: 'Engineer' }) })
+    if (mode !== 'continuable') {
+      expect(chat).toBeNull()
+      return
+    }
+    fireEvent.click(chat!)
+    expect(b.actions.openOwnerChat).toHaveBeenCalledWith({ parentSessionId: SESSION, childSessionId: WORKER, mode })
   })
 
   it('offers only continuable catalog members for reassignment and reports the honest boundary', async () => {
@@ -215,10 +671,8 @@ describe('TeamBoard card actions', () => {
       expect(screen.getByRole('alert').textContent).toBe(b.props.t('criterion.failed', { message: 'socket closed' }))
     })
     expect(b.actions.editTaskCriterion).toHaveBeenCalledWith(TASK_1, 'Edited criterion', task.revision)
-    // The save button closes the editor; reopening clears the reported failure.
-    expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
-    fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.edit'] }))
-    expect(screen.queryByRole('alert')).toBeNull()
+    expect(editor.isConnected).toBe(true)
+    expect(editor.value).toBe('Edited criterion')
     fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.cancel'] }))
     expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
     expect(b.actions.editTaskCriterion).toHaveBeenCalledTimes(1)

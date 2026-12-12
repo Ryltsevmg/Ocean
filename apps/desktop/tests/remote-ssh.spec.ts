@@ -1,5 +1,6 @@
 /** Provisioning a remote Host: what each step asks the machine, and how failures are classified. */
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { macHostScripts } from '../src/remote-macos.ts'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
@@ -22,9 +23,9 @@ afterEach(() => {
 function script(...replies: Partial<RemoteSshRun>[]): void {
   calls = []
   scripts = []
-  remoteSsh.run = async (command, args) => {
+  remoteSsh.run = async (command, args, _signal, input) => {
     calls.push({ command, args })
-    scripts.push(args.at(-1) ?? '')
+    scripts.push(input ?? '')
     const reply = replies[Math.min(calls.length - 1, replies.length - 1)] ?? {}
     return { status: 0, stdout: '', stderr: '', ...reply }
   }
@@ -53,6 +54,82 @@ it('names the archive and its checksum manifest for one version and architecture
   })
 })
 
+it('uses the published version tag and matching checksum manifest for each release generation', () => {
+  expect(releaseUrls('1.1.5', 'arm64').archive).toMatch(/ocean-v1[.]1[.]5\/ocean-1[.]1[.]5-linux-arm64-unsigned.tar.gz$/u)
+  expect(releaseUrls('1.1.8', 'x64')).toEqual({
+    archive: 'https://github.com/Ryltsevmg/Ocean/releases/download/ocean-v1.1.8/ocean-1.1.8-linux-x64.tar.gz',
+    sums: 'https://github.com/Ryltsevmg/Ocean/releases/download/ocean-v1.1.8/SHA256SUMS',
+  })
+})
+
+it('uses the default Windows WSL2 distribution for every Linux stage including cleanup', async () => {
+  script({ status: 1 }, LINUX, {}, {}, {}, CAPS, {}, {}, READY, PAIRED)
+  const result = await provisionRemoteHost({ host: 'workstation', version: '1.1.8' })
+  expect(result.address).toBe('https://bigpc.tail71ee4f.ts.net/')
+  expect(calls[0]!.args.at(-1)).toBe('/bin/sh -s')
+  expect(calls.slice(1).map(call => call.args.at(-1))).toEqual(Array(10).fill('wsl.exe --exec /bin/sh -s'))
+  for (const body of scripts.slice(1)) {
+    expect(body).toContain('microsoft-standard-WSL2')
+    expect(body).toContain('id -u')
+  }
+})
+
+it('does not retry a rejected SSH connection through another shell', async () => {
+  script({ status: 255 })
+  await expect(provisionRemoteHost({ host: 'workstation', version: '1.1.8' })).rejects.toMatchObject({ code: 'DESKTOP_SSH_UNREACHABLE' })
+  expect(calls).toHaveLength(1)
+})
+
+it.skipIf(process.platform === 'win32')('pipes a long script without including shell text on the command line', async () => {
+  const result = await original('/bin/sh', ['-s'], undefined, '# '.repeat(150_000) + '\necho complete\n')
+  expect(result).toEqual({ status: 0, stdout: 'complete\n', stderr: '' })
+})
+
+const MAC = { stdout: 'Darwin\narm64\n' }
+it('installs the exact Apple Silicon ZIP with SHA-256 and bundle checks before starting the user job', async () => {
+  script(MAC, { stdout: 'download' }, {}, {}, {}, {}, { stdout: '{"Web":{"other.example":{}}}' }, READY, PAIRED)
+  const result = await provisionRemoteHost({ host: 'mac', version: '1.1.8' })
+  expect(result.directory).toBe('.ocean-server/macos/1.1.8')
+  expect(scripts[2]).toContain('/ocean-v1.1.8/ocean-1.1.8-mac-arm64.zip')
+  expect(scripts[3]).toContain('shasum -a 256 Ocean.zip')
+  expect(scripts[4]).toContain('codesign --verify --deep --strict')
+  expect(scripts[7]).toContain('--tailscale-serve-port 8443')
+  expect(scripts[7]).toContain('launchctl bootstrap')
+  expect(scripts[8]).toContain('pair desktop --ttl 600')
+  expect(scripts[5]).toContain('rm -rf "$stage"')
+})
+
+it('reuses a matching Mac bundle without downloading another one or replacing the user job', async () => {
+  script(MAC, { stdout: 'installed' }, { stdout: '{}' }, READY, PAIRED)
+  const result = await provisionRemoteHost({ host: 'mac', version: '1.1.8' })
+  expect(result.link).toMatch(/^ocean:\/\/pair/u)
+  expect(scripts.join('')).not.toContain('curl -')
+  expect(scripts.join('')).not.toContain('bootout')
+})
+
+it('stops before unpacking a Mac bundle with a failed checksum', async () => {
+  script(MAC, { stdout: 'download' }, {}, { status: 1 })
+  await expect(provisionRemoteHost({ host: 'mac', version: '1.1.8' })).rejects.toMatchObject({ code: 'DESKTOP_SSH_CHECKSUM_FAILED' })
+  expect(scripts.join('')).not.toContain('ditto -x')
+})
+
+it('pairs with a running Linux release without downloading or restarting it', async () => {
+  script({ stdout: 'Linux\nx86_64\nactive-release\nmissing:curl\nmissing:wget\n' }, READY, PAIRED)
+  const result = await provisionRemoteHost({ host: 'dev', version: '1.1.8' })
+  expect(result.address).toBe('https://bigpc.tail71ee4f.ts.net/')
+  expect(scripts).toHaveLength(3)
+  expect(scripts.join('')).not.toContain('download.tar.gz')
+  expect(scripts.join('')).not.toContain('setsid nohup')
+  expect(scripts[2]).toContain('owns_socket "$pid"')
+  expect(scripts[2]).toContain('pair desktop --ttl 600')
+})
+
+it('refuses to pair when the running release changes after discovery', async () => {
+  script({ stdout: 'Linux\nx86_64\nactive-release\n' }, { status: 41 })
+  await expect(provisionRemoteHost({ host: 'dev', version: '1.1.8' })).rejects.toMatchObject({ code: 'DESKTOP_SSH_SWITCH_MANUAL' })
+  expect(scripts).toHaveLength(2)
+})
+
 it('prepares and starts a Host, reporting every step and returning the advertised address', async () => {
   script(LINUX, {}, {}, {}, CAPS, {}, {}, READY, PAIRED)
   const steps: string[] = []
@@ -72,11 +149,9 @@ it('prepares and starts a Host, reporting every step and returning the advertise
   // Every invocation is non-interactive and pinned to this destination, and the remote side runs one sh script.
   for (const call of calls) {
     expect(call.command).toBe('ssh')
-    expect(call.args.slice(0, 4)).toEqual(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=accept-new'])
-    expect(call.args[4]).toBe('bigpc')
-    expect(call.args[5]).toBe('--')
+    expect(call.args).toEqual(['-o', 'BatchMode=yes', '-o', 'StrictHostKeyChecking=yes', '-T', '--', 'bigpc', '/bin/sh -s'])
   }
-  expect(calls[0]!.args[6]).toContain('uname -s')
+  expect(scripts[0]).toContain('uname -s')
   expect(scripts[1]).toContain('curl -fsSL -o "$archive"')
   expect(scripts[2]).toContain('sha256sum download.tar.gz')
   expect(scripts[3]).toContain('--strip-components=1')
@@ -108,8 +183,8 @@ it('accepts arm64 and the vendor spellings of both architectures', async () => {
   }
 })
 
-it('refuses a machine that is not a supported Linux target', async () => {
-  script({ stdout: 'Darwin\narm64\n/usr/bin/curl\n/usr/bin/tar\n/usr/bin/sha256sum\n' })
+it('refuses an unsupported platform or architecture', async () => {
+  script({ stdout: 'Darwin\nx86_64\n/usr/bin/curl\n/usr/bin/tar\n/usr/bin/sha256sum\n' })
   await expect(provisionRemoteHost({ host: 'mac', version: '1.0.0' })).rejects.toMatchObject({
     code: 'DESKTOP_SSH_UNSUPPORTED', step: 'inspect',
   })
@@ -167,8 +242,8 @@ it.skipIf(process.platform === 'win32')('a corrupt verified archive leaves the i
   const release = join(root, '1.0.0')
   mkdirSync(release, { recursive: true })
   writeFileSync(join(release, 'previous'), 'intact')
-  remoteSsh.run = async (_command, args) => {
-    let body = args.at(-1)!
+  remoteSsh.run = async (_command, _args, _signal, input) => {
+    let body = input!
     if (body.includes('uname -s')) return LINUX
     if (body.includes('expected=$(grep')) return { status: 0, stdout: '', stderr: '' }
     // The preceding checksum has passed; exercise the emitted tar failure and cleanup with local files.
@@ -178,6 +253,15 @@ it.skipIf(process.platform === 'win32')('a corrupt verified archive leaves the i
   await expect(provisionRemoteHost({ host: 'fixture', version: '1.0.0' })).rejects.toMatchObject({ code: 'DESKTOP_SSH_EXTRACT_FAILED' })
   expect(readFileSync(join(release, 'previous'), 'utf8')).toBe('intact')
   expect(readdirSync(root)).toEqual(['1.0.0'])
+})
+
+it('shows startup while preparing the Tailscale command even when preparation fails', async () => {
+  script(LINUX, {}, {}, {}, CAPS, { status: 1 })
+  const onProgress = vi.fn()
+  await expect(provisionRemoteHost({ host: 'dev', version: '1.0.0', onProgress })).rejects.toMatchObject({
+    code: 'DESKTOP_SSH_SERVE_FAILED',
+  })
+  expect(onProgress).toHaveBeenLastCalledWith({ step: 'serve', done: false })
 })
 
 it('reports a failed extraction and a Host that never became ready', async () => {
@@ -343,4 +427,32 @@ it('refuses an archive older than this app, instead of reporting an unknown opti
   await expect(provisionRemoteHost({ host: 'bigpc', version: '1.0.0' })).rejects.toMatchObject({
     code: 'DESKTOP_SSH_EXTRACT_FAILED', step: 'extract',
   })
+})
+
+it.skipIf(process.platform !== 'darwin')('builds a private macOS job and refuses to replace a different version', async () => {
+  const home = mkdtempSync(join(tmpdir(), 'ocean-mac-'))
+  onTestFinished(() => { rmSync(home, { recursive: true, force: true }) })
+  const scripts = macHostScripts('1.1.8', 'https://example.com')
+  const contents = join(home, scripts.directory, 'Ocean.app/Contents')
+  const bin = join(contents, 'Resources/runtime/cli/bin')
+  mkdirSync(join(home, '.ocean-server/macos'), { recursive: true, mode: 0o700 })
+  mkdirSync(bin, { recursive: true })
+  writeFileSync(join(contents, 'Info.plist'), JSON.stringify({ CFBundleShortVersionString: '1.1.8', CFBundleIdentifier: 'app.ocean.chat' }))
+  writeFileSync(join(bin, 'ocean'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  writeFileSync(join(bin, 'tailscale'), '#!/bin/sh\nexit 1\n', { mode: 0o700 })
+  const env = ['-i', 'HOME=' + home, 'PATH=/usr/bin:/bin', '/bin/sh', '-s']
+  const setup = scripts.start(9443).replaceAll('export PATH=', 'export PATH="' + bin + '":')
+    .replaceAll('launchctl print', 'false').replaceAll('launchctl bootstrap', 'exit 17 #')
+  expect(setup).not.toContain('launchctl bootstrap')
+  expect((await original('/usr/bin/env', env, undefined, setup + '\n')).status).toBe(17)
+  const root = join(home, '.ocean-server/macos')
+  const plist = join(root, 'host.plist')
+  const args = await original('/usr/bin/plutil', ['-extract', 'ProgramArguments', 'json', '-o', '-', plist])
+  expect(JSON.parse(args.stdout)).toEqual([
+    join(bin, 'ocean'), 'serve', '--tailscale-serve', '--tailscale-serve-port', '9443', '--tailscale-command', join(bin, 'tailscale'),
+    '--port', '0', '--device-admin-socket', join(root, 'admin.sock'),
+  ])
+  writeFileSync(join(root, 'version'), '1.2.0')
+  expect((await original('/usr/bin/env', env, undefined, setup + '\n')).status).toBe(41)
+  expect(readFileSync(join(root, 'version'), 'utf8')).toBe('1.2.0')
 })

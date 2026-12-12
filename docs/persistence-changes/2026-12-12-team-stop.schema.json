@@ -1,0 +1,18 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:team/stop","kind":"event","event":"team/stop","surface":false,"digest":"057caf4a5f7bf9a84c232cf4af73adfc6377fc7dcfa6daf42ed52712a6b6a6c0"}
+  ],
+  "types": [],
+  "nodes": {
+    "057caf4a5f7bf9a8": {"kind":"object","properties":[{"name":"data","type":"f116bd09200c33dc","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"da140e9397fbdc1e","optional":false}],"indices":[]},
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "2bbd3d3671781d44": {"kind":"literal","value":"stopping"},
+    "71d92bb3f006e9f1": {"kind":"literal","value":"stopped"},
+    "da140e9397fbdc1e": {"kind":"literal","value":"team/stop"},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "f116bd09200c33dc": {"kind":"object","properties":[{"name":"phase","type":"f90e6d1dcd86f0f7","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false}],"indices":[]},
+    "f88f1b7b6bb733f6": {"kind":"literal","value":1},
+    "f90e6d1dcd86f0f7": {"kind":"union","types":["2bbd3d3671781d44","71d92bb3f006e9f1"]}
+  }
+}

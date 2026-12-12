@@ -331,17 +331,25 @@ describe('real Loader composition', () => {
     const html = await challenge.text()
     expect(html).toContain('<html lang="en">')
     expect(html).toContain('Sign in to Ocean')
+    expect(html).toContain('<link rel="manifest" href="./manifest.webmanifest">')
+    expect(html).toContain('<link rel="apple-touch-icon" href="./apple-touch-icon.png">')
+    expect(html).toContain('<meta name="mobile-web-app-capable" content="yes">')
+    expect(html).toContain('<meta name="apple-mobile-web-app-title" content="Ocean">')
+    expect(html).toContain('<summary>Add Ocean to your home screen</summary>')
     expect(html).toContain('<label for="device-token">Device token or pairing link</label>')
     expect(html).toContain('<input id="device-token" type="password" autocomplete="off" required maxlength="512">')
     expect(html).toContain('<button type="submit" disabled>Sign in</button>')
     expect(html).toContain('<p role="alert" data-failed hidden>')
     expect(html).toContain('<p role="alert" data-foreign hidden>This pairing link belongs to another Ocean Host.</p>')
-    // The CSP hash admits exactly the one script the document embeds.
+    // Only the embedded script and style pass the challenge policy.
     const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1]
     expect(script).toBeDefined()
     const integrity = createHash('sha256').update(script!).digest('base64')
+    const style = html.match(/<style>([\s\S]*)<\/style>/)?.[1]
+    expect(style).toBeDefined()
+    const styleIntegrity = createHash('sha256').update(style!).digest('base64')
     expect(challenge.headers.get('content-security-policy')).toBe(
-      `default-src 'none'; script-src 'sha256-${integrity}'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
+      `default-src 'none'; script-src 'sha256-${integrity}'; style-src 'sha256-${styleIntegrity}'; manifest-src 'self'; img-src 'self'; connect-src 'self'; form-action 'none'; frame-ancestors 'none'; base-uri 'none'`,
     )
 
     // HEAD carries the challenge headers without a body; Accept-Language
@@ -353,6 +361,7 @@ describe('real Loader composition', () => {
     for (const [language, lang, title] of [
       ['zh-CN', 'zh', '登录 Ocean'],
       ['  ZH-Hans  ', 'zh', '登录 Ocean'],
+      ['ru-RU, en;q=0.8', 'ru', 'Вход в Ocean'],
       ['fr', 'en', 'Sign in to Ocean'],
     ] as const) {
       const localized = await fetch(`${base}/`, { headers: { 'accept-language': language } })

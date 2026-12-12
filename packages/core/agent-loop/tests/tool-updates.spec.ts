@@ -169,6 +169,100 @@ describe('step-time tool activation', () => {
     expect(agent.session.snapshotEvents().filter(event => ['request/header', 'system/message', 'user/message'].includes(event.type))).toEqual([])
   })
 
+  it.each(['prepare', 'retry'] as const)('drops revoked declarations before dispatch during %s', async (boundary) => {
+    const adapter = new MockAdapter(boundary === 'prepare' ? [textResponse('done')] : [
+      [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'retry', status: 503 } } }],
+      textResponse('done'),
+    ])
+    const { ctx, agent } = await harness(adapter)
+    const name = 'mcp__calendar__events'
+    const remove = tool(ctx, name)
+    const counts = { conditions: 0, admissions: 0 }
+    ctx.tools.register(defineContentToolFixture({
+      name: 'other', description: 'Unchanged tool.', parameters: {}, execute: async () => [],
+    }), { when: () => { counts.conditions++; return true } })
+    ctx.on('agent/pre-step', (_input, next) => { counts.admissions++; return next() })
+    ctx.systemPrompt.section({
+      name: 'inventory', order: 0, complete: true,
+      text: context => ctx.tools.schemas(agent, context.toolSet).map(tool => tool.name).join(','),
+    })
+    if (boundary === 'prepare') {
+      ctx.on('agent/request', async (_input, next) => {
+        const config = await next()
+        remove()
+        tool(ctx, name)
+        return config
+      })
+    } else {
+      ctx.on('agent/request-error', async (_input, next) => {
+        await next()
+        agent.ctx.tools.restrict({ deny: [name] })
+        return { kind: 'retry' }
+      })
+    }
+    await send(agent, 'check events')
+    expect(adapter.requests).toHaveLength(boundary === 'prepare' ? 1 : 2)
+    const last = adapter.requests.at(-1)
+    expect(last?.tools?.map(schema => schema.name)).toEqual(['other'])
+    expect(agent.session.requestHeader()?.tools?.map(schema => schema.name)).toEqual(['other'])
+    expect(last?.messages.find(message => message.role === 'system')?.content).toEqual([{ type: 'text', text: 'other' }])
+    expect(counts).toEqual({ conditions: 1, admissions: 1 })
+    expect(agent.session.snapshotEvents().filter(event => event.type === 'user/message' && event.data.source.kind === 'user')).toHaveLength(1)
+  })
+
+  it('restores a temporarily restricted registration on retry without admitting new tools', async () => {
+    const adapter = new MockAdapter([
+      [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'retry' } } }],
+      textResponse('done'),
+    ])
+    const { ctx, agent } = await harness(adapter)
+    tool(ctx, 'original')
+    let restore: (() => void) | undefined
+    ctx.on('agent/pre-step', async (_input, next) => {
+      const decision = await next()
+      restore = agent.ctx.tools.restrict({ deny: ['original'] })
+      return decision
+    })
+    ctx.on('agent/request-error', async (_input, next) => {
+      await next()
+      restore?.()
+      tool(ctx, 'added')
+      return { kind: 'retry' }
+    })
+    await send(agent, 'check access')
+    expect(adapter.requests.map(request => request.tools?.map(schema => schema.name) ?? [])).toEqual([[], ['original']])
+  })
+
+  it.each(['first', 'retry'] as const)('returns only uncommitted users after unstable access on %s', async (attempt) => {
+    const adapter = new MockAdapter(attempt === 'first' ? [textResponse('unused')] : [
+      [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'retry' } } }],
+      textResponse('unused'),
+    ])
+    const { ctx, agent } = await harness(adapter)
+    const removeFirst = tool(ctx, 'first')
+    const removeSecond = tool(ctx, 'second')
+    let assemblies = 0
+    ctx.on('system-prompt/assemble', async (_assembly, _context, next) => {
+      const result = await next()
+      if (++assemblies === 2) removeSecond()
+      return result
+    })
+    if (attempt === 'first') ctx.on('agent/request', (_input, next) => { removeFirst(); return next() })
+    else ctx.on('agent/request-error', async (_input, next) => {
+      await next()
+      removeFirst()
+      return { kind: 'retry' }
+    })
+    await send(agent, 'check access')
+    expect(assemblies).toBe(2)
+    const sent = attempt === 'first' ? 0 : 1
+    expect(adapter.requests).toHaveLength(sent)
+    expect(agent.inbox.nextTurn).toMatchObject(sent ? [] : [{ content: [{ type: 'text', text: 'check access' }] }])
+    expect(headerEvents(agent)).toHaveLength(sent)
+    expect(agent.session.snapshotEvents().find(event => event.type === 'turn/end')?.data)
+      .toMatchObject({ reason: { kind: 'error', error: { code: 'TOOL_ACTIVATION_FAILED' } } })
+  })
+
   it('keeps one model selection, tool set, and prompt across retries without admitting users again', async () => {
     const adapter = new MockAdapter([
       [{ type: 'finish', reason: { kind: 'error', failure: { code: 'SERVER', message: 'retry', status: 503 } } }],

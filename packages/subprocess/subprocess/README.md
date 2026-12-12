@@ -77,7 +77,7 @@ A terminal request can opt into `shellActivity`. `inspectActivity()` combines su
 
 ### Environment every child starts from
 
-Children never inherit the harness's ambient secrets: credential-shaped names and ambient `OCEAN_*` facts are scrubbed, and the caller's explicit `env` merges after that scrub. A deliberately forwarded credential or a current `OCEAN_*` deployment fact still reaches the child; an explicit `undefined` tombstone removes an ordinary ambient entry.
+Children never inherit the harness's ambient secrets: credential-shaped names and ambient `OCEAN_*` facts are scrubbed, and the caller's explicit `env` merges after that scrub. A deliberately forwarded credential or a current `OCEAN_*` deployment fact still reaches the child; an explicit `undefined` tombstone removes an ordinary ambient entry. The scrub also removes the indexed Git configuration count and values because their keys are filtered. A partial configuration prevents Git from starting.
 
 ### What can go wrong
 

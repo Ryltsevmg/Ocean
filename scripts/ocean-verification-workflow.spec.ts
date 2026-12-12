@@ -152,6 +152,25 @@ describe('Ocean workflow isolation', () => {
     expect(artifact.with?.['if-no-files-found']).toBe('error')
   })
 
+  it('qualifies Windows channel updates on manual branch runs without packaging an installer', () => {
+    const job = windowsPackaging.jobs['updater-channels']!
+    expect(job.if).toBe("github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && startsWith(github.ref, 'refs/heads/') && github.ref != 'refs/heads/main'")
+    expect(job['runs-on']).toBe(windowsPackagingRunner)
+    expect(commands(job)).toEqual([
+      'npm install --global pnpm@11.28.5',
+      'pnpm install --frozen-lockfile --ignore-scripts',
+      'pnpm --filter @ocean/ocean-desktop exec install-electron',
+      'pnpm run build:artifacts --serial',
+      'pnpm --filter @ocean/ocean-desktop run test:updates:channels --record',
+      'node apps/desktop/tests/updates/electron-updater/check-versions.mjs',
+    ])
+    const artifact = job.steps.at(-1)!
+    expect(artifact.uses).toMatch(/^actions\/upload-artifact@/u)
+    expect(artifact.with?.path).toBe('apps/desktop/tests/updates/electron-updater/verified-versions.json')
+    expect(artifact.with?.['if-no-files-found']).toBe('error')
+    expect(artifact.with?.['retention-days']).toBe(7)
+  })
+
   it('keeps Windows packaging manual on main and retains the unsigned installer without publication', () => {
     const job = windowsPackaging.jobs.package!
     expect(job.if).toBe("github.event_name == 'workflow_dispatch' && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'")

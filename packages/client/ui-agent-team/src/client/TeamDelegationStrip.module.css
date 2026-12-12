@@ -1,121 +1,253 @@
 .strip {
+  box-sizing: border-box;
+  flex: none;
   min-width: 0;
-  margin: 0 0 6px;
-  padding: 6px 10px;
-  border: 0.5px solid var(--dsw-alias-border-l1);
+  width: calc(100% - 2 * var(--ocean-composer-side-clearance) - 4 * var(--ocean-composer-dock-inset));
+  max-width: calc(var(--ocean-composer-card-max-width) - 4 * var(--ocean-composer-dock-inset));
+  margin: 0 auto;
+  padding: 4px 5px 4px 12px;
+  --dsw-elevation-stroke-color: var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
+  background: var(--dsw-specific-menu);
+  backdrop-filter: var(--dsw-menu-backdrop-filter);
+  box-shadow: var(--dsw-elevation-panel);
+  color: var(--dsw-alias-label-primary);
+  font-size: 13px;
+  line-height: 20px;
+  container-type: inline-size;
 }
 
+.header,
+.summary,
+.pauseButton,
+.chatButton,
+.task,
 .paused,
-.pauseRow,
-.task {
+.failure {
   display: flex;
   align-items: center;
-  gap: 7px;
+  min-width: 0;
+  gap: 10px;
+}
+
+.summary,
+.pauseButton,
+.chatButton {
+  border: none;
+  background: transparent;
+  padding: 0;
+  font: inherit;
+  color: var(--dsw-alias-label-tertiary);
+  cursor: pointer;
+}
+
+.summary {
+  flex: 1;
+  min-height: 28px;
+  text-align: start;
+}
+
+.summary svg,
+.chatButton svg {
+  flex: none;
+}
+
+.title {
+  font-weight: 500;
+  line-height: 24px;
+  color: var(--dsw-alias-label-primary);
+}
+
+.progress,
+.subject,
+.pausedText {
+  flex: 1;
   min-width: 0;
 }
 
-.paused {
-  color: var(--dsw-alias-label-primary);
-  font-size: 12px;
-  line-height: 18px;
+.progress {
+  overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.pauseRow {
-  justify-content: flex-end;
-  padding: 0 0 4px;
+.role,
+.subject {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-[data-paused='true'] .pauseRow {
-  display: none;
+.pauseButton {
+  flex: none;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+}
+
+.pauseButton:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.tasks {
+  list-style: none;
+  max-height: 180px;
+  overflow-y: auto;
+  margin: 4px 0 0;
+  padding: 0 7px 0 0;
+  --ocean-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --ocean-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.task {
+  min-height: 30px;
 }
 
 .glyph {
   display: grid;
-  flex: none;
   place-items: center;
+  flex: none;
   width: 14px;
   color: var(--dsw-alias-label-tertiary);
 }
 
-.pausedText {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pauseNote {
+.task > .role,
+.chatButton {
+  max-width: 32%;
   color: var(--dsw-alias-label-secondary);
-}
-
-.tasks {
-  display: flex;
-  flex-direction: column;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.task {
-  padding: 4px 0;
-  font-size: 13px;
-  line-height: 17px;
-}
-
-.subject {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--dsw-alias-label-primary);
-}
-
-.role {
-  flex: none;
-  max-width: 40%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--dsw-alias-label-secondary);
-}
-
-.activity {
-  flex: none;
-  color: var(--dsw-alias-label-tertiary);
-  font-size: 12px;
 }
 
 .chatButton {
-  flex: none;
-  max-width: 45%;
-  overflow: hidden;
+  gap: 3px;
+  min-height: 28px;
+  padding: 0 5px;
+  border-radius: var(--dsw-radius-sm);
+}
+
+.chatButton:focus-visible {
+  outline-offset: -2px;
+}
+
+.activity,
+.paused,
+.failure {
+  font-size: 12px;
+  line-height: 18px;
+  color: var(--dsw-alias-label-tertiary);
+}
+
+.paused,
+.failure {
+  align-items: flex-start;
+  padding: 4px 7px 4px 0;
+  overflow-wrap: anywhere;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pauseNote {
+  display: block;
+  color: var(--dsw-alias-label-primary);
 }
 
 .failure {
-  display: flex;
-  align-items: flex-start;
-  gap: 7px;
   margin: 0;
-  padding: 6px 0;
   color: var(--dsw-alias-state-error-primary);
-  font-size: 12px;
-  line-height: 18px;
+}
+
+@media (hover: hover) {
+  .pauseButton:enabled:hover,
+  .chatButton:hover {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-primary);
+  }
+}
+
+@container (max-width: 500px) {
+  .task {
+    flex-wrap: wrap;
+    gap: 0 10px;
+    padding: 4px 0;
+  }
+
+  .subject {
+    flex-basis: calc(100% - 24px);
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .task > .role,
+  .chatButton {
+    margin-inline-start: 24px;
+    max-width: 55%;
+  }
+}
+
+.stop {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 4px 12px;
+  padding: 4px 8px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.stop button {
+  background: transparent;
+  border: none;
+  padding: 4px;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+.stop button:last-child {
+  color: var(--dsw-alias-state-error-primary);
+}
+
+.dialog {
+  width: min(460px, 100%);
+  max-height: 100%;
+}
+
+.content {
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.intake,
+.intake label {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+
+.intake {
+  gap: 16px;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 14px;
   overflow-wrap: anywhere;
 }
 
-/* The conversation root is the enclosing inline-size container. First
-   sacrifice when it runs narrow: the passive activity label yields, and the
-   role chip truncates harder; subjects and roles stay one line with their
-   tooltips. */
-@container (max-width: 540px) {
-  .activity {
-    display: none;
-  }
+.intake input,
+.intake textarea,
+.priority {
+  box-sizing: border-box;
+  min-width: 0;
+  padding: 6px 8px;
+  color: var(--dsw-alias-label-primary);
+  background: transparent;
+  border: 1px solid var(--dsw-alias-border-l1);
+  border-radius: var(--dsw-radius-md);
+  font: inherit;
+}
 
-  .role {
-    max-width: 30%;
-  }
+.intake textarea {
+  resize: vertical;
+}
+
+.task .priority {
+  flex: none;
+  padding: 2px 4px;
+  font-size: 12px;
 }

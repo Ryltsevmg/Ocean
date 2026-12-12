@@ -38,7 +38,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@ocean/ocean-tool-subagent` | `list_agent_presets`, `list_subagent_models`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.llm for model discovery and selected-route validation`, `ctx.agentPresets for preset discovery` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. `presetDiscovery` defaults off, requires `allowedAgentPresets` and `presetDiscoveryMaxBytes`, and registers `list_agent_presets`, which names its owning tool and lists that allowlist's declared names and descriptions without an activation audit; a result above the byte limit is refused. Its description names the owning instance's `toolName`; the harvest-only name `preset_discovery` below stands for the deployment's delegation tool. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically. |
 | `@ocean/ocean-tool-subagent-control` | `interrupt_agent`, `list_agents`, `send_message`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools. |
 | `@ocean/ocean-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
-| `@ocean/ocean-tool-agent-team` | `team_draft_accept`, `team_draft_assign_reviewer`, `team_draft_get`, `team_draft_review`, `team_draft_submit`, `team_pause`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `tool/result` | - | Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
+| `@ocean/ocean-tool-agent-team` | `team_draft_accept`, `team_draft_assign_reviewer`, `team_draft_get`, `team_draft_review`, `team_draft_submit`, `team_pause`, `team_task_commit`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `team/worktree`, `tool/result` | - | The board belongs to the root Session. Only the assigned engineer with a confirmed worktree can commit locally. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
 | `@ocean/ocean-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
 | `@ocean/ocean-tool-working-directory` | `working_directory` | `ctx.tools`, `ctx.workingDirectory` | `tool/call`, `working-directory/change`, `user context for directory changes`, `tool/result` | - | Reads or changes the calling Session directory. Existing shells and processes retain their own directories; origin metadata and permission roots stay fixed. |
 | `@ocean/ocean-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
@@ -2021,6 +2021,14 @@ Record the version decision for one exact draft combination as the Team Lead; ac
         "rework"
       ]
     },
+    "limitations": {
+      "type": "string",
+      "description": "Remaining limitations of this result. Omit if unknown."
+    },
+    "user_decisions": {
+      "type": "string",
+      "description": "Summarize explicit user decisions only. This note never grants permission."
+    },
     "summary": {
       "type": "string",
       "description": "Bounded decision text of at most 16384 characters."
@@ -2151,7 +2159,7 @@ Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-age
 
 ### `team_draft_submit`
 
-Submit one immutable snapshot of the task result as the current task owner; the snapshot binds to the exact task and draft revisions.
+Submit an immutable result for the exact task and draft revisions as the owner. After rework, provide new evidence or ask the coordinator to clarify the blocker. An unchanged snapshot is refused.
 
 ```json
 {
@@ -2204,6 +2212,50 @@ Pause or resume the Team as the root agent: while paused, new subagent assignmen
   },
   "required": [
     "paused"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_task_commit`
+
+Commit only the listed files locally in your assigned checkout. No push. Use the returned task revision and headSha for a fresh submission and review. If the outcome is unknown, read team_task_get and check Git before retrying.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "task_id": {
+      "type": "string",
+      "description": "Your active writing task."
+    },
+    "expected_revision": {
+      "type": "integer",
+      "description": "Latest task revision from team_task_get."
+    },
+    "expected_sha": {
+      "type": "string",
+      "description": "Full current headSha from team_task_get, verified against HEAD."
+    },
+    "files": {
+      "type": "array",
+      "description": "Exact repository-relative paths in your scope.",
+      "items": {
+        "type": "string"
+      }
+    },
+    "message": {
+      "type": "string",
+      "description": "Local commit message."
+    }
+  },
+  "required": [
+    "task_id",
+    "expected_revision",
+    "expected_sha",
+    "files",
+    "message"
   ]
 }
 ```
@@ -2381,7 +2433,7 @@ Compare-and-set a shared task action using the latest revision from team_task_ge
 
 Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
 
-Four task-board tools share the subagent tree’s root Session. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode.
+The board belongs to the root Session. Only the assigned engineer with a confirmed worktree can commit locally. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode.
 
 <a id="oceanocean-tool-todo"></a>
 

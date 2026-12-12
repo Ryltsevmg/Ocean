@@ -1,6 +1,6 @@
 /** Preset roster, the new-task default and the read-only composition viewer for the settings section. */
 import type { Context } from '@deepseek-ai/cordis'
-import type {} from '@ocean/ocean-api-remotes/client'
+import type { WorkspaceId } from '@ocean/ocean-api-remotes/client'
 import { createSnapshotStore, type SnapshotStore } from '@ocean/ocean-client-store'
 import type { AgentPresetRow } from '@ocean/ocean-agent-preset-registry/types'
 import { AGENT_PRESET_SETTINGS_NS, requiresCodingTools, selectablePresets, writeDefaultPreset } from './settings-store.ts'
@@ -20,6 +20,12 @@ export interface AgentPresetSectionState {
   error: string | null
   saving: boolean
   rows: readonly AgentPresetRow[]
+  /** Only the selected project is loaded. Errors require a fresh read before another write. */
+  project?: { workspaceId: WorkspaceId } & (
+    | { status: 'loading' }
+    | { status: 'ready' | 'saving'; preset: string | undefined }
+    | { status: 'error'; reason: string }
+  )
   /** The open viewer, or null. */
   view: PresetView | null
 }
@@ -49,6 +55,51 @@ export class AgentPresetSectionController {
       if (!result.ok) throw new Error(result.error.message)
       this.set({ status: 'ready', error: null, rows: selectablePresets(result.value.presets) })
     } catch (error) { this.set({ status: 'error', error: message(error) }) }
+  }
+
+  /** Load a single project without changing the global roster or a running session.
+   * @param workspaceId Project selected in Settings.
+   * @returns Once the read settles, ignoring responses from superseded reads.
+   */
+  async loadProject(workspaceId: WorkspaceId): Promise<void> {
+    const project = { workspaceId, status: 'loading' } as const
+    this.set({ project })
+    try {
+      const result = await this.ctx.remote.workspace.getDefaultAgentPreset({ workspaceId })
+      if (!result.ok) throw new Error(result.error.message)
+      if (this.store.getSnapshot().project === project) {
+        this.set({ project: { workspaceId, status: 'ready', preset: result.value.agentPreset } })
+      }
+    } catch (error) {
+      if (this.store.getSnapshot().project === project) {
+        this.set({ project: { workspaceId, status: 'error', reason: message(error) } })
+      }
+    }
+  }
+
+  /** Change only the selected project's future sessions.
+   * @param workspaceId The project shown when the choice was made.
+   * @param preset Selected preset, or undefined to inherit the global default.
+   * @returns Once the Host has committed the choice or reported a failure.
+   */
+  async saveProject(workspaceId: WorkspaceId, preset: string | undefined): Promise<void> {
+    const current = this.store.getSnapshot().project
+    if (current?.workspaceId !== workspaceId || current.status !== 'ready' || current.preset === preset) return
+    const project = { ...current, status: 'saving' } as const
+    this.set({ project })
+    try {
+      const result = preset === undefined
+        ? await this.ctx.remote.workspace.clearDefaultAgentPreset({ workspaceId })
+        : await this.ctx.remote.workspace.setDefaultAgentPreset({ workspaceId, agentPreset: preset })
+      if (!result.ok) throw new Error(result.error.message)
+      if (this.store.getSnapshot().project === project) {
+        this.set({ project: { workspaceId, status: 'ready', preset } })
+      }
+    } catch (error) {
+      if (this.store.getSnapshot().project === project) {
+        this.set({ project: { workspaceId, status: 'error', reason: message(error) } })
+      }
+    }
   }
 
   /** Open one preset's declared composition in the viewer.

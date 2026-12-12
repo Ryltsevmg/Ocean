@@ -81,8 +81,8 @@ export interface PromptContext {
   readonly name: string
   /** Contexts are joined in ascending order. */
   readonly order: number
-  /** Static text or a provider evaluated at assembly and admission refresh. Empty text contributes nothing. */
-  readonly text: string | ((context: AssembleContext) => string)
+  /** Providers receive the accepted schema names at assembly and refresh. Empty text contributes nothing. */
+  readonly text: string | ((context: AssembleContext, schemaNames: ReadonlySet<string>) => string)
   /** Whether to interpolate prompt variables. Defaults to true; false preserves literal text. */
   readonly interpolate?: boolean
   /** Keep this operational context when optional runtime context is disabled. */
@@ -180,6 +180,7 @@ const CONTEXT_ORDERS = {
   SANDBOX_POLICY: 110,
   APPROVAL_POLICY: 115,
   SUBAGENT_DELEGATION: 120,
+  TOOL_DISCOVERY: 130,
   // Process-specific paths and endpoints stay out of the cached system prompt.
   HARNESS_SOURCE: 200,
   WEB_SURFACE: 210,
@@ -384,10 +385,10 @@ function interpolate(
 }
 
 /** Resolve one registered runtime fact without assembling sections or tools. */
-function resolveContext(entry: PromptContext, context: AssembleContext): AssembledContext {
+function resolveContext(entry: PromptContext, context: AssembleContext, schemaNames: ReadonlySet<string>): AssembledContext {
   return {
     name: entry.name,
-    text: typeof entry.text === 'function' ? entry.text(context) : entry.text,
+    text: typeof entry.text === 'function' ? entry.text(context, schemaNames) : entry.text,
     ...entry.interpolate !== undefined ? { interpolate: entry.interpolate } : {},
   }
 }
@@ -448,6 +449,7 @@ export class SystemPrompt extends Service {
     () => { this.ctx.emit('system-prompt/change') },
   )
   private readonly toolOrder: string[] | undefined
+  private readonly registeredContexts = new WeakMap<PromptAssembly, ReadonlySet<string>>()
 
   constructor(ctx: Context, config: Config) {
     super(ctx, 'systemPrompt')
@@ -576,9 +578,15 @@ export class SystemPrompt extends Service {
     )
   }
 
+  /** Track provider names per assembly without retaining providers or adding fields to the prompt. */
+  private trackContexts(assembly: PromptAssembly, providers: ReadonlyMap<string, PromptContext>): PromptAssembly {
+    this.registeredContexts.set(assembly, new Set(providers.keys()))
+    return assembly
+  }
+
   /**
-   * Refresh accepted registered runtime facts for request admission. Contexts
-   * added only by the assembly waterfall retain their accepted values. Current
+   * Refresh registered facts for request admission, dropping disposed providers.
+   * Contexts added only by the assembly waterfall retain their accepted values. Current
    * suppression removes optional contexts, and missing required registrations
    * are restored in registry order. Sections, tools, and interpolation variables
    * retain the accepted assembly; their providers and waterfall do not rerun.
@@ -591,21 +599,24 @@ export class SystemPrompt extends Service {
     const suppressed = !this.layers.global.runtimeContextSuppressors.isEmpty()
       || this.layers.chainLayers(context.scope).some(layer => !layer.runtimeContextSuppressors.isEmpty())
     const required = new Map([...providers].filter(([, entry]) => entry.required === true))
+    const schemaNames = new Set(assembly.tools.map(tool => tool.name))
+    const registered = this.registeredContexts.get(assembly)
     const contexts: AssembledContext[] = []
     for (const accepted of assembly.contexts) {
       const provider = providers.get(accepted.name)
+      if (!provider && registered?.has(accepted.name)) continue
       required.delete(accepted.name)
       if (suppressed && provider?.required !== true) continue
-      contexts.push(provider === undefined ? accepted : resolveContext(provider, context))
+      contexts.push(provider === undefined ? accepted : resolveContext(provider, context, schemaNames))
     }
     for (const provider of required.values()) {
       const index = contexts.findIndex((entry) => {
         const next = providers.get(entry.name)
         return next !== undefined && next.order > provider.order
       })
-      contexts.splice(index < 0 ? contexts.length : index, 0, resolveContext(provider, context))
+      contexts.splice(index < 0 ? contexts.length : index, 0, resolveContext(provider, context, schemaNames))
     }
-    return { ...assembly, contexts }
+    return this.trackContexts({ ...assembly, contexts }, providers)
   }
 
   /**
@@ -673,26 +684,27 @@ export class SystemPrompt extends Service {
         return assembled
       })
     const tools = orderTools(collected, this.toolOrder, knownNames)
+    const schemaNames = new Set(tools.map(tool => tool.name))
     const assembly: PromptPresentation = {
       sections,
       contexts: [...contextByName.values()]
         .filter(entry => !runtimeContextSuppressed || entry.required === true)
         .sort((a, b) => a.order - b.order)
-        .map(entry => resolveContext(entry, context)),
+        .map(entry => resolveContext(entry, context, schemaNames)),
       variables,
     }
     const transformed = await this.ctx.waterfall(
       scopeTarget(this, scope), 'system-prompt/assemble', assembly, context,
       () => Promise.resolve(assembly),
     )
-    if (completeSection === undefined && !runtimeContextSuppressed) return { ...transformed, tools }
+    if (completeSection === undefined && !runtimeContextSuppressed) return this.trackContexts({ ...transformed, tools }, contextByName)
     const requiredContexts = new Set([...contextByName.values()].filter(entry => entry.required === true).map(entry => entry.name))
-    return {
+    return this.trackContexts({
       ...transformed,
       tools,
       sections: completeSection === undefined ? transformed.sections : [completeSection],
       contexts: runtimeContextSuppressed ? transformed.contexts.filter(entry => requiredContexts.has(entry.name)) : transformed.contexts,
-    }
+    }, contextByName)
   }
 }
 

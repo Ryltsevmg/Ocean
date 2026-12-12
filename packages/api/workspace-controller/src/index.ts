@@ -28,6 +28,11 @@ import type {
   WorkspacePinValue,
   WorkspaceRenameRequest,
   WorkspaceSetDefaultAgentPresetRequest,
+  WorkspaceKnowledge,
+  WorkspaceKnowledgeChange,
+  WorkspaceSetTeamSettingsRequest,
+  WorkspaceTeamRequest,
+  WorkspaceTeamSettings,
   WorkspaceUnarchiveSessionRequest,
   WorkspaceUnpinSessionRequest,
   WorkspaceValue,
@@ -142,6 +147,46 @@ export class WorkspaceController extends TypertRemoteService {
   @Remote('insertBefore')
   insertBefore(request: WorkspaceInsertBeforeRequest): Promise<WorkspaceOrderValue> {
     return this.commands.insertBefore(request)
+  }
+
+  /**
+   * Read the current project notes or null before the first edit.
+   * @param request - Project and any requested change.
+   * @returns Latest committed collection or null if absent.
+   */
+  @Remote('getKnowledge')
+  getKnowledge(request: WorkspaceTeamRequest): Promise<WorkspaceKnowledge | null> {
+    return this.commands.getKnowledge(request)
+  }
+
+  /**
+   * Apply an owner-confirmed note edit.
+   * @param request - Project and any requested change.
+   * @returns Latest committed collection or null if absent.
+   */
+  @Remote('changeKnowledge')
+  changeKnowledge(request: WorkspaceKnowledgeChange): Promise<WorkspaceKnowledge> {
+    return this.commands.changeKnowledge(request)
+  }
+
+  /**
+   * Read one project's team policy, independent of the default preset.
+   * @param request - Workspace identity.
+   * @returns the committed settings or null for an unconfigured project.
+   */
+  @Remote('getTeamSettings')
+  getTeamSettings(request: WorkspaceTeamRequest): Promise<WorkspaceTeamSettings | null> {
+    return this.commands.getTeamSettings(request)
+  }
+
+  /**
+   * Replace or clear one project's team settings, preserving other projects.
+   * @param request - Workspace, last observed revision and replacement policy.
+   * @returns the new committed settings or null after removal.
+   */
+  @Remote('setTeamSettings')
+  setTeamSettings(request: WorkspaceSetTeamSettingsRequest): Promise<WorkspaceTeamSettings | null> {
+    return this.commands.setTeamSettings(request)
   }
 
   /**

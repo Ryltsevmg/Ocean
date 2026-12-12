@@ -8,7 +8,7 @@ import type { TeamProjectionState, TeamState } from './projection.ts'
 
 import { TeamId } from './types.ts'
 import { TeamError } from './error.ts'
-import type { TeamDraftFact, TeamTaskSnapshot, TeamUserIntentSnapshot } from './types.ts'
+import type { TeamHandoff, TeamPullRecord, TeamReviewCheckout, TeamWorktree, TeamCheckout, TeamDraftFact, TeamTaskSnapshot, TeamUserIntentSnapshot } from './types.ts'
 
 /** Invocation-owned receipt for a tool mutation. */
 export interface TeamEffectReceipt {
@@ -17,6 +17,11 @@ export interface TeamEffectReceipt {
   /** Record the exact error returned by a failed flush. */
   recordUnconfirmed(error: Error): boolean
 }
+
+// A restored Session already read its intents from storage. Only live appends
+// can still lack a checkpoint, including across Team service recomposition.
+const pendingEnqueues = new WeakMap<Agent['session'], Set<number>>()
+const pendingIntents = new WeakMap<Agent['session'], Map<TeamUserIntentSnapshot['operationId'], number>>()
 
 /** Owns per-Lead transaction order and committed Team event publication. */
 export class TeamJournal {
@@ -66,12 +71,31 @@ export class TeamJournal {
    * @param root - live tree root whose Session stores the task.
    * @param task - complete committed task revision.
    * @param receipt - invocation receipt for tool calls; omitted for direct service calls.
+   * @param durability - assignment before initial delivery requires a strict writer checkpoint.
+   * @param checkout - Git checkout verified on the execution Host for the assigned writer.
    * @throws TEAM_TASK_PERSISTENCE_UNCONFIRMED after append when flush fails or has no listener; read the task before retrying.
    */
-  async appendAndFlush(root: Agent, task: TeamTaskSnapshot, receipt?: TeamEffectReceipt): Promise<void> {
+  async appendAndFlush(
+    root: Agent, task: TeamTaskSnapshot, receipt?: TeamEffectReceipt, durability: 'flush' | 'checkpoint' = 'flush',
+    checkout?: TeamCheckout & { ownerId: SessionId },
+  ): Promise<void> {
     receipt?.begin()
-    root.session.append('team/task', { version: 2, teamId: TeamId(root.id), task })
+    const assigned = root.session.append('team/task', { version: 2, teamId: TeamId(root.id), task })
+    if (task.intakeId && task.revision === 1) {
+      const pending = pendingEnqueues.get(root.session) ?? new Set<number>()
+      pendingEnqueues.set(root.session, pending)
+      pending.add(assigned.seq)
+      return this.confirmEnqueue(root, assigned.seq)
+    }
     try {
+      const event = checkout === undefined ? assigned : root.session.append('team/worktree', {
+        version: 1, teamId: TeamId(root.id),
+        worktree: { ...checkout, taskId: task.id, taskRevision: task.revision },
+      })
+      if (durability === 'checkpoint') {
+        await this.confirmAppended(root, event, 'task assignment')
+        return
+      }
       const participated = await this.ctx.sessions.flush(root.session)
       if (!participated) throw new Error('No session durability listener participated')
     } catch (error: unknown) {
@@ -83,6 +107,84 @@ export class TeamJournal {
       receipt?.recordUnconfirmed(failure)
       throw failure
     }
+  }
+
+  /**
+   * Confirm revocation before shutdown and shutdown before checkout reuse.
+   * @param root - exact live Lead.
+   * @param handoff - observed assignment and stop phase.
+   */
+  async recordHandoff(root: Agent, handoff: TeamHandoff): Promise<void> {
+    const event = root.session.append('team/handoff', { version: 1, teamId: TeamId(root.id), handoff })
+    try {
+      await this.confirmAppended(root, event, 'writer stop')
+    } catch (cause) {
+      throw new TeamError('writer stop checkpoint failed. Retry replacement at the same revision', 'TEAM_HANDOFF_CHECKPOINT', { cause })
+    }
+  }
+
+  /**
+   * Checkpoint an owner action before transmission or its observed result after a read.
+   * @param root - Lead storing the publication.
+   * @param pull - task, destination and exact commit.
+   */
+  async recordPull(root: Agent, pull: TeamPullRecord): Promise<void> {
+    const event = root.session.append('team/pull', { version: 1, teamId: TeamId(root.id), pull })
+    try {
+      await this.confirmAppended(root, event, 'pull request')
+    } catch (cause) {
+      throw new TeamError('publication record not confirmed. Check GitHub and the task history', 'TEAM_PULL_CHECKPOINT', { cause })
+    }
+  }
+
+  /**
+   * Confirm a reader's detached checkout before delivering its initial prompt.
+   * @param root - live Lead.
+   * @param checkout - verified reader and commit.
+   */
+  async recordReview(root: Agent, checkout: TeamReviewCheckout): Promise<void> {
+    const event = root.session.append('team/review-checkout', { version: 1, teamId: TeamId(root.id), checkout })
+    try {
+      await this.confirmAppended(root, event, 'review checkout')
+    } catch (cause) {
+      throw new TeamError('review checkout persistence was not confirmed', 'TEAM_REVIEW_UNCONFIRMED', { cause })
+    }
+  }
+
+  /**
+   * Record a verified ref update after its intent reached the writer checkpoint.
+   * @param root - live Lead.
+   * @param worktree - confirmed writer checkout at the new commit.
+   */
+  async confirmCommit(root: Agent, worktree: TeamWorktree): Promise<void> {
+    const event = root.session.append('team/worktree', { version: 1, teamId: TeamId(root.id), worktree })
+    await this.confirmAppended(root, event, 'writer commit')
+  }
+
+  /**
+   * Confirm a previous enqueue without appending another task.
+   * @param root - Exact coordinator owning the task.
+   * @param seq - Original creation event sequence.
+   */
+  async confirmEnqueue(root: Agent, seq: number): Promise<void> {
+    const pending = pendingEnqueues.get(root.session)
+    if (!pending?.has(seq)) return
+    try {
+      await this.confirmAppended(root, { seq }, 'task intake')
+      pending.delete(seq)
+    } catch (cause) {
+      throw new TeamError('task intake is still unconfirmed', 'TEAM_TASK_PERSISTENCE_UNCONFIRMED', { cause })
+    }
+  }
+
+  /**
+   * Record a user shutdown before cancellation and its outcome after cleanup.
+   * @param root - exact live Lead.
+   * @param phase - shutdown requested or all managed releases confirmed.
+   */
+  async recordStop(root: Agent, phase: 'stopping' | 'stopped'): Promise<void> {
+    const event = root.session.append('team/stop', { version: 1, phase })
+    await this.confirmAppended(root, event, 'team shutdown')
   }
 
   /**
@@ -124,8 +226,8 @@ export class TeamJournal {
    * strict checkpoint does not confirm this event; the fact is already visible, so
    * read the draft before retrying.
    */
-  async appendDraftAndConfirm(root: Agent, fact: TeamDraftFact, receipt: TeamEffectReceipt): Promise<void> {
-    receipt.begin()
+  async appendDraftAndConfirm(root: Agent, fact: TeamDraftFact, receipt?: TeamEffectReceipt): Promise<void> {
+    receipt?.begin()
     const event = root.session.append('team/draft', { version: 1, teamId: TeamId(root.id), fact })
     const taskLabel = fact.kind === 'submit' ? fact.draft.taskId : fact.kind === 'assign' ? fact.assignment.taskId : fact.kind === 'review' ? fact.review.taskId : fact.acceptance.taskId
     try {
@@ -136,7 +238,7 @@ export class TeamJournal {
         'TEAM_DRAFT_PERSISTENCE_UNCONFIRMED',
         { cause: error },
       )
-      receipt.recordUnconfirmed(failure)
+      receipt?.recordUnconfirmed(failure)
       throw failure
     }
   }
@@ -154,8 +256,25 @@ export class TeamJournal {
    */
   async appendIntentAndConfirm(root: Agent, intent: TeamUserIntentSnapshot): Promise<void> {
     const event = root.session.append('team/user-intent', { version: 1, teamId: TeamId(root.id), intent })
+    const pending = pendingIntents.get(root.session) ?? new Map<TeamUserIntentSnapshot['operationId'], number>()
+    pendingIntents.set(root.session, pending)
+    pending.set(intent.operationId, event.seq)
+    await this.confirmIntent(root, intent)
+  }
+
+  /**
+   * Retry a live intent's missing checkpoint before delivery.
+   * @param root - exact Lead whose journal contains the intent.
+   * @param intent - recorded operation with matching recipient and text.
+   */
+  async confirmIntent(root: Agent, intent: TeamUserIntentSnapshot): Promise<void> {
+    const pending = pendingIntents.get(root.session)
+    if (!pending) return
+    const seq = pending.get(intent.operationId)
+    if (seq === undefined) return
     try {
-      await this.confirmAppended(root, event, 'relay event')
+      await this.confirmAppended(root, { seq }, 'relay event')
+      pending.delete(intent.operationId)
     } catch (error: unknown) {
       throw new TeamError(
         `relay intent "${intent.operationId}" is visible, but persistence was not confirmed; repeat the operation before re-driving delivery`,
@@ -166,7 +285,7 @@ export class TeamJournal {
   }
 
   /**
-   * Confirm one appended draft fact or relay intent through the strict writer
+   * Confirm one appended assignment, draft fact or relay intent through the strict writer
    * checkpoint of the exact live root Session.
    * @param root - live tree root whose Session holds the appended event.
    * @param event - the appended event that must reach the strict checkpoint.

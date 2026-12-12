@@ -6,7 +6,10 @@
 
 /** Simplified Chinese dictionary (the key-set source of truth). */
 export const zh = {
-  'hosts.local': '本地主机',
+  'hosts.addDevice': '添加设备',
+  'hosts.devices': '设备',
+  'hosts.auto': '自动选择',
+  'hosts.local': '这台电脑',
   'hosts.pending': '等待：{approvals} 项审批，{questions} 个问题',
   'hosts.pendingUnknown': '正在同步待处理请求…',
   'hosts.error.load': '无法读取主机。重试',
@@ -139,7 +142,10 @@ export type WorkspaceKey = keyof typeof zh
 
 /** English dictionary, checked complete against the zh key set. */
 export const en = {
-  'hosts.local': 'Local host',
+  'hosts.addDevice': 'Add device',
+  'hosts.devices': 'Devices',
+  'hosts.auto': 'Automatic',
+  'hosts.local': 'This computer',
   'hosts.pending': 'Waiting: {approvals} approvals, {questions} questions',
   'hosts.pendingUnknown': 'Syncing pending requests…',
   'hosts.error.load': 'Could not read hosts. Retry',
@@ -269,7 +275,10 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
-  'hosts.local': 'ローカルホスト',
+  'hosts.addDevice': 'デバイスを追加',
+  'hosts.devices': 'デバイス',
+  'hosts.auto': '自動選択',
+  'hosts.local': 'このコンピュータ',
   'hosts.pending': '待機中：承認 {approvals} 件、質問 {questions} 件',
   'hosts.pendingUnknown': '保留中のリクエストを同期中…',
   'hosts.error.load': 'ホストを読み込めません。再試行',
@@ -399,7 +408,10 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
-  'hosts.local': 'Host local',
+  'hosts.addDevice': 'Añadir dispositivo',
+  'hosts.devices': 'Dispositivos',
+  'hosts.auto': 'Automático',
+  'hosts.local': 'Este equipo',
   'hosts.pending': 'En espera: {approvals} aprobaciones, {questions} preguntas',
   'hosts.pendingUnknown': 'Sincronizando solicitudes pendientes…',
   'hosts.error.load': 'No se pudieron leer los hosts. Reintentar',
@@ -529,7 +541,10 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
-  'hosts.local': 'Hôte local',
+  'hosts.addDevice': 'Ajouter un appareil',
+  'hosts.devices': 'Appareils',
+  'hosts.auto': 'Automatique',
+  'hosts.local': 'Cet ordinateur',
   'hosts.pending': 'En attente : {approvals} approbations, {questions} questions',
   'hosts.pendingUnknown': 'Synchronisation des demandes en attente…',
   'hosts.error.load': 'Impossible de lire les hôtes. Réessayer',
@@ -659,7 +674,10 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
-  'hosts.local': 'Lokaler Host',
+  'hosts.addDevice': 'Gerät hinzufügen',
+  'hosts.devices': 'Geräte',
+  'hosts.auto': 'Automatisch',
+  'hosts.local': 'Dieser Computer',
   'hosts.pending': 'Ausstehend: {approvals} Bestätigungen, {questions} Fragen',
   'hosts.pendingUnknown': 'Ausstehende Anfragen werden synchronisiert…',
   'hosts.error.load': 'Hosts konnten nicht gelesen werden. Erneut versuchen',
@@ -789,7 +807,10 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
-  'hosts.local': 'Локальный Host',
+  'hosts.addDevice': 'Добавить устройство',
+  'hosts.devices': 'Устройства',
+  'hosts.auto': 'Автовыбор',
+  'hosts.local': 'Этот компьютер',
   'hosts.pending': 'Ожидают: подтверждения — {approvals}, вопросы — {questions}',
   'hosts.pendingUnknown': 'Синхронизация ожидающих запросов…',
   'hosts.error.load': 'Не удалось получить список Host. Повторить',
@@ -919,7 +940,10 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
-  'hosts.local': 'Host local',
+  'hosts.addDevice': 'Adicionar dispositivo',
+  'hosts.devices': 'Dispositivos',
+  'hosts.auto': 'Automático',
+  'hosts.local': 'Este computador',
   'hosts.pending': 'A aguardar: {approvals} aprovações, {questions} perguntas',
   'hosts.pendingUnknown': 'A sincronizar pedidos pendentes…',
   'hosts.error.load': 'Não foi possível ler os hosts. Tentar novamente',

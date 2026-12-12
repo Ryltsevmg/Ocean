@@ -20,6 +20,7 @@ const contexts: Context[] = []
 
 afterEach(async () => {
   await Promise.all(contexts.splice(0).map(ctx => ctx.fiber.dispose()))
+  localStorage.removeItem('ocean.browser.profiles.v1')
   vi.unstubAllGlobals()
 })
 
@@ -81,8 +82,11 @@ describe('ui-sidebar-browser apply', () => {
   it.each([
     { protocolVersion: 0, hasBridge: true },
     { protocolVersion: 1, hasBridge: true },
+    { protocolVersion: 1, hasBridge: true, selected: 'project' },
+    { protocolVersion: 1, hasBridge: true, selected: 'profile:user:QA' },
     { protocolVersion: 1, hasBridge: false },
-  ])('binds a session controller under Desktop protocol $protocolVersion with native guests $hasBridge', async ({ protocolVersion, hasBridge }) => {
+  ])('binds a session controller under Desktop protocol $protocolVersion with native guests $hasBridge', async ({ protocolVersion, hasBridge, selected }) => {
+    if (selected) localStorage.setItem('ocean.browser.profiles.v1', JSON.stringify({ selected, names: ['QA'] }))
     const acquire = vi.fn(async () => ({ lease: 'test-lease' as DesktopBrowserLeaseId, partition: 'test-partition' }))
     const bridge: DesktopBrowserBridge = {
       acquire,
@@ -114,7 +118,7 @@ describe('ui-sidebar-browser apply', () => {
         initial: undefined, initialUrl: 'https://example.test/', openTab: vi.fn() })
       expect(replacementStore.getSnapshot().byTab[tabId]).toBeDefined()
       expect(firstStore.getSnapshot().byTab[tabId]).toBeUndefined()
-      if (native) await vi.waitFor(() => { expect(acquire).toHaveBeenCalledWith('session:session') })
+      if (native) await vi.waitFor(() => { expect(acquire).toHaveBeenCalledWith(selected === 'project' ? 'session:session' : selected ?? 'profile:default') })
       else expect(host.querySelector('iframe')).not.toBeNull()
       h.openTabs.set([{ sessionId: 'other', tabId }, { sessionId: 'session', tabId: 'other-tab' as TabId }])
       signal.abort()

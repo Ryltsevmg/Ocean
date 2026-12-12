@@ -31,6 +31,8 @@ Starting an app with this package is a small, explicit entry point: you give it 
 
 At startup and recomposition, profile loading removes retired selections from `ocean.profile.bundles`, preserving dependency declarations and other manifest fields. A selection survives when the profile directly depends on the package, bundle resolution selects the profile's copy, and its manifest matches an exact [replacement name and version](../../util/official-bundles/README.md#optional-and-retired-bundles) with an explicit `ocean.bundle.patch`. A `dsh`-only manifest does not qualify. Unsupported platforms, incompatible runtime versions, and patch loading errors still skip the replacement's layer and retain its selection. [Team migration](../../../docs/upgrade-guide/v0.2.1-rc.2/session-team-mode/guide.md) describes the default composition and retained row overrides.
 
+When the Web layer supplies the enabled `teamwork-coordinator` preset, startup and recomposition skip the exact [local pilot release](../../util/official-bundles/README.md#optional-and-retired-bundles) in either layer order. The profile retains the selection, dependency and user patches. A profile without that preset can still load the pilot subject to its usual compatibility checks.
+
 ### When to use it
 
 Use it when implementing the shared `ocean` launcher or embedding its lower-level boot helpers. Product features belong in profile bundles instead of new application bins; code that only adds plugins to an already-running app mounts those plugins directly.

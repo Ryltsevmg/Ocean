@@ -374,7 +374,7 @@ describe('SubagentHeaderLineage', () => {
       status: 'pending', blockedBy: [], writeScopes: [], ready: true, writeScopeWarnings: [],
     }]
     view.rerender(<HeaderCatalog {...current} />)
-    fireEvent.click(screen.getByRole('button', { name: '0 个子智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: zh['task.board'] }))
     const tree = screen.getByRole('tree')
     const board = screen.getByRole('region', { name: 'Shared tasks' })
     expect(tree.compareDocumentPosition(board) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
@@ -392,7 +392,7 @@ describe('SubagentHeaderLineage', () => {
     mode.tasks = []
     mode.failure = 'Invalid task record'
     view.rerender(<HeaderCatalog {...current} />)
-    fireEvent.click(screen.getByRole('button', { name: '0 个子智能体' }))
+    fireEvent.click(screen.getByRole('button', { name: zh['task.board'] }))
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(screen.queryByRole('heading')).toBeNull()
     expect(screen.queryByText(zh['section.empty'])).toBeNull()

@@ -1891,6 +1891,111 @@ describe('continuable durability and teardown', () => {
     await waitNoActivation(ctx, sibling.childId)
   })
 
+  it('retires one creation branch without freezing sibling work or allowing a cold restart', async () => {
+    const { ctx, parent } = await setup(['hang', 'hang', 'hang'])
+    const writer = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    const child = ctx.agents.get(writer.childId)!
+    const leaf = await ctx.subagents.startActivation({ ...startSpec(child), delivery: 'parent' })
+    const sibling = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await expect(ctx.subagents.retireBranch(child, sibling.childId)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+    await expect(ctx.subagents.retireBranch(parent, parent.id)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+    await Promise.all([ctx.subagents.retireBranch(parent, writer.childId), ctx.subagents.retireBranch(parent, writer.childId)])
+    expect(ctx.agents.get(writer.childId)).toBeUndefined()
+    expect(ctx.agents.get(leaf.childId)).toBeUndefined()
+    for (const id of [writer.childId, leaf.childId]) {
+      await expect(queuePrompt(ctx, id, message('late'))).rejects.toMatchObject({ code: 'INPUT_CLOSED' })
+    }
+    await expect(queuePrompt(ctx, sibling.childId, message('continue'))).resolves.toBeTypeOf('string')
+    await sibling.dispose()
+  })
+
+  it('refuses to confirm retirement after a descendant reports an unverified resource release', async () => {
+    const { ctx, parent } = await setup(['hang', 'hang'])
+    const writer = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    const child = ctx.agents.get(writer.childId)!
+    const leaf = await ctx.subagents.startActivation({ ...startSpec(child), delivery: 'caller' })
+    ctx.agents.recordCleanupFailure(ctx.agents.get(leaf.childId)!, new Error('managed process exit unconfirmed'))
+    await expect(leaf.dispose()).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
+    expect(ctx.agents.get(leaf.childId)).toBeUndefined()
+    await expect(ctx.subagents.retireBranch(parent, writer.childId)).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
+    expect(ctx.agents.get(writer.childId)).toBeUndefined()
+  })
+
+  it('keeps failed branch cleanup unconfirmed even after the writer leaves the registry', async () => {
+    const { ctx, parent } = await setup(['hang'])
+    const writer = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    const handle = requireLocalActivation(managerState(ctx).resident.get(writer.childId)!).handle
+    const dispose = handle.dispose.bind(handle)
+    handle.dispose = async () => {
+      await dispose()
+      throw new Error('writer cleanup failed')
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(ctx.subagents.retireBranch(parent, writer.childId)).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
+    }
+    expect(ctx.agents.get(writer.childId)).toBeUndefined()
+  })
+
+  it.each([false, true])('waits for pending external rollback during branch retirement (failure %s)', async (fail) => {
+    const { ctx, parent } = await setup(['hang'])
+    const writer = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    const child = ctx.agents.get(writer.childId)!
+    const entered = Promise.withResolvers<AbortSignal>()
+    const release = Promise.withResolvers<undefined>()
+    const cleanup = vi.fn(async () => { if (fail) throw new Error('rollback failed') })
+    ctx.subagents.registerProvider({
+      name: 'external', inheritsParentContext: false,
+      capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+      start: async ({ signal }) => {
+        entered.resolve(signal)
+        await release.promise
+        return { id: SessionId('pending'), result: Promise.resolve({ output: [], stopReason: 'completed' }), dispose: cleanup }
+      },
+    })
+    const pending = ctx.subagents.startActivation({ ...startSpec(child, 'external'), delivery: 'caller' })
+      .catch((error: unknown) => error)
+    const signal = await entered.promise
+    const stopped = ctx.subagents.retireBranch(parent, writer.childId)
+    const settled = vi.fn()
+    void stopped.then(settled, settled)
+    await writer.result
+    expect(signal.aborted).toBe(true)
+    expect(settled).not.toHaveBeenCalled()
+    release.resolve(undefined)
+    if (fail) await expect(stopped).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
+    else await stopped
+    expect(cleanup).toHaveBeenCalledOnce()
+    expect(await pending).toBeInstanceOf(Error)
+  })
+
+  it('joins simultaneous stops and admits fresh work only after nested cleanup settles', async () => {
+    const { ctx, parent } = await setup(['hang', 'hang', 'hang'])
+    const first = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    const child = ctx.agents.get(first.childId)!
+    const leaf = await ctx.subagents.startActivation({ ...startSpec(child), delivery: 'caller' })
+    await expect(ctx.subagents.stopDescendants(child)).rejects.toMatchObject({ code: 'UNAUTHORIZED' })
+    const stop = ctx.subagents.stopDescendants(parent)
+    const joined = ctx.subagents.stopDescendants(parent)
+    await expect(ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })).rejects.toMatchObject({ code: 'DRAINING' })
+    await Promise.all([stop, joined])
+    expect(ctx.agents.get(first.childId)).toBeUndefined()
+    expect(ctx.agents.get(leaf.childId)).toBeUndefined()
+    const next = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    await Promise.all([ctx.subagents.stopDescendants(parent), ctx.subagents.drainDescendants([parent])])
+    expect(ctx.agents.get(next.childId)).toBeUndefined()
+    await expect(ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })).rejects.toMatchObject({ code: 'DRAINING' })
+  })
+
+  it('keeps the whole tree closed after unconfirmed child cleanup', async () => {
+    const { ctx, parent } = await setup(['hang'])
+    const first = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
+    ctx.agents.recordCleanupFailure(ctx.agents.get(first.childId)!, new Error('managed process exit unconfirmed'))
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await expect(ctx.subagents.stopDescendants(parent)).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
+    }
+    await expect(ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })).rejects.toMatchObject({ code: 'DRAINING' })
+  })
+
   it('does not drain a subagent tree when only an ordinary member closes', async () => {
     const { ctx, parent } = await setup(['hang', 'hang'])
     const creator = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'caller' })
@@ -3313,10 +3418,11 @@ describe('continuable settlement delivery', () => {
     await waitNoActivation(ctx, started.childId)
 
     await vi.waitFor(() => { expect(settlementNotices(parent)).toHaveLength(1) })
-    // The parent must not be told the child finished: the delivery it is still
-    // waiting on was claimed out of the inbox and then swallowed by the failure.
     const child = await loadStoredSession(ctx.sessionPersistence, started.childId)
     expect(hasUserText(child.events, 'second task')).toBe(false)
+    expect(child.events.filter(event => event.type === 'agent/inbox/spliced').at(-1)).toMatchObject({
+      data: { target: 'next-turn', inserted: [{ content: [{ type: 'text', text: 'second task' }] }] },
+    })
     expect(settlementNotices(parent)[0]!.text).toBe(
       `Background subagent ${started.name} failed before it finished.\nIts closing message:\nthe answer`,
     )
@@ -3666,6 +3772,22 @@ describe('continuable settlement delivery', () => {
     await vi.waitFor(() => { expect(ends).toHaveLength(1) })
     expect(ends[0]!.stopReason).toBe('completed')
     expect(warnings.some(warning => warning.includes('settlement notice was not delivered'))).toBe(true)
+  })
+
+  it('withholds the first prompt if the child closes during admission preparation', async () => {
+    const { ctx, parent } = await setup([])
+    let drain: Promise<void> | undefined
+    const check = vi.fn()
+    await expect(ctx.subagents.startActivation({
+      ...startSpec(parent), delivery: 'parent',
+      prepareInitialPrompt: async (child) => {
+        drain = subagentManager(ctx)['dispose'](managerState(ctx).resident.get(child.id)!)
+        return check
+      },
+    })).rejects.toMatchObject({ code: 'ACTIVATION_CLOSING' })
+    await drain
+    expect(check).not.toHaveBeenCalled()
+    expect(settlementNotices(parent)).toEqual([])
   })
 
   it('stays silent about a child the caller was told does not exist', async () => {

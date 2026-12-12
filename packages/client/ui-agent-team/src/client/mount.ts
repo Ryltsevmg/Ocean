@@ -77,6 +77,20 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
       order: 10,
       locale: NS,
       inject: (sessionId): TeamStripActions => ({
+        enqueue: async (request) => {
+          const response = await scope.remote.agentTeams.enqueueTask(sessionId, request)
+          return response.ok ? null : response.error.message
+        },
+        prioritize: async (task, priority) => {
+          const response = await scope.remote.agentTeams.updateTask(sessionId, {
+            taskId: task.id, action: 'edit', priority, expectedRevision: task.revision,
+          })
+          return response.ok ? null : response.error.message
+        },
+        stopTeam: async () => {
+          const response = await scope.remote.agentTeams.stopTeam(sessionId)
+          return response.ok ? null : response.error.message
+        },
         pauseTeam: async (paused) => {
           const response = await scope.remote.agentTeams.setPaused(sessionId, { paused })
           return response.ok ? null : response.error.message
@@ -94,6 +108,22 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
       id: 'agent-team',
       locale: NS,
       inject: (sessionId): TeamBoardActions => ({
+        reconcileCommit: async (taskId, revision) => {
+          const response = await scope.remote.agentTeams.reconcileCommit(sessionId, taskId, revision)
+          return response.ok ? null : response.error.message
+        },
+        launchSpecialist: async (request) => {
+          const response = await scope.remote.agentTeams.launchSpecialist(sessionId, request)
+          return response.ok ? null : response.error.message
+        },
+        stopWriter: async (taskId, revision) => {
+          const response = await scope.remote.agentTeams.stopWriter(sessionId, taskId, revision)
+          return response.ok ? null : response.error.message
+        },
+        pullRequest: async (request) => {
+          const response = await scope.remote.agentTeams.pullRequest(sessionId, request)
+          return response.ok ? response.value : response.error.message
+        },
         reassignTask: async (taskId, owner, expectedRevision) => {
           const response = await scope.remote.agentTeams.updateTask(sessionId, {
             taskId, expectedRevision, action: 'reassign', owner,
@@ -105,6 +135,22 @@ export function registerAgentTeamUi(ctx: ClientContext): void {
             taskId, expectedRevision, action: 'edit', description,
           })
           return response.ok ? null : response.error.message
+        },
+        readGoalReport: async () => {
+          const response = await scope.remote.agentTeams.getGoalReport(sessionId)
+          return response.ok ? response.value ?? null : null
+        },
+        readRecovery: async () => {
+          const response = await scope.remote.agentTeams.getRecovery(sessionId)
+          return response.ok ? response.value : null
+        },
+        readUsage: async () => {
+          const response = await scope.remote.agentTeams.getUsage(sessionId)
+          return response.ok ? response.value : null
+        },
+        readHistory: async (taskId) => {
+          const response = await scope.remote.agentTeams.getTaskHistory(sessionId, taskId)
+          return response.ok ? response.value : null
         },
         readTaskDraft: async (taskId: TeamTaskId) => {
           const response = await scope.remote.agentTeams.getDraft(sessionId, taskId)

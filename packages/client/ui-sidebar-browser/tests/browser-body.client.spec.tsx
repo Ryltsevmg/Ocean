@@ -74,9 +74,11 @@ function mountBrowser(navigation?: { readonly url?: string },
         return useSyncExternalStore(state.subscribe, state.getSnapshot)
       },
     }
-  const renderBody = () => render(<BrowserBody {...props as BrowserBodyProps} />)
+  const appendNote = vi.fn(() => true)
+  const inputActions = { appendNote, captureInsertion: () => ({ draftRev: 4, start: 0, end: 0 }) }
+  const renderBody = () => render(<BrowserBody {...{ ...props, inputActions } as BrowserBodyProps} />)
   return {
-    view: renderBody(), remount: renderBody, store, lifetime, injected, tabActions,
+    view: renderBody(), appendNote, remount: renderBody, store, lifetime, injected, tabActions,
   }
 }
 
@@ -113,18 +115,19 @@ describe('BrowserBody', () => {
     fireEvent.click(menuButton)
     fireEvent.click(view.getByRole('menuitem', { name: zh['menu.passwords'] }))
     await view.findByText('saved-account')
-    expect(runProfile).toHaveBeenCalledExactlyOnceWith({ action: 'list-logins', origin: 'https://login.example' })
+    expect(runProfile).toHaveBeenNthCalledWith(1, { action: 'detect-login', origin: 'https://login.example' })
+    expect(runProfile).toHaveBeenNthCalledWith(2, { action: 'list-logins', origin: 'https://login.example' })
     act(() => { frame.set({ ...frame.getSnapshot(), loading: true }) })
     expect(view.queryByText('saved-account')).toBeNull()
     act(() => { frame.set({ ...frame.getSnapshot(), target: { ...target, kind: 'http', url: 'http://login.example/' }, loading: false }) })
     expect(view.getByText(zh['passwords.open'])).toBeDefined()
-    expect(runProfile).toHaveBeenCalledTimes(1)
+    expect(runProfile).toHaveBeenCalledTimes(2)
     act(() => { frame.set({ ...frame.getSnapshot(), agentEnabled: true }) })
     expect(view.queryByRole('region', { name: zh['menu.passwords'] })).toBeNull()
     fireEvent.click(menuButton)
     expect(view.getByRole('menuitem', { name: zh['menu.passwords'] })).toHaveProperty('disabled', true)
     fireEvent.click(view.getByRole('menuitem', { name: zh['menu.siteData'] }))
-    expect(runProfile).toHaveBeenCalledTimes(1)
+    expect(runProfile).toHaveBeenCalledTimes(2)
     fireEvent.click(view.getByRole('button', { name: zh['siteData.clear'] }))
     await view.findByText(zh['siteData.cleared'])
     expect(runProfile).toHaveBeenLastCalledWith({ action: 'clear-site-data' })
@@ -443,4 +446,42 @@ describe('BrowserBody', () => {
     expect(mounted.store.getSnapshot().byTab[TAB]?.entries.at(-1)?.url).toBe('https://latest.example/path')
   })
 
+})
+
+it('reviews the selected element, strips URL parameters and attaches a screenshot only on request', async () => {
+  const target = { kind: 'https' as const, url: 'https://site.test/path?query=ignored#section', title: 'Demo' }
+  const state = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), agentEnabled: true, target, address: 'observed' })
+  const guest = document.createElement('webview')
+  guest.dataset.sidebarBrowserFrame = 'webview'
+  const capturePage = vi.fn(async () => ({ toDataURL: () => 'data:image/png;base64,AQID' }))
+  const executeJavaScript = vi.fn(async () => ({ selector: 'button:nth-child(2)', left: 0.1, top: 0.2, width: 0.2, height: 0.1 }))
+  Object.assign(guest, { getURL: () => target.url, executeJavaScript, capturePage })
+  const { view, appendNote } = mountBrowser(undefined, { createPage: () => ({
+    presentation: { mount: (id) => { document.getElementById(id)!.append(guest); return () => { guest.remove() } } },
+    frame: { getSnapshot: () => state.getSnapshot(), subscribe: listener => state.subscribe(listener),
+      loadUrl: vi.fn(), goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(), dispose: async () => {} },
+  }) })
+  const start = () => fireEvent.click(view.getByRole('button', { name: zh['note.start'] }))
+  const pick = () => fireEvent.click(view.getByRole('button', { name: zh['note.pick'] }))
+  for (const include of [false, true]) {
+    start()
+    pick()
+    const field = await view.findByRole('textbox', { name: zh['note.comment'] })
+    fireEvent.change(field, { target: { value: 'Move it' } })
+    const checkbox = view.getByRole('checkbox')
+    expect(checkbox).toHaveProperty('checked', false)
+    if (include) fireEvent.click(checkbox)
+    fireEvent.click(view.getByRole('button', { name: zh['note.add'] }))
+    await waitFor(() => { expect(appendNote).toHaveBeenLastCalledWith('https://site.test/path\n`button:nth-child(2)`\nMove it', 4,
+      include ? expect.objectContaining({ type: 'image/png', size: 3 }) : undefined) })
+    expect(capturePage).toHaveBeenCalledTimes(Number(include))
+  }
+  expect(executeJavaScript).toHaveBeenCalledWith(expect.stringContaining('elementFromPoint'), false)
+  start()
+  executeJavaScript.mockResolvedValueOnce({ selector: 'untrusted text', left: 0, top: 0, width: 1, height: 1 })
+  pick()
+  await view.findByRole('alert')
+  act(() => { state.set({ ...state.getSnapshot(), agentEnabled: false }) })
+  expect(view.queryByRole('button', { name: zh['note.pick'] })).toBeNull()
+  expect(appendNote).toHaveBeenCalledTimes(2)
 })

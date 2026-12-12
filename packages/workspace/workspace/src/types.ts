@@ -15,6 +15,34 @@ import type { TypertResource } from '@ocean/ocean-typert-protocol'
  */
 export type WorkspaceId = Branded<'WorkspaceId'>
 
+/** One exact project-approved model route. Runtime provider and model policies still apply. */
+export interface WorkspaceTeamRoute {
+  readonly provider: string
+  readonly model: string
+  readonly reasoningEffort?: string
+}
+
+/** One eligible specialist, identified by its full agent preset id. */
+export interface WorkspaceTeamRole {
+  readonly preset: string
+  readonly primary?: WorkspaceTeamRoute
+  readonly fallback?: WorkspaceTeamRoute
+}
+
+/** A project limits concurrent assignments and explicitly lists the permitted specialists. */
+export interface WorkspaceTeamPolicy {
+  readonly maxParallel: number
+  readonly roles: readonly WorkspaceTeamRole[]
+}
+
+/** Optimistic concurrency token for a project team configuration. */
+export type WorkspaceTeamRevision = Branded<'WorkspaceTeamRevision'>
+
+/** Committed policy and the revision a subsequent writer must present. */
+export interface WorkspaceTeamSettings extends WorkspaceTeamPolicy {
+  readonly revision: WorkspaceTeamRevision
+}
+
 declare module '@ocean/ocean-typert-protocol' {
   interface TypertResourceMap {
     /** One Workspace; the Workspace Controller registers its default `workspaceId` wire field. */
@@ -150,4 +178,22 @@ export interface Workspace {
    * @returns `'ok'` when the directory exists, `'missing-dir'` otherwise.
    */
   status(): Promise<'ok' | 'missing-dir'>
+}
+
+/** Text explicitly confirmed by the project owner. Sources are labels, never fetched. */
+export interface WorkspaceKnowledgeInput {
+  readonly kind: 'decision' | 'rule' | 'finding'
+  readonly text: string
+  readonly source: string
+}
+
+/** The Host stamps confirmation time on creation and correction. */
+export interface WorkspaceKnowledgeEntry extends WorkspaceKnowledgeInput {
+  readonly confirmedAt: string
+}
+
+/** Ordered notes for one Workspace. Positions are valid only at this revision. */
+export interface WorkspaceKnowledge {
+  readonly revision: WorkspaceTeamRevision
+  readonly entries: readonly WorkspaceKnowledgeEntry[]
 }

@@ -7,6 +7,10 @@ import { BrowserPasswordStoreError, type BrowserPasswordStore } from './browser-
 const origin = z.string().max(2048)
 const account = { origin, username: z.string().max(4096) }
 const requestSchema = z.discriminatedUnion('action', [
+  z.strictObject({ action: z.literal('manage'), operation: z.enum(['sites', 'vault', 'import', 'clear-log', 'allow', 'block']) }),
+  z.strictObject({ action: z.literal('forget-account'), ...account }),
+  z.strictObject({ action: z.literal('forget-site'), domain: z.string().min(1).max(253) }),
+  z.strictObject({ action: z.literal('detect-login'), origin }),
   z.strictObject({ action: z.literal('clear-site-data') }),
   z.strictObject({ action: z.literal('list-logins'), origin }),
   z.strictObject({ action: z.literal('save-login'), origin }),
@@ -23,7 +27,7 @@ const login = z.strictObject({ username: account.username, password: z.string().
 type Credentials = z.infer<typeof login>
 
 // This function runs only in the isolated Chromium world of the top-level guest.
-function useLoginForm(expectedOrigin: string, saved?: Credentials, activationId?: string): Credentials | boolean {
+function useLoginForm(expectedOrigin: string, saved?: Credentials, activationId?: string, detectOnly = false): Credentials | boolean {
   if (location.origin !== expectedOrigin || window !== window.top) return false
   if (saved && navigation.activation?.entry.id !== activationId) return false
   const visible = (field: HTMLInputElement): boolean => field.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })
@@ -40,6 +44,7 @@ function useLoginForm(expectedOrigin: string, saved?: Credentials, activationId?
   }
   const password = getPassword()
   if (!password) return false
+  if (detectOnly) return true
   const groupOf = (field: HTMLInputElement): HTMLElement | null => field.form ?? field.closest('fieldset') ?? field.parentElement
   const group = groupOf(password)
   const siblings = Array.from(document.querySelectorAll('input')).filter(field => groupOf(field) === group &&
@@ -70,22 +75,26 @@ function useLoginForm(expectedOrigin: string, saved?: Credentials, activationId?
  * @returns account metadata or a localized UI result, never a password.
  */
 export async function runLoginAction(guest: WebContents, scope: string,
-  request: Exclude<DesktopBrowserProfileRequest, { action: 'clear-site-data' }>, store: BrowserPasswordStore,
+  request: Exclude<DesktopBrowserProfileRequest, { action: 'clear-site-data' | 'manage' | 'forget-account' | 'forget-site' }>, store: BrowserPasswordStore,
   isCurrent: () => boolean): Promise<DesktopBrowserProfileResult> {
   const current = (): boolean => {
     if (!isCurrent() || guest.isDestroyed() || guest.isLoadingMainFrame()) return false
     const url = URL.parse(guest.getURL())
     return url?.protocol === 'https:' && url.origin === request.origin && !url.username && !url.password
   }
-  const accessForm = async (saved?: Credentials, activationId?: string): Promise<unknown> => {
+  const accessForm = async (saved?: Credentials, activationId?: string, detectOnly = false): Promise<unknown> => {
     if (!current()) return false
-    const args = saved === undefined ? [request.origin] : [request.origin, saved, activationId]
+    const args = [request.origin, saved, activationId, detectOnly]
     return guest.executeJavaScriptInIsolatedWorld(1001, [{ code: `(${useLoginForm.toString()})(...${JSON.stringify(args)})` }])
   }
   try {
     if (!current()) return { status: 'changed' }
     if (!store.available) return { status: 'unavailable' }
     switch (request.action) {
+      case 'detect-login': {
+        const visible = await accessForm(undefined, undefined, true)
+        return { status: 'ok', formVisible: current() && visible === true }
+      }
       case 'save-login': {
         const captured = login.safeParse(await accessForm())
         if (!current()) return { status: 'changed' }

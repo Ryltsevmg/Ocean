@@ -6,14 +6,20 @@ import { defineContentToolFixture } from '@ocean/ocean-tool-testkit'
 export const name = 'snapshot-dynamic-tool-updates'
 export const inject = ['tools']
 
-/** Activate a tool after reading, then disable it after use without changing prompt text. */
+/** Activate a tool after reading, then withdraw it after the next prompt assembly. */
 export function apply(ctx: Context): void {
   let active = false
-  ctx.tools.register(defineContentToolFixture({
+  let used = false
+  const withdraw = ctx.tools.register(defineContentToolFixture({
     name: 'snapshot_ping', description: 'Return pong once.', parameters: {},
     async execute() { return [{ type: 'text', text: 'pong' }] },
   }), { when: async () => active })
   let requests = 0
+  ctx.on('agent/pre-step', async (_input, next) => {
+    const decision = await next()
+    if (used) withdraw()
+    return decision
+  })
   ctx.on('tools/post-execute', async (exec, result, next) => {
     const downstream = await next()
     if (result.isError) return downstream
@@ -22,7 +28,7 @@ export function apply(ctx: Context): void {
         active = true
         break
       case 'snapshot_ping':
-        active = false
+        used = true
         break
     }
     return downstream

@@ -561,3 +561,39 @@ describe('execute() projections under none policy', () => {
     await expect(killed.result()).resolves.toMatchObject({ timedOut: false, aborted: true })
   })
 })
+
+it('waits for the managed range even after the direct command has completed', async () => {
+  const { ctx, bash } = await setup()
+  const exit = Promise.withResolvers<boolean>()
+  const terminate = vi.fn()
+  const reader = { readFrom: () => ({ text: '', nextOffset: 0, lossy: false }) }
+  const waitForExit = vi.fn(() => exit.promise)
+  vi.spyOn(ctx.subprocess, 'spawn').mockReturnValue({
+    control: undefined, stdin: undefined, stdout: undefined, stderr: undefined,
+    collected: { stdout: reader, stderr: reader }, done: Promise.resolve({ exitCode: 0, signal: null }),
+    terminate, waitForExit,
+  })
+  const proc = await bash.execute(bash.resolve({ command: 'true' }))
+  await proc.done
+  const signal = new AbortController().signal
+  const stopped = bash.terminateAndWait(proc, signal)
+  expect(terminate).toHaveBeenCalledOnce()
+  expect(waitForExit).toHaveBeenCalledWith(signal)
+  exit.resolve(false)
+  await expect(stopped).resolves.toBe(false)
+})
+
+it.skipIf(process.platform === 'win32')('terminates a managed child that outlives its direct Bash command', async () => {
+  const { ctx, bash } = await setup()
+  try {
+    const proc = await bash.execute(bash.resolve({ command: 'sleep 10 </dev/null >/dev/null 2>&1 & echo $!' }))
+    const result = await proc.result()
+    const pid = Number(result.stdout.text.trim())
+    expect(pid).toBeGreaterThan(1)
+    expect(process.kill(pid, 0)).toBe(true)
+    await expect(bash.terminateAndWait(proc, AbortSignal.timeout(3000))).resolves.toBe(true)
+    expect(() => process.kill(pid, 0)).toThrow(expect.objectContaining({ code: 'ESRCH' }))
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})

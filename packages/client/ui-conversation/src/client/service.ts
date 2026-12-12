@@ -319,8 +319,12 @@ export class ConversationController extends Service implements IConversation {
       const result = await Promise.race([session.prompt(content, mode, sendSignal, submission.requestId), acceptance.promise])
       if (result !== undefined && !result.ok) {
         const { code } = result.error
-        if (session.getSnapshot().subagent === null && (code === 'session/prompt-checkpoint-failed'
-          || code === 'gateway/internal' || code === 'gateway/cancelled')) {
+        const { subagent } = session.getSnapshot()
+        const delivery = subagent?.delivery
+        const retryRelay = delivery?.requestId === submission.requestId && delivery.route === 'relay'
+          && (delivery.state === 'unknown' || code === 'subagent/delivery-unavailable')
+        if (retryRelay || (subagent === null && (code === 'session/prompt-checkpoint-failed'
+          || code === 'gateway/internal' || code === 'gateway/cancelled'))) {
           return { kind: 'error', recovery: { retry: send, abandon: () => { submission.abandon() } } }
         }
         await pending?.store.remove(submission.requestId)

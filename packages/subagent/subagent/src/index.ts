@@ -150,6 +150,25 @@ declare module '@deepseek-ai/cordis' {
      */
     'subagent/provider-removed'(name: string): void
     /**
+     * Check a fresh assignment synchronously before preparation and again
+     * before initial inbox delivery or external execution. Listeners must
+     * tolerate repeated checks and return undefined to abstain.
+     * @param root - exact live root of the requesting agent's tree.
+     * @param path - creation ancestry through the requesting agent, inclusive.
+     * @returns the first refusal, or undefined to admit the assignment.
+     * @mode bail
+     */
+    'subagent/before-start'(this: Scoped<SubagentRuntime>, root: Agent, path: readonly SessionId[]): SubagentError | undefined
+    /**
+     * Check a local destination before restoration and immediately before delivery.
+     * Listeners must tolerate repeated checks and return undefined to abstain.
+     * @param root - exact live root of the destination tree.
+     * @param path - creation ancestry from the root through the destination, inclusive.
+     * @returns the first refusal, or undefined to admit input.
+     * @mode bail
+     */
+    'subagent/before-input'(this: Scoped<SubagentRuntime>, root: Agent, path: readonly SessionId[]): SubagentError | undefined
+    /**
      * A provider established a published child. For in-process providers,
      * `ctx.agents.get(info.id)` resolves during this notification.
      * Scope-filtered dispatch keys the carrier by the subagent tree root, so a
@@ -226,6 +245,14 @@ export class SubagentRuntime extends TypertRemoteService {
         identityOf: session => identityProjection.stateOf(session).identity,
         catalogOf: session => subagentCatalogProjectionDefinition.wire.view(catalogProjection.stateOf(session)),
         promptOperationsOf: session => promptOperationsProjection.stateOf(session).accepted,
+        assertStartAllowed: (root, path) => {
+          const refusal = ctx.bail(scopeTarget(this, root), 'subagent/before-start', root, path)
+          if (refusal !== undefined) throw refusal
+        },
+        assertInputAllowed: (root, path) => {
+          const refusal = ctx.bail(scopeTarget(this, root), 'subagent/before-input', root, path)
+          if (refusal !== undefined) throw refusal
+        },
         emitLifecycle: this.emitLifecycle,
       }, () => this.config.maxActiveSubagents.get())
       this.manager = manager
@@ -273,6 +300,12 @@ export class SubagentRuntime extends TypertRemoteService {
     const provider = this.expectProvider(spec.provider)
     if (spec.childId !== undefined && provider.prepareContinuable === undefined) {
       throw new SubagentError('reserved child ids require a local backend', 'UNSUPPORTED_CAPABILITY')
+    }
+    if (spec.localSandbox && (provider.prepareContinuable === undefined || provider.inheritsParentContext)) {
+      throw new SubagentError('local sandbox restrictions require a fresh local provider', 'UNSUPPORTED_CAPABILITY')
+    }
+    if (spec.prepareInitialPrompt !== undefined && provider.prepareContinuable === undefined) {
+      throw new SubagentError('initial prompt preparation requires a local backend', 'UNSUPPORTED_CAPABILITY')
     }
     assertSubagentMaxDepth(spec.maxDepth)
     this.assertCapabilities(provider, spec)
@@ -396,6 +429,29 @@ export class SubagentRuntime extends TypertRemoteService {
    */
   interrupt(targetSessionId: SessionId, authority: SubagentInterruptAuthority): void {
     this.manager?.interrupt(targetSessionId, authority)
+  }
+
+  /**
+   * Permanently retire one live branch in this root instance, including creation descendants.
+   * The caller owns durable revocation across root restarts and process-level exit verification.
+   * @param root - exact live tree root.
+   * @param id - live branch member, or a previously retired member of this root.
+   * @returns after managed activations and their tracked startup settle.
+   * @throws when ownership is unconfirmed or activation cleanup fails.
+   */
+  async retireBranch(root: Agent, id: SessionId): Promise<void> {
+    await this.requireManager().retireBranch(root, id)
+  }
+
+  /**
+   * Stop all managed descendants of a live root and join pending startup.
+   * The caller owns any persistent pause after confirmed cleanup.
+   * @param root - exact live root of the selected tree.
+   * @returns after every managed release settles.
+   * @throws on unconfirmed cleanup, leaving admission closed for this root.
+   */
+  async stopDescendants(root: Agent): Promise<void> {
+    await this.requireManager().stopDescendants(root)
   }
 
   /**

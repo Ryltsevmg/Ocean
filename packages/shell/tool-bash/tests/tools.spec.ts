@@ -47,7 +47,7 @@ afterAll(() => {
 })
 
 /** Foreground-only harness: no job runtime (backgrounding fails loud here). */
-async function setup() {
+async function setup(config: ToolBash.Config = {}) {
   const ctx = new Context()
   provideWorkingDirectoryFixture(ctx)
   await ctx.plugin(SystemPrompt)
@@ -59,7 +59,7 @@ async function setup() {
   ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
   await ctx.plugin(BashEnvPlugin)
   await ctx.plugin(LocalBashExecutor, { timeoutMs: 10_000, graceMs: 200 })
-  await ctx.plugin(ToolBash)
+  await ctx.plugin(ToolBash, config)
   return ctx
 }
 
@@ -1609,4 +1609,38 @@ describe('launch failures without a job registry', () => {
     })
     expect(result).toMatchObject({ isError: true, error: { info: { name: 'SubprocessError', code: 'SUBPROCESS_SPAWN_NOT_FOUND' } } })
   })
+})
+
+it('blocks later commands and reports unconfirmed process exit to the exact agent', async () => {
+  const ctx = await setup({ managedExitTimeoutMs: 2000 })
+  const agent = await registerFakeAgent(ctx, 'writer')
+  const stop = vi.spyOn(ctx.shell, 'terminateAndWait').mockResolvedValue(false)
+  const execute = vi.spyOn(ctx.shell, 'execute')
+  for (const command of ['true', 'echo later']) {
+    const result = await call(ctx, 'bash', { command, description: 'check' }, agent)
+    expect(result).toMatchObject({ isError: true, error: { info: { code: 'SHELL_EXIT_UNCONFIRMED' } } })
+  }
+  expect(ctx.agents.cleanupFailure(agent)).toMatchObject({ code: 'SHELL_EXIT_UNCONFIRMED' })
+  expect(stop).toHaveBeenCalledOnce()
+  expect(execute).toHaveBeenCalledOnce()
+  await ctx.fiber.dispose()
+})
+
+it('keeps managed commands in the foreground and verifies exit on observation failure', async () => {
+  const ctx = await setup({ managedExitTimeoutMs: 2000 })
+  try {
+    const owner = await registerFakeAgent(ctx, 'managed')
+    const args = { command: 'echo ready', description: 'test managed execution' }
+    const forced = await call(ctx, 'bash', { ...args, run_in_background: true }, owner)
+    expect(forced).toMatchObject({ error: { info: { code: 'JOB_BACKGROUND_DISABLED' } } })
+    const ok = await call(ctx, 'bash', args, owner)
+    expect(text(ok)).toContain('ready')
+    expect(ctx.agents.cleanupFailure(owner)).toBeUndefined()
+    vi.spyOn(ctx.shell, 'terminateAndWait').mockRejectedValueOnce(new Error('private command details'))
+    const failed = await call(ctx, 'bash', args, owner)
+    expect(failed).toMatchObject({ error: { info: { code: 'SHELL_EXIT_UNCONFIRMED' } } })
+    expect(text(failed)).not.toContain('private command details')
+  } finally {
+    await ctx.fiber.dispose()
+  }
 })

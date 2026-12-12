@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-`ocean-system-prompt` lets agents receive one ordered system prompt and the available tool schemas for each model step. Use it to add prompt sections, dynamic runtime facts, reusable variables, or tool schemas, or to control the fixed harness identity, deployment persona, runtime context, and model-facing tool order. Agent-scoped contributions override same-named global defaults without affecting other agents. Invalid complete-prompt combinations and unresolved variables fail assembly instead of sending a malformed prompt.
+`ocean-system-prompt` lets agents receive one ordered system prompt and the available tool schemas for each model step. Use it to add prompt sections, dynamic runtime facts, reusable variables, or tool schemas, or to control the fixed harness identity, deployment persona, runtime context, and model-facing tool order. Agent-scoped contributions override same-named global defaults without affecting other agents. Invalid complete-prompt combinations and unresolved variables fail assembly instead of sending a malformed prompt. The `TOOL_DISCOVERY` context position groups step-specific tool availability and authorized profile selection.
 
 ## Table of Contents
 
@@ -30,7 +30,7 @@ Mount `ocean-system-prompt` wherever agents run: it provides `ctx.systemPrompt`,
 <a id="configure-the-prompt"></a>
 ### Configure the prompt
 
-The config owns the fixed opener, runtime context, deployment persona prefix and suffix, and tool order; everything else comes from registered contributions.
+The config owns the fixed opener, runtime context, deployment persona prefix and suffix, and tool order; everything else comes from registered contributions. Runtime context providers receive the selected tool schema names as their second argument. Context refresh uses the accepted assembly’s names without calling tool providers again.
 
 ```yaml
 - name: '@ocean/ocean-system-prompt'
@@ -65,9 +65,9 @@ ctx.systemPrompt.section({
 
 Set `interpolate: false` on a section or dynamic context to preserve its text literally, including `{{…}}` groups in generated tool documentation or directory names. Other contributions interpolate variables by default.
 
-`refreshContext(assembly, context)` refreshes registered runtime facts after pre-step and route preparation. It preserves accepted sections, tools, variables, and contexts contributed only by the assembly waterfall, applies current optional-context suppression, and restores missing required entries. Put changing facts in context providers; registered context text is read again before admission.
+`refreshContext(assembly, context)` refreshes registered runtime facts after pre-step and route preparation. It drops a removed provider’s fact unless another visible provider supplies the same name. It preserves accepted sections, tools, variables, and contexts contributed only by the assembly waterfall, applies current optional-context suppression, and restores missing required entries. Put changing facts in context providers; registered context text is read again before admission.
 
-The agent loop calls `assemble(context)` once per proposed step before `agent/pre-step`, with the step's captured model selection (`context.modelSelection`) and admitted tool set (`context.toolSet`). Presentation listeners receive sections, contexts, and variables; tools remain provider-owned. Tool-aware section callbacks use `context.toolSet` to inspect the same step selection as execution.
+The agent loop calls `assemble(context)` before `agent/pre-step` and again if access to admitted tools changes before dispatch, with the step's captured model selection (`context.modelSelection`) and admitted tool set (`context.toolSet`). Presentation listeners receive sections, contexts, and variables; tools remain provider-owned. Tool-aware section callbacks use `context.toolSet` to inspect the same step selection as execution.
 
 ### Contribute a prompt variable
 

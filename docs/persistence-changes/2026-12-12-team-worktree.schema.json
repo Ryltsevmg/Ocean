@@ -1,0 +1,17 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:team/worktree","kind":"event","event":"team/worktree","surface":false,"digest":"1c0781f14605f4f6f96c848cf3a6c02fc54fcd4e40648be5523d71820ba119de"}
+  ],
+  "types": [],
+  "nodes": {
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "1c0781f14605f4f6": {"kind":"object","properties":[{"name":"data","type":"feb27432f0bddc50","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"a3ac979c39a16283","optional":false}],"indices":[]},
+    "3a4d42f5da796c8a": {"kind":"object","properties":[{"name":"baseSha","type":"4cd48f3e5108bd6e","optional":false},{"name":"branch","type":"4cd48f3e5108bd6e","optional":false},{"name":"headSha","type":"4cd48f3e5108bd6e","optional":false},{"name":"ownerId","type":"4cd48f3e5108bd6e","optional":false},{"name":"path","type":"4cd48f3e5108bd6e","optional":false},{"name":"pullRequest","type":"4cd48f3e5108bd6e","optional":true},{"name":"repository","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskId","type":"4cd48f3e5108bd6e","optional":false},{"name":"taskRevision","type":"0657d3ca5ac4e7bf","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "a3ac979c39a16283": {"kind":"literal","value":"team/worktree"},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "f88f1b7b6bb733f6": {"kind":"literal","value":1},
+    "feb27432f0bddc50": {"kind":"object","properties":[{"name":"teamId","type":"4cd48f3e5108bd6e","optional":false},{"name":"version","type":"f88f1b7b6bb733f6","optional":false},{"name":"worktree","type":"3a4d42f5da796c8a","optional":false}],"indices":[]}
+  }
+}

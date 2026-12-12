@@ -204,7 +204,7 @@ describe('syncTools', () => {
     await syncTools(clientA as never, ctx, { ...defaultOpts, serverName: 'github' }, new Map())
     await syncTools(clientB as never, ctx, { ...defaultOpts, serverName: 'web' }, new Map())
 
-    expect(ctx.tools.get('mcp__github__search')).toBeDefined()
+    expect(ctx.tools.get('mcp__github__search')?.mcpServerName).toBe('github')
     expect(ctx.tools.get('mcp__web__search')).toBeDefined()
   })
 

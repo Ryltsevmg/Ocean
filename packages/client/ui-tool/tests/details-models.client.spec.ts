@@ -65,9 +65,18 @@ describe('control detail adapters', () => {
     }
   })
 
+  it('distinguishes a local task commit from an unconfirmed Git update', () => {
+    const task = { subject: 'Parser', headSha: 'a'.repeat(40), revision: 3 }
+    expect(details('team_task_commit', JSON.stringify(task))?.items[0]?.fields)
+      .toContainEqual({ label: 'Current commit', value: task.headSha })
+    const pending = { ...task, commitPendingSha: 'b'.repeat(40) }
+    expect(details('team_task_get', JSON.stringify(pending))?.items[0]?.fields)
+      .toContainEqual({ label: 'Unconfirmed commit · check Git', value: pending.commitPendingSha })
+  })
+
   it('localizes Team owners while preserving inspection owner fields', () => {
     const translate = makeTranslate(zh, commonZh)
-    for (const tool of ['team_task_get', 'team_task_create', 'team_task_update', 'team_task_list']) {
+    for (const tool of ['team_task_get', 'team_task_create', 'team_task_update', 'team_task_commit', 'team_task_list']) {
       const task = { subject: 'Review', owner: 'reviewer/checker' }
       const value = tool === 'team_task_list' ? { tasks: [task] } : task
       expect(detailsCardModel(output(tool, JSON.stringify(value)), translate, 'zh-CN')?.items[0]?.fields)

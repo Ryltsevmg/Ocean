@@ -71,7 +71,7 @@ await handle.agent.whenIdle()
 
 ### 将注册限定到单个 agent
 
-`Agent.ctx` 是该 agent 的作用域上下文：通过它进行的注册（工具、提示词段、变量、事件监听器、限制）只对该 agent 生效，并在 dispose（资源释放）时全部撤销。同一机制也是 agent preset 用来让一个会话获得不同能力集、同时不影响其邻居的方式。
+`Agent.ctx` 是该 agent 的作用域上下文：通过它进行的注册（工具、提示词段、变量、事件监听器、限制）只对该 agent 生效，并在 dispose（资源释放）时全部撤销。同一机制也是 agent preset 用来让一个会话获得不同能力集、同时不影响其邻居的方式。 资源所有者无法确认释放时调用 `ctx.agents.recordCleanupFailure(agent, error)`。`cleanupFailure(agent)` 保留该实例的第一个失败，与后来使用同一 Session ID 的代理无关。
 
 ### 拦截或观察进行中的工作
 

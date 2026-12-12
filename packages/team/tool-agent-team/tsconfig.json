@@ -15,6 +15,9 @@
     { "path": "../../core/system-prompt" },
     { "path": "../../core/tools" },
     { "path": "../../subagent/subagent" },
+    { "path": "../../core/tool-executor-native" },
+    { "path": "../../preset/agent-preset-registry" },
+    { "path": "../../workspace/workspace" },
     { "path": "../agent-team" }
   ]
 }

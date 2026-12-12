@@ -261,6 +261,29 @@ describe('workflow runtime outcomes', () => {
     await expect(setup(undefined, 'python')).rejects.toThrow('requires the Node TypeScript PTC runtime')
   })
 
+  it('stops active children before runtime cleanup and preserves the runtime failure', async () => {
+    const disposed = vi.fn(() => Promise.resolve())
+    const { ctx, start } = await setup(async (bindings) => {
+      const lifetime = new AbortController()
+      await bindings.begin!({}, lifetime.signal)
+      const child = await bindings.startChild!({ prompt: 'child' }, lifetime.signal)
+      const waiting = bindings.childResult!(child, lifetime.signal)
+      lifetime.abort('worker exited')
+      await expect(waiting).rejects.toBe('workflow settled')
+      expect(disposed).toHaveBeenCalledOnce()
+      return { output: [], error: { kind: 'worker-exit', message: 'lost process' } }
+    })
+    vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
+      childId: SessionId('child'), name: 'child', result: Promise.withResolvers<SubagentResult>().promise, dispose: disposed,
+    })
+    const handle = start()
+    const outcome = await handle.result
+    expect(outcome.stopReason).toBe('error')
+    expect(outcome.error).toContain('lost process')
+    await handle.dispose()
+    expect(disposed).toHaveBeenCalledOnce()
+  })
+
   it('disposes a child published after workflow cancellation', async () => {
     const entered = Promise.withResolvers<undefined>()
     const publication = Promise.withResolvers<SubagentActivation>()

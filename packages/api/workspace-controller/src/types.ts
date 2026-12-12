@@ -6,9 +6,12 @@
  */
 
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { SessionActivity, WorkspaceId } from '@ocean/ocean-workspace/types'
+import type { SessionActivity, WorkspaceId, WorkspaceKnowledgeInput, WorkspaceTeamPolicy, WorkspaceTeamRevision } from '@ocean/ocean-workspace/types'
 
-export type { WorkspaceId } from '@ocean/ocean-workspace/types'
+export type {
+  WorkspaceKnowledge, WorkspaceKnowledgeInput, WorkspaceKnowledgeEntry,
+  WorkspaceId, WorkspaceTeamPolicy, WorkspaceTeamRevision, WorkspaceTeamRole, WorkspaceTeamRoute, WorkspaceTeamSettings,
+} from '@ocean/ocean-workspace/types'
 export type {
   SessionActivity, SessionActivityItem, SessionActivityKind, SessionActivityKindMap,
 } from '@ocean/ocean-workspace/types'
@@ -31,6 +34,8 @@ export interface WorkspaceView {
 
 declare module '@ocean/ocean-typert-protocol' {
   interface RemoteErrorDetailsMap {
+    /** Another editor changed the project settings. Reload before replacing them. */
+    'workspace/team-conflict': { readonly workspaceId: WorkspaceId }
     /** The requested directory cannot back a Workspace. */
     'workspace/invalid-path': { readonly path: string }
     /** Another Workspace already uses the requested name. */
@@ -81,6 +86,25 @@ export interface WorkspaceRenameRequest {
 /** Workspace mutation returning the complete changed row. */
 export interface WorkspaceValue {
   readonly workspace: WorkspaceView
+}
+
+/** Workspace whose team policy is read. */
+export interface WorkspaceTeamRequest {
+  readonly workspaceId: WorkspaceId
+}
+
+/** Owner edit at a position in the last observed collection. */
+export interface WorkspaceKnowledgeChange extends WorkspaceTeamRequest {
+  readonly expectedRevision: WorkspaceTeamRevision | null
+  readonly index: number
+  readonly input: WorkspaceKnowledgeInput | null
+}
+
+/** One revision-checked replacement or removal of project team settings. */
+export interface WorkspaceSetTeamSettingsRequest {
+  readonly workspaceId: WorkspaceId
+  readonly expectedRevision: WorkspaceTeamRevision | null
+  readonly policy: WorkspaceTeamPolicy | null
 }
 
 /** Workspace whose project default agent preset is read or cleared. */

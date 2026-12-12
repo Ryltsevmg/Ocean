@@ -62,6 +62,8 @@ type ChildDeliveryOptions = {
    * second message.
    */
   readonly operationId?: SubagentPromptOperationId
+  /** Optional preparation owned by a new local activation. */
+  readonly prepareInitialPrompt?: SubagentActivationSpec['prepareInitialPrompt']
   /** Recheck the original model caller at final inbox admission. */
   readonly authorize?: () => void
   /** Record successful inbox admission before another asynchronous operation can intervene. */
@@ -76,6 +78,10 @@ interface SubagentHost {
   catalogOf(session: Session): readonly SubagentCatalogEntry[]
   /** Read a Session's consumed host-relayed prompt operations through the service-owned projection. */
   promptOperationsOf(session: Session): readonly AcceptedPromptOperation[]
+  /** Enforce tree policy on fresh assignments only. */
+  assertStartAllowed(root: Agent, path: readonly SessionId[]): void
+  /** Check a local destination before restoring or waking it. */
+  assertInputAllowed(root: Agent, path: readonly SessionId[]): void
   /** Publish lifecycle events through the owning service's scoped dispatcher. */
   readonly emitLifecycle: LifecycleEmitter
 }
@@ -128,6 +134,7 @@ type MaterializeInputs = MaterializeBase & (
  * keep waiting even if an intermediate Agent leaves the registry meanwhile.
  */
 interface Materialization {
+  path: readonly SessionId[]
   readonly root: Agent
   readonly settled: Promise<void>
   readonly controller: AbortController
@@ -159,7 +166,10 @@ export class SubagentManager {
   /** Structural Cordis owner of every Activation handle. */
   private readonly ownerCtx: Context
   /** Exact subagent tree roots whose host teardown has closed admission. */
+  private readonly stoppingRoots = new WeakMap<Agent, Promise<void>>()
   private readonly closingRoots = new Set<Agent>()
+  private readonly unconfirmed = new WeakMap<Agent, Set<SessionId>>()
+  private readonly retired = new WeakMap<Agent, Map<SessionId, Promise<void>>>()
   /** Sibling names held by creations that have not committed their catalog entry. */
   private readonly names = new SiblingNameReservations()
   private draining = false
@@ -294,12 +304,77 @@ export class SubagentManager {
   }
 
   /**
+   * Close a live creation branch for the lifetime of its exact root.
+   * @param root - exact live owner of the tree.
+   * @param id - resident member to retire together with its descendants.
+   * @returns the original cleanup outcome, including on repeated requests.
+   */
+  async retireBranch(root: Agent, id: SessionId): Promise<void> {
+    if (this.rootOf(root) !== root || root.id === id) throw new SubagentError('Only a tree root can retire a child branch', 'UNAUTHORIZED')
+    const branches = this.retired.get(root) ?? new Map<SessionId, Promise<void>>()
+    const prior = branches.get(id)
+    if (prior) return prior
+    const writer = this.resident.get(id)
+    if (!writer || writer.root !== root) throw new SubagentError('Cannot confirm a live branch owned by this root', 'UNAUTHORIZED')
+    const completion = Promise.withResolvers<void>()
+    branches.set(id, completion.promise)
+    this.retired.set(root, branches)
+    const pending = [...this.materializations].filter(item => item.root === root && item.path.includes(id))
+    const targets = [...this.resident.values()].filter(item => item.root === root && (item.childId === id || item.ancestors.includes(id)))
+    for (const item of pending) item.controller.abort()
+    const disposal = this.disposeRoots(targets, 'scoped activation(s)')
+    void Promise.allSettled([disposal, ...pending.map(item => item.settled)]).then(([result]) => {
+      if (result.status === 'rejected') completion.reject(result.reason)
+      else if (this.unconfirmed.get(root)?.has(id)) {
+        completion.reject(new SubagentError('A branch member failed to release its resources', 'ACTIVATION_TEARDOWN_FAILED'))
+      } else completion.resolve()
+    })
+    return completion.promise
+  }
+
+  private assertBranchOpen(root: Agent, path: readonly SessionId[]): void {
+    const retired = this.retired.get(root)
+    if (retired && path.some(id => retired.has(id))) {
+      throw new SubagentError('This subagent branch has been retired', 'INPUT_CLOSED')
+    }
+  }
+
+  /**
    * Stop every member of the selected subagent trees; ordinary members do not close a subagent tree.
    * @param parents - exact live subagent tree roots whose instances must stop.
    */
   async drainDescendants(parents: readonly Agent[]): Promise<void> {
     const roots = new Set(parents.filter(root => this.ctx.agents.get(root.id) === root && this.rootOf(root) === root))
     for (const root of roots) this.closingRoots.add(root)
+    await this.releaseTrees(roots)
+  }
+
+  /**
+   * Close admission during a user stop. An unconfirmed release keeps the exact tree closed.
+   * @param root - current tree owner.
+   * @returns the shared stop operation.
+   */
+  async stopDescendants(root: Agent): Promise<void> {
+    if (this.ctx.agents.get(root.id) !== root || this.rootOf(root) !== root) {
+      throw new SubagentError('Only a live root can stop its descendants', 'UNAUTHORIZED')
+    }
+    const prior = this.stoppingRoots.get(root)
+    if (prior) return prior
+    this.assertAdmitting(root)
+    const stop = Promise.withResolvers<void>()
+    this.stoppingRoots.set(root, stop.promise)
+    void this.releaseTrees(new Set([root])).then(() => {
+      if (this.unconfirmed.has(root)) {
+        stop.reject(new SubagentError('A descendant failed to release its resources', 'ACTIVATION_TEARDOWN_FAILED'))
+        return
+      }
+      this.stoppingRoots.delete(root)
+      stop.resolve()
+    }, stop.reject)
+    return stop.promise
+  }
+
+  private async releaseTrees(roots: ReadonlySet<Agent>): Promise<void> {
     const pending = [...this.materializations].filter(item => roots.has(item.root))
     for (const item of pending) item.controller.abort()
     const targets = [...this.resident.values()].filter(item => roots.has(item.root))
@@ -323,6 +398,7 @@ export class SubagentManager {
     const parent = spec.parent
     this.assertAdmitting(parent)
     const ancestry = this.ancestryForChild(parent)
+    this.host.assertStartAllowed(ancestry.root, ancestry.ancestors)
     const reservation = this.reserveName(parent, spec.name)
     const path = joinAgentPath(this.pathOf(parent, ancestry.root), reservation.name)
     try {
@@ -341,7 +417,7 @@ export class SubagentManager {
     path: string | undefined,
   ): Promise<SubagentActivation & { messageId: MessageId }> {
     const parent = spec.parent
-    return this.trackStartup(ancestry.root, spec.signal, async (signal) => {
+    return this.trackStartup(ancestry.root, ancestry.ancestors, spec.signal, async (signal) => {
       const persistence = spec.delivery === 'caller' ? this.ctx.get('sessionPersistence') : this.requirePersistence()
       const childId = spec.childId ?? brandString<SessionId>(randomUUID())
       this.assertChildIdAvailable(childId)
@@ -362,9 +438,18 @@ export class SubagentManager {
       })
       // Capture before the first await: a later parent switch belongs to the
       // parent's future, not to this child.
-      const delegatedPolicies = captureDelegatedPolicyOverrides(parent)
-
-      const cwd = await this.resolveDirectory(spec, signal)
+      const sandbox = spec.localSandbox
+      const inherited = captureDelegatedPolicyOverrides(parent)
+      const delegatedPolicies = sandbox === undefined ? inherited : {
+        ...inherited, sandboxMode: sandbox.mode, permissionPreset: undefined,
+      }
+      if (sandbox?.mode === 'workspace-write') {
+        const policy = parent.ctx.get('sandboxPolicy')?.resolve({ session: parent.session })
+        if (!policy || policy.mode === 'read-only' || !isAbsolute(sandbox.checkout)) {
+          throw new SubagentError('a writer requires a writable parent and a Host-provisioned checkout', 'SANDBOX_POLICY_DENIED')
+        }
+      }
+      const cwd = sandbox?.mode === 'workspace-write' ? sandbox.checkout : await this.resolveDirectory(spec, signal)
       const prepared = await prepare({
         sessionId: childId,
         cwd,
@@ -390,6 +475,7 @@ export class SubagentManager {
             throw new SubagentError(`subagent "${childId}" already exists`, 'DUPLICATE_CHILD')
           }
         }
+        this.host.assertStartAllowed(ancestry.root, ancestry.ancestors)
         const activation = await this.materialize({
           kind: 'local',
           childId,
@@ -400,7 +486,10 @@ export class SubagentManager {
             parent,
             cwd,
             seed,
-            meta: childSessionMeta(parent, childDepth, prepared.seed !== undefined, spec.agentPreset),
+            meta: {
+              ...childSessionMeta(parent, childDepth, prepared.seed !== undefined, spec.agentPreset),
+              ...sandbox ? { cwd } : {},
+            },
             inheritedEventCount,
             delegatedPolicies,
             descriptor,
@@ -419,7 +508,20 @@ export class SubagentManager {
           spec.delivery !== 'caller'
             ? withResultDeliveryGuidance(spec.prompt)
             : spec.prompt,
-          { source: { kind: 'user' }, signal, delivery: 'queue', authorize: () => { this.assertAdmitting(parent) } },
+          {
+            source: { kind: 'user' }, signal, delivery: 'queue', prepareInitialPrompt: spec.prepareInitialPrompt,
+            authorize: () => {
+              this.assertAdmitting(parent)
+              this.host.assertStartAllowed(ancestry.root, ancestry.ancestors)
+              if (sandbox) {
+                const policy = child.ctx.get('sandboxPolicy')?.resolve({ session: child.session })
+                if (policy?.mode !== sandbox.mode || (sandbox.mode === 'workspace-write'
+                  && (policy.workspaceRoot !== cwd || policy.additionalWritableRoots?.length))) {
+                  throw new SubagentError('child confinement does not match the requested policy', 'SANDBOX_POLICY_DENIED')
+                }
+              }
+            },
+          },
           ancestry.root,
           () => {
             this.assertAdmitting(parent)
@@ -444,6 +546,7 @@ export class SubagentManager {
     const { delivery, name: requestedName, parent } = spec
     this.assertAdmitting(parent)
     const ancestry = this.ancestryForChild(parent)
+    this.host.assertStartAllowed(ancestry.root, ancestry.ancestors)
     if (delivery === 'caller' && requestedName !== undefined) {
       throw new SubagentError('agent names require a cataloged child; caller-delivered external runs are not cataloged', 'UNSUPPORTED_CAPABILITY')
     }
@@ -467,7 +570,7 @@ export class SubagentManager {
   ): Promise<SubagentActivation> {
     const { provider, delivery, childId: _childId, name: _name, ...request } = spec
     const parent = request.parent
-    return this.trackStartup(ancestry.root, spec.signal, async (signal) => {
+    return this.trackStartup(ancestry.root, ancestry.ancestors, spec.signal, async (signal) => {
       let activation: Activation | undefined
       try {
         const cwd = await this.resolveDirectory(spec, signal)
@@ -478,9 +581,10 @@ export class SubagentManager {
           path,
           signal,
           delivery,
-          start: signal => start({
-            ...request, cwd, signal,
-          }),
+          start: (signal) => {
+            this.host.assertStartAllowed(ancestry.root, ancestry.ancestors)
+            return start({ ...request, cwd, signal })
+          },
         })
         this.assertAdmitting(parent)
         signal.throwIfAborted()
@@ -663,6 +767,9 @@ export class SubagentManager {
     if (local.structured?.acceptsInput() === false) {
       throw new SubagentError('subagent is submitting or has submitted its structured result; the message was not accepted', 'INPUT_CLOSED')
     }
+    const path = [...activation.ancestors, activation.childId]
+    this.assertBranchOpen(activation.root, path)
+    this.host.assertInputAllowed(activation.root, path)
     if (delivery === 'steer') local.handle.agent.steer(message)
     else local.handle.agent.followup(message)
   }
@@ -734,14 +841,20 @@ export class SubagentManager {
   }
 
   /** Keep subagent tree shutdown and host waits joined to preparation, publication, and rollback. */
-  private trackStartup<T>(root: Agent, signal: AbortSignal, start: (signal: AbortSignal) => Promise<T>): Promise<T> {
+  private trackStartup<T>(
+    root: Agent,
+    path: readonly SessionId[],
+    signal: AbortSignal,
+    start: (signal: AbortSignal, startup: Materialization) => Promise<T>,
+  ): Promise<T> {
     this.assertAdmitting(root)
     signal.throwIfAborted()
     const settled = Promise.withResolvers<void>()
     const controller = new AbortController()
-    const materialization: Materialization = { root, settled: settled.promise, controller }
+    this.assertBranchOpen(root, path)
+    const materialization: Materialization = { root, path, settled: settled.promise, controller }
     this.materializations.add(materialization)
-    return start(AbortSignal.any([signal, controller.signal])).catch((error: unknown) => {
+    return start(AbortSignal.any([signal, controller.signal]), materialization).catch((error: unknown) => {
       if (error instanceof Error && error.name === 'AbortError') this.assertAdmitting(root)
       throw error
     }).finally(() => {
@@ -764,7 +877,14 @@ export class SubagentManager {
     if (activation.closing !== undefined) return activation.closing
     const completion = Promise.withResolvers<void>()
     activation.closing = completion.promise
-    void release().then(completion.resolve, completion.reject)
+    void release().then(completion.resolve, (error: unknown) => {
+      // A failed rollback can leave the registry before its creator is retired.
+      const ids = this.unconfirmed.get(activation.root) ?? new Set<SessionId>()
+      for (const id of activation.ancestors) ids.add(id)
+      ids.add(activation.childId)
+      this.unconfirmed.set(activation.root, ids)
+      completion.reject(error)
+    })
     return completion.promise
   }
 
@@ -795,7 +915,7 @@ export class SubagentManager {
   private closingTeardownFor(agent: Agent): Agent | 'manager' | undefined {
     if (this.draining) return 'manager'
     const root = this.rootOf(agent)
-    return this.closingRoots.has(root) ? root : undefined
+    return this.closingRoots.has(root) || this.stoppingRoots.has(root) ? root : undefined
   }
 
   /** Share one capacity pool across every instance in a subagent tree. */
@@ -905,6 +1025,8 @@ export class SubagentManager {
     try {
       this.assertAdmitting(root)
       inputs.signal.throwIfAborted()
+      this.assertBranchOpen(root, [...inputs.ancestors, childId])
+      if (inputs.kind === 'local' && inputs.create) this.host.assertStartAllowed(root, inputs.ancestors)
       const wakeSettlement = (): void => { this.wake(activation) }
       if (activation.kind === 'local') {
         observeLocalFailure(activation, wakeSettlement)
@@ -1267,7 +1389,7 @@ export class SubagentManager {
 
   /** Reconstruct only the target under its subagent tree root; the caller owns acceptance or rollback. */
   private async restoreTarget(root: Agent, childId: SessionId, signal: AbortSignal): Promise<Activation> {
-    return this.trackStartup(root, signal, async (signal) => {
+    return this.trackStartup(root, [childId], signal, async (signal, startup) => {
       using source = await this.observeContinuation(childId, signal)
       this.assertAdmitting(root)
       const ownEvents = source.events.slice(source.inheritedEventCount)
@@ -1279,6 +1401,9 @@ export class SubagentManager {
         )
       }
       const { ancestors, path } = await this.resolveCreationAncestry(source, signal, root)
+      startup.path = [...ancestors, childId]
+      this.assertBranchOpen(root, startup.path)
+      this.host.assertInputAllowed(root, startup.path)
       let activation: Activation
       try {
         const projectedPreset = source.projections?.values.agentPreset
@@ -1330,6 +1455,15 @@ export class SubagentManager {
         if (activation.closing !== undefined) {
           throw new SubagentError(`subagent "${activation.childId}" is closing`, 'ACTIVATION_CLOSING')
         }
+      }
+      if (options.prepareInitialPrompt !== undefined) {
+        options.signal.throwIfAborted()
+        options.authorize?.()
+        const check = await options.prepareInitialPrompt(requireLocalActivation(activation).handle.agent, options.signal)
+        if (activation.closing !== undefined) {
+          throw new SubagentError(`subagent "${activation.childId}" is closing`, 'ACTIVATION_CLOSING')
+        }
+        check()
       }
       const messageId = this.submitAdmitted(activation, content, options, parent)
       commit?.()

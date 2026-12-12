@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-This package lets every agent in a subagent tree create, claim, and complete shared tasks, and carry a task result through owner submission, reviewer assignment, and preliminary review. It adds task and draft schemas plus shared-board guidance. Ordinary subagent controls own discovery, messaging, interruption, and inbox waiting. The base bundle loads the service and tools; new Sessions default to Team mode off.
+This package lets every agent in a subagent tree create, claim, and complete shared tasks, and carry a task result through owner submission, reviewer assignment, and preliminary review. It adds task and draft schemas plus shared-board guidance. Ordinary subagent controls own discovery, messaging, interruption, and inbox waiting. The base bundle loads the service and tools; new Sessions default to Team mode off. Built-in team presets load the `./teamwork` plugin to initialize coordinators and limit specialist tools by role.
 
 ## Table of Contents
 
@@ -24,6 +24,8 @@ This package lets every agent in a subagent tree create, claim, and complete sha
 
 <a id="use-this-package"></a>
 ## Use this package
+
+The Lead may supply remaining limitations and an account of user decisions in `team_draft_accept` through `limitations` and `user_decisions`. Each accepts up to 16,384 characters. Neither authorizes external actions. After rework, supply changed evidence or ask the owner how to resolve the finding before submitting again.
 
 Team tools are available to each model step only while the root Session enables Team mode. Prompt providers read the same selection when evaluated. Ordinary subagent controls remain available.
 
@@ -50,19 +52,20 @@ Ask the Lead to start a subagent to review the diff, add a review task, and wait
 
 The task tools complement the ordinary subagent controls:
 
-- **Manage the task board** — `team_task_create`, `team_task_list`, `team_task_get`, and `team_task_update` add, browse, read, and update shared tasks.
+- **Manage the task board** — `team_task_create`, `team_task_list`, `team_task_get`, and `team_task_update` add, browse, read, and update shared tasks. Waiting tasks follow priority order. A missing priority means normal. Intake retry identities and writer shutdown records stay on the Host.
+- **Commit an assigned change locally** — Only the active engineer with an assigned worktree can use `team_task_commit`. Supply the task id, revision, full `headSha` as `expected_sha`, exact relative file paths and a message. The commit advances the task revision and requires fresh review and acceptance. Nothing is pushed. If the result is uncertain or `commitPendingSha` is present, compare `team_task_get` with Git before taking further action.
 - **Pause the Team** — `team_pause` lets the root stop or resume new subagent assignments with a durable fact; running children and board changes continue, and resuming needs an explicit call with `paused: false`.
 - **Carry a result through review** — `team_draft_submit` records the owner's immutable result snapshot, `team_draft_assign_reviewer` lets the Lead assign an independent reviewer, `team_draft_review` records the reviewer's preliminary conclusion and optional blocking findings, `team_draft_accept` records the Lead's version decision for one exact combination, and `team_draft_get` reads the current facts with staleness marks.
 - **Wait for inbox input** — `wait_agent` belongs to `@ocean/ocean-tool-subagent-control` and remains available without this package.
 - **Create and reach teammates** — `subagent`, `subagent_fork`, `send_message`, `list_agents`, and `interrupt_agent` come from the subagent tool packages and are unchanged by this package.
 
-Task `owner` arguments accept the names that `list_agents` shows: `lead`, a full name such as `reviewer/checker`, or a Session id. Task results report `owner` as that name, or as the Session id when the owner has no name; `unowned: true` filters tasks without an owner, while `unowned: false` selects assigned tasks. The `owner` and `unowned` filters cannot be combined. The Team service authorizes `ownerId` Session ids and saves the full name in `ownerName` at assignment. The root may reassign to itself or any reachable continuable descendant; historical roster records grant no authority. Other agents claim ready tasks themselves. Updates enforce ownership and revision checks.
+Task `owner` arguments accept the names that `list_agents` shows: `lead`, a full name such as `reviewer/checker`, or a Session id. Task results report `owner` as that name, or as the Session id when the owner has no name; `unowned: true` filters tasks without an owner, while `unowned: false` selects assigned tasks. The `owner` and `unowned` filters cannot be combined. The Team service authorizes `ownerId` Session ids and saves the full name in `ownerName` at assignment. The root may reassign to itself or any reachable continuable descendant; historical roster records grant no authority. Other agents claim ready tasks themselves. Updates enforce ownership and revision checks. Host checkout metadata stays off model-facing task results.
 
 ### What success and failure look like
 
 Task and draft tools return compact JSON views. Stale revisions, unauthorized actions, and unready tasks return errors.
 
-`team_task_create`, `team_task_update`, `team_pause`, `team_draft_submit`, `team_draft_assign_reviewer`, `team_draft_review`, and `team_draft_accept` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged. `team_pause` reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` for an appended pause whose durability is unknown; the pause already acts, and a repeat of the stored value flushes without a duplicate event.
+`team_task_create`, `team_task_update`, `team_task_commit`, `team_pause`, `team_draft_submit`, `team_draft_assign_reviewer`, `team_draft_review`, and `team_draft_accept` run only through the registry executor. Once a change was appended, a cancelled call, a result that policy, middleware, or a failing post-execute listener authored, or a program that hides the call's result ends in the fixed disclosure `Outcome unknown. Check the affected state before retrying.` (`TOOL_EFFECT_OUTCOME_UNKNOWN`). Read the board before retrying. Only the genuine unconfirmed-persistence failure keeps its actionable message, and only while the result carries it unchanged. `team_pause` reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` for an appended pause whose durability is unknown; the pause already acts, and a repeat of the stored value flushes without a duplicate event.
 
 -----
 
@@ -129,7 +132,7 @@ Every Team member's system prompt carries one `team:policy` section; the Lead an
 ```markdown
 Agent Teams is available in this session.
 
-The Team Lead and all teammates share the same working directory and filesystem. Edits are immediately visible to every member. Split write work into disjoint scopes, record expected write scopes on shared tasks, and use task dependencies when work must be ordered. Write-scope overlap is advisory, not a lock.
+Check your working directory before starting. Members in separate checkouts see different files. For commit review use the task headSha and verify HEAD in the assigned checkout. Split write work into disjoint scopes, record expected write scopes on shared tasks, and use task dependencies when work must be ordered. Write-scope overlap is advisory, not a lock.
 
 Use the names returned by subagent, subagent_fork, or list_agents as owner when assigning or filtering shared tasks. The root can reassign tasks to itself or any continuable descendant; other agents claim ready tasks themselves. Shared-task workflow is list, get, claim with the current revision, perform the work, then complete. Task readiness never starts an owner. The root agent must wait for required teammates before giving the final answer.
 
@@ -148,15 +151,15 @@ The text is identical for the Lead and every descendant and does not change whil
 
 #### What the model sees
 
-Every member receives the same task and draft schemas in the [generated tool catalog](../../../docs/tool-catalog.md#oceanocean-tool-agent-team). Results are compact JSON views. Root-only reviewer assignment and root-only version decisions are enforced at execution, not through different schemas.
+The [generated tool catalog](../../../docs/tool-catalog.md#oceanocean-tool-agent-team) lists task and draft schemas. Active writer assignments determine whether an engineer also receives the local commit tool. Results are compact JSON views. Root-only reviewer assignment and root-only version decisions are enforced at execution, not through different schemas.
 
 #### Token effect
 
-The schemas are a fixed cost per request. Tool results add compact JSON; `team_task_list` returns at most 100 tasks per page, and a draft snapshot, verdict, decision summary, or blocking list can add up to 16384 characters per bounded text to its single result. An owner name is usually shorter than the 36-character Session id it replaces.
+Each request includes its available schemas. Tool results add compact JSON; `team_task_list` returns at most 100 tasks per page, and a draft snapshot, verdict, decision summary, or blocking list can add up to 16384 characters per bounded text to its single result. An owner name is usually shorter than the 36-character Session id it replaces.
 
 #### KV Cache effect
 
-The schemas are identical for the Lead and every descendant, including `subagent_fork` children, so a fork's tool list matches its parent's request prefix. Tool results append after the reusable prefix. Loading or unloading the plugin changes every member's tool list and invalidates their cached prefixes.
+A change in commit eligibility changes the engineer’s tool list and invalidates its cached prefix. Tool results append after the reusable prefix. Loading or unloading the plugin changes every member's tool list and invalidates their cached prefixes.
 
 ## Known Limitations and Deferred Work
 

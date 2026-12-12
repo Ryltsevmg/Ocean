@@ -45,6 +45,8 @@ FS_SEARCH_TEXT = "filesystem search smoke ok"
 FS_SEARCH_MARKER = "PACKAGED_FS_SEARCH_OK"
 MCP_PROMPT = "Exercise the packaged MCP client with one external stdio server."
 MCP_TEXT = "MCP client smoke ok"
+MCP_SERVER = "fixture__team"
+MCP_TOOL = f"mcp__{MCP_SERVER}__add"
 PROFILE_PLUGIN_PROMPT = "Verify the Python-installed ocean profile plugin."
 PROFILE_PLUGIN_TEXT = "profile plugin smoke ok"
 PROFILE_PLUGIN_MARKER = "PYTHON_INSTALLED_OCEAN_PROFILE_PLUGIN"
@@ -296,7 +298,7 @@ def write_mcp_patch(root: Path, sessions: Path, server_script: Path) -> Path:
             "id": "mcp-fixture",
             "name": "@ocean/ocean-mcp-client",
             "config": {
-                "serverName": "fixture",
+                "serverName": MCP_SERVER,
                 "transport": "stdio",
                 "command": sys.executable,
                 "args": [str(server_script)],
@@ -567,10 +569,13 @@ def completion_chunks(body: dict[str, object]) -> list[dict[str, object]]:
             {"command": SPAWN_NODE_COMMAND, "description": "Report the reachable Node version"},
         )
     if prompt == MCP_PROMPT:
-        assert_advertised_tool(body, "mcp__fixture__add")
+        assert_advertised_tool(body, MCP_TOOL)
+        inventory = "\n".join(message_text(message.get("content")) for message in messages if isinstance(message, dict))
+        if f"{MCP_SERVER} (1)" not in inventory or "fixture (1)" in inventory:
+            raise AssertionError("MCP inventory must use the complete configured server name")
         return tool_call_chunks(
             "mcp-add",
-            "mcp__fixture__add",
+            MCP_TOOL,
             {"a": 19, "b": 23},
         )
     if prompt == PROFILE_PLUGIN_PROMPT:
@@ -593,7 +598,7 @@ def mcp_tool_followup(
     """Verify one tool call through the packaged MCP client."""
     if call_id != "mcp-add":
         return None
-    if tool_name != "mcp__fixture__add" or "42" not in tool_text:
+    if tool_name != MCP_TOOL or "42" not in tool_text:
         raise AssertionError(f"packaged MCP call returned an unexpected result: {tool_name}: {tool_text}")
     return text_chunks(MCP_TEXT)
 
@@ -1662,7 +1667,7 @@ def smoke_sdk_mcp(base_url: str, executable: Path | None) -> None:
             "tools/list",
             "tools/call",
         ]
-        assert_session_log(sessions, root, MCP_TEXT, "mcp__fixture__add", "42")
+        assert_session_log(sessions, root, MCP_TEXT, MCP_TOOL, "42")
 
 
 def smoke_sdk_profile_plugin(base_url: str) -> None:

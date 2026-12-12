@@ -1,0 +1,13 @@
+- dialog "Subagent sessions":
+  - heading "Subagents" [level=3]
+  - paragraph: No subagents
+  - tree "Subagent sessions"
+  - region "Task board":
+    - heading "Shared tasks 1 pending" [level=3]
+    - group: Team usage
+    - group: Recovery check
+    - list:
+      - listitem:
+        - button "Pending Retained intake":
+          - img "Pending"
+          - text: Retained intake

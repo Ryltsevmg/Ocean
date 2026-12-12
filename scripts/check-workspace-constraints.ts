@@ -160,9 +160,18 @@ export function readWorkspaceManifests(repositoryRoot: string): WorkspaceManifes
   }))
 }
 
+const helperEntries: Readonly<Record<string, readonly [entry: string, runtime: string]>> = {
+  '@ocean/ocean-tools': ['pipeline', 'pipeline'],
+  '@ocean/ocean-mcp-client': ['review', 'review'],
+  '@ocean/ocean-agent-team': ['types', 'types/types'],
+  '@ocean/ocean-workspace': ['presets', 'types/presets'],
+}
+
 const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // Tools entry points share error classes and invocation stages through runtime chunks.
   '@ocean/ocean-tools': ['lib/pipeline.js', 'lib/shared-*.js'],
+  // The manager and MCP plugin share the same connection cells and review scope.
+  '@ocean/ocean-mcp-client': ['lib/review.js', 'lib/shared-*.js'],
   '@ocean/ocean-tool-executor-ptc': ['lib/run-code.js', 'lib/_chunks/*.js'],
   '@ocean/ocean-client-connection': ['lib/device.js', 'lib/protocol.js'],
   '@ocean/ocean-api-gateway': ['lib/device.js'],
@@ -503,9 +512,12 @@ export function checkWorkspaceManifest({ dir, manifest }: WorkspaceManifest): st
     if (rootEntry?.default !== './lib/index.js') {
       errors.push(`${label}: package.json exports["."].default must be "./lib/index.js"`)
     }
-    if (manifest.name === '@ocean/ocean-tools'
-      && !hasExportPair(manifest, './pipeline', './lib/types/pipeline.d.ts', './lib/pipeline.js')) {
-      errors.push(`${label}: exports["./pipeline"] must expose lib/types/pipeline.d.ts and lib/pipeline.js`)
+    const helper = helperEntries[manifest.name]
+    if (helper) {
+      const [entry, runtime] = helper
+      if (!hasExportPair(manifest, `./${entry}`, `./lib/types/${entry}.d.ts`, `./lib/${runtime}.js`)) {
+        errors.push(`${label}: exports["./${entry}"] must expose lib/types/${entry}.d.ts and lib/${runtime}.js`)
+      }
     }
     if (manifest.name === '@ocean/ocean-tool-executor-ptc'
       && !hasExportPair(manifest, './run-code', './lib/types/run-code.d.ts', './lib/run-code.js')) {

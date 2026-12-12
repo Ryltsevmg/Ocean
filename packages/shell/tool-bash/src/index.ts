@@ -44,6 +44,8 @@ export interface Config {
    * foreground-only regardless.
    */
   enableRunInBackground?: boolean
+  /** Foreground-only execution with an independent managed-range cleanup deadline. */
+  managedExitTimeoutMs?: number
   /**
    * Keep a foreground command that reaches its timeout running as a
    * background job instead of killing it (default true). Applies only while
@@ -58,6 +60,7 @@ export interface Config {
 /** Runtime configuration schema for the bash tool plugin. */
 export const Config: z<Config> = z.object({
   enableRunInBackground: z.boolean().default(true),
+  managedExitTimeoutMs: z.number().step(1).min(1).max(2_147_483_647),
   promoteOnTimeout: z.boolean().default(true),
 })
 
@@ -216,7 +219,9 @@ const BACKGROUND_OUTPUT_PROPERTIES = {
 } as const
 
 export function apply(ctx: Context, config: Config = {}): void {
-  const backgroundEnabled = config.enableRunInBackground ?? true
+  const exitTimeout = config.managedExitTimeoutMs
+  if (exitTimeout !== undefined && !ctx.shell.terminateAndWait) throw new Error('tool-bash: managedExitTimeoutMs requires managed process observation')
+  const backgroundEnabled = exitTimeout === undefined && (config.enableRunInBackground ?? true)
   // Keeping a timed-out command needs the whole background surface: the job
   // tools to collect and stop it, and the registry itself at execution time.
   const promoteOnTimeout = (config.promoteOnTimeout ?? true) && backgroundEnabled
@@ -501,6 +506,14 @@ export function apply(ctx: Context, config: Config = {}): void {
       },
       async execute(args: BashToolArgs, exec) {
         // Description is display metadata; workdir defaults to the caller's session.
+        const owner = exec.agent
+        const agents = exitTimeout === undefined ? undefined : ctx.get('agents')
+        const stop = exitTimeout === undefined ? undefined : ctx.shell.terminateAndWait?.bind(ctx.shell)
+        if (exitTimeout !== undefined) {
+          if (!owner || !stop || !agents) throw new ToolContextUnavailableError('Managed bash requires an agent and process observation')
+          const failure = agents.cleanupFailure(owner)
+          if (failure) throw failure
+        }
         const standingPolicy = resolveSandboxPolicy(exec)
         validateBashArgs(args, standingPolicy?.mode)
         const approvedMode = args.sandbox_permissions !== undefined && args.justification !== undefined
@@ -549,10 +562,26 @@ export function apply(ctx: Context, config: Config = {}): void {
         }
         const spec = ctx.shell.resolve({ ...request, signal: exec.signal })
         let result: ShellRunResult
+        let execution: ShellExecution | undefined
         try {
-          result = await (await ctx.shell.execute(spec)).result()
+          execution = await ctx.shell.execute(spec)
+          result = await execution.result()
         } catch (error) {
           throw launchFailure(error, exec.signal)
+        } finally {
+          if (execution && exitTimeout !== undefined && stop && owner && agents) {
+            let confirmed = false
+            try {
+              confirmed = await stop(execution, AbortSignal.timeout(exitTimeout))
+            } catch (_observationError) {
+              // Provider diagnostics can contain the command or private paths.
+            }
+            if (!confirmed) {
+              const failure = new HarnessError('Bash process exit could not be confirmed. Stop work and verify the workspace.', 'SHELL_EXIT_UNCONFIRMED')
+              agents.recordCleanupFailure(owner, failure)
+              throw failure
+            }
+          }
         }
         if (result.aborted) throw toolAborted()
         return { kind: 'foreground' as const, ...canonicalBashResult(result, spec.workdir) }

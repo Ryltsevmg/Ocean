@@ -473,9 +473,19 @@ describe('web e2e: shipped right Sidebar', () => {
         expect(await centreY(selector), selector).toBe(textLine)
       }
 
-      await expect.poll(async () => await tabTitles(column)).toEqual(['Start'])
+      const search = column.getByRole('searchbox', { name: 'Search files' })
+      await search.waitFor()
+      await shot(page, 'guide-narrow')
+      await column.locator('[data-sidebar-right-mode="fullscreen"]').click()
+      await expect.poll(async () => await column.locator('[data-sidebar-right-panel]').getAttribute('data-sidebar-right-panel')).toBe('fullscreen')
+      await shot(page, 'guide-wide')
+      await column.locator('[data-sidebar-right-mode="push"]').click()
+      await search.fill(SAMPLE_NAME)
+      await column.getByRole('button', { name: SAMPLE_NAME, exact: true }).waitFor()
+      await search.clear()
+      await expect.poll(async () => await tabTitles(column)).toEqual(['New tab'])
       await expectTitleAlignment(column.locator('[data-dockkit-tab-title]'))
-      await expect.poll(async () => await column.locator('[data-sidebar-right-guide-entry]').count()).toBe(2)
+      await expect.poll(async () => await column.locator('[data-sidebar-right-guide-entry]').count()).toBe(3)
       expect(await column.locator('[data-sidebar-right-guide-entry="browser"]').count()).toBe(0)
       await column.locator('[data-sidebar-right-guide-entry="files"]').click()
 
@@ -490,17 +500,28 @@ describe('web e2e: shipped right Sidebar', () => {
       await expect.poll(async () => await addTab.count()).toBe(1)
       expect(await centreY('[data-dockkit-add-tab]')).toBe(textLine)
       await addTab.click()
-      await expect.poll(async () => await tabTitles(column)).toEqual(['Files', 'Start'])
+      await expect.poll(async () => await tabTitles(column)).toEqual(['Files', 'New tab'])
       await expect.poll(async () => await column.locator('[data-sidebar-right-guide]').count()).toBe(1)
       await expect.poll(async () => await addTab.count()).toBe(0)
       expect(await filesTab.locator('[data-dockkit-tab-close]').count()).toBe(1)
-      const guideTab = column.locator('[data-dockkit-tab]').filter({ hasText: 'Start' })
+      const guideTab = column.locator('[data-dockkit-tab]').filter({ hasText: 'New tab' })
       expect(await guideTab.locator('[data-dockkit-tab-close]').count()).toBe(1)
       // Back to the seeded shape the cases below start from.
       await guideTab.hover()
       await guideTab.locator('[data-dockkit-tab-close]').click()
       await expect.poll(async () => await tabTitles(column)).toEqual(['Files'])
       await expect.poll(async () => await addTab.count()).toBe(1)
+      await addTab.click()
+      await column.getByRole('button', { name: 'Side chat' }).click()
+      const side = column.locator('[data-sidebar-chat]')
+      await side.getByText('Show the right sidebar.', { exact: true }).first().waitFor({ timeout: 10000 })
+      await side.locator('[data-composer-input]').first().fill('Separate draft')
+      expect(await page.locator('[data-composer-input]').first().innerText()).not.toContain('Separate draft')
+      await shot(page, 'guide-side-chat')
+      const chatTab = column.locator('[data-dockkit-tab]').filter({ hasText: 'Side chat' })
+      await chatTab.hover()
+      await chatTab.locator('[data-dockkit-tab-close]').click()
+      await expect.poll(async () => await tabTitles(column)).toEqual(['Files'])
       await shot(page, '02-squeezed-panel')
 
       expect(tripwire.pageErrors).toEqual([])
@@ -923,11 +944,11 @@ describe('web e2e: shipped right Sidebar', () => {
       )
       await expect.poll(async () => await panes.count()).toBe(2)
 
-      const splitGuide = paneAt(column, 1).locator('[data-dockkit-tab]').filter({ hasText: 'Start' })
+      const splitGuide = paneAt(column, 1).locator('[data-dockkit-tab]').filter({ hasText: 'New tab' })
       expect(await splitGuide.locator('[data-dockkit-tab-close]').count()).toBe(1)
       await dragTo(page, splitGuide, await pointIn(paneAt(column, 0), 0.5, 0.5))
       await expect.poll(async () => await tabTitles(paneAt(column, 1))).toEqual([SAMPLE_NAME])
-      const movedGuide = paneAt(column, 0).locator('[data-dockkit-tab]').filter({ hasText: 'Start' })
+      const movedGuide = paneAt(column, 0).locator('[data-dockkit-tab]').filter({ hasText: 'New tab' })
       await movedGuide.hover()
       await movedGuide.locator('[data-dockkit-tab-close]').click()
 
@@ -1104,8 +1125,8 @@ describe('web e2e: shipped right Sidebar', () => {
       await dragElement(page, floats.first().locator('[data-dockkit-float-grip]'), { x: box.x + 140, y: box.y + 90 })
       await expect.poll(async () => (await floats.first().boundingBox())?.x ?? box.x).not.toBe(box.x)
 
-      await expect.poll(async () => await tabTitles(paneAt(column, 1))).toEqual(['Start'])
-      const second = paneAt(column, 1).locator('[data-dockkit-tab]').filter({ hasText: 'Start' })
+      await expect.poll(async () => await tabTitles(paneAt(column, 1))).toEqual(['New tab'])
+      const second = paneAt(column, 1).locator('[data-dockkit-tab]').filter({ hasText: 'New tab' })
       await floatByDrag(page, second)
       await expect.poll(async () => await floats.count()).toBe(2)
       await expectTitleAlignment(floats.last().locator('[data-dockkit-tab-title]'))
@@ -1231,11 +1252,11 @@ describe('web e2e: shipped right Sidebar', () => {
       await files.hover()
       await files.locator('[data-dockkit-tab-close]').click()
       await column.locator('[data-dockkit-add-tab]').click()
-      await expect.poll(async () => await tabTitles(column)).toEqual([SAMPLE_NAME, 'Start'])
+      await expect.poll(async () => await tabTitles(column)).toEqual([SAMPLE_NAME, 'New tab'])
       const sample = column.locator('[data-dockkit-tab]').filter({ hasText: SAMPLE_NAME })
       await sample.hover()
       await sample.locator('[data-dockkit-tab-close]').click()
-      await expect.poll(async () => await tabTitles(column)).toEqual(['Start'])
+      await expect.poll(async () => await tabTitles(column)).toEqual(['New tab'])
 
       // The guide standing as the docked surface's only tab draws no close
       // control, sits quiet (no capsule, no hover fill), and a secondary press
@@ -1269,9 +1290,9 @@ describe('web e2e: shipped right Sidebar', () => {
       // Any other tab standing alone closes together with the column. Open the
       // sample file, close the guide (an ordinary close with two tabs), then
       // close the file: the column collapses in the same gesture, and the
-      // settle rule reseeds the current default, so reopening shows Start.
+      // settle rule reseeds the current default, so reopening shows New tab.
       await proseChip(page).click()
-      await expect.poll(async () => await tabTitles(column)).toEqual(['Start', SAMPLE_NAME])
+      await expect.poll(async () => await tabTitles(column)).toEqual(['New tab', SAMPLE_NAME])
       await column.locator('[data-dockkit-tab]').first().hover()
       await column.locator('[data-dockkit-tab-close]').first().click()
       await expect.poll(async () => await tabTitles(column)).toEqual([SAMPLE_NAME])
@@ -1279,7 +1300,7 @@ describe('web e2e: shipped right Sidebar', () => {
       await column.locator('[data-dockkit-tab-close]').first().click()
       await expect.poll(async () => await column.locator('[data-sidebar-right-open]').count()).toBe(0)
       await expandOf(page).click()
-      await expect.poll(async () => await tabTitles(column)).toEqual(['Start'])
+      await expect.poll(async () => await tabTitles(column)).toEqual(['New tab'])
       expect(await column.locator('[data-sidebar-right-guide]').count()).toBe(1)
 
       expect(tripwire.pageErrors).toEqual([])
@@ -1323,15 +1344,15 @@ describe('web e2e: shipped right Sidebar', () => {
       await expect.poll(() => tabTitles(column)).toEqual([SAMPLE_NAME])
       expect(await selected()).toEqual([SAMPLE_NAME])
       await column.locator('[data-dockkit-add-tab]').click()
-      await expect.poll(() => tabTitles(column)).toEqual([SAMPLE_NAME, 'Start'])
+      await expect.poll(() => tabTitles(column)).toEqual([SAMPLE_NAME, 'New tab'])
       await sample.click()
       await expect.poll(selected).toEqual([SAMPLE_NAME])
       await sample.click({ button: 'middle' })
-      await expect.poll(() => tabTitles(column)).toEqual(['Start'])
-      expect(await selected()).toEqual(['Start'])
+      await expect.poll(() => tabTitles(column)).toEqual(['New tab'])
+      expect(await selected()).toEqual(['New tab'])
 
       await column.getByRole('tab').click({ button: 'middle' })
-      expect(await tabTitles(column)).toEqual(['Start'])
+      expect(await tabTitles(column)).toEqual(['New tab'])
       expect(await column.locator('[data-sidebar-right-open]').count()).toBe(1)
       expect(await column.locator('[data-dockkit-tab-quiet]').count()).toBe(1)
       expect(tripwire.pageErrors).toEqual([])
@@ -1361,11 +1382,11 @@ describe('web e2e: shipped right Sidebar', () => {
       await expect.poll(async () => await column.locator('[data-dockkit-tab]').count()).toBeGreaterThan(0)
       await column.locator('[data-sidebar-right-guide-entry="files"]').click()
       await column.locator('[data-dockkit-add-tab]').click()
-      await expect.poll(async () => await tabTitles(column)).toEqual(['Files', 'Start'])
+      await expect.poll(async () => await tabTitles(column)).toEqual(['Files', 'New tab'])
       // No "more" control on the chip: the chip carries its close, and the menu
       // is the secondary press.
       expect(await column.locator('[data-dockkit-tab-more]').count()).toBe(0)
-      await column.locator('[data-dockkit-tab]').filter({ hasText: 'Start' }).click({ button: 'right' })
+      await column.locator('[data-dockkit-tab]').filter({ hasText: 'New tab' }).click({ button: 'right' })
       const menu = page.locator('[data-context-menu][role="menu"]')
       await expect.poll(async () => await menu.count()).toBe(1)
 
@@ -1405,7 +1426,7 @@ describe('web e2e: shipped right Sidebar', () => {
         const column = zhPage.locator('[data-rightbar-col]')
         await expandOf(zhPage).waitFor({ timeout: 20_000 })
         await expandOf(zhPage).click()
-        await expect.poll(async () => await tabTitles(column)).toEqual(['开始'])
+        await expect.poll(async () => await tabTitles(column)).toEqual(['新标签页'])
         await column.locator('[data-sidebar-right-guide-entry="files"]').click()
         await expect.poll(async () => await tabTitles(column)).toEqual(['文件'])
         await column.locator('[data-dockkit-add-tab]').click()
@@ -1416,9 +1437,8 @@ describe('web e2e: shipped right Sidebar', () => {
         // the column has the width, and a screenshot taken mid-transition reads
         // as a layout defect that is not there.
         expect(await width(column)).toBeGreaterThan(300)
-        await expect.poll(async () => await tabTitles(column)).toEqual(['文件', '开始'])
-        await expect.poll(async () => await guide.locator('[data-sidebar-right-guide-entry="files"]').innerText())
-          .toBe('工作区文件\n浏览会话工作区的文件\n⌥\n⌘\nP')
+        await expect.poll(async () => await tabTitles(column)).toEqual(['文件', '新标签页'])
+        await guide.getByRole('searchbox', { name: '搜索文件' }).waitFor()
         const fileEntry = guide.locator('[data-sidebar-right-guide-entry="files"]')
         const terminalEntry = guide.locator('[data-sidebar-right-guide-entry="terminal"]')
         for (const entry of [fileEntry, terminalEntry]) {

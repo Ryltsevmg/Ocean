@@ -11,11 +11,21 @@
     { "path": "../../../vendor/cordis" },
     { "path": "../../util/brand" },
     { "path": "../../typert/protocol" },
+    { "path": "../../jobs/jobs" },
     { "path": "../../llm/llm" },
     { "path": "../../core/session" },
     { "path": "../../core/agent" },
+    { "path": "../../compaction/compaction" },
+    { "path": "../../fs/fs" },
+    { "path": "../../goal/goal" },
     { "path": "../../subagent/subagent" },
     { "path": "../../session/session-persistence" },
-    { "path": "../../session/session-projection" }
+    { "path": "../../session/session-projection" },
+    { "path": "../../session-query/session-query" },
+    { "path": "../../sandbox/sandbox" },
+    { "path": "../../sandbox/sandbox-policy" },
+    { "path": "../../subprocess/subprocess" },
+    { "path": "../../subprocess/subprocess-local" },
+    { "path": "../../session/working-directory" }
   ]
 }

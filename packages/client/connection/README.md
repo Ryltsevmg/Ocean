@@ -27,6 +27,8 @@ The package carries browser-to-Host Remote calls, exact Fetch responses, and con
 
 Shared Host/Client consumers import wire constants, branded identities, and socket interfaces from `./protocol`; this entry loads neither plugin implementation nor the Node device client.
 
+The Node-only `./device` entry owns local DNS-SD. A one-shot query accepts up to 16 directly attached private IPv4 endpoints. The SRV port must be allowed and the A record must match the sender. Discovery carries no device credentials or Host identity. A client must verify the TLS certificate and probe the Host identity before pairing.
+
 The `./client` import selects the standalone `lib/client.node.js` ESM bundle in Node and the `lib/client.browser.js` loader factory in browsers. The Web Host still serves the browser export at the logical `/plugins/.../client.js` URL. Import the Client entry for a non-page Cordis tree; the separate package root is the Host entry.
 
 A static desktop page can provide `__OCEAN_TRANSPORT__.streamBaseUrl` for the HTTP origin of its owned Host. The Gateway uses that origin for its WebSocket while HTTP transport remains independently selected. The desktop carrier owns authentication; setting the origin alone grants no access. The page may also set `onConnectionLost`, which the plugin calls on the third retry in a row that follows a failed attempt and then on every tenth retry, never while the browser is offline, and `onRouteChanged`, whose listener the carrier calls after it changes `streamBaseUrl`; that listener reconnects at once instead of waiting for the next retry. A carrier uses the pair to move a page to another route of the same Host.

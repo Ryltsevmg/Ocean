@@ -1,17 +1,21 @@
 /** Bounded renderer metadata shared with the Desktop Host selector. */
 import { z } from 'zod'
 
+const rows = z.array(z.strictObject({
+  id: z.string().min(1).max(128),
+  title: z.string().max(256),
+})).max(50).refine(items => new Set(items.map(row => row.id)).size === items.length)
+
 const publicationSchema = z.strictObject({
   revision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-  sessions: z.array(z.strictObject({
-    id: z.string().min(1).max(128),
-    title: z.string().max(256),
-  })).max(50),
+  sessions: rows,
+  projects: rows.optional(),
+  running: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   pendingApprovals: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
   pendingQuestions: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
-}).refine(value => new Set(value.sessions.map(row => row.id)).size === value.sessions.length)
+})
 
-/** One renderer's complete recent-session list and totals across all its Sessions. */
+/** One renderer’s projects, recent Sessions and totals across all its Sessions. */
 export type DesktopHostPublication = z.infer<typeof publicationSchema>
 
 /**

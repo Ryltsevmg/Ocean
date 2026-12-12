@@ -696,6 +696,8 @@ Options:
   --tls-key <file>               unencrypted PEM private key; requires
                                  --tls-cert
   --device-admin-socket <path>   owner-only local administrator socket
+  --advertise-lan                answer local Ocean discovery over mDNS on the
+                                 private IPv4 HTTPS listener
   --tailscale-serve              publish the loopback listener on this node's
                                  tailnet name over HTTPS through `tailscale
                                  serve`; replaces --public-url and TLS

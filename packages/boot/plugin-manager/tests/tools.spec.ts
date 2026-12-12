@@ -1,4 +1,7 @@
 /** Agent controls use the same manager methods as the Web and bound inventory reads. */
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { executeToolFixture } from '@ocean/ocean-tool-testkit'
 import * as NativeToolExecutor from '@ocean/ocean-tool-executor-native'
 import { setSandboxMode } from '@ocean/ocean-sandbox-policy'
@@ -308,4 +311,39 @@ it('tells the agent the next step for each change outcome it can act on', async 
   expect(await outcome({ changed: false, application: 'failed' })).toContain('Report the diagnostic')
   expect(await outcome({ changed: false, application: 'failed', error: { code: 'unsupported-platform' } }))
     .toBe('This bundle cannot run on the current Host platform; ask the user to use a supported Host.')
+})
+
+it('shows only profile package names and selection to a full-access agent with management available', async () => {
+  const { ctx } = await fixture()
+  const dir = mkdtempSync(join(tmpdir(), 'ocean-plugin-context-'))
+  onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+  ctx.provide('profileContext', {
+    name: 'test', dir, patchPath: '', installAnchor: '', cwd: dir, home: dir,
+    startedBundles: [], overlays: [], telemetryDisabledEnv: undefined,
+  })
+  const save = (bundles: string[]) => {
+    writeFileSync(join(dir, 'package.json'), JSON.stringify({
+      dependencies: { '@test/maps': 'file:/private/source', charts: '1.0', '../private/path': 'local' },
+      ocean: { profile: { bundles } },
+    }))
+  }
+  save(['@test/maps', 'missing'])
+  const agent = activeAgent()
+  const toolSet = await ctx.tools.resolve({ agent, modelSelection: { provider: 'mock', model: 'mock' }, signal: new AbortController().signal })
+  const context = { agent, scope: agent, toolSet }
+  const assembly = await ctx.systemPrompt.assemble(context)
+  const read = () => ctx.systemPrompt.refreshContext(assembly, context).contexts.find(row => row.name === 'profile-plugins')?.text
+  expect(read()).toContain('Selected bundles: @test/maps, missing')
+  expect(read()).not.toMatch(/Enabled bundles|Installed but not selected/u)
+  expect(read()).toContain('Unselected profile dependencies: charts')
+  expect(read()).not.toContain('private')
+  save(['charts'])
+  expect(read()).toContain('Selected bundles: charts')
+  setSandboxMode(agent.session, 'workspace-write')
+  expect(read()).toBe('')
+  setSandboxMode(agent.session, 'danger-full-access')
+  writeFileSync(join(dir, 'package.json'), '{')
+  expect(read()).toBe('Plugin inventory unavailable.')
+  toolSet.dispose()
+  expect(read()).toBe('')
 })

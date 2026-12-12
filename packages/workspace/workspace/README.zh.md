@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+`getTeamSettings(id)` 读取可选的项目团队策略。`setTeamSettings(id, expectedRevision, policy)` 在 Workspace 和 `workspace_team` 写锁下检查当前修订号。初次设置时修订号传 null，删除策略时策略传 null。空角色列表不允许任何专家。现有 Workspace 和预设记录不变。Workspace 删除提交后清理团队行，清理失败会记录日志。同路径新建的 Workspace 不继承旧身份。 `reserveTeamChat(id)` 在创建前将协调员会话标识保存到独立表中。移除策略会保留对话。同一路径重新创建的项目会获得新标识。 所有者确认的决策、规则和结论保存在独立的 Workspace 表中。每次编辑都会检查集合修订号，包括删除最后一项后。Host 为更改的条目添加时间戳，并拒绝正文和来源标签中可识别的凭证。检测有局限，请勿输入敏感信息。
+
 使用此包为产品提供项目列表：用户工作的命名目录、每个目录中运行的会话、稳定顺序，以及在不丢失会话的前提下将其隐藏或重新取回的能力。每项操作背后的 API 约定放在实现章节中。
 
 ### 何时使用
@@ -119,6 +121,7 @@ Workspace 注册不意味着拥有其目录。未来的破坏性文件系统操�
 |---|---|
 | [`src/index.ts`](src/index.ts) | 插件入口：`WorkspaceRegistry` 服务、头部索引、引导、操作串行化 |
 | [`src/entity.ts`](src/entity.ts) | 包私有 `Workspace` 实现及其唯一的 `mutate` 写入路径 |
+| [`src/presets.ts`](src/presets.ts) | 从 `./presets` 导入 `workspacePresetRecord` 和 `workspacePresetDomainSpec` |
 | [`src/spec.ts`](src/spec.ts) | 领域声明：记录 schema、注册表状态、`defineDomain` 规范 |
 | [`src/types.ts`](src/types.ts) | 公开 `Workspace` 接口与 `WorkspaceId` 品牌 |
 | [`src/paths.ts`](src/paths.ts) | `realpath` 唯一性规范 |

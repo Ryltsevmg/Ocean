@@ -5,6 +5,8 @@
     - 'treeitem "Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. team-panel-researcher · External task" [disabled] [level=1]': "Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. Researcher: investigate the construction and verify every bound before reporting the result. team-panel-researcher"
   - region "Task board":
     - heading "Shared tasks 1 in progress" [level=3]
+    - group: Team usage
+    - group: Recovery check
     - list:
       - listitem:
         - button "In progress Agent task" [expanded]:
@@ -12,4 +14,6 @@
           - text: Agent task
         - paragraph: Created by the root agent
         - paragraph: "Owner: lead"
+        - button "Refresh result"
+        - group: Task history
         - button "Refine criterion"

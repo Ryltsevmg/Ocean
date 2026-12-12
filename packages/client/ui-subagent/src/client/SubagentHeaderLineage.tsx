@@ -474,7 +474,7 @@ interface CatalogDropdownSharedProps extends InjectFace<SubagentCatalogInjected>
   hasSharedTasks?: boolean
   /** Retain an empty catalog's entry for shared tasks or a task-board error. */
   hasBoardContent?: boolean
-  renderFooter?: () => ReactNode
+  renderFooter?: (openOwnerChat: (address: SubagentAddress) => void) => ReactNode
 }
 
 type CatalogDropdownProps = CatalogDropdownSharedProps & (
@@ -552,7 +552,9 @@ function CatalogDropdown(props: CatalogDropdownProps) {
   const directCount = directChildren.length
   const runningCount = directChildren.filter(entry => entry.activity === 'running').length
   const progress = catalogProgress(directChildren, summaries, t)
-  const totalCountKey = directCount === 1 ? 'count.total.one' : 'count.total.other'
+  const triggerLabel = props.hasBoardContent && directCount === 0
+    ? t('task.board')
+    : t(directCount === 1 ? 'count.total.one' : 'count.total.other', { count: directCount })
   const runningCountKey = runningCount === 1 ? 'count.running.one' : 'count.running.other'
   const presentedCatalog: SubagentCatalogSnapshot | undefined = catalog ?? (variant === 'switcher' || props.hasBoardContent
     ? { entries: [], state: 'idle', error: null }
@@ -715,7 +717,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
       onPointerLeave={scheduleHoverClose}
     >
       <Tooltip
-        label={t(totalCountKey, { count: directCount })}
+        label={triggerLabel}
         disabled={open || variant === 'switcher'}
         delayMs={500} portal side="bottom"
       >
@@ -733,7 +735,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
           aria-expanded={open}
           aria-label={variant === 'switcher'
             ? t('switcher.aria', { title: switcherDisplayTitle })
-            : t(totalCountKey, { count: directCount })}
+            : triggerLabel}
           aria-describedby={variant === 'count' && runningCount > 0 ? activityId : undefined}
           onClick={openTitle === undefined
             ? () => {
@@ -770,7 +772,7 @@ function CatalogDropdown(props: CatalogDropdownProps) {
                   <IconUsersOutlineRegular size={14} className={runningCount > 0 ? css.compactIcon : undefined} />
                   {runningCount > 0 && <StateDot state="ongoing" className={css.textModeActivity} />}
                 </span>
-                <span ref={countRef} className={css.count} data-subagent-count>{t(totalCountKey, { count: directCount })}</span>
+                <span ref={countRef} className={css.count} data-subagent-count>{triggerLabel}</span>
               </>
             )}
           {variant === 'switcher' && <SubagentSwitcherIcon />}
@@ -821,7 +823,10 @@ function CatalogDropdown(props: CatalogDropdownProps) {
                 t={t}
               />
             </div>
-            {props.renderFooter?.()}
+            {props.renderFooter?.((address) => {
+              openChildAside(address)
+              changeOpen(false)
+            })}
           </div>
         </MenuSurface>
       ), document.body)}
@@ -856,6 +861,7 @@ function RootCatalogAction({
 }: SubagentCatalogActionProps) {
   const hasSharedTasks = useProjection('agentTeam', team => team?.enabled === true
     && team.tasks.some(task => task.status !== 'deleted'))
+  const hasReport = useProjection('agentTeam', team => team?.reportSeq !== undefined)
   const hasTaskFailure = useProjection('agentTeam', team => team?.enabled === true && team.failure !== undefined)
   const footerAvailable = useFooterAvailable(value => value)
   return (
@@ -864,8 +870,8 @@ function RootCatalogAction({
       rootSessionId={sessionId}
       variant="count"
       hasSharedTasks={footerAvailable && hasSharedTasks}
-      hasBoardContent={footerAvailable && (hasSharedTasks || hasTaskFailure)}
-      renderFooter={() => renderSlot('conversation.session.header.actions.subagent.footer', {})}
+      hasBoardContent={footerAvailable && (hasSharedTasks || hasTaskFailure || hasReport)}
+      renderFooter={openOwnerChat => renderSlot('conversation.session.header.actions.subagent.footer', { openOwnerChat })}
       useSessions={useSessions}
       useSessionStatus={useSessionStatus}
       openChild={openChild}

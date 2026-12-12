@@ -95,6 +95,30 @@ class GuardLayer {
   isEmpty(): boolean { return this.guards.isEmpty() }
 }
 
+function discoveryText(tools: ReadonlyMap<string, ToolDefinition>, schemas: ReadonlySet<string>, managed: boolean): string {
+  const servers = new Map<string, number>()
+  const direct: string[] = []
+  const program = schemas.has(RUN_CODE_NAME)
+  for (const [name, definition] of tools) {
+    if (!program && !schemas.has(name)) continue
+    const server = definition.mcpServerName ?? /^mcp__([a-zA-Z0-9_-]+?)__.+$/u.exec(name)?.[1]
+    if (server) servers.set(server, (servers.get(server) ?? 0) + 1)
+    else if (/^[a-zA-Z0-9_-]+$/u.test(name)) direct.push(name)
+  }
+  const manager = direct.includes('plugin_manager')
+  if (!servers.size && !(managed && direct.length) && !direct.includes('teamwork_spawn')) return ''
+  const lines = [
+    'Choose tools by the user’s goal without waiting for a plugin name. Prefer a matching available integration over manual instructions. Follow the current tool schemas, permissions and approval rules.',
+  ]
+  if (servers.size) {
+    lines.push('Available MCP integrations (tool count): ' + [...servers.keys()].sort().map(name => `${name} (${servers.get(name)})`).join(', '))
+    lines.push('Before accessing external data, match the requested source and operation to the tool description. Skip unrelated integrations even when their names or topics are similar. If the requested source is unavailable, report the limitation without probing other private data.')
+  }
+  if (direct.length) lines.push('Other available tools: ' + direct.sort().join(', '))
+  if (manager) lines.push('For missing capabilities or inventory questions, check plugin_manager list_bundles and list_plugins with approval as required. Installed or enabled does not guarantee availability here. Never change the profile without authorization.')
+  return lines.join('\n')
+}
+
 /** Concrete tool registry and scoped executor dispatcher. */
 export class ToolsService extends Service {
   static inject = ['systemPrompt']
@@ -110,6 +134,14 @@ export class ToolsService extends Service {
 
   constructor(ctx: Context) {
     super(ctx, 'tools')
+    ctx.systemPrompt.context({
+      name: 'tool-discovery',
+      order: ctx.systemPrompt.getContextOrder('TOOL_DISCOVERY'),
+      interpolate: false,
+      text: ({ scope, toolSet }, schemas) => toolSet
+        ? discoveryText(toolSet.view(scope), schemas, this.view(scope).knownNames.has('plugin_manager'))
+        : '',
+    })
     ctx.systemPrompt.tools(({ scope, toolSet }) => {
       const executor = this.selectExecutor(scope)
       const description = executor.describe(this.definitions(scope, toolSet))
@@ -406,7 +438,10 @@ export default ToolsService
 
 export * from './contracts.ts'
 export * from './executor.ts'
-export * from './schema.ts'
+export type * from './schema.ts'
+export {
+  ToolArgsError, defineTool, parameterSchemaSpecToJsonSchema, projectToolSchema, validateArgs, valueSchemaSpecToJsonSchema,
+} from './schema.ts'
 export * from './json-schema.ts'
 export * from './presentation.ts'
 export { ToolsService as ToolRuntime }

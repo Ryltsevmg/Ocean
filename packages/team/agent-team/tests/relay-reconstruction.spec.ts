@@ -45,14 +45,14 @@ describe('Team relay intent reconstruction', () => {
     const named = buildIntentReconstruction(intent({ childName: 'worker-a' }))
     expect(named.source).toMatchObject({
       kind: 'team-user-intent', form: 'notice',
-      summary: 'User sent teammate worker-a a message',
+      summary: 'User asked to send teammate worker-a a message',
       operationId: 'relay-op-1', childId: 'child-a',
     })
-    expect(named.content).toEqual([{ type: 'text', text: 'User sent teammate worker-a a message: fix the flake first' }])
+    expect(named.content).toEqual([{ type: 'text', text: 'User asked to send teammate worker-a a message: fix the flake first' }])
 
     const unnamed = buildIntentReconstruction(intent())
-    expect(unnamed.source).toMatchObject({ summary: 'User sent teammate child-a a message' })
-    expect(unnamed.content).toEqual([{ type: 'text', text: 'User sent teammate child-a a message: fix the flake first' }])
+    expect(unnamed.source).toMatchObject({ summary: 'User asked to send teammate child-a a message' })
+    expect(unnamed.content).toEqual([{ type: 'text', text: 'User asked to send teammate child-a a message: fix the flake first' }])
   })
 
   it('passes the step through untouched for non-enter decisions and subagent origins', async () => {
@@ -89,6 +89,6 @@ describe('Team relay intent reconstruction', () => {
     const decision = await listener({ agent: { session: { header: {} } } }, async () => ({ kind: 'enter', messages: [] }))
     expect(decision.kind).toBe('enter')
     expect(decision.messages).toHaveLength(1)
-    expect(JSON.stringify(decision.messages?.[0])).toContain('User sent teammate child-b a message: second')
+    expect(JSON.stringify(decision.messages?.[0])).toContain('User asked to send teammate child-b a message: second')
   })
 })

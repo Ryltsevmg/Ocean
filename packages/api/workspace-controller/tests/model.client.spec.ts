@@ -70,6 +70,10 @@ function deferred<T>(): Deferred<T> {
 
 class FakeWorkspaceRemote implements WorkspaceRemote {
   readonly initializeDefault = vi.fn<WorkspaceRemote['initializeDefault']>(async () => remoteOk({ workspace: workspace('default') }))
+  readonly getKnowledge = vi.fn<WorkspaceRemote['getKnowledge']>(async () => remoteOk(null))
+  readonly changeKnowledge = vi.fn<WorkspaceRemote['changeKnowledge']>()
+  readonly getTeamSettings = vi.fn<WorkspaceRemote['getTeamSettings']>(async () => remoteOk(null))
+  readonly setTeamSettings = vi.fn<WorkspaceRemote['setTeamSettings']>(async () => remoteOk(null))
   readonly getDefaultAgentPreset = vi.fn<WorkspaceRemote['getDefaultAgentPreset']>(async () => remoteOk({}))
   readonly setDefaultAgentPreset = vi.fn<WorkspaceRemote['setDefaultAgentPreset']>(async () => remoteOk(undefined))
   readonly clearDefaultAgentPreset = vi.fn<WorkspaceRemote['clearDefaultAgentPreset']>(async () => remoteOk(undefined))

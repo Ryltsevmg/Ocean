@@ -24,7 +24,8 @@ import type { GenerateOptions } from '@ocean/ocean-llm'
 import { MockAdapter, textResponse, toolCallResponse } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
-import TeamService, { TeamId } from '../../agent-team/src/index.ts'
+import TeamService, { TeamId } from '@ocean/ocean-agent-team'
+import { TeamOperationId } from '@ocean/ocean-agent-team/types'
 import * as toolTeam from '../src/index.ts'
 
 function serializeRequest(request: GenerateOptions) {
@@ -337,6 +338,21 @@ describe('ocean-tool-team', () => {
       release.resolve(undefined)
       await Promise.allSettled([creating])
     }
+  })
+
+  it('lists queued goals with user priorities but keeps retry ids private', async () => {
+    const { ctx, lead } = await setup([])
+    for (const priority of ['low', 'high'] as const) {
+      await ctx.agentTeams.enqueueTask(lead, {
+        operationId: TeamOperationId('hidden-' + priority), subject: priority, description: 'Verify', priority,
+      })
+    }
+    const result = text(await execute(ctx, lead, 'team_task_list', { ready: true }))
+    expect(JSON.parse(result)).toMatchObject({ tasks: [
+      { subject: 'high', description: 'Verify', priority: 'high' },
+      { subject: 'low', description: 'Verify', priority: 'low' },
+    ] })
+    expect(result).not.toContain('hidden-')
   })
 
   it('accepts and reports task owners by agent name', async () => {
@@ -722,6 +738,79 @@ describe('ocean-tool-team', () => {
     expect(JSON.parse(text(await execute(ctx, lead, 'team_task_list', { unowned: false })))).toMatchObject({ tasks: [{ id: assigned.id }] })
     expect((await execute(ctx, lead, 'team_task_list', { owner: 'unowned', unowned: true })).isError).toBe(true)
     await child.dispose()
+  })
+
+  it('offers a protected local commit only to the assigned engineer with a verified checkout', async () => {
+    const { ctx, lead } = await setup([])
+    const { agent } = await ctx.agents.create({
+      sessionId: SessionId('private-writer'),
+      meta: { parentSession: lead.id, origin: 'subagent', agentPreset: 'teamwork-engineer' },
+      setup: (_ctx, child) => { bindSubagentActivation(ctx, child, lead) },
+    })
+    const names = async (caller = agent) => (await assembly(ctx, caller)).tools.map(tool => tool.name)
+    const initial = await names()
+    expect(initial).not.toContain('team_task_commit')
+    const created = await ctx.agentTeams.createTask(lead, { subject: 'Edit', description: 'Fix', writeScopes: ['src'] })
+    const { ready: _ready, writeScopeWarnings: _warnings, ...saved } = created
+    lead.session.append('team/task', {
+      version: 2, teamId: TeamId(lead.id),
+      task: { ...saved, revision: 2, status: 'in_progress', ownerId: agent.id, ownerName: 'engineer' },
+    })
+    expect(await names()).toEqual(initial)
+    const baseSha = 'a'.repeat(40)
+    const headSha = 'b'.repeat(40)
+    const worktree = {
+      taskId: created.id, taskRevision: 2, ownerId: agent.id, repository: '/private-repo', path: '/private-repo/.git/checkout',
+      baseSha, headSha: baseSha, branch: 'codex/team-' + 'b'.repeat(32),
+    }
+    lead.session.append('team/worktree', { version: 1, teamId: TeamId(lead.id), worktree })
+    expect((await names()).sort()).toEqual([...initial, 'team_task_commit'].sort())
+    expect(await names(lead)).not.toContain('team_task_commit')
+    const current = ctx.agentTeams.getTask(lead, created.id)
+    const commit = vi.spyOn(ctx.agentTeams, 'commitTask').mockResolvedValue({
+      ...current, revision: 3, worktree: { ...worktree, taskRevision: 3, headSha },
+      pull: { taskId: created.id, taskRevision: 3, headSha, repository: 'owner/private-repo', base: 'main', phase: 'creating' },
+    })
+    const args = { task_id: created.id, expected_revision: 2, expected_sha: baseSha, files: ['src/index.ts'], message: 'fix: parser' }
+    expect(await execute(ctx, lead, 'team_task_commit', args)).toMatchObject({ isError: true })
+    expect(commit).not.toHaveBeenCalled()
+    const result = await execute(ctx, agent, 'team_task_commit', args)
+    expect(commit).toHaveBeenCalledWith(agent, {
+      taskId: created.id, expectedRevision: 2, expectedSha: baseSha, files: args.files, message: args.message,
+    }, expect.any(AbortSignal), expect.anything())
+    expect(JSON.parse(text(result))).toMatchObject({ revision: 3, headSha, owner: 'engineer' })
+    expect(text(result)).not.toMatch(/worktree|private-repo|private-writer/u)
+    vi.spyOn(ctx.agentTeams, 'listTasks').mockReturnValue([{ ...current, worktree: { ...worktree, commitPendingSha: headSha } }])
+    expect(await names()).toEqual(initial)
+    expect(text(await execute(ctx, agent, 'team_task_list', {}))).toContain(headSha)
+  })
+
+  it('keeps Host checkout paths and writer identifiers out of shared task results', async () => {
+    const { ctx, lead } = await setup([])
+    const created = await ctx.agentTeams.createTask(lead, { subject: 'Edit', description: 'Fix', writeScopes: ['src'] })
+    const { ready: _ready, writeScopeWarnings: _warnings, ...saved } = created
+    const ownerId = SessionId('private-writer')
+    lead.session.append('team/task', {
+      version: 2, teamId: TeamId(lead.id),
+      task: { ...saved, revision: 2, status: 'in_progress', ownerId, ownerName: 'engineer' },
+    })
+    lead.session.append('team/worktree', {
+      version: 1, teamId: TeamId(lead.id),
+      worktree: {
+        taskId: created.id, taskRevision: 2, ownerId, repository: '/private-repo', path: '/private-repo/.git/checkout',
+        baseSha: 'a'.repeat(40), headSha: 'a'.repeat(40), branch: 'codex/team-' + 'b'.repeat(32),
+      },
+    })
+    expect(ctx.agentTeams.getTask(lead, created.id).worktree?.ownerId).toBe(ownerId)
+    for (const result of [
+      await execute(ctx, lead, 'team_task_get', { task_id: created.id }),
+      await execute(ctx, lead, 'team_task_list', {}),
+      await execute(ctx, lead, 'team_task_update', { task_id: created.id, expected_revision: 2, action: 'edit', subject: 'New' }),
+    ]) {
+      expect(text(result)).toContain('engineer')
+      expect(text(result)).toContain('a'.repeat(40))
+      expect(text(result)).not.toMatch(/worktree|private-repo|private-writer/u)
+    }
   })
 
   it('reads and edits saved owner names without traversing descendant Sessions', async () => {
@@ -1366,7 +1455,7 @@ describe('ocean-tool-team', () => {
     await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
   })
 
-  it('decides one exact combination through the native accept tool', async () => {
+  it('binds completion to the latest reviewer verdict and preserves the accepted result', async () => {
     const { ctx, lead } = await setup(['hang', 'hang'])
     const workerActivation = await spawn(ctx, lead, 'worker', 'stay running')
     const worker = await waitRunning(ctx, workerActivation.childId)
@@ -1405,6 +1494,7 @@ describe('ocean-tool-team', () => {
     const decided = await execute(ctx, lead, 'team_draft_accept', {
       task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
       expected_assignment_revision: 1, decision: 'accept', summary: 'accepted for this version',
+      limitations: 'Stock unknown', user_decisions: 'Do not buy',
     })
     expect(decided.isError).toBe(false)
     expect(JSON.parse(text(decided))).toStrictEqual({
@@ -1412,6 +1502,7 @@ describe('ocean-tool-team', () => {
       acceptance: {
         taskId: task.id, taskRevision: task.revision + 1, draftRevision: 1, assignmentRevision: 1,
         decision: 'accept', acceptedBy: 'lead', summary: 'accepted for this version',
+        limitations: 'Stock unknown', userDecisions: 'Do not buy',
       },
     })
 
@@ -1428,6 +1519,36 @@ describe('ocean-tool-team', () => {
     await using stored = await ctx.sessionPersistence.open(lead.id, 'read')
     const facts = (await stored.read()).events.filter(event => event.type === 'team/draft')
     expect(facts.map(event => event.data.fact.kind)).toEqual(['submit', 'assign', 'review', 'accept'])
+
+    const versions = {
+      task_id: task.id, expected_task_revision: task.revision + 1, expected_draft_revision: 1,
+      expected_assignment_revision: 1,
+    }
+    const complete = () => execute(ctx, worker, 'team_task_update', {
+      task_id: task.id, expected_revision: task.revision + 1, action: 'complete',
+    })
+    expect((await execute(ctx, checker, 'team_draft_review', {
+      ...versions, verdict: 'missing evidence', blocking: ['missing test'],
+    })).isError).toBe(false)
+    expect(JSON.parse(text(await execute(ctx, worker, 'team_draft_get', { task_id: task.id })))).toMatchObject({
+      review: { stale: false, blocking: ['missing test'] },
+      acceptance: { stale: true, decision: 'accept' },
+    })
+    expect((await complete()).isError).toBe(true)
+    expect((await execute(ctx, checker, 'team_draft_review', {
+      ...versions, verdict: 'independent conclusion',
+    })).isError).toBe(false)
+    expect((await complete()).isError).toBe(true)
+    expect((await execute(ctx, lead, 'team_draft_accept', {
+      ...versions, decision: 'accept', summary: 'latest decision',
+    })).isError).toBe(false)
+    expect((await complete()).isError).toBe(false)
+    expect(JSON.parse(text(await execute(ctx, worker, 'team_draft_get', { task_id: task.id })))).toMatchObject({
+      acceptance: { stale: false, summary: 'latest decision' },
+    })
+    expect((await execute(ctx, worker, 'team_draft_submit', {
+      task_id: task.id, expected_task_revision: task.revision + 2, expected_draft_revision: 1, snapshot: 'late result',
+    })).isError).toBe(true)
     await Promise.all([workerActivation.dispose(), checkerActivation.dispose()])
     await Promise.all([waitNoAgent(ctx, workerActivation.childId), waitNoAgent(ctx, checkerActivation.childId)])
   })

@@ -9,7 +9,7 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as zod } from 'zod'
 import type { ZodType } from 'zod'
-import { agentEvents } from '@ocean/ocean-agent'
+import { agentCarrier, agentEvents } from '@ocean/ocean-agent'
 import type { Agent } from '@ocean/ocean-agent'
 import { SessionSeq } from '@ocean/ocean-session'
 import type { Session, SessionEvent, SessionLogOffset } from '@ocean/ocean-session'
@@ -537,6 +537,10 @@ export class GoalService extends TypertRemoteService {
     const currentState = this.expectCurrent(state, ref)
     const current = currentState.goal
     if (!allowed.includes(current.phase)) throw this.transitionError(current, operation, allowed)
+    if (operation === 'complete') {
+      const reason = this.ctx.bail(agentCarrier(agent), 'goal/before-complete', agent, { id: current.id, revision: current.revision })
+      if (reason !== undefined) throw new GoalError(reason, 'GOAL_INVALID_TRANSITION')
+    }
     return this.commitCurrent(agent, currentState, runtime, operation, this.withPhase(current, phase), activation)
   }
 

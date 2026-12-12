@@ -37,7 +37,7 @@ test('the manifest names the bundle row and the patch that mounts it', async () 
 })
 
 test('the manifest requires the shipped Ocean runtime', () => {
-  assert.equal(pkg.engines.ocean, '1.0.0')
+  assert.equal(pkg.engines.ocean, '>=1.1.0 <1.4.0-0')
 })
 
 test('every source export target exists', async () => {

@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import type { WorkspaceId, WorkspaceView } from '@ocean/ocean-api-remotes/client'
 import { contextMenuHook } from '@ocean/ocean-client-test-runtime'
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, expect, it, vi } from 'vitest'
@@ -13,18 +14,24 @@ const translations: ReadonlyMap<string, string> = new Map(Object.entries(en))
 function unusedHook(): never {
   throw new Error('This section does not read global slot sources')
 }
-function view(partial: Partial<AgentPresetSectionState> = {}, startCreatorDraft?: () => void, outerClose?: () => void, enabled = true) {
+function view(partial: Partial<AgentPresetSectionState> = {}, startCreatorDraft?: () => void, outerClose?: () => void,
+  enabled = true, items: WorkspaceView[] = [], access: boolean | 'read' = true) {
   const developerTools = createSnapshotStore(enabled)
   const store = createSnapshotStore<AgentPresetSectionState>({ status: 'ready', error: null,
     saving: false, rows: [{ id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false }],
     view: null, ...partial })
   const actions = { load: vi.fn(async () => {}), view: vi.fn(async () => {}), closeView: vi.fn(), makeDefault: vi.fn(async () => {}),
-    close: vi.fn() }
+    loadKnowledge: vi.fn(async () => null), changeKnowledge: vi.fn(unusedHook),
+    loadTeam: vi.fn(async () => ({ saved: null, limit: 3, specialists: [], profiles: [], unavailable: false })),
+    saveTeam: vi.fn(async () => {}),
+    loadProject: vi.fn(async () => {}), saveProject: vi.fn(async () => {}), close: vi.fn() }
   const props: AgentPresetSectionProps = { ...actions,
     ...(startCreatorDraft === undefined ? {} : { startCreatorDraft }),
     usePanelInfo: unusedHook, useSessions: unusedHook, useSessionStatus: unusedHook, useSessionRetainInfo: unusedHook,
-    useWorkspaces: unusedHook, useResource: unusedHook,
-    ...allowAllAccess,
+    useWorkspaces: bindSnapshotSelector(createSnapshotStore({
+      items, archivedSessionIds: [], pinnedSessionIds: [], state: 'idle', phase: 'ready', error: null,
+    })), useResource: unusedHook,
+    ...allowAllAccess, useWorkspaceAccess: (_id, action) => access === 'read' ? action === 'workspace/getDefaultAgentPreset' : access,
     useContextMenu: contextMenuHook(),
     useAgentPresetSection: bindSnapshotSelector(store),
     useDeveloperTools: bindSnapshotSelector(developerTools),
@@ -301,4 +308,60 @@ it('renders descriptions and allows selection without resize observation', () =>
   expect(screen.getByText('Preset description')).toBeTruthy()
   fireEvent.click(screen.getByRole('button', { name: `${en.setDefault}: Mine` }))
   expect(actions.makeDefault).toHaveBeenCalledWith('mine')
+})
+
+
+const projectId = 'one' as WorkspaceId
+const projectRows = [{ workspaceId: projectId, title: 'Project One', path: '/one', sessionIds: [], createdAt: '', updatedAt: '' }]
+function pickProject() {
+  fireEvent.click(screen.getByRole('button', { name: en.chooseProject }))
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Project One' }))
+}
+
+it('selects a project default, marks unavailable choices, and can restore inheritance without changing the global default', () => {
+  const actions = view({ rows: [
+    { id: 'standard', isDefault: true }, { id: 'mine', name: 'Mine', isDefault: false },
+    { id: 'failed', isDefault: false, broken: 'missing' }, { id: 'ptc', isDefault: false },
+  ] }, undefined, undefined, false, projectRows)
+  fireEvent.click(screen.getByRole('button', { name: en.chooseProject }))
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Project One' }), { key: 'Escape' })
+  pickProject()
+  expect(actions.loadProject).toHaveBeenCalledWith(projectId)
+  expect(screen.getByRole('status').textContent).toBe(en.projectLoading)
+  const show = (project: NonNullable<AgentPresetSectionState['project']>) => {
+    act(() => { actions.store.set({ ...actions.store.getSnapshot(), project }) })
+  }
+  show({ workspaceId: projectId, status: 'error', reason: 'offline' })
+  fireEvent.click(screen.getByRole('button', { name: en.projectRetry }))
+  expect(actions.loadProject).toHaveBeenCalledTimes(2)
+  show({ workspaceId: projectId, status: 'ready', preset: 'removed' })
+  fireEvent.click(screen.getByRole('button', { name: /Unavailable.*removed/ }))
+  fireEvent.keyDown(screen.getByRole('menuitem', { name: 'Mine' }), { key: 'Escape' })
+  fireEvent.click(screen.getByRole('button', { name: /Unavailable.*removed/ }))
+  expect(screen.queryByRole('menuitem', { name: 'failed' })).toBeNull()
+  expect(screen.queryByRole('menuitem', { name: en.presetPtcName })).toBeNull()
+  fireEvent.click(screen.getByRole('menuitem', { name: 'Mine' }))
+  expect(actions.saveProject).toHaveBeenCalledWith(projectId, 'mine')
+  show({ workspaceId: projectId, status: 'saving', preset: undefined })
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.inheritDefault }).disabled).toBe(true)
+  show({ workspaceId: projectId, status: 'ready', preset: 'mine' })
+  fireEvent.click(screen.getByRole('button', { name: 'Mine' }))
+  fireEvent.click(screen.getByRole('menuitem', { name: en.inheritDefault }))
+  expect(actions.saveProject).toHaveBeenLastCalledWith(projectId, undefined)
+  expect(actions.makeDefault).not.toHaveBeenCalled()
+})
+
+it('does not read project settings without workspace access', () => {
+  const actions = view({}, undefined, undefined, true, projectRows, false)
+  pickProject()
+  expect(screen.getByRole('alert').textContent).toBe(en.projectDenied)
+  expect(actions.loadProject).not.toHaveBeenCalled()
+})
+
+it('keeps read-only projects visible without actions that require more access', () => {
+  view({ rows: [{ id: 'teamwork-coordinator', isDefault: true }],
+    project: { status: 'ready', workspaceId: projectId, preset: undefined } }, undefined, undefined, true, projectRows, 'read')
+  pickProject()
+  expect(screen.getByRole<HTMLButtonElement>('button', { name: en.inheritDefault }).disabled).toBe(true)
+  expect(screen.queryByRole('button', { name: en.teamSetup })).toBeNull()
 })

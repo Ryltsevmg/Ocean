@@ -48,6 +48,7 @@ The config fields govern the background surface.
 | Field | Default | Meaning |
 |---|---|---|
 | `enableRunInBackground` | `true` | Expose `run_in_background` while a job registry is composed; when `false`, forced background calls are rejected |
+| `managedExitTimeoutMs` | unset | Require an Agent and a shell with process observation. Disable background execution and wait this many milliseconds for managed processes to exit after each command. Failure blocks further managed commands and rejects Agent disposal. |
 | `promoteOnTimeout` | `true` | Keep a foreground command that reaches its timeout running as its background job instead of killing it |
 
 The generated [configuration catalog](../../../docs/config-catalog.md#oceanocean-tool-bash) is the exhaustive source for every accepted field and its JSDoc; the generated [tool catalog](../../../docs/tool-catalog.md#oceanocean-tool-bash) carries the full argument schema.

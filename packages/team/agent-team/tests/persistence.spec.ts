@@ -15,6 +15,7 @@ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-a
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { loadStoredSession } from '../../../subagent/subagent/tests/persistence-helpers.ts'
 import TeamService, { TeamError, TeamId, TeamMessageId, TeamTaskId } from '../src/index.ts'
+import { TeamOperationId } from '../src/types.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamMemberSnapshot } from '../src/index.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -93,6 +94,139 @@ async function stack(
 
 for (const backend of backends) {
   describe(`${backend.name} Agent Teams recovery`, () => {
+    it('replays a queue retry after reprioritizing without creating or reverting an assignment', async () => {
+      const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-intake-'))
+      roots.push(storageRoot)
+      const id = SessionId('restart-intake')
+      const first = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      const request = { operationId: TeamOperationId('project'), subject: 'Goal', description: 'Check', priority: 'low' as const }
+      const task = await first.ctx.agentTeams.enqueueTask(lead, request)
+      await first.ctx.agentTeams.updateTask(lead, {
+        taskId: task.id, action: 'edit', priority: 'high', description: 'New check', expectedRevision: 1,
+      })
+      await first.ctx.sessions.flush(lead.session)
+      await first.dispose()
+      const second = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const restored = await second.ctx.agents.resume({ resumeSessionId: id })
+      const retried = await second.ctx.agentTeams.enqueueTask(restored.agent, request)
+      expect(retried).toMatchObject({ id: task.id, revision: 2, priority: 'high', description: 'New check' })
+      expect(second.ctx.agentTeams.listTasks(restored.agent)).toEqual([retried])
+      await restored.dispose()
+    })
+
+    it.each(['stopping', 'stopped'] as const)('restores %s and requires confirmed shutdown before resume', async (phase) => {
+      const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-stop-'))
+      roots.push(storageRoot)
+      const id = SessionId('restart-stop')
+      const first = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      await first.ctx.agentTeams.setEnabled(lead, true)
+      if (phase === 'stopping') lead.session.append('team/stop', { version: 1, phase })
+      else await first.ctx.agentTeams.stopTeam(lead)
+      await first.ctx.sessions.flush(lead.session)
+      await first.dispose()
+
+      const second = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const restored = await second.ctx.agents.resume({ resumeSessionId: id })
+      const resume = second.ctx.agentTeams.setPaused(restored.agent, { paused: false })
+      if (phase === 'stopping') await expect(resume).rejects.toMatchObject({ code: 'TEAM_STOP_UNCONFIRMED' })
+      else await expect(resume).resolves.toMatchObject({ paused: false })
+      await restored.dispose()
+    })
+
+    it.each(['publishing', 'creating', 'merging'] as const)('restores %s without repeating a remote action', async (phase) => {
+      const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-pull-'))
+      roots.push(storageRoot)
+      const id = SessionId('restart-pull')
+      const teamId = TeamId(id)
+      const first = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      const task = {
+        id: TeamTaskId('task-1'), revision: 1, subject: 'fix', description: 'check', ownerId: SessionId('writer'),
+        writeScopes: ['src'], blockedBy: [], status: 'in_progress' as const,
+      }
+      const headSha = 'a'.repeat(40)
+      lead.session.append('team/task', { version: 2, teamId, task })
+      lead.session.append('team/worktree', { version: 1, teamId, worktree: {
+        taskId: task.id, taskRevision: 1, ownerId: task.ownerId, repository: '/repo', path: '/repo/.git/test',
+        baseSha: 'b'.repeat(40), headSha, branch: 'codex/team-' + 'a'.repeat(32),
+      } })
+      lead.session.append('team/task', { version: 2, teamId, task: { ...task, revision: 2, status: 'completed' } })
+      const pull = { taskId: task.id, taskRevision: 2, headSha, phase, repository: 'example/project', base: 'main',
+        ...phase === 'merging' && { status: { number: 3, headSha, ci: 'passed' as const, state: 'open' as const, checks: ['build'] } } }
+      lead.session.append('team/pull', { version: 1, teamId, pull })
+      await first.ctx.sessions.flush(lead.session)
+      await first.dispose()
+      const second = await stack(backend, storageRoot, [])
+      const restored = await second.ctx.agents.resume({ resumeSessionId: id })
+      expect(second.ctx.agentTeams.getTask(restored.agent, task.id).pull).toEqual(pull)
+      expect(restored.agent.session.ownEvents().filter(event => event.type === 'team/pull')).toHaveLength(1)
+      await restored.dispose()
+    })
+
+    it('keeps retired writers closed after restarting with a successor', async () => {
+      const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-assignment-'))
+      roots.push(storageRoot)
+      const id = SessionId('restart-assignment')
+      const first = await stack(backend, storageRoot, ['hang'], { defaultEnabled: true })
+      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      const task = await first.ctx.agentTeams.createTask(lead, { subject: 'check', description: 'validate', writeScopes: ['src'] })
+      const spec = { provider: 'spawn', label: 'worker', delivery: 'parent' as const, signal: SIGNAL,
+        prompt: [{ type: 'text' as const, text: 'check' }], parent: lead }
+      const started = await first.ctx.agentTeams.startTask(spec, task.id, task.revision)
+      const teamId = TeamId(id)
+      const binding = { taskId: task.id, taskRevision: 2, ownerId: started.childId }
+      lead.session.append('team/worktree', { version: 1, teamId, worktree: {
+        ...binding, repository: '/repo', path: '/repo/.git/test', baseSha: 'b'.repeat(40),
+        headSha: 'a'.repeat(40), branch: 'codex/team-' + 'a'.repeat(32),
+      } })
+      for (const phase of ['stopping', 'stopped'] as const) {
+        lead.session.append('team/handoff', { version: 1, teamId, handoff: { ...binding, phase } })
+      }
+      const ownerId = SessionId('successor')
+      lead.session.append('team/task', { version: 2, teamId, task: {
+        id: task.id, revision: 3, subject: task.subject, description: task.description,
+        ownerId, writeScopes: task.writeScopes, blockedBy: [], status: 'in_progress',
+      } })
+      await first.ctx.sessions.flush(lead.session)
+      await started.dispose()
+      await first.dispose()
+      const second = await stack(backend, storageRoot, [])
+      const restored = await second.ctx.agents.resume({ resumeSessionId: id })
+      const starts = vi.fn()
+      second.ctx.on('subagent/start', starts)
+      expect(second.ctx.agentTeams.getTask(restored.agent, task.id).worktree?.ownerId).toBe(ownerId)
+      await expect(second.ctx.subagents.sendMessage(restored.agent, started.childId, spec.prompt, { signal: SIGNAL }))
+        .rejects.toMatchObject({ code: 'INPUT_CLOSED' })
+      expect(starts).not.toHaveBeenCalled()
+      await restored.dispose()
+    })
+
+    it('finds the original task owner on restart without sending another assignment', async () => {
+      const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-assignment-'))
+      roots.push(storageRoot)
+      const id = SessionId('restart-assignment')
+      const first = await stack(backend, storageRoot, ['hang'], { defaultEnabled: true })
+      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      const task = await first.ctx.agentTeams.createTask(lead, { subject: 'check', description: 'validate' })
+      const spec = { provider: 'spawn', label: 'worker', delivery: 'parent' as const, signal: SIGNAL,
+        prompt: [{ type: 'text' as const, text: 'check' }], parent: lead }
+      const started = await first.ctx.agentTeams.startTask(spec, task.id, task.revision)
+      await started.dispose()
+      await first.dispose()
+      const second = await stack(backend, storageRoot, [])
+      const restored = await second.ctx.agents.resume({ resumeSessionId: id })
+      const starts = vi.fn()
+      second.ctx.on('subagent/start', starts)
+      const retry = second.ctx.agentTeams.startTask({ ...spec, parent: restored.agent }, task.id, task.revision)
+      await expect(retry).rejects.toMatchObject({ code: 'TEAM_TASK_ALREADY_CLAIMED' })
+      await expect(retry).rejects.toThrow(started.name)
+      expect(second.ctx.agentTeams.getTask(restored.agent, task.id).ownerId).toBe(started.childId)
+      expect(starts).not.toHaveBeenCalled()
+      await restored.dispose()
+    })
+
     it.each([undefined, false, true])('preserves saved mode %s when resumed with the opposite default', async (enabled) => {
       const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-default-'))
       roots.push(storageRoot)
@@ -153,6 +287,8 @@ for (const backend of backends) {
         delivery: 'caller',
       })
       await vi.waitFor(() => { expect(first.ctx.agents.get(started.childId)).toBeUndefined() }, { timeout: 5_000 })
+      const usage = await first.ctx.agentTeams.getUsage(firstLead)
+      expect(usage).toMatchObject({ requests: 1, unknownRequests: 1, incomplete: true })
       const created = { id: TeamTaskId('task-1'), revision: 1, subject: 'carry over', description: 'survives restart', status: 'pending' as const, blockedBy: [], writeScopes: [] }
       firstLead.session.append('team/task', { version: 2, teamId: TeamId(rootId), task: created })
       await first.ctx.sessions.flush(firstLead.session)
@@ -163,6 +299,8 @@ for (const backend of backends) {
         resumeSessionId: rootId,
         agentOptions: { provider: 'mock', model: 'mock' },
       })
+      expect(await second.ctx.agentTeams.getUsage(rootHandle.agent)).toEqual(usage)
+      expect(second.ctx.agents.get(started.childId)).toBeUndefined()
       const projections = second.ctx.sessionProjections.snapshot(rootHandle.agent.session).values
       expect(projections.agentTeam).toMatchObject({
         tasks: [{ id: created.id, subject: 'carry over' }],
@@ -219,7 +357,7 @@ for (const backend of backends) {
       expect(history.find(event => event.type === 'team/message/queued')).toMatchObject({ data: { message } })
       const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
-      expect(Object.keys(state).sort()).toEqual(['drafts', 'enabled', 'id', 'inheritedEventCount', 'intents', 'materializedIntents', 'nextTaskNumber', 'tasks'])
+      expect(Object.keys(state).sort()).toEqual(['drafts', 'enabled', 'id', 'inheritedEventCount', 'intents', 'materializedIntents', 'nextTaskNumber', 'progress', 'tasks'])
       await expect(second.ctx.agentTeams.updateTask(rootHandle.agent, {
         taskId: task.id, expectedRevision: 1, action: 'claim',
       })).resolves.toMatchObject({ revision: 2, status: 'in_progress' })
@@ -255,7 +393,7 @@ for (const backend of backends) {
       const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
       expect(state).toMatchObject({ enabled: true, paused: true, note: 'holding assignments' })
-      expect(checkpoint['agentTeam']!.ver).toBe(11)
+      expect(checkpoint['agentTeam']!.ver).toBe(20)
       await expect(second.ctx.agentTeams.setPaused(rootHandle.agent, { paused: false })).resolves.toEqual({ paused: false })
       expect(second.ctx.agentTeams.isPaused(rootHandle.agent)).toBe(false)
       const history = rootHandle.agent.session.snapshotEvents().filter(event => event.type === 'team/pause')
@@ -381,7 +519,7 @@ for (const backend of backends) {
       })
       expect(repeat).toEqual(relayed)
       const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
-      expect(checkpoint['agentTeam']!.ver).toBe(11)
+      expect(checkpoint['agentTeam']!.ver).toBe(20)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
       expect(state.intents).toEqual([
         { operationId: relayed.operationId, childId: started.childId, childName: 'agent-1', text: 'resume the check' },
@@ -391,8 +529,9 @@ for (const backend of backends) {
       expect(state.materializedIntents).toEqual([relayed.operationId])
       expect(rootHandle.agent.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(1)
 
-      // A new relay on the resumed root cannot strictly confirm: the report is
-      // honest, the fact stays visible, and its recorded id re-drives delivery.
+      const checkpointWriter = vi.spyOn(second.ctx.sessionPersistence, 'checkpointWriter')
+        .mockResolvedValueOnce({ kind: 'unavailable' })
+        .mockResolvedValueOnce({ kind: 'unavailable' })
       const unconfirmed = await second.ctx.agentTeams.sendUserMessage(rootHandle.agent, {
         childId: started.childId, text: 'hold the handoff', delivery: 'queue',
       }).catch((error: unknown) => error)
@@ -402,11 +541,15 @@ for (const backend of backends) {
         second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)['agentTeam']!.val,
       ).intents[1]!
       expect(recorded).toMatchObject({ childId: started.childId, text: 'hold the handoff' })
-      const redriven = await second.ctx.agentTeams.sendUserMessage(rootHandle.agent, {
+      await expect(second.ctx.agentTeams.sendUserMessage(rootHandle.agent, {
         childId: started.childId, text: 'hold the handoff', delivery: 'queue', operationId: recorded.operationId,
-      })
-      expect(redriven.operationId).toBe(recorded.operationId)
-      expect(redriven.delivery.kind).toBe('accepted')
+      })).rejects.toMatchObject({ code: 'TEAM_USER_INTENT_PERSISTENCE_UNCONFIRMED' })
+      expect(rootHandle.agent.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(2)
+
+      checkpointWriter.mockRestore()
+      await expect(second.ctx.agentTeams.sendUserMessage(rootHandle.agent, {
+        childId: started.childId, text: 'hold the handoff', delivery: 'queue', operationId: recorded.operationId,
+      })).resolves.toMatchObject({ operationId: recorded.operationId })
       expect(rootHandle.agent.session.ownEvents().filter(event => event.type === 'team/user-intent')).toHaveLength(2)
 
       // The coordinator reconstruction survives the restart exactly once per intent.

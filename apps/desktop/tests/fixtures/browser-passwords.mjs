@@ -1,10 +1,9 @@
 /** Exercise the real Electron guest manager using only fixture keys, credentials and sites. */
 import assert from 'node:assert/strict'
-import { privateDecrypt, publicEncrypt, X509Certificate } from 'node:crypto'
+import { createCipheriv, createDecipheriv, createHash, randomBytes, X509Certificate } from 'node:crypto'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
-import { deflateRawSync, inflateRawSync } from 'node:zlib'
 import { app, BrowserWindow, session } from 'electron'
 import { DesktopBrowserGuests } from '../../lib/types/browser-guests.js'
 import { BrowserPasswordStore } from '../../lib/types/browser-password-store.js'
@@ -18,11 +17,20 @@ async function run() {
   const cert = await readFile(join(root, 'tls-cert.pem'))
   const key = await readFile(join(root, 'tls-key.pem'))
   const trusted = new X509Certificate(cert).fingerprint256
+  const fixtureKey = createHash('sha256').update(key).digest()
   const store = new BrowserPasswordStore(root, {
     isEncryptionAvailable: () => true,
     getSelectedStorageBackend: () => 'gnome_libsecret',
-    encryptString: text => publicEncrypt(cert, deflateRawSync(text)),
-    decryptString: bytes => inflateRawSync(privateDecrypt(key, bytes)).toString(),
+    encryptString(text) {
+      const nonce = randomBytes(12)
+      const cipher = createCipheriv('aes-256-gcm', fixtureKey, nonce)
+      return Buffer.concat([nonce, cipher.update(text), cipher.final(), cipher.getAuthTag()])
+    },
+    decryptString(bytes) {
+      const cipher = createDecipheriv('aes-256-gcm', fixtureKey, bytes.subarray(0, 12))
+      cipher.setAuthTag(bytes.subarray(-16))
+      return Buffer.concat([cipher.update(bytes.subarray(12, -16)), cipher.final()]).toString()
+    },
   })
   const owner = new BrowserWindow({ show: false, webPreferences: { webviewTag: true, sandbox: true, contextIsolation: true } })
   const contents = owner.webContents
@@ -63,12 +71,16 @@ async function run() {
       await guest.executeJavaScript(`user.removeAttribute('autocomplete'); pass.autocomplete = 'username'
         user.before(Object.assign(document.createElement('input'), { type: 'checkbox', autocomplete: 'username' }))
         user.value = ${JSON.stringify(username)}; pass.value = ${JSON.stringify(password)}`)
+      assert.deepEqual(await action('detect-login'), { status: 'ok', formVisible: true })
       const saved = await action('save-login')
       assert.equal(saved.status, 'ok')
       assert.ok(saved.accounts?.length === 1 && saved.accounts[0] === username)
     } else {
       assert.deepEqual(await values(), ['', '', false])
       assert.deepEqual(await action('list-logins'), { status: 'ok', accounts: [username] })
+      const vault = await manager.runProfile(contents, lease, { action: 'manage', operation: 'vault' }, store)
+      assert.deepEqual(vault.logins, [{ origin, username }])
+      assert.equal(vault.activity[0].action, 'save-login')
       manager.bindAgent(contents, lease, 'fixture-session')
       assert.deepEqual(await action('fill-login', { username }), { status: 'changed' })
       manager.unbindAgent(contents, lease)

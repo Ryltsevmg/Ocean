@@ -34,6 +34,7 @@
  * the row's Session identity; a Session binding would activate and retain
  * every listed Session.
  */
+import type { HostNavigationInjected } from '../hosts.ts'
 import type { ContextMenuTarget } from '@ocean/ocean-client-ui-context-menu/client'
 import type {
   HostObservable, InjectFace, PropsHooks, PropsLocale, PropsRenderFactories, PropsRenderSlots, PropsRuntime, PropsStore, SlotHookFactory,
@@ -512,7 +513,7 @@ export type WorkspaceBrowserProps =
  * callback; this callback creates only the real Host Workspace. A type alias
  * supplies the implicit index signature required by the registry.
  */
-export type WorkspacePickerInjected = DirectoryPickingInjected & {
+export type WorkspacePickerInjected = DirectoryPickingInjected & Pick<HostNavigationInjected, 'hooks' | 'select'> & {
   /** Adopt a picked host directory as a real Workspace before targeting a Session. */
   createWorkspace: (input: { path: string }) => Promise<WorkspaceView>
 }

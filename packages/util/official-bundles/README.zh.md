@@ -35,6 +35,8 @@ kind: "package-library"
 
 `OPTIONAL_BUNDLES` 列出安装随附、供用户开启的组合包。每一项都必须是 `ocean` 应用的运行时依赖，并声明 `ocean.bundle.patch`、图标和 `./locale/*.json` 显示元信息，且不能被任何模板选中；[`optional-bundles`](../../../scripts/optional-bundles.spec.ts) 检查每一项的显示元信息与图标。[插件管理器](../../boot/plugin-manager/README.zh.md#use-this-package)把这些组合包报告为 `optional`。`RETIRED_BUNDLES` 列出 [app-boot 会移除](../../boot/app-boot/README.zh.md#use-this-package)的组合包选择。`REUSED_BUNDLE_VERSIONS` 把已退役包名映射到由 profile 安装、可以保留选择的确切版本；它不安装这些包，也不将其加入官方目录。
 
+`INTEGRATED_PRESET` 指明 `@local/ocean-teamwork@0.1.0` 及其在 `@ocean/ocean-web-app` 中的替代预设。[配置文件加载](../../boot/app-boot/README.zh.md#use-this-package)应用此规则并保留包名。
+
 <a id="plugin-manager-lists"></a>
 ### 插件管理器列表
 

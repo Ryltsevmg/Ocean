@@ -15,12 +15,13 @@ type BrowserActions = {
 
 /**
  * Declare the Session-scoped Browser persistence store.
+ * @param profile - Optional shared Desktop profile namespace.
  * @returns a fresh store handle for Slot registration.
  */
-export function createBrowserStore(): EngineStoreHandle<BrowserState, BrowserActions> {
+export function createBrowserStore(profile?: string): EngineStoreHandle<BrowserState, BrowserActions> {
   return defineStore({
     init: (): BrowserState => ({ byTab: {} }),
-    persist: 'dsh.sidebar-browser.v1',
+    persist: profile ? `dsh.sidebar-browser.v1.${profile}` : 'dsh.sidebar-browser.v1',
     actions: {
       replace: (draft, tabId: TabId, state: BrowserTabState) => { draft.byTab[tabId] = state },
       forget: (draft, tabId: TabId) => {

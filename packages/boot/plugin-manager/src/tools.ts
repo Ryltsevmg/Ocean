@@ -6,8 +6,8 @@ import type {} from '@ocean/ocean-sandbox-policy'
 import type {} from '@ocean/ocean-user-approval'
 import { approveEscalation } from '@ocean/ocean-sandbox'
 import type { ChangeResult, ManagementError, PluginEntryId, PluginInstallFailureKind, RestartReason } from './types.ts'
-import { defineTool } from '@ocean/ocean-tools'
-import { getOceanRuntimeVersion } from '@ocean/ocean-app-boot'
+import { defineTool, RUN_CODE_NAME } from '@ocean/ocean-tools'
+import { getOceanRuntimeVersion, readProfileManifest } from '@ocean/ocean-app-boot'
 
 /** What the model does next for each refusal the manager reports. */
 const ERROR_STEPS: Record<ManagementError['code'], string> = {
@@ -80,13 +80,13 @@ function withNextStep(result: ChangeResult): ChangeResult & { nextStep?: string 
 }
 
 /** Required services for the management tool. */
-export const inject = ['tools', 'pluginManager', 'sandboxPolicy']
+export const inject = ['tools', 'pluginManager', 'sandboxPolicy', 'systemPrompt']
 
 /** Register one management tool for discovery and the four persistent actions.
  * @param ctx Agent-scoped tool registration context.
  */
 export function apply(ctx: Context): void {
-  ctx.tools.register(defineTool({
+  const management = defineTool({
     name: 'plugin_manager',
     description: 'List plugins or bundles in the current profile, enable or disable them, install a bundle, or remove an installed bundle. Every action requires danger-full-access permission or approval for this call. Approval does not change the session permission mode. Changes affect every session in this profile. List first to obtain exact identifiers. Package installation can execute allowed build scripts. Live profiles apply changes immediately, including upgrades of installed packages; a change result that is not applied carries nextStep, which says what to do or tell the user. Unmet OCEAN version requirements (engines.ocean, else OCEAN peer dependencies) block installation and activation. Version exemptions risk crashes and data loss: warn the user and obtain explicit permission for the exact plugin and runtime versions before granting one.',
     parameters: {
@@ -162,5 +162,33 @@ export function apply(ctx: Context): void {
       }
     },
     presentCall: args => ({ card: 'generic', title: 'Manage profile plugins', kind: args.action.startsWith('list_') ? 'read' : 'other', rawInput: args }),
-  }))
+  })
+  ctx.tools.register(management)
+  ctx.systemPrompt.context({
+    name: 'profile-plugins',
+    order: ctx.systemPrompt.getContextOrder('TOOL_DISCOVERY'),
+    interpolate: false,
+    text: ({ scope, agent, toolSet }, schemas) => {
+      if (!schemas.has(management.name) && !schemas.has(RUN_CODE_NAME)) return ''
+      if (!agent || toolSet?.view(scope).get(management.name) !== management
+        || ctx.sandboxPolicy.resolve({ session: agent.session }).mode !== 'danger-full-access') return ''
+      const profile = ctx.get('profileContext')
+      if (!profile) return ''
+      try {
+        const manifest = readProfileManifest('ocean', profile.dir)
+        const valid = (name: unknown): name is string => typeof name === 'string'
+          && /^(?:@[a-z0-9_-][a-z0-9._-]*\/)?[a-z0-9_-][a-z0-9._-]*$/iu.test(name)
+        const selected = new Set((manifest.ocean?.profile?.bundles ?? []).filter(valid))
+        const inactive = Object.keys(manifest.dependencies ?? {}).filter(name => valid(name) && !selected.has(name))
+        return [
+          'Profile selection only. Use the current tool schemas to determine what can run.',
+          'Selected bundles: ' + ([...selected].join(', ') || 'none'),
+          'Unselected profile dependencies: ' + (inactive.join(', ') || 'none'),
+        ].join('\n')
+      } catch (_error) {
+        // Profile read errors can include local paths and raw manifest content.
+        return 'Plugin inventory unavailable.'
+      }
+    },
+  })
 }

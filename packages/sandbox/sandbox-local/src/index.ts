@@ -22,9 +22,9 @@
  */
 
 import { spawnSync } from 'node:child_process'
-import { existsSync, lstatSync, mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, lstatSync, mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { isAbsolute, join, relative, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   LAUNCHER_BIN,
@@ -35,12 +35,22 @@ import {
 import { Context } from '@deepseek-ai/cordis'
 import { resolveOceanHome } from '@ocean/ocean-home-paths'
 import z from '@deepseek-ai/schemastery'
-import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath } from '@ocean/ocean-sandbox'
+import { SandboxPreparationError, SandboxProvider, SandboxUnavailableError, canonicalPath, writableRoots } from '@ocean/ocean-sandbox'
 import type { ConfinedArgv, ConfinedSandboxMode, RunnerFailureRule, SandboxEnforcement, SandboxPolicy } from '@ocean/ocean-sandbox'
 import type { SessionId } from '@ocean/ocean-session'
 import { AclWriteGrant, isTempRootInsideWorkspace, registerAclDiagnosisSkill, tempWriteSid, workspaceWriteSid } from '@ocean/ocean-sandbox-windows-acl'
 import { assertNever } from '@ocean/ocean-util-values'
 import { bwrapProfileArgs, landlockProfileArgs, seatbeltProfileArgs } from './profiles.ts'
+
+/** Automatic writable areas must not expose a parent checkout to an isolated writer. */
+function outsideTemporaryGrants(workspace: string): boolean {
+  function contains(root: string, path: string): boolean {
+    const suffix = relative(root, path)
+    return suffix === '' || suffix !== '..' && !suffix.startsWith('..' + sep) && !isAbsolute(suffix)
+  }
+  return writableRoots({ mode: 'workspace-write', workspaceRoot: tmpdir() })
+    .every(root => !contains(root, workspace) && !contains(workspace, root))
+}
 
 /**
  * Classify one failed Windows ACL preparation step; the platform failure, or an
@@ -343,9 +353,12 @@ export class LocalSandboxProvider extends SandboxProvider {
    */
   async confine(argv: readonly string[], policy: SandboxPolicy, signal?: AbortSignal): Promise<ConfinedArgv> {
     signal?.throwIfAborted()
-    policy = { ...policy, workspaceRoot: canonicalPath(policy.workspaceRoot) }
+    const workspaceRoot = policy.checkTemporaryRoots ? realpathSync.native(policy.workspaceRoot) : canonicalPath(policy.workspaceRoot)
+    policy = { ...policy, workspaceRoot }
+    const placement = policy.checkTemporaryRoots ? { workspaceOutsideTemp: outsideTemporaryGrants(policy.workspaceRoot) } : {}
     if (this.runnerCommand !== undefined) {
       return Promise.resolve<ConfinedArgv>({
+        ...placement,
         argv: [...this.runnerCommand, ...bwrapProfileArgs(policy, this.privateRunPath(false)), '--', ...argv],
         enforcement: 'full',
         denialSignatures: DENIAL_SIGNATURES.runnerCommand,
@@ -355,6 +368,7 @@ export class LocalSandboxProvider extends SandboxProvider {
     const selected = this.selectRunner(policy.mode)
     const runnerArgv = this.runnerArgv(selected.runner, policy)
     return Promise.resolve<ConfinedArgv>({
+      ...placement,
       argv: [...runnerArgv, '--', ...argv],
       enforcement: selected.enforcement,
       denialSignatures: DENIAL_SIGNATURES[selected.runner],

@@ -97,12 +97,17 @@ function occupancySource(initial = true) {
   }
 }
 
+const noHosts: WorkspacePickerProps['useHosts'] = selector =>
+  selector({ selection: undefined, address: undefined, busy: false, error: undefined })
+
 function mount(
   items: readonly WorkspaceView[] = [workspace('alpha', 'Alpha')],
   createWorkspace = vi.fn(),
   occupancy = occupancySource(),
   snapshot?: WorkspaceSnapshot,
+  useHosts = noHosts,
 ) {
+  const select = vi.fn()
   const onPick = vi.fn()
   const onClose = vi.fn()
   const anchorRef = anchor()
@@ -110,6 +115,7 @@ function mount(
   const renderPicker = (nextItems: readonly WorkspaceView[], nextSnapshot = snapshot) => (
     <WorkspacePicker
       open
+      useHosts={useHosts} select={select}
       anchorRef={anchorRef}
       useSessions={hook(sessions)}
       useSessionStatus={hook(noPendingInteraction)}
@@ -129,7 +135,7 @@ function mount(
     renderPicker(items),
   )
   return {
-    view, onPick, onClose, createWorkspace, probe, occupancy,
+    view, select, onPick, onClose, createWorkspace, probe, occupancy,
     rerenderItems: (nextItems: readonly WorkspaceView[]) => { view.rerender(renderPicker(nextItems)) },
   }
 }
@@ -146,6 +152,25 @@ function chooseAdd(): void {
 }
 
 describe('WorkspacePicker', () => {
+  it('offers connected projects without a local workspace and routes only the chosen new session', () => {
+    const b = mount([], vi.fn(), occupancySource(), undefined, selector => selector({
+      busy: false, error: undefined, address: undefined,
+      selection: { revision: 1, publicationRevision: 0, selected: '', label: 'Devices', entries: [
+        { id: '', label: 'Local', projects: [{ id: 'local', title: 'Private' }] },
+        { id: 'a', label: 'https://a.example/', running: 3, projects: [{ id: '1', title: 'Ocean' }] },
+        { id: 'b', label: 'https://b.example/', running: 1, projects: [{ id: '2', title: 'Ocean' }] },
+      ] },
+    }))
+    expect(screen.queryByText('Private')).toBeNull()
+    expect(screen.queryByTestId('directory-flow')).toBeNull()
+    expect(b.select).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('menuitem', { name: /自动.*b.example/ }))
+    expect(b.select).toHaveBeenCalledExactlyOnceWith('b', { workspaceId: '2' })
+    expect(b.onPick).not.toHaveBeenCalled()
+    expect(b.onClose).toHaveBeenCalled()
+  })
+
+
   it('labels same-title Workspaces with distinguishing path suffixes and forwards the selected id', () => {
     const b = mount([
       { ...workspace('alpha', 'Shared'), path: '/one/a/Shared' },
@@ -249,7 +274,7 @@ describe('WorkspacePicker', () => {
     const { renderSlot } = flowProbe()
     render(
       <WorkspacePicker
-        open useSessions={hook(sessions)} useWorkspaces={hook(workspaceState([workspace('alpha', 'Alpha')]))}
+        useHosts={noHosts} select={vi.fn()} open useSessions={hook(sessions)} useWorkspaces={hook(workspaceState([workspace('alpha', 'Alpha')]))}
         useSessionStatus={hook(noPendingInteraction)}
         useSessionRetainInfo={() => undefined}
         usePanelInfo={usePanelInfo} useContextMenu={contextMenuHook()} useResource={useResource}
@@ -268,7 +293,7 @@ describe('WorkspacePicker', () => {
     const { renderSlot } = flowProbe()
     render(
       <WorkspacePicker
-        open anchorRef={anchor()} useSessions={hook(sessions)} useWorkspaces={hook(state)}
+        useHosts={noHosts} select={vi.fn()} open anchorRef={anchor()} useSessions={hook(sessions)} useWorkspaces={hook(state)}
         useSessionStatus={hook(noPendingInteraction)}
         useSessionRetainInfo={() => undefined}
         usePanelInfo={usePanelInfo} useContextMenu={contextMenuHook()} useResource={useResource}

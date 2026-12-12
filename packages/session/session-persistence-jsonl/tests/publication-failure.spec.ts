@@ -141,6 +141,29 @@ describe.skipIf(process.platform === 'win32')('publication failure (POSIX)', () 
       } finally { await reopened.close() }
     })
 
+    it('rejects a restored session with copies of the same writer events', async () => {
+      const { persistence } = await boot(compression)
+      const ctx = contexts.at(-1)
+      if (ctx === undefined) throw new Error('missing fixture context')
+      await ctx.plugin(SessionStore)
+      const header = meta('copied-prefix', '/work')
+      const original = await persistence.create(header)
+      try { await original.append(oneTurnLog()) } finally { await original.close() }
+      const writer = await persistence.open(header.id, 'write')
+      try {
+        const read = await writer.read()
+        const copy = ctx.sessions.prepare(header.id, {
+          meta: structuredClone(writer.header), seed: structuredClone([...read.events]),
+          inheritedEventCount: writer.inheritedEventCount, eventState: 'detached',
+        })
+        persistence.prepareResumedWriter?.(copy, writer)
+        ctx.effect(() => ctx.sessions.enter(copy))
+        ctx.sessions.announce(copy)
+        persistence.bindFreshWriter?.(copy, writer, new AbortController().signal)
+        expect(await persistence.checkpointWriter(copy)).toEqual({ kind: 'unavailable' })
+      } finally { await writer.close() }
+    })
+
     it('removes the temporary file when its fsync fails, so retries leave no leftovers', async () => {
       const { root, persistence } = await boot(compression)
       const header = meta('temp-fsync-failure', '/work')

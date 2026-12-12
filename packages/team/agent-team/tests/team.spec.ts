@@ -1,11 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { execFileSync, spawnSync } from 'node:child_process'
+import { SandboxProvider, type ConfinedArgv, type SandboxMode, type SandboxPolicy } from '@ocean/ocean-sandbox'
+import { LocalSandboxProvider } from '@ocean/ocean-sandbox-local'
+import SandboxPolicyService from '@ocean/ocean-sandbox-policy'
+import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
 import type { Agent } from '@ocean/ocean-agent'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
+import LocalFileSystem from '@ocean/ocean-fs-local'
+import GoalService from '@ocean/ocean-goal'
+import { JobId } from '@ocean/ocean-jobs/brand'
 import { createUserMessage } from '@ocean/ocean-llm'
 import { SessionLogOffset, SessionId } from '@ocean/ocean-session'
 import * as JsonlSessionPersistence from '@ocean/ocean-session-persistence-jsonl'
@@ -17,8 +25,11 @@ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-a
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import TeamService, { TeamError, TeamId, TeamTaskId } from '../src/index.ts'
+import { TeamOperationId } from '../src/types.ts'
+import * as teamGit from '../src/team-worktree.ts'
 import { teamProjectionDefinition } from '../src/projection.ts'
 import type { TeamProjectionState } from '../src/projection.ts'
+import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { TestSessionQuery } from './test-session-query.ts'
 
 const SIGNAL = new AbortController().signal
@@ -61,7 +72,7 @@ async function setup(
   const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-'))
   roots.push(storageRoot)
   await ctx.plugin(JsonlSessionPersistence, { root: storageRoot })
-  await ctx.plugin(TestSessionQuery)
+  const queryFiber = await ctx.plugin(TestSessionQuery)
   await ctx.plugin(AgentLoop, { agents: [] })
   await ctx.plugin(SubagentService)
   await ctx.plugin(SubagentSpawn, { providerName: 'spawn' })
@@ -71,7 +82,7 @@ async function setup(
   ctx.llm.registerAdapter(['mock'], adapter)
   const lead = await ctx.agentLoop.create(SessionId('team-root'), { provider: 'mock', model: 'mock' })
   if (enabled) await ctx.agentTeams.setEnabled(lead, true)
-  return { ctx, lead, adapter, storageRoot, teamFiber }
+  return { ctx, lead, adapter, storageRoot, teamFiber, queryFiber }
 }
 
 function content(text: string) {
@@ -101,6 +112,215 @@ async function waitRunning(ctx: Context, id: SessionId): Promise<Agent> {
     return agent!
   }, { timeout: 5_000 })
 }
+
+it('reports unresolved jobs and live agents without resuming or modifying the team', async () => {
+  const { ctx, lead } = await setup(['hang'])
+  const child = await waitRunning(ctx, (await spawn(ctx, lead, 'worker')).childId)
+  const registration = { owner: child.id, kind: 'bash', label: 'private command', startedAt: 1, jobId: JobId('bash-1') }
+  child.session.append('job/registered', registration)
+  const before = lead.session.ownEvents().length
+  await expect(ctx.agentTeams.getRecovery(child)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+  const report = await ctx.agentTeams.getRecovery(lead)
+  expect(report.members).toContainEqual({ id: child.id, phase: 'running', activeJobs: 0, uncertainJobs: 1 })
+  expect(JSON.stringify(report)).not.toContain('private command')
+  expect(lead.session.ownEvents()).toHaveLength(before)
+  child.session.append('job/settled', {
+    ...registration, cause: 'producer', status: 'completed', finishedAt: 2, producerReported: true,
+  })
+  expect((await ctx.agentTeams.getRecovery(lead)).members[1]?.uncertainJobs).toBe(0)
+  await ctx.subagents.drainDescendants([lead])
+})
+
+it('reads only the selected board and task and distinguishes an unconfirmed checkpoint', async () => {
+  const { ctx, lead } = await setup([])
+  const team = ctx.agentTeams
+  const task = await team.createTask(lead, { subject: 'Scope', description: 'original' })
+  await team.createTask(lead, { subject: 'Private', description: 'unrelated' })
+  lead.session.append('team/task', { version: 2, teamId: TeamId('foreign'), task: { ...task, subject: 'outside' } })
+  await team.updateTask(lead, { taskId: task.id, action: 'edit', expectedRevision: 1, description: 'revised' })
+  const before = lead.session.seq
+  const history = await team.getTaskHistory(lead, task.id)
+  expect(history.confirmed).toBe(true)
+  expect(history.rows.map(row => row.detail)).toEqual(['revised', 'original'])
+  expect(history.rows[0]!.seq).toBeGreaterThan(history.rows[1]!.seq)
+  expect(lead.session.seq).toBe(before)
+  vi.spyOn(ctx.sessionPersistence, 'checkpointWriter').mockResolvedValueOnce({ kind: 'unavailable' })
+  expect(await team.getTaskHistory(lead, task.id)).toEqual({ ...history, confirmed: false })
+  await expect(team.getTaskHistory(lead, TeamTaskId('task-99'))).rejects.toMatchObject({ code: 'TEAM_TASK_NOT_FOUND' })
+  lead.session.append('team/task', { version: 2, teamId: TeamId(lead.id), task: {
+    id: task.id, subject: 'gap', description: 'missing revision', status: 'pending', revision: 5, blockedBy: [], writeScopes: [],
+  } })
+  await expect(team.getTaskHistory(lead, task.id)).rejects.toMatchObject({ code: 'TEAM_RECOVERY_UNAVAILABLE' })
+})
+
+it('reads the bound run budget separately from history and removes it on provider unload', async () => {
+  const { ctx, lead } = await setup([])
+  const budget = { phase: 'stopping' as const, used: 120, tokenLimit: 100, deadline: 1000, inFlight: 1, uncertain: true }
+  const off = ctx.on('agent-team/budget', root => root === lead ? budget : undefined)
+  expect(await ctx.agentTeams.getUsage(lead)).toMatchObject({ budget, knownTokens: 0, requests: 0 })
+  off()
+  expect(await ctx.agentTeams.getUsage(lead)).not.toHaveProperty('budget')
+})
+
+it('retains the rest of the usage report if a member disappears during inspection', async () => {
+  const { ctx, lead } = await setup(['hang'])
+  const child = await waitRunning(ctx, (await spawn(ctx, lead, 'worker')).childId)
+  const descendants = await ctx.subagents.listDescendants(lead.id)
+  vi.spyOn(ctx.subagents, 'listDescendants').mockResolvedValue(descendants)
+  const inspect = vi.spyOn(ctx.sessionQuery, 'inspectSession')
+  inspect.mockRejectedValueOnce(Object.assign(new Error('gone'), { code: 'SESSION_QUERY_SESSION_NOT_FOUND' }))
+  expect(await ctx.agentTeams.getUsage(lead)).toMatchObject({
+    incomplete: true, members: [{ id: lead.id, unavailable: false }, { id: child.id, unavailable: true }],
+  })
+  inspect.mockRejectedValueOnce(new Error('corrupt history'))
+  await expect(ctx.agentTeams.getUsage(lead)).rejects.toThrow('corrupt history')
+  await ctx.subagents.drainDescendants([lead])
+})
+
+it('reads live nested usage only for the Lead and reports inaccessible branches', async () => {
+  const { ctx, lead, queryFiber } = await setup(['hang', 'hang'])
+  const child = await waitRunning(ctx, (await spawn(ctx, lead, 'worker')).childId)
+  const nested = await waitRunning(ctx, (await spawn(ctx, child, 'helper')).childId)
+  await expect(ctx.agentTeams.getUsage(child)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+  const live = await ctx.agentTeams.getUsage(lead, SIGNAL)
+  expect(live.members.map(item => item.id)).toEqual([lead.id, child.id, nested.id])
+  expect(live.incomplete).toBe(true)
+  await ctx.subagents.drainDescendants([lead])
+  const id = SessionId('missing')
+  vi.spyOn(ctx.subagents, 'listDescendants').mockResolvedValueOnce([
+    { id, parentId: lead.id, depth: 1, kind: 'diagnostic', reason: 'unavailable' },
+  ])
+  expect((await ctx.agentTeams.getUsage(lead)).members[1]).toEqual({ id, unavailable: true })
+  await queryFiber.dispose()
+  await expect(ctx.agentTeams.getUsage(lead)).rejects.toMatchObject({ code: 'TEAM_USAGE_QUERY_UNAVAILABLE' })
+})
+
+describe('Team task activation', () => {
+  async function fixture() {
+    const { ctx, lead, adapter } = await setup(['hang'])
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'inspect', description: 'check bounds' })
+    const spec = { provider: 'spawn', label: 'inspector', prompt: content('inspect'), parent: lead, signal: SIGNAL, delivery: 'parent' as const }
+    const launch = () => ctx.agentTeams.startTask(spec, task.id, task.revision)
+    return { ctx, lead, adapter, task, spec, launch }
+  }
+
+  it('rejects invalid checkout deadlines', async () => {
+    expect(() => new TeamService(new Context(), { gitTimeoutMs: 2 ** 31 })).toThrow('cannot exceed')
+  })
+
+  it('initializes only fresh roots, preserves opt-out and reports a missing writer', async () => {
+    const { ctx, lead } = await setup([], {}, false)
+    await ctx.agentTeams.initializeBoard(lead)
+    expect(ctx.agentTeams.isEnabled(lead)).toBe(true)
+    await ctx.agentTeams.setEnabled(lead, false)
+    await ctx.agentTeams.initializeBoard(lead)
+    const child = await resident(ctx, lead, 'non-root')
+    await ctx.agentTeams.initializeBoard(child)
+    expect(ctx.agentTeams.isEnabled(lead)).toBe(false)
+    const fork = await ctx.agents.create({
+      sessionId: SessionId('team-fork'), meta: { parentSession: lead.id, isSeeded: true },
+      seed: [], inheritedEventCount: SessionLogOffset(0),
+    })
+    await ctx.agentTeams.initializeBoard(fork.agent)
+    expect(ctx.agentTeams.isEnabled(fork.agent)).toBe(false)
+    await fork.dispose()
+    vi.spyOn(ctx.sessions, 'flush').mockResolvedValueOnce(false)
+    await expect(ctx.agentTeams.initializeBoard(lead)).rejects.toMatchObject({ code: 'TEAM_MODE_PERSISTENCE_UNCONFIRMED' })
+  })
+
+  it('reports the saved id of a historical owner without a name', async () => {
+    const { lead, task, launch } = await fixture()
+    lead.session.append('team/task', {
+      version: 2, teamId: TeamId(lead.id),
+      task: { id: task.id, subject: task.subject, description: task.description, revision: 2,
+        status: 'in_progress', ownerId: lead.id, writeScopes: [], blockedBy: [] },
+    })
+    await expect(launch()).rejects.toThrow(lead.id)
+  })
+
+  it('commits one assignment before the first prompt and fences simultaneous starts', async () => {
+    const { ctx, lead, task, launch } = await fixture()
+    const observed: unknown[] = []
+    ctx.on('agent/inbox/inserted', ({ agent }) => {
+      if (agent !== lead) observed.push(ctx.agentTeams.getTask(agent, task.id))
+    })
+    const starts = vi.fn()
+    ctx.on('subagent/start', starts)
+    const pending = launch()
+    await expect(launch()).rejects.toMatchObject({ code: 'TEAM_TASK_START_PENDING' })
+    const started = await pending
+    expect(observed).toEqual([expect.objectContaining({
+      revision: 2, status: 'in_progress', ownerId: started.childId, ownerName: started.name,
+    })])
+    await expect(launch()).rejects.toMatchObject({ code: 'TEAM_TASK_ALREADY_CLAIMED' })
+    expect(starts).toHaveBeenCalledTimes(1)
+    await started.dispose()
+  })
+
+  it('holds the assignment without delivering or retrying an unconfirmed write', async () => {
+    const { ctx, lead, task, adapter, launch } = await fixture()
+    vi.spyOn(ctx.sessionPersistence, 'checkpointWriter').mockRejectedValueOnce(new Error('checkpoint unavailable'))
+    await expect(launch()).rejects.toMatchObject({ code: 'TEAM_TASK_PERSISTENCE_UNCONFIRMED' })
+    expect(ctx.agentTeams.getTask(lead, task.id).ownerId).toBeDefined()
+    await expect(launch()).rejects.toMatchObject({ code: 'TEAM_TASK_OWNER_UNCONFIRMED' })
+    expect(adapter.requests).toHaveLength(0)
+  })
+
+  it('checks root authority, pause and write scopes before creating an owner', async () => {
+    const { ctx, lead, task, spec, launch } = await fixture()
+    const child = await resident(ctx, lead, 'non-owner')
+    await expect(ctx.agentTeams.startTask({ ...spec, parent: child }, task.id, 1)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    await ctx.agentTeams.setPaused(lead, { paused: true })
+    await expect(launch()).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+    await ctx.agentTeams.setPaused(lead, { paused: false })
+    await expect(ctx.agentTeams.startTask(spec, task.id, 1, true)).rejects.toMatchObject({ code: 'TEAM_INVALID_WRITE_SCOPE' })
+    const active = await ctx.agentTeams.createTask(lead, { subject: 'active', description: 'update', writeScopes: ['src'] })
+    const next = await ctx.agentTeams.createTask(lead, { subject: 'next', description: 'update', writeScopes: ['src/app'] })
+    await ctx.agentTeams.updateTask(lead, { taskId: active.id, expectedRevision: 1, action: 'claim' })
+    await expect(ctx.agentTeams.startTask(spec, next.id, 1, true)).rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    await expect(ctx.agentTeams.startTask(spec, active.id, 1)).rejects.toMatchObject({ code: 'TEAM_TASK_ALREADY_CLAIMED' })
+  })
+
+  it('runs caller preparation and rejects a newer revision at final inbox admission', async () => {
+    const { ctx, lead, task, spec, adapter } = await fixture()
+    const check = vi.fn(() => {
+      const stored = durable(lead).tasks[0]!
+      lead.session.append('team/task', { version: 2, teamId: TeamId(lead.id), task: {
+        ...stored, revision: stored.revision + 1, subject: 'changed after confirmation',
+      } })
+    })
+    await expect(ctx.agentTeams.startTask({ ...spec, prepareInitialPrompt: async () => check }, task.id, 1))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    expect(check).toHaveBeenCalledTimes(1)
+    expect(adapter.requests).toHaveLength(0)
+  })
+
+  it('does not pass local preparation to a one-shot backend', async () => {
+    const { ctx, spec, task } = await fixture()
+    const start = vi.fn(async () => { throw new Error('unexpected external execution') })
+    ctx.subagents.registerProvider({
+      name: 'external', inheritsParentContext: false, start,
+      capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+    })
+    await expect(ctx.agentTeams.startTask({ ...spec, provider: 'external' }, task.id, 1))
+      .rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' })
+    expect(start).not.toHaveBeenCalled()
+  })
+
+  it('revalidates dependencies and the task revision after child creation', async () => {
+    const { ctx, lead, task, spec, launch, adapter } = await fixture()
+    const dependent = await ctx.agentTeams.createTask(lead, { subject: 'review', description: 'verify', blockedBy: [task.id] })
+    await expect(ctx.agentTeams.startTask(spec, dependent.id, dependent.revision)).rejects.toMatchObject({ code: 'TEAM_TASK_BLOCKED' })
+    let edit: Promise<unknown> | undefined
+    ctx.on('subagent/start', () => {
+      edit = ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: 1, action: 'edit', subject: 'changed' })
+    })
+    await expect(launch()).rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    await edit
+    expect(adapter.requests).toHaveLength(0)
+    expect(ctx.agentTeams.getTask(lead, task.id).ownerId).toBeUndefined()
+  })
+})
 
 describe('Tree-owned task boards', () => {
   it.each(['spawn', 'fork'])('shares the configured root mode with real %s children', async (provider) => {
@@ -488,6 +708,56 @@ describe('Tree-owned task boards', () => {
 })
 
 describe('Team pause', () => {
+  it.each(['spawn', 'fork'])('blocks new %s assignments throughout a paused tree until resume', async (provider) => {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    const running = await spawn(ctx, lead, 'active')
+    const child = await waitRunning(ctx, running.childId)
+    await ctx.agentTeams.setPaused(lead, { paused: true })
+    const starts = vi.fn()
+    ctx.on('subagent/start', starts)
+    for (const parent of [lead, child]) {
+      await expect(spawn(ctx, parent, 'blocked', provider)).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+    }
+    expect(starts).not.toHaveBeenCalled()
+    expect(child.status).toBe('running')
+    await ctx.agentTeams.setPaused(lead, { paused: false })
+    const accepted = await spawn(ctx, lead, 'resumed', provider)
+    await accepted.dispose()
+    await running.dispose()
+  })
+
+  it('removes the pause check when the Team service unloads', async () => {
+    const { ctx, lead, teamFiber } = await setup(['hang'], {}, false)
+    await ctx.agentTeams.setPaused(lead, { paused: true })
+    await expect(spawn(ctx, lead, 'blocked')).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+    await teamFiber.dispose()
+    const accepted = await spawn(ctx, lead, 'independent')
+    await accepted.dispose()
+  })
+
+  it('rechecks the pause after local child creation before initial inbox delivery', async () => {
+    const { ctx, lead, adapter } = await setup(['hang'])
+    let pause: Promise<unknown> | undefined
+    ctx.on('subagent/start', () => { pause = ctx.agentTeams.setPaused(lead, { paused: true }) })
+    await expect(spawn(ctx, lead, 'pending')).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+    await pause
+    expect(adapter.requests).toHaveLength(0)
+  })
+
+  it('checks a pause appended during directory resolution before invoking the external provider', async () => {
+    const { ctx, lead } = await setup([])
+    const start = vi.fn(async () => { throw new Error('unexpected provider invocation') })
+    ctx.subagents.registerProvider({
+      name: 'external', inheritsParentContext: false, start,
+      capabilities: { agentOptions: false, agentPreset: false, outputSchema: false, depthLimit: false },
+    })
+    const pending = spawn(ctx, lead, 'pending', 'external')
+    const pause = ctx.agentTeams.setPaused(lead, { paused: true })
+    await expect(pending).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+    await pause
+    expect(start).not.toHaveBeenCalled()
+  })
+
   it('rejects a descendant pause and appends only changed values with the latest note', async () => {
     const { ctx, lead } = await setup(['hang'])
     const started = await spawn(ctx, lead, 'worker')
@@ -1087,6 +1357,83 @@ describe('Result drafts', () => {
     }, SIGNAL, receipt)
   }
 
+  it('keeps the goal open until the combined result passes review after all component versions', async () => {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    await ctx.plugin(GoalService)
+    const team = ctx.agentTeams
+    const owner = await spawn(ctx, lead, 'owner')
+    const reviewer = await spawn(ctx, lead, 'reviewer')
+    const worker = await waitRunning(ctx, owner.childId)
+    const checker = await waitRunning(ctx, reviewer.childId)
+    const goal = ctx.goals.create(lead, { objective: 'verify both paths together' })
+    const close = () => ctx.goals.complete(lead, goal)
+    const start = async (subject: string, blockedBy: TeamTaskId[] = []) => {
+      const task = await team.createTask(lead, { subject, description: subject, blockedBy })
+      return team.updateTask(worker, { taskId: task.id, action: 'claim', expectedRevision: task.revision })
+    }
+    const check = async (task: { id: TeamTaskId; revision: number }, pass: boolean, previous = 0) => {
+      const target = { taskId: task.id, expectedTaskRevision: task.revision }
+      await submit(ctx, worker, task, previous, pass ? 'both cases pass' : 'second case failed')
+      const draft = { ...target, expectedDraftRevision: previous + 1 }
+      await team.assignDraftReviewerForTool(lead, {
+        ...draft, expectedAssignmentRevision: previous, reviewer: checker.id,
+      }, SIGNAL, receipt)
+      const version = { ...draft, expectedAssignmentRevision: previous + 1 }
+      await team.reviewDraftForTool(checker, {
+        ...version, verdict: pass ? 'verified' : 'failed', ...pass ? {} : { blocking: ['second case'] },
+      }, SIGNAL, receipt)
+      if (!pass) return
+      await team.acceptDraftForTool(lead, {
+        ...version, decision: 'accept', summary: 'verified both criteria', limitations: 'local only', userDecisions: 'skip release',
+      }, SIGNAL, receipt)
+      await team.updateTask(worker, { taskId: task.id, action: 'complete', expectedRevision: task.revision })
+    }
+    const first = await start('first')
+    const second = await start('second')
+    await check(first, true)
+    expect(close).toThrow(/unfinished/)
+    await check(second, true)
+    expect(close).toThrow(/combined/)
+    const integration = await start('verify both', [first.id, second.id])
+    await check(integration, false)
+    expect(close).toThrow(/unfinished/)
+    expect(ctx.goals.get(lead)).toMatchObject({ phase: 'active', revision: goal.revision })
+    await check(integration, true, 1)
+    await team.createTask(lead, { subject: 'later', description: 'unrelated' })
+    const updated = ctx.goals.edit(lead, goal, { objective: 'verify both paths after restart' })
+    expect(close).toThrow(expect.objectContaining({ code: 'GOAL_STALE_REVISION' }))
+    expect(() => ctx.goals.complete(lead, updated)).toThrow(/updated goal/)
+    await check(await start('restart check', [integration.id]), true)
+    expect(ctx.agentTeams.getGoalReport(lead)).toBeUndefined()
+    expect(ctx.goals.complete(lead, updated).phase).toBe('complete')
+    const report = ctx.agentTeams.getGoalReport(lead)
+    expect(report).toMatchObject({ original: goal.objective, objective: updated.objective })
+    expect(report?.results.find(row => row.id === integration.id)).toMatchObject({
+      draftRevision: 2, evidence: 'both cases pass', verdict: 'verified',
+      limitations: 'local only', userDecisions: 'skip release',
+    })
+    expect(report?.results).toHaveLength(4)
+    expect(() => ctx.agentTeams.getGoalReport(worker)).toThrow(/Lead/)
+    await expect(team.getTaskHistory(worker, integration.id)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    await team.updateTask(lead, { taskId: integration.id, action: 'reopen', expectedRevision: integration.revision + 1 })
+    await team.setEnabled(lead, false)
+    expect(ctx.agentTeams.getGoalReport(lead)).toEqual(report)
+    const history = await team.getTaskHistory(lead, integration.id)
+    expect(history.rows[0]?.kind).toBe('pending')
+    expect(history.rows.filter(row => row.kind === 'review').map(row => row.detail)).toEqual(['verified', 'failed\nsecond case'])
+    expect(history.rows.find(row => row.kind === 'accept')?.detail).toContain('verified both criteria')
+    expect(durable(lead).report).toEqual(report)
+    const checkpoint = ctx.sessionProjections.checkpoint(lead.session)
+    const restored = ctx.sessionProjections.restore(checkpoint, [], lead.session.seq, lead.session.header, SessionLogOffset(0))
+    expect(restored.snapshot.values.agentTeam?.reportSeq).toBe(report?.seq)
+    expect(JSON.stringify(restored.snapshot.values.agentTeam)).not.toContain('skip release')
+    expect(teamProjectionDefinition.stateSchema.parse(restored.checkpoint.agentTeam!.val).report).toEqual(report)
+    await owner.dispose()
+    await reviewer.dispose()
+    const next = ctx.goals.create(lead, { objective: 'ordinary chat' })
+    expect(ctx.goals.complete(lead, next).phase).toBe('complete')
+  })
+
   it('runs the owner, Lead, and assigned reviewer through one confirmed chain', async () => {
     const { ctx, lead, worker, checker, owned, finish } = await draftFixture()
     const submitted = await submit(ctx, worker, owned, 0)
@@ -1626,10 +1973,18 @@ describe('Draft acceptance', () => {
     await ctx.agentTeams.submitDraftForTool(lead, {
       taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 0, snapshot: 'lead inputs and result',
     }, SIGNAL, receipt)
-    await ctx.agentTeams.assignDraftReviewerForTool(lead, {
+    await expect(ctx.agentTeams.assignDraftReviewerForTool(lead, {
       taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 0,
       reviewer: checker.id,
-    }, SIGNAL, receipt)
+    }, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_SELF_ACCEPT' })
+
+    // A session recorded before the assignment restriction can already have a reviewer.
+    lead.session.append('team/draft', {
+      version: 1, teamId: TeamId(lead.id),
+      fact: { kind: 'assign', assignment: {
+        revision: 1, taskId: owned.id, taskRevision: owned.revision, draftRevision: 1, reviewerId: checker.id,
+      } },
+    })
     await ctx.agentTeams.reviewDraftForTool(checker, {
       taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, expectedAssignmentRevision: 1,
       verdict: 'independent conclusion',
@@ -1662,6 +2017,14 @@ describe('Draft acceptance', () => {
     expect(ctx.agentTeams.getDraft(worker, owned.id).acceptance).toMatchObject({ decision: 'rework', stale: false })
     expect(lead.session.snapshotEvents().filter(event => event.type === 'team/draft').map(event => event.data.fact.kind))
       .toEqual(['submit', 'assign', 'review', 'review', 'accept'])
+    const resubmit = (snapshot: string) => ctx.agentTeams.submitDraftForTool(worker, {
+      taskId: owned.id, expectedTaskRevision: owned.revision, expectedDraftRevision: 1, snapshot,
+    }, SIGNAL, receipt)
+    await expect(resubmit(' exact inputs and result ')).rejects.toMatchObject({
+      code: 'TEAM_DRAFT_NO_PROGRESS', message: expect.stringContaining('empty evidence section') as string,
+    })
+    expect(ctx.agentTeams.getDraft(lead, owned.id).draft?.revision).toBe(1)
+    await expect(resubmit('new evidence from the fixture')).resolves.toMatchObject({ draft: { revision: 2 } })
     await finish()
   })
 
@@ -1965,4 +2328,426 @@ describe('User relay', () => {
     await started.dispose()
     await waitNoAgent(ctx, child.id)
   })
+})
+
+describe('Team writer checkout', () => {
+  class RecordingSandbox extends SandboxProvider {
+    readonly policies: SandboxPolicy[] = []
+    enforcement: ConfinedArgv['enforcement'] = 'full'
+    workspaceOutsideTemp: boolean | undefined = true
+
+    async confine(argv: readonly string[], policy: SandboxPolicy): Promise<ConfinedArgv> {
+      this.policies.push(policy)
+      return {
+        argv: [...argv], enforcement: this.enforcement, denialSignatures: [], runnerFailureRules: [],
+        workspaceOutsideTemp: this.workspaceOutsideTemp,
+      }
+    }
+  }
+
+  function git(cwd: string, ...args: string[]) {
+    return execFileSync('git', [
+      '-c', 'core.hooksPath=/dev/null', '-c', 'user.name=Ocean Test', '-c', 'user.email=ocean@example.invalid',
+      '-c', 'commit.gpgsign=false', ...args,
+    ], { cwd, encoding: 'utf8', env: { PATH: process.env.PATH, GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' } }).trim()
+  }
+
+  async function writerFixture(mode: SandboxMode) {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    const repo = realpathSync(mkdtempSync(join(outsideTempWorkspaceParent(), 'ocean team repo-')))
+    roots.push(repo)
+    git(repo, 'init', '--quiet')
+    writeFileSync(join(repo, 'note'), 'committed')
+    git(repo, 'add', 'note')
+    git(repo, 'commit', '--quiet', '-m', 'base')
+    await ctx.workingDirectory.set(lead, repo)
+    await ctx.plugin(SandboxPolicyService, { mode, workspaceRoot: repo })
+    await ctx.plugin(LocalSubprocessRuntime)
+    const task = await ctx.agentTeams.createTask(lead, { subject: 'edit', description: 'fix note', writeScopes: ['note'] })
+    const start = () => ctx.agentTeams.startTask({
+      provider: 'spawn', label: 'writer', parent: lead, signal: SIGNAL, delivery: 'parent',
+      prompt: content('fix'), cwd: '/not/the/repository',
+    }, task.id, task.revision, true)
+    return { ctx, lead, repo, task, start }
+  }
+
+  async function writer(mode: SandboxMode = 'workspace-write') {
+    const fixture = await writerFixture(mode)
+    await fixture.ctx.plugin(RecordingSandbox)
+    return { ...fixture, sandbox: fixture.ctx.sandbox as RecordingSandbox }
+  }
+
+  it.skipIf(process.platform !== 'darwin')('allows Seatbelt writes in the assigned checkout only', async () => {
+    const { ctx, repo, start } = await writerFixture('danger-full-access')
+    await ctx.plugin(LocalSandboxProvider)
+    const started = await start()
+    const child = await waitRunning(ctx, started.childId)
+    const policy = ctx.sandboxPolicy.resolve({ session: child.session })
+    if (policy.mode !== 'workspace-write') throw new Error('missing child sandbox')
+    const touch = async (file: string) => {
+      const command = await ctx.sandbox.confine(['/usr/bin/touch', file], { ...policy, mode: 'workspace-write' })
+      return spawnSync(command.argv[0]!, command.argv.slice(1), { cwd: policy.workspaceRoot, timeout: 5000 }).status
+    }
+    const own = join(policy.workspaceRoot, 'own')
+    const outside = join(repo, 'outside')
+    expect(await touch(own)).toBe(0)
+    expect(existsSync(own)).toBe(true)
+    expect(await touch(outside)).toBe(1)
+    expect(existsSync(outside)).toBe(false)
+    await started.dispose()
+  })
+
+  it('keeps ignored files, hidden index edits and interrupted operations out of clean recovery', async () => {
+    const { ctx, lead, start, task, repo } = await writer()
+    await ctx.plugin(LocalFileSystem, { cwd: repo })
+    writeFileSync(join(repo, '.git', 'info', 'exclude'), 'private.local\n')
+    const activation = await start()
+    try {
+      const { path } = ctx.agentTeams.getTask(lead, task.id).worktree!
+      const status = async () => (await ctx.agentTeams.getRecovery(lead)).tasks[0]!.checkout
+      expect(await status()).toBe('clean')
+      const ignored = join(path, 'private.local')
+      writeFileSync(ignored, 'keep')
+      expect(await status()).toBe('dirty')
+      expect(readFileSync(ignored, 'utf8')).toBe('keep')
+      rmSync(ignored)
+      const marker = join(git(path, 'rev-parse', '--absolute-git-dir'), 'MERGE_HEAD')
+      writeFileSync(marker, git(path, 'rev-parse', 'HEAD') + '\n')
+      expect(await status()).toBe('unknown')
+      rmSync(marker)
+      git(path, 'update-index', '--assume-unchanged', 'note')
+      writeFileSync(join(path, 'note'), 'hidden edit')
+      expect(await status()).toBe('unknown')
+    } finally {
+      await activation.dispose()
+    }
+  })
+
+  it('reports local edits without staging, detects moved refs and discards a concurrent board change', async () => {
+    const { ctx, lead, start, task, repo } = await writer()
+    await ctx.plugin(LocalFileSystem, { cwd: repo })
+    const activation = await start()
+    const checkout = ctx.agentTeams.getTask(lead, task.id).worktree!
+    const file = join(checkout.path, 'not-tracked')
+    writeFileSync(file, 'retained')
+    expect((await ctx.agentTeams.getRecovery(lead)).tasks).toMatchObject([{ checkout: 'dirty' }])
+    expect(git(checkout.path, 'diff', '--cached', '--name-only')).toBe('')
+    expect(readFileSync(file, 'utf8')).toBe('retained')
+    git(checkout.path, 'commit', '--allow-empty', '-qm', 'moved')
+    expect((await ctx.agentTeams.getRecovery(lead)).tasks).toMatchObject([{ checkout: 'unknown', reason: 'checkout' }])
+    vi.spyOn(teamGit, 'inspectTeamWorktree').mockImplementationOnce(async () => {
+      await ctx.agentTeams.createTask(lead, { subject: 'Concurrent', description: 'Added during verification' })
+      return 'clean'
+    })
+    await expect(ctx.agentTeams.getRecovery(lead)).rejects.toMatchObject({ code: 'TEAM_RECOVERY_CHANGED' })
+    await activation.dispose()
+  })
+
+  it('records the verified branch and confines the child before first delivery even with a full-access Lead', async () => {
+    const { ctx, lead, repo, task, start, sandbox } = await writer('danger-full-access')
+    const baseSha = git(repo, 'rev-parse', 'HEAD')
+    writeFileSync(join(repo, 'note'), 'uncommitted parent edits')
+    const marker = join(repo, 'post-checkout-ran')
+    writeFileSync(join(repo, '.git', 'hooks', 'post-checkout'), `#!/bin/sh\ntouch "${marker}"\n`, { mode: 0o755 })
+    const started = await start()
+    const child = await waitRunning(ctx, started.childId)
+    const view = ctx.agentTeams.getTask(lead, task.id)
+    const worktree = view.worktree!
+    expect(worktree).toMatchObject({
+      repository: repo.replaceAll('\\', '/'), baseSha, headSha: baseSha,
+      ownerId: child.id, taskId: task.id, taskRevision: 2,
+    })
+    expect(worktree.branch).toMatch(/^codex\/team-[0-9a-f]{32}$/u)
+    expect(worktree.path).not.toBe(repo)
+    expect(git(worktree.path, 'symbolic-ref', '--short', 'HEAD')).toBe(worktree.branch)
+    expect(readFileSync(join(worktree.path, 'note'), 'utf8')).toBe('committed')
+    expect(readFileSync(join(repo, 'note'), 'utf8')).toBe('uncommitted parent edits')
+    expect(existsSync(marker)).toBe(false)
+    expect(child.session.header.cwd).toBe(worktree.path)
+    expect(ctx.sandboxPolicy.resolve({ session: child.session })).toMatchObject({ mode: 'workspace-write', workspaceRoot: worktree.path })
+    expect(sandbox.policies.length).toBeGreaterThan(1)
+    for (const policy of sandbox.policies) expect(policy).toEqual({ mode: 'workspace-write', workspaceRoot: repo, sessionId: lead.id, checkTemporaryRoots: true })
+    expect(durable(lead).worktrees).toEqual([worktree])
+    await started.dispose()
+  })
+
+  it('requires the live writer and records the target before advancing its Git ref', async () => {
+    const { ctx, lead, task, start } = await writer()
+    const activation = await start()
+    const author = await waitRunning(ctx, activation.childId)
+    const checkout = ctx.agentTeams.getTask(lead, task.id).worktree!
+    const request = { taskId: task.id, expectedRevision: 2, expectedSha: checkout.headSha, files: ['note'], message: 'fix: update note' }
+    const commit = (caller: Agent, options = request) => ctx.agentTeams.commitTask(caller, options, SIGNAL)
+    const sha = 'a'.repeat(40)
+    const run = vi.spyOn(teamGit, 'commitTeamWorktree').mockImplementation(async (...args) => {
+      await args[9](sha)
+      expect(durable(lead).worktrees?.[0]).toMatchObject({ commitPendingSha: sha, taskRevision: 3, headSha: checkout.headSha })
+      return { ...checkout, headSha: sha }
+    })
+    await expect(commit(lead)).rejects.toMatchObject({ code: 'TEAM_TASK_UNAUTHORIZED' })
+    await expect(commit(author, { ...request, expectedSha: sha })).rejects.toMatchObject({ code: 'TEAM_COMMIT_STALE' })
+    expect(run).not.toHaveBeenCalled()
+    await expect(commit(author)).resolves.toMatchObject({ revision: 3, worktree: { headSha: sha, taskRevision: 3 } })
+    expect(durable(lead).worktrees?.[0]).not.toHaveProperty('commitPendingSha')
+    await expect(commit(author)).rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    expect(run).toHaveBeenCalledOnce()
+    await activation.dispose()
+  })
+
+  it('keeps an uncertain ref update visible and blocks a second attempt', async () => {
+    const { ctx, lead, task, start } = await writer()
+    const activation = await start()
+    const author = await waitRunning(ctx, activation.childId)
+    const checkout = ctx.agentTeams.getTask(lead, task.id).worktree!
+    const request = { taskId: task.id, expectedRevision: 2, expectedSha: checkout.headSha, files: ['note'], message: 'fix: update note' }
+    const receipt = { begin: vi.fn(), recordUnconfirmed: vi.fn(() => true) }
+    const run = vi.spyOn(teamGit, 'commitTeamWorktree').mockImplementation(async (...args) => {
+      await args[9]('b'.repeat(40))
+      throw new Error('lost Git reply')
+    })
+    await expect(ctx.agentTeams.commitTask(author, request, SIGNAL, receipt)).rejects.toMatchObject({ code: 'TEAM_COMMIT_UNCONFIRMED' })
+    expect(receipt.begin).toHaveBeenCalledOnce()
+    expect(receipt.recordUnconfirmed).toHaveBeenCalledOnce()
+    expect(durable(lead).worktrees?.[0]?.commitPendingSha).toBe('b'.repeat(40))
+    await expect(ctx.agentTeams.commitTask(author, { ...request, expectedRevision: 3 }, SIGNAL))
+      .rejects.toMatchObject({ code: 'TEAM_COMMIT_UNCONFIRMED' })
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: task.id, expectedRevision: 3, action: 'edit', description: 'new' }))
+      .rejects.toMatchObject({ code: 'TEAM_COMMIT_UNCONFIRMED' })
+    const verify = vi.spyOn(teamGit, 'verifyPendingCommit').mockRejectedValueOnce(new Error('index mismatch')).mockResolvedValue(undefined)
+    await expect(ctx.agentTeams.reconcileCommit(author, task.id, 3)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    await expect(ctx.agentTeams.reconcileCommit(lead, task.id, 2)).rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+    expect(verify).not.toHaveBeenCalled()
+    await expect(ctx.agentTeams.reconcileCommit(lead, task.id, 3)).rejects.toThrow('index mismatch')
+    expect(durable(lead).worktrees?.[0]?.commitPendingSha).toBe('b'.repeat(40))
+    await ctx.agentTeams.reconcileCommit(lead, task.id, 3)
+    expect(durable(lead).worktrees?.[0]).toEqual({ ...checkout, taskRevision: 3, headSha: 'b'.repeat(40) })
+    await expect(ctx.agentTeams.reconcileCommit(lead, task.id, 3)).rejects.toMatchObject({ code: 'TEAM_COMMIT_UNCONFIRMED' })
+    expect(verify).toHaveBeenCalledTimes(2)
+    expect(run).toHaveBeenCalledOnce()
+    await activation.dispose()
+  })
+
+  it('refuses paused reviews and rechecks task revision immediately before delivery', async () => {
+    const { ctx, lead, task, start } = await writer()
+    const author = await start()
+    const assigned = ctx.agentTeams.getTask(lead, task.id)
+    const verify = vi.fn()
+    const review = () => ctx.agentTeams.startReview({
+      provider: 'spawn', label: 'review', parent: lead, signal: SIGNAL, delivery: 'parent', prompt: content('inspect'),
+      prepareInitialPrompt: async () => {
+        await ctx.agentTeams.updateTask(lead, {
+          taskId: task.id, expectedRevision: assigned.revision, action: 'edit', description: 'updated criteria',
+        })
+        return verify
+      },
+    }, task.id, assigned.worktree!.headSha)
+    await ctx.agentTeams.setPaused(lead, { paused: true })
+    await expect(review()).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+    await ctx.agentTeams.setPaused(lead, { paused: false })
+    await expect(review()).rejects.toMatchObject({ code: 'TEAM_REVIEW_STALE' })
+    expect(verify).not.toHaveBeenCalled()
+    expect(durable(lead).reviewCheckouts).toBeUndefined()
+    await author.dispose()
+  })
+
+  it('starts a read-only detached review without transferring the writer assignment', async () => {
+    const { ctx, lead, task, start } = await writer()
+    const spec = { provider: 'spawn', label: 'review', parent: lead, signal: SIGNAL, delivery: 'parent' as const, prompt: content('inspect') }
+    const review = (sha: string) => ctx.agentTeams.startReview(spec, task.id, sha)
+    await expect(review('0'.repeat(40))).rejects.toMatchObject({ code: 'TEAM_REVIEW_STALE' })
+    const author = await start()
+    const owner = await waitRunning(ctx, author.childId)
+    await expect(ctx.agentTeams.startReview({ ...spec, parent: owner }, task.id, '0'.repeat(40)))
+      .rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+    const checkout = ctx.agentTeams.getTask(lead, task.id).worktree!
+    writeFileSync(join(checkout.path, 'note'), 'unfinished')
+    await expect(review('0'.repeat(40))).rejects.toMatchObject({ code: 'TEAM_REVIEW_STALE' })
+    const activation = await review(checkout.headSha)
+    const reader = await waitRunning(ctx, activation.childId)
+    const path = await ctx.workingDirectory.ensure(reader, SIGNAL)
+    expect(reader.session.header.cwd).toBe(path)
+    expect(path).not.toBe(checkout.path)
+    expect(git(path, 'rev-parse', 'HEAD')).toBe(checkout.headSha)
+    expect(git(path, 'rev-parse', '--abbrev-ref', 'HEAD')).toBe('HEAD')
+    expect(readFileSync(join(path, 'note'), 'utf8')).toBe('committed')
+    expect(ctx.sandboxPolicy.overrideOf(reader.session)).toBe('read-only')
+    expect(ctx.agentTeams.getTask(lead, task.id).ownerId).toBe(owner.id)
+    await activation.dispose()
+    await author.dispose()
+  })
+
+  it('reserves overlapping paths before Git starts and admits disjoint isolated writers', async () => {
+    const { ctx, lead, task, repo, start } = await writer()
+    const create = (path: string) => ctx.agentTeams.createTask(lead, { subject: path, description: 'write', writeScopes: [path] })
+    const sibling = await create('notes')
+    const child = await create('NOTE/details')
+    const unisolated = await create('other')
+    const launch = (id: TeamTaskId) => ctx.agentTeams.startTask({
+      provider: 'spawn', label: 'writer', parent: lead, signal: SIGNAL, delivery: 'parent', prompt: content('write'),
+    }, id, 1, true)
+    const prepare = vi.spyOn(teamGit, 'prepareTeamWorktree')
+    const first = start()
+    await expect(launch(child.id)).rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: unisolated.id, action: 'claim', expectedRevision: 1 }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: task.id, action: 'claim', expectedRevision: 1 }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_START_PENDING' })
+    const [left, right] = await Promise.all([first, launch(sibling.id)])
+    try {
+      expect(prepare).toHaveBeenCalledTimes(2)
+      const a = ctx.agentTeams.getTask(lead, task.id).worktree!
+      const b = ctx.agentTeams.getTask(lead, sibling.id).worktree!
+      expect(a.path).not.toBe(b.path)
+      expect(a.branch).not.toBe(b.branch)
+      expect(a.baseSha).toBe(b.baseSha)
+      writeFileSync(join(a.path, 'note'), 'left')
+      writeFileSync(join(b.path, 'notes'), 'right')
+      expect(readFileSync(join(b.path, 'note'), 'utf8')).toBe('committed')
+      expect(existsSync(join(a.path, 'notes'))).toBe(false)
+      expect(git(repo, 'status', '--porcelain')).toBe('')
+      expect(ctx.agentTeams.getTask(lead, child.id).writeScopeWarnings).toEqual(['write scopes overlap with ' + task.id])
+      await expect(launch(child.id)).rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+      expect(prepare).toHaveBeenCalledTimes(2)
+      expect(durable(lead).worktrees).toHaveLength(2)
+    } finally {
+      await Promise.all([left.dispose(), right.dispose()])
+    }
+  })
+
+  it('prevents overlapping writers and keeps the checkout until review or confirmed handoff', async () => {
+    const { ctx, lead, task, start } = await writer()
+    const second = await ctx.agentTeams.createTask(lead, { subject: 'other', description: 'fix', writeScopes: ['note'] })
+    const pending = start()
+    await expect(ctx.agentTeams.startTask({
+      provider: 'spawn', label: 'writer', parent: lead, signal: SIGNAL, delivery: 'parent', prompt: content('fix'),
+    }, second.id, 1, true)).rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    const activation = await pending
+    const checkout = ctx.agentTeams.getTask(lead, task.id).worktree!
+    writeFileSync(join(checkout.path, 'note'), 'unfinished')
+    writeFileSync(join(checkout.path, 'new-file'), 'untracked')
+    await expect(ctx.agentTeams.startTask({
+      provider: 'spawn', label: 'other', parent: lead, signal: SIGNAL, delivery: 'parent', prompt: content('fix'),
+    }, second.id, 1)).rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    await expect(ctx.agentTeams.updateTask(lead, { taskId: second.id, expectedRevision: 1, action: 'reassign', owner: lead.id }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    const base = { taskId: task.id, expectedRevision: 2 }
+    for (const action of ['release', 'reassign', 'delete', 'edit'] as const) {
+      await expect(ctx.agentTeams.updateTask(lead, { ...base, action, writeScopes: [] }))
+        .rejects.toMatchObject({ code: 'TEAM_TASK_WRITER_BUSY' })
+    }
+    await expect(ctx.agentTeams.updateTask(lead, { ...base, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_DRAFT_STALE_REVISION' })
+    const blocker = await ctx.agentTeams.updateTask(lead, { ...base, action: 'set_dependencies', blockedBy: [second.id] })
+    await expect(ctx.agentTeams.updateTask(lead, { ...base, expectedRevision: blocker.revision, action: 'complete' }))
+      .rejects.toMatchObject({ code: 'TEAM_TASK_BLOCKED' })
+    await activation.dispose()
+    expect(ctx.agentTeams.getTask(lead, task.id).worktree).toEqual(checkout)
+    expect(readFileSync(join(checkout.path, 'note'), 'utf8')).toBe('unfinished')
+    expect(readFileSync(join(checkout.path, 'new-file'), 'utf8')).toBe('untracked')
+  })
+
+  it('rejects a read-only Lead before running Git', async () => {
+    const { start, sandbox } = await writer('read-only')
+    await expect(start()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_READ_ONLY' })
+    expect(sandbox.policies).toEqual([])
+  })
+
+  it.each([false, undefined])('does not run Git without confirmed Host workspace isolation (%s)', async (evidence) => {
+    const { start, ctx, sandbox } = await writer()
+    sandbox.workspaceOutsideTemp = evidence
+    const spawn = vi.spyOn(ctx.subprocess, 'spawn')
+    await expect(start()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_TEMP' })
+    expect(spawn).not.toHaveBeenCalled()
+  })
+
+  it('refuses partial confinement and leaves the task pending', async () => {
+    const { start, ctx, lead, task, sandbox } = await writer()
+    sandbox.enforcement = 'partial'
+    await expect(start()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_UNAVAILABLE' })
+    expect(ctx.agentTeams.getTask(lead, task.id).status).toBe('pending')
+  })
+
+  it('does not invoke custom checkout filters or allocate a branch when they are configured', async () => {
+    const { start, repo } = await writer()
+    git(repo, 'config', 'filter.custom.smudge', 'false')
+    await expect(start()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_FILTER' })
+    expect(git(repo, 'branch', '--list', 'codex/team-*')).toBe('')
+  })
+})
+
+it('stops the live team, pauses its goal and preserves pending Lead input until explicit resume', async () => {
+  const { ctx, lead, adapter } = await setup(['hang', 'hang', 'hang', 'hang'])
+  await ctx.plugin((await import('@ocean/ocean-goal')).default)
+  ctx.goals.create(lead, { objective: 'finish the work' })
+  const child = await waitRunning(ctx, (await spawn(ctx, lead, 'worker')).childId)
+  const leaf = await waitRunning(ctx, (await spawn(ctx, child, 'helper')).childId)
+  await expect(ctx.agentTeams.stopTeam(child)).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+  lead.followup(createUserMessage({ content: content('start'), source: { kind: 'user' } }))
+  await vi.waitFor(() => { expect(adapter.requests.length).toBe(3) })
+  lead.followup(createUserMessage({ content: content('queued'), source: { kind: 'user' } }))
+  const stop = ctx.agentTeams.stopTeam(lead)
+  expect(ctx.agentTeams.isPaused(lead)).toBe(true)
+  await expect(ctx.agentTeams.setPaused(lead, { paused: false })).rejects.toMatchObject({ code: 'TEAM_STOP_UNCONFIRMED' })
+  await Promise.all([stop, ctx.agentTeams.stopTeam(lead)])
+  expect(ctx.goals.get(lead)?.phase).toBe('paused')
+  expect(lead.status).toBe('idle')
+  expect(lead.inbox.nextTurn.some(message => message.content[0]?.type === 'text' && message.content[0].text === 'queued')).toBe(true)
+  expect(ctx.agents.get(child.id)).toBeUndefined()
+  expect(ctx.agents.get(leaf.id)).toBeUndefined()
+  expect(durable(lead)).toMatchObject({ paused: true, stopPhase: 'stopped' })
+  await expect(spawn(ctx, lead, 'blocked')).rejects.toMatchObject({ code: 'TEAM_PAUSED' })
+  await expect(ctx.subagents.sendMessage(lead, child.id, content('wake'), { signal: SIGNAL })).rejects.toMatchObject({ code: 'INPUT_CLOSED' })
+  await ctx.agentTeams.setPaused(lead, { paused: false })
+  expect(durable(lead).stopPhase).toBeUndefined()
+  const next = await spawn(ctx, lead, 'next')
+  await next.dispose()
+})
+
+it('reports failed team cleanup and refuses resume instead of starting another branch', async () => {
+  const { ctx, lead } = await setup(['hang'])
+  const child = await waitRunning(ctx, (await spawn(ctx, lead, 'worker')).childId)
+  ctx.agents.recordCleanupFailure(child, new Error('unconfirmed process'))
+  await expect(ctx.agentTeams.stopTeam(lead)).rejects.toMatchObject({ code: 'TEAM_STOP_UNCONFIRMED' })
+  expect(durable(lead)).toMatchObject({ paused: true, stopPhase: 'stopping' })
+  await expect(ctx.agentTeams.setPaused(lead, { paused: false })).rejects.toMatchObject({ code: 'TEAM_STOP_UNCONFIRMED' })
+})
+
+it('orders waiting assignments by priority without bypassing blockers or preempting an owner', async () => {
+  const { ctx, lead, adapter } = await setup([])
+  const board = ctx.agentTeams
+  const add = (subject: string, priority: 'high' | 'normal' | 'low') =>
+    board.enqueueTask(lead, { subject, priority, description: 'Check ' + subject, operationId: TeamOperationId(subject) })
+  const low = await add('later', 'low')
+  const active = await add('working', 'normal')
+  await board.updateTask(lead, { taskId: active.id, expectedRevision: 1, action: 'claim' })
+  const next = await add('next', 'normal')
+  const first = await add('first', 'high')
+  const blocked = await board.updateTask(lead, {
+    taskId: first.id, expectedRevision: 1, action: 'set_dependencies', blockedBy: [low.id],
+  })
+  expect(blocked.ready).toBe(false)
+  const order = () => board.listTasks(lead).map(task => task.id)
+  expect(order()).toEqual([first.id, active.id, next.id, low.id])
+  await expect(board.updateTask(lead, { taskId: first.id, expectedRevision: 2, action: 'claim' }))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_BLOCKED' })
+  await expect(board.updateTask(lead, { taskId: active.id, expectedRevision: 2, action: 'edit', priority: 'low' }))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_INVALID_TRANSITION' })
+  await board.updateTask(lead, { taskId: low.id, expectedRevision: 1, action: 'edit', priority: 'high' })
+  expect(order()).toEqual([low.id, active.id, first.id, next.id])
+  await expect(board.updateTask(lead, { taskId: low.id, expectedRevision: 1, action: 'edit', priority: 'low' }))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_STALE_REVISION' })
+  expect(board.getTask(lead, active.id)).toMatchObject({ revision: 2, ownerId: lead.id })
+  expect(adapter.requests).toHaveLength(0)
+})
+
+it('recovers an unconfirmed enqueue and rejects a different goal under the same operation', async () => {
+  const { ctx, lead } = await setup([], { maxTasks: 1 })
+  const request = { operationId: TeamOperationId('new-task'), subject: 'Goal', description: 'Verify', priority: 'high' as const }
+  vi.spyOn(ctx.sessionPersistence, 'checkpointWriter').mockRejectedValueOnce(new Error('offline'))
+  await expect(ctx.agentTeams.enqueueTask(lead, request)).rejects.toMatchObject({ code: 'TEAM_TASK_PERSISTENCE_UNCONFIRMED' })
+  const [a, b] = await Promise.all([ctx.agentTeams.enqueueTask(lead, request), ctx.agentTeams.enqueueTask(lead, request)])
+  expect(a).toEqual(b)
+  expect(a).not.toHaveProperty('intakeId')
+  expect(lead.session.ownEvents().filter(event => event.type === 'team/task')).toHaveLength(1)
+  await expect(ctx.agentTeams.enqueueTask(lead, { ...request, subject: 'Changed' })).rejects.toMatchObject({ code: 'TEAM_OPERATION_MISMATCH' })
 })

@@ -35,6 +35,8 @@ Edit this package when the installation's bundle selection or the plugin manager
 
 `OPTIONAL_BUNDLES` names the bundles the installation ships for a person to switch on. Each must be a runtime dependency of the `ocean` app that declares `ocean.bundle.patch`, an icon, and `./locale/*.json` display metadata, and no template may select it; [`optional-bundles`](../../../scripts/optional-bundles.spec.ts) checks each entry's display metadata and icon. The [plugin manager](../../boot/plugin-manager/README.md#use-this-package) reports these bundles as `optional`. `RETIRED_BUNDLES` names the selections [app-boot removes](../../boot/app-boot/README.md#use-this-package). `REUSED_BUNDLE_VERSIONS` maps retired names to the exact profile-installed versions eligible to keep their selection; it neither installs them nor adds them to the Official catalog.
 
+`INTEGRATED_PRESET` identifies `@local/ocean-teamwork@0.1.0` and its replacement preset in `@ocean/ocean-web-app`. [Profile loading](../../boot/app-boot/README.md#use-this-package) applies this rule without retiring the package name.
+
 <a id="plugin-manager-lists"></a>
 ### Plugin manager lists
 

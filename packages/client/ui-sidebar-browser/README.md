@@ -52,14 +52,22 @@ The toolbar provides Back, Forward, Reload, Go, and Open in system browser. Ifra
 <a id="browser-menu"></a>
 ### Browser menu
 
-**History** lists the 100 most recently visited distinct addresses in the current Session, newest first. Search the list, select an entry to open it, or clear the history. Other windows displaying the same Session update when you visit a page or clear the list. Open tabs retain their Back and Forward navigation. Entries keep the origin and path and omit the query string and fragment. Native tabs record observed navigations. Iframe tabs can record addresses opened through the toolbar or by OCEAN.
+**Phone preview** limits the page to 390 CSS pixels or the available width. **Restore full width** removes the limit without reloading. The device identity and touch behavior stay unchanged.
+
+**History** lists the 100 most recently visited distinct addresses in the shared or named Desktop profile, newest first. Web and project mode retain separate histories per Session. Search the list, select an entry to open it, or clear the history. Other windows displaying the same history update when you visit a page or clear the list. Open tabs retain their Back and Forward navigation. Entries keep the origin and path and omit the query string and fragment. Native tabs record observed navigations. Iframe tabs can record addresses opened through the toolbar or by OCEAN.
 
 **Passwords and autofill** is available in a private native tab on an HTTPS site. Enter the login in a form with one visible current-password field and choose **Save login from page** before submitting. Saving the same login updates it. Select a saved account for that exact origin to fill the form, then submit it yourself. You can also delete the account. Desktop uses the operating system's protected storage to encrypt saved logins locally. When protected storage is unavailable, Desktop cannot save or retrieve them.
 
-Native tabs share cookies, site storage and saved logins within the same Host and workspace directory. Sessions outside a workspace each have their own storage. Persistent cookies and site storage survive restart. Chromium expires session cookies when it exits. **Clear site data** clears cookies and site storage for all sites in the current workspace or ungrouped Session. After the Session's workspace changes, close and reopen an existing tab to clear site data for its new profile. History and saved logins have their own removal actions.
+**Settings → Browser** selects a shared profile across projects on the same Host by default. Create a named profile for another account or choose **Separate by project** for the previous workspace storage and isolated ungrouped Sessions. Reload each window to switch. No accounts move between profiles. Persistent cookies survive restart until expiry. **Clear site data** clears the current profile’s cookies and site storage while keeping passwords and history.
+
+Settings lists sites with cookies. Removing a site can sign you out on related domains. Blocking Agent access revokes current grants for this profile. Allowing sharing again requires a fresh grant for each tab.
+
+On supported Macs Desktop requests Touch ID to manage passwords and fill forms. Choose a Chrome password CSV to add new HTTPS accounts. Delete the plaintext export after import. The last 100 password actions show saves, fills and deletions. Only a site can confirm a successful sign-in.
 
 <a id="desktop-agent-sharing"></a>
 ### Desktop Agent sharing
+
+In a shared local Desktop tab, choose **Annotate**, select an element, enter a comment and choose **Add to draft**. The click stays in the picker. The draft receives the origin, path, a structural CSS selector and the comment. The selector can become stale as the page changes. **Attach screenshot** includes the entire visible page, including any visible account data. It starts unchecked. Review the draft before sending it. Escape cancels selection.
 
 Local native tabs start private. **Share with agent** gives the current Session's Agent access to the page, including any site account already signed in there. A Session can share up to eight tabs. Switching off sharing cancels a pending handoff and discards queued commands and observations. The private controls become available once already-started actions finish. Closing the tab also revokes access. The Agent can operate shared pages through the [Desktop browser tools](../../../docs/subsystems/browser-use.md#desktop-in-app-provider). Password management requires a private tab.
 

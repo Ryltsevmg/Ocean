@@ -1,0 +1,5 @@
+- group:
+  - paragraph: Stop writer and their agents. A new engineer takes over “Fix bounds” with uncommitted changes.
+  - code: bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
+  - button "Start specialist"
+  - button "Cancel"

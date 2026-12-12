@@ -1,6 +1,7 @@
-/** Machines the connection window lists: OpenSSH destinations, and Tailscale peers that run a Host. */
+/** Machines offered by OpenSSH configuration, local DNS-SD and Tailscale. */
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
+import { browseLanHosts } from '@ocean/ocean-client-connection/device'
 import { ROUTE_PROBE_TIMEOUT_MS, type RouteProbe } from './remote-routes.ts'
 import { remoteSsh, SSH_DESTINATION } from './remote-ssh.ts'
 
@@ -48,12 +49,33 @@ export type DiscoveryRun = (command: string, args: readonly string[]) => Promise
 /** One discovery pass, as the connection window receives it. */
 export interface RemoteDiscovery {
   readonly kind: 'discovered'
-  /** OpenSSH destinations that do not reach a saved machine. */
+  /** OpenSSH destinations whose names match neither a saved route nor a discovered Host. */
   readonly ssh: readonly { readonly host: string; readonly label: string }[]
   /** Tailscale peers running a Host; `known` when a saved machine owns that identity. */
   readonly tailscale: readonly { readonly address: string; readonly hostId: string; readonly known: boolean }[]
   /** False when the Tailscale CLI did not answer, so no peer was looked up. */
   readonly tailscaleAvailable: boolean
+  /** LAN endpoints with no existing saved or Tailscale identity. */
+  readonly lan?: readonly DiscoveredHost[]
+}
+
+/**
+ * Validate every untrusted DNS-SD candidate with a credential-free HTTPS request.
+ * @param probe - Device identity probe that rejects untrusted certificates and redirects.
+ * @returns Only compatible Hosts, or an empty list if multicast is unavailable.
+ */
+export async function discoverLanHosts(probe: RouteProbe): Promise<DiscoveredHost[]> {
+  const addresses = await browseLanHosts(AbortSignal.timeout(1000)).catch(() => [])
+  const results = await Promise.all(addresses.map(async (address) => {
+    try {
+      const { id } = await probe(address, AbortSignal.timeout(ROUTE_PROBE_TIMEOUT_MS))
+      return [{ address, hostId: id }]
+    } catch (_error) {
+      // Offline peers and untrusted or incompatible servers cannot be offered for pairing.
+      return []
+    }
+  }))
+  return results.flat()
 }
 
 /** The Tailscale CLI on `PATH`; the macOS app bundle ships its own copy. */

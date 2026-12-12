@@ -43,6 +43,13 @@ describe('SSH sandbox provider', () => {
     expect(await pending).toEqual(response)
   })
 
+  it.each([true, false])('preserves the remote temporary-root check (%s)', async (workspaceOutsideTemp) => {
+    const state = await setup({ ...completeFacts, workspaceOutsideTemp })
+    const checked = { ...policy, checkTemporaryRoots: true as const }
+    expect(await state.ctx.sandbox.confine(['git'], checked)).toEqual({ ...completeFacts, workspaceOutsideTemp })
+    expect(state.dispatch).toHaveBeenCalledWith('sandbox', { argv: ['git'], policy: checked }, undefined)
+  })
+
   it('obtains current backend facts for every execution policy', async () => {
     const state = await setup()
     expect((await state.ctx.sandbox.confine(['true'], policy)).enforcement).toBe('full')

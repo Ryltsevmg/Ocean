@@ -424,3 +424,20 @@ it('reports every process-global service published by a preset', async () => {
   await declare(ctx, { id: 'leaks', plugins: [{ name: 'cordis:leaks' }] })
   expect((await ctx.agentPresets.resolve('leaks')).broken).toContain('presetAlpha, presetZulu')
 })
+
+it('retries failed blank-session initialization without recording another selection', async () => {
+  const ctx = await setup()
+  await declare(ctx, contribution('standard'))
+  await declare(ctx, contribution('minimal'))
+  const agent = await agentOn(ctx, 'retry-initialization')
+  let attempts = 0
+  ctx.on('agent-preset/initialize', async (target) => {
+    expect(target.id).toBe(agent.id)
+    if (++attempts === 1) throw new Error('save failed')
+  })
+  await expect(ctx.agentPresets.select(agent, 'minimal')).rejects.toThrow('save failed')
+  await ctx.agentPresets.select(agent, 'minimal')
+  await ctx.agentPresets.select(agent, 'minimal')
+  expect(attempts).toBe(2)
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'agent-preset/selected')).toHaveLength(1)
+})

@@ -58,7 +58,7 @@ Add one entry per server; nothing else is required. After the harness starts, th
 | Field | Default | Meaning |
 |---|---|---|
 | `transport` | required | `stdio` or `streamable-http` |
-| `serverName` | required | Namespace for the server's tool names; `[A-Za-z0-9_-]{1,32}`, unique inside one registration scope |
+| `serverName` | required | Namespace for the server's tool names; `[A-Za-z0-9_-]{1,32}`, unique inside one registration scope. Discovery keeps the exact namespace even when it contains `__` or ends in `_`. |
 | `command` / `args` / `env` / `cwd` | — | stdio: executable, arguments, extra env merged over scrubbed ambient env, working directory |
 | `url` / `headers` | — | streamable-http: endpoint URL and extra request headers |
 | `toolCallTimeoutMs` | `60,000` | Timeout per `tools/call` or resource request |
@@ -139,6 +139,7 @@ This section explains the design decisions behind the bridge and points at the c
 | [`src/tools.ts`](src/tools.ts) | Tool bridge: discovery, naming, registration swap, execution, image projection |
 | [`src/tool-contract.ts`](src/tool-contract.ts) | Per-supervisor MCP tool contract and description admission bound |
 | [`src/transport.ts`](src/transport.ts) | Transport factory: stdio spawn with scrubbed env, Streamable HTTP |
+| [`src/review.ts`](src/review.ts) | Import `connectionContractReviewerIn` and `createMcpToolContractScope` from `./review` |
 | [`src/status.ts`](src/status.ts) | Status cell keyed by Fiber, retaining its final cleanup result |
 | [`src/probe.ts`](src/probe.ts) | One-shot probe: connect, identify, list tools, close — nothing registers |
 | [`src/deadline.ts`](src/deadline.ts) | Shared settlement deadline behind the startup and probe budgets |

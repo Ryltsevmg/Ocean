@@ -62,6 +62,38 @@ describe('DesktopBrowserGuests multi-tab sharing', () => {
     guests.bind({ webContents: ownerWebContents } as never, () => () => {})
   })
 
+  it('withholds account metadata and the import picker when OS confirmation is cancelled', async () => {
+    const choose = vi.fn()
+    const locked = new DesktopBrowserGuests(() => undefined, undefined, async () => { throw new Error('cancelled') }, choose)
+    const owner = ownerWebContents as never
+    const { lease } = locked.acquire(owner, 'local', 'profile:default')
+    const metadata = vi.fn()
+    for (const operation of ['vault', 'import']) {
+      expect(await locked.runProfile(owner, lease, { action: 'manage', operation }, { available: true, metadata } as never))
+        .toEqual({ status: 'failed' })
+    }
+    expect(metadata).not.toHaveBeenCalled()
+    expect(choose).not.toHaveBeenCalled()
+  })
+
+  it('revokes existing grants and persists the block only for this profile', async () => {
+    const owner = ownerWebContents as never
+    const first = attach(guests, ownerWebContents, 1)
+    guests.bindAgent(owner, first, 'one')
+    const updates: (readonly string[])[] = []
+    guests.observeSharing(value => updates.push(value))
+    const change = (operation: string) => guests.runProfile(owner, first, { action: 'manage', operation }, {} as never)
+    expect(await change('block')).toEqual({ status: 'ok', blocked: true })
+    expect(updates.at(-1)).toEqual([])
+    const reopened = new DesktopBrowserGuests(() => undefined)
+    const next = reopened.acquire(owner, 'local', 'workspace')
+    expect(() => { reopened.bindAgent(owner, next.lease, 'one') }).toThrow(/disabled/)
+    const other = reopened.acquire(owner, 'local', 'other')
+    reopened.bindAgent(owner, other.lease, 'two')
+    expect(await change('allow')).toEqual({ status: 'ok', blocked: false })
+    reopened.bindAgent(owner, next.lease, 'one')
+  })
+
   it('publishes first grants and last revocations to current Host observers', async () => {
     const updates: (readonly string[])[] = []
     const first = attach(guests, ownerWebContents, 1)

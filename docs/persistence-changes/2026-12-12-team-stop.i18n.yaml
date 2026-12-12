@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for 2026-12-12-team-stop.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/persistence-changes/2026-12-12-team-stop.md
+/:
+  en: 3d5a424ae7d7e46b
+  zh: c22a8e4a62d8cc1a
+/2026-12-12-team-stop:
+  en: a605d3b6029ef3ff
+  zh: 95192e4d2b5c85fc
+/2026-12-12-team-stop/summary:
+  en: 63fca3306d7fc836
+  zh: 838afedba4ca7b4a
+/2026-12-12-team-stop/table-of-contents:
+  en: 6cf314a069ceb451
+  zh: 9adff678e9ecab3b
+/2026-12-12-team-stop/declaration:
+  en: 6907136f28e48c90
+  zh: 02f8298485f3d8e7
+/2026-12-12-team-stop/compatibility:
+  en: 907143aaec3637c1
+  zh: 86d8bb3ad37d3e58
+/2026-12-12-team-stop/verification:
+  en: e43aea88fcde9725
+  zh: 1e32b74fee45fa4c
+/2026-12-12-team-stop/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269

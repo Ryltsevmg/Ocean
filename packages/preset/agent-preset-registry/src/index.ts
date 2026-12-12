@@ -3,7 +3,7 @@ import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { Remote, RemoteError, TypertRemoteService } from '@ocean/ocean-typert-protocol'
-import { bindScopeParent, createScope, scopeOf, scopeParentOf, type Scope, type ScopeKey, type ScopeParentBinding } from '@ocean/ocean-scope'
+import { bindScopeParent, createScope, scopeOf, scopeParentOf, scopeTarget, type Scoped, type Scope, type ScopeKey, type ScopeParentBinding } from '@ocean/ocean-scope'
 import { entryListSchema } from '@deepseek-ai/cordis-plugin-include'
 import { dump } from 'js-yaml'
 import type { Agent } from '@ocean/ocean-agent'
@@ -25,6 +25,21 @@ export type { AgentPresetInspection } from './composition-inventory.ts'
 export type { AgentPreset, Config } from './preset.ts'
 
 declare module '@deepseek-ai/cordis' {
+  interface Events {
+    /**
+     * Query the preset required by an owner of a blank Session.
+     * @mode bail
+     * @param agent - Agent about to change its preset.
+     * @returns Required preset id, or undefined for a free choice.
+     */
+    'agent-preset/required'(this: Scoped<Agent>, agent: Agent): string | undefined
+    /**
+     * Initialize the mounted preset after selection in a blank Session.
+     * @mode serial
+     * @param agent - target Agent with its selection already recorded.
+     */
+    'agent-preset/initialize'(this: Scoped<Agent>, agent: Agent): undefined | Promise<undefined>
+  }
   interface Context {
     agentPresets: AgentPresetRegistry
   }
@@ -62,6 +77,7 @@ export class AgentPresetRegistry extends TypertRemoteService {
   private readonly definitions = new Map<string, Definition>()
   private readonly generations = new Map<ScopeKey, Generation>()
   private readonly bindings = new WeakMap<ScopeKey, Binding>()
+  private readonly pendingInitialization = new WeakSet<Agent>()
   private readonly switches = new Map<string, Promise<unknown>>()
 
   constructor(ctx: Context, public config: Config) {
@@ -378,12 +394,23 @@ export class AgentPresetRegistry extends TypertRemoteService {
       if (boundary.openTurnStartSeq !== null || boundary.lastTurn > 0) {
         throw new RemoteError('agent-preset/locked', 'This session has already started', { sessionId: agent.id, agentPreset })
       }
+      const required = this.owner.bail(scopeTarget(agent, agent), 'agent-preset/required', agent)
+      if (required !== undefined && required !== agentPreset) {
+        throw new RemoteError('agent-preset/locked', 'This session requires its assigned preset', { sessionId: agent.id, agentPreset })
+      }
       const current = this.definitions.get(agentPreset)?.generation
-      if (current !== undefined && this.generationFor(agent.ctx) === current
-        && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset) return agentPreset
-      const preset = await this.recompose(agent.ctx, agentPreset)
-      agent.session.append('agent-preset/selected', { agentPreset: preset.id })
-      return preset.id
+      const unchanged = current !== undefined && this.generationFor(agent.ctx) === current
+        && this.agentPresetProjectionHandle.stateOf(agent.session) === agentPreset
+      if (!unchanged) {
+        const preset = await this.recompose(agent.ctx, agentPreset)
+        agent.session.append('agent-preset/selected', { agentPreset: preset.id })
+        this.pendingInitialization.add(agent)
+      }
+      if (this.pendingInitialization.has(agent)) {
+        await this.owner.serial(scopeTarget(agent, agent), 'agent-preset/initialize', agent)
+        this.pendingInitialization.delete(agent)
+      }
+      return agentPreset
     })
     const guard = turn.catch(() => undefined)
     this.switches.set(agent.id, guard)

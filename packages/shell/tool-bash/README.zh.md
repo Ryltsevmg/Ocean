@@ -48,6 +48,7 @@ kind: "package-reference"
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `enableRunInBackground` | `true` | 组合中有 job 注册表时暴露 `run_in_background`；为 `false` 时拒绝强制后台调用 |
+| `managedExitTimeoutMs` | 未设置 | 要求代理和支持进程观察的 shell。禁用后台运行，每条命令结束后等待指定毫秒数以确认受管进程退出。失败后阻止后续受管命令，并在释放代理时报告错误。 |
 | `promoteOnTimeout` | `true` | 到达超时的前台命令继续作为它的后台任务运行，而不是杀掉它 |
 
 生成的[配置目录](../../../docs/config-catalog.zh.md#oceanocean-tool-bash)是每个受支持字段及其 JSDoc 的穷尽式真源；生成的[工具目录](../../../docs/tool-catalog.zh.md#oceanocean-tool-bash)携带完整参数 schema。

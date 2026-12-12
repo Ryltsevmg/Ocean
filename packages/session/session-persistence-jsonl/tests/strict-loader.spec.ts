@@ -108,7 +108,9 @@ it.each(['none', 'zstd'] as const)('withdraws a held writer checkpoint when the 
     try {
       expect(resumed.agent.session).not.toBe(session)
       expect(await replacement.checkpointWriter(session)).toEqual({ kind: 'unavailable' })
-      expect(await replacement.checkpointWriter(resumed.agent.session)).toEqual({ kind: 'unavailable' })
+      expect(await replacement.checkpointWriter(resumed.agent.session)).toEqual({
+        kind: 'confirmed', throughExclusive: resumed.agent.session.seq,
+      })
       expect(await ctx.sessions.flush(resumed.agent.session)).toBe(true)
     } finally { await resumed.dispose() }
   } finally {

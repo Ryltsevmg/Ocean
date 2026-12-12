@@ -25,6 +25,8 @@ Use `ocean-sandbox` to run a subprocess and everything it spawns under a per-cal
 <a id="use-this-package"></a>
 ## Use this package
 
+For a writer checkout, set `checkTemporaryRoots: true` in the confinement policy. Only `workspaceOutsideTemp: true` confirms separation from automatic temporary write grants. Missing evidence is inconclusive even with full enforcement.
+
 Compose this service with one backend and a confined consumer, and every command the consumer runs executes under the policy you resolve — you see only the confinement result and its enforcement completeness, never the platform runner.
 
 ### When to choose it

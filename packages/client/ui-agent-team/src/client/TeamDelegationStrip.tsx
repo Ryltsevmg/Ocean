@@ -2,21 +2,30 @@
 
 import { useState } from 'react'
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { TeamTaskView } from '@ocean/ocean-agent-team/client'
+import { randomUUID } from '@ocean/ocean-util-crypto'
+import { Button, IconPlusOutlineRegular, Modal } from '@ocean/ocean-client-ui-primitives'
+import type { EnqueueTeamTaskRequest, TeamOperationId, TeamPriority, TeamTaskView } from '@ocean/ocean-agent-team/client'
 import type {} from '@ocean/ocean-api-session-controller/client'
 import type { SessionSummary } from '@ocean/ocean-api-session-controller/client'
-import { Button, StateDot, Tooltip, type StateDotState } from '@ocean/ocean-client-ui-primitives'
+import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconChevronRightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular, IconUsersOutlineRegular, StateDot, Tooltip, type StateDotState } from '@ocean/ocean-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import type {} from '@ocean/ocean-client-ui-subagent/client'
 import type {} from '@ocean/ocean-client-ui-conversation/client'
 import { NS, type TeamKey } from './locales.ts'
+import { progressLabel } from './TeamBoard.tsx'
 import css from './TeamDelegationStrip.module.css'
 
 /** Callbacks the Client plugin supplies for the strip's pause action and chat links. */
 export interface TeamStripActions {
+  /** Queue a user goal without waking a participant. */
+  enqueue: (request: EnqueueTeamTaskRequest) => Promise<string | null>
+  /** Change a waiting assignment at the observed revision. */
+  prioritize: (task: TeamTaskView, priority: TeamPriority) => Promise<string | null>
   /** Set or clear the Team-level pause; null means success, otherwise the failure message. */
   pauseTeam: (paused: boolean) => Promise<string | null>
+  /** Interrupt the Lead and managed descendants after user confirmation. */
+  stopTeam: () => Promise<string | null>
   /** Open the owner's existing chat in the right Sidebar. */
   openOwnerChat: (address: SubagentAddress) => void
 }
@@ -24,6 +33,61 @@ export interface TeamStripActions {
 /** Full props of the delegation strip in the composer dock. */
 export type TeamDelegationStripProps = PropsRuntime<'conversation.input.dock'>
   & TeamStripActions & PropsLocale<typeof NS>
+
+type Translate = TeamDelegationStripProps['t']
+
+function Priority({ value, t, change, disabled, subject }: {
+  value: TeamPriority
+  t: Translate
+  change: (priority: TeamPriority) => void
+  disabled: boolean
+  subject?: string
+}) {
+  return <select className={css.priority} value={value} disabled={disabled}
+    aria-label={[t('queue.priority'), subject].filter(Boolean).join(' · ')}
+    onChange={(event) => { change(event.currentTarget.value as TeamPriority) }}>
+    {(['high', 'normal', 'low'] as const).map(item => <option key={item} value={item}>{t(`queue.${item}`)}</option>)}
+  </select>
+}
+
+function Intake({ enqueue, close, t }: Pick<TeamDelegationStripProps, 'enqueue' | 't'> & { close: () => void }) {
+  const [subject, setSubject] = useState('')
+  const [description, setDescription] = useState('')
+  const [priority, setPriority] = useState<TeamPriority>('normal')
+  const [pending, setPending] = useState<EnqueueTeamTaskRequest>()
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const save = async () => {
+    const request = pending ?? { subject, description, priority, operationId: randomUUID() as TeamOperationId }
+    setPending(request)
+    setBusy(true)
+    try {
+      const problem = await enqueue(request)
+      if (problem === null) close()
+      else setError(problem)
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : String(cause))
+    } finally { setBusy(false) }
+  }
+  const locked = pending !== undefined
+  return <Modal open title={t('queue.add')} closeLabel={t('disable.close')} onClose={() => { if (!busy) close() }}
+    className={css.dialog ?? ''} contentClassName={css.content ?? ''}
+    footer={<>
+      <Button variant="outline" disabled={busy} onClick={close}>{t('pr.cancel')}</Button>
+      <Button variant="primary" disabled={busy || !subject.trim() || !description.trim()}
+        onClick={() => { void save() }}>{t('queue.save')}</Button>
+    </>}>
+    <div className={css.intake}>
+      <label>{t('queue.goal')}<input data-modal-autofocus value={subject} disabled={locked} maxLength={200}
+        onChange={(event) => { setSubject(event.currentTarget.value) }} /></label>
+      <label>{t('queue.criteria')}<textarea value={description} disabled={locked} maxLength={16384} rows={4}
+        onChange={(event) => { setDescription(event.currentTarget.value) }} /></label>
+      <label>{t('queue.priority')}<Priority value={priority} change={setPriority} disabled={locked} t={t} /></label>
+      <span>{t('queue.hint')}</span>
+      {error !== null && <span role="alert" className={css.failure}>{error}</span>}
+    </div>
+  </Modal>
+}
 
 type VisibleTask = TeamTaskView & { status: Exclude<TeamTaskView['status'], 'deleted'> }
 
@@ -47,15 +111,18 @@ function ownerRole(task: VisibleTask, catalog: OwnerCatalog | undefined): string
 }
 
 /** One task row: status glyph, subject, owner role, live activity, and the chat link. */
-function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwnerChat, t }: {
+function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwnerChat, prioritize, t }: {
   task: VisibleTask
   sessionId: SessionId
   catalog: OwnerCatalog | undefined
   statuses: ReadonlyMap<SessionId, { readonly running: boolean | undefined }>
   summaries: Record<SessionId, SessionSummary>
   openOwnerChat: TeamStripActions['openOwnerChat']
+  prioritize: TeamStripActions['prioritize'] | undefined
   t: TeamDelegationStripProps['t']
 }) {
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<string | null>(null)
   const blocked = task.status === 'pending' && !task.ready
   const owner = task.ownerId
   const role = ownerRole(task, catalog)
@@ -73,19 +140,31 @@ function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwner
       <Tooltip label={task.subject} onlyWhenClipped delayMs={500} portal side="top">
         <span className={css.subject}>{task.subject}</span>
       </Tooltip>
-      {role !== undefined && (
+      {prioritize && task.status === 'pending' && <Priority subject={task.subject} value={task.priority ?? 'normal'}
+        t={t} disabled={saving} change={(priority) => {
+          setSaving(true)
+          void prioritize(task, priority).then(setError, (cause: unknown) => {
+            setError(cause instanceof Error ? cause.message : String(cause))
+          }).finally(() => { setSaving(false) })
+        }} />}
+      {error !== null && <span className={css.failure} role="alert">{error}</span>}
+      {chatAvailable ? (
+        <Tooltip label={t('open.chat.owner', { name: chatName })} delayMs={500} portal side="top">
+          <button
+            type="button" className={css.chatButton}
+            aria-label={t('open.chat.owner', { name: chatName })}
+            onClick={() => { openOwnerChat({ parentSessionId: sessionId, childSessionId: owner, mode: 'continuable' }) }}
+          >
+            <span className={css.role}>{chatName}</span>
+            <IconChevronRightOutlineRegular size={12} />
+          </button>
+        </Tooltip>
+      ) : role !== undefined && (
         <Tooltip label={role} onlyWhenClipped delayMs={500} portal side="top">
           <span className={css.role}>{role}</span>
         </Tooltip>
       )}
       {owner !== undefined && <span className={css.activity}>{t(running ? 'owner.running' : 'owner.inactive')}</span>}
-      {chatAvailable && (
-        <Button
-          variant="ghost" size="sm" className={css.chatButton}
-          aria-label={t('open.chat.owner', { name: chatName })}
-          onClick={() => { openOwnerChat({ parentSessionId: sessionId, childSessionId: owner, mode: 'continuable' }) }}
-        >{t('open.chat.owner', { name: chatName })}</Button>
-      )}
     </li>
   )
 }
@@ -97,7 +176,7 @@ function StripTaskRow({ task, sessionId, catalog, statuses, summaries, openOwner
  * @returns the strip, or nothing when it has nothing to report.
  */
 export function TeamDelegationStrip({
-  sessionId, useSession, useProjection, useSessions, useSessionStatus, openOwnerChat, pauseTeam, t,
+  sessionId, useSession, useProjection, useSessions, useSessionStatus, openOwnerChat, pauseTeam, stopTeam, enqueue, prioritize, t,
 }: TeamDelegationStripProps) {
   const addressedChild = useSession(snapshot => snapshot.subagent !== null)
   const listedChild = useSessions(state => state.byId[sessionId]?.origin === 'subagent')
@@ -105,65 +184,93 @@ export function TeamDelegationStrip({
   const catalog = useSessions(state => state.projectionsBySession[sessionId]?.values.subagentCatalog) as OwnerCatalog | undefined
   const statuses = useSessionStatus(value => value)
   const summaries = useSessions(state => state.byId)
+  const [adding, setAdding] = useState(false)
+  const [expanded, setExpanded] = useState(false)
+  const [confirming, setConfirming] = useState(false)
   const [saving, setSaving] = useState(false)
-  const [pauseFailure, setPauseFailure] = useState<string | null>(null)
+  const [failureText, setFailureText] = useState<string | null>(null)
   if (addressedChild || listedChild) return null
   if (team === undefined || !team.enabled) return null
   const tasks = team.tasks.filter((task): task is VisibleTask => task.status !== 'deleted')
   const failure = team.failure === undefined ? null : (
     <div className={css.failure} role="alert"><StateDot state="error" />{t('failure', { message: team.failure })}</div>
   )
-  if (tasks.length === 0 && failure === null) return null
+  const coordinator = summaries[sessionId]?.projectionValues?.agentPreset === 'teamwork-coordinator'
   const paused = team.paused === true
-  const setPause = (next: boolean): void => {
+  const expandable = tasks.length > 0 || catalog?.some(({ id }) =>
+    (statuses.get(id)?.running ?? summaries[id]?.running) === true) === true
+  if (!coordinator && !expandable && failure === null && !paused && !saving && !failureText) return null
+  const caption = team.stopPhase ? t(`teamStop.${team.stopPhase}`) : t('pause.active')
+  const submit = (next: boolean | 'stop'): void => {
     /* v8 ignore next -- the disabled pause button cannot emit the racing click; the guard is the commit-race backstop. */
     if (saving) return
     setSaving(true)
-    void pauseTeam(next).then((result) => {
-      setPauseFailure(result)
+    setConfirming(false)
+    setFailureText(null)
+    const report = (message: string) => {
+      setFailureText(next === 'stop' ? t('teamStop.stopping') + ' ' + message : t('pause.failed', { message }))
+    }
+    void (next === 'stop' ? stopTeam() : pauseTeam(next)).then((result) => {
+      if (result !== null) report(result)
     }, (error: unknown) => {
-      setPauseFailure(error instanceof Error ? error.message : String(error))
+      report(error instanceof Error ? error.message : String(error))
     }).finally(() => { setSaving(false) })
   }
   return (
     <section className={css.strip} aria-label={t('strip.label')} data-team-strip data-paused={paused || undefined}>
+      <div className={css.header}>
+        <button type="button" className={css.summary} disabled={!expandable} aria-expanded={expanded && expandable} onClick={() => { setConfirming(false); setExpanded(!expanded) }}>
+          <IconUsersOutlineRegular size={14} />
+          <span className={css.title}>{t('strip.label')}</span>
+          <span className={css.progress}>{progressLabel(tasks, t)}</span>
+          {expandable && (expanded ? <IconChevronDownOutlineRegular size={14} /> : <IconChevronUpOutlineRegular size={14} />)}
+        </button>
+        {coordinator && !failure && <button className={css.pauseButton} type="button" aria-label={t('queue.add')}
+          onClick={() => { setAdding(true) }}><IconPlusOutlineRegular size={16} /></button>}
+        <Tooltip label={paused ? t('pause.resume') : t('pause.hint')} delayMs={300} maxWidth={300} portal side="top">
+          <button type="button" className={css.pauseButton} disabled={saving || team.stopPhase === 'stopping'} data-team-pause-toggle
+            aria-label={paused ? t('pause.resume') : t('pause.pause')} onClick={() => { submit(!paused) }}>
+            {paused ? <IconPlayOutlineRegular size={14} /> : <IconPauseOutlineRegular size={14} />}
+          </button>
+        </Tooltip>
+      </div>
+      {coordinator && adding && <Intake key={sessionId} t={t} enqueue={enqueue} close={() => { setAdding(false) }} />}
       {paused && (
         <div className={css.paused} role="status" data-team-paused>
-          <span className={css.glyph} role="img" aria-label={t('pause.active')}><StateDot state="warning" /></span>
+          <span className={css.glyph} role="img" aria-label={caption}><StateDot state="warning" /></span>
           <span className={css.pausedText}>
-            {t('pause.active')}
-            {team.note !== undefined && (
+            {caption}
+            {!team.stopPhase && team.note !== undefined && (
               <Tooltip label={team.note} onlyWhenClipped delayMs={500} portal side="top">
                 <span className={css.pauseNote}>{team.note}</span>
               </Tooltip>
             )}
           </span>
-          <Tooltip label={t('pause.hint')} delayMs={300} maxWidth={300} portal side="top">
-            <Button variant="outline" size="sm" disabled={saving} data-team-pause-toggle onClick={() => { setPause(false) }}>
-              {t('pause.resume')}
-            </Button>
-          </Tooltip>
         </div>
       )}
-      {!paused && (
-        <div className={css.pauseRow}>
-          <Tooltip label={t('pause.hint')} delayMs={300} maxWidth={300} portal side="top">
-            <Button variant="ghost" size="sm" disabled={saving} data-team-pause-toggle onClick={() => { setPause(true) }}>
-              {t('pause.pause')}
-            </Button>
-          </Tooltip>
-        </div>
-      )}
-      {pauseFailure !== null && <p className={css.failure} role="alert">{t('pause.failed', { message: pauseFailure })}</p>}
+      {failureText !== null && <p className={css.failure} role="alert">{failureText}</p>}
       {failure}
-      <ul className={css.tasks}>
+      {expanded && tasks.length > 0 && <ul className={css.tasks}>
         {tasks.map(task => (
           <StripTaskRow
             key={task.id} task={task} sessionId={sessionId} catalog={catalog}
+            prioritize={coordinator ? prioritize : undefined}
             statuses={statuses} summaries={summaries} openOwnerChat={openOwnerChat} t={t}
           />
         ))}
-      </ul>
+      </ul>}
+      {expanded && expandable && !team.stopPhase && (
+        <div className={css.stop}>
+          {confirming && <>
+            <span>{t('teamStop.hint')}</span>
+            <button type="button" onClick={() => { setConfirming(false) }}>{t('pr.cancel')}</button>
+          </>}
+          <button type="button" disabled={saving} data-team-stop
+            onClick={() => { if (confirming) submit('stop'); else setConfirming(true) }}>
+            {confirming ? t('teamStop.confirm') : t('teamStop.action')}
+          </button>
+        </div>
+      )}
     </section>
   )
 }

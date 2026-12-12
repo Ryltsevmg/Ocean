@@ -338,10 +338,10 @@ it('lists the union of every scope in full and without a repeat', () => {
     'pluginManager/setPluginEnabled', 'pluginManager/installBundle', 'pluginManager/installPublishedBundle',
     'pluginManager/updateBundle', 'pluginManager/removeBundle', 'pluginManager/waitForInstall', 'pluginManager/cancelInstall',
     'event:plugin-manager/changed', 'event:plugin-manager/install-log', 'event:plugin-manager/install-state',
-    'event:plugin-manager/update-state',
+    'event:plugin-manager/update-state', 'workspace/setTeamSettings',
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
-    'agentTeams/getDraft', 'workspace/getDefaultAgentPreset',
+    'agentTeams/getDraft', 'agentTeams/getUsage', 'workspace/getDefaultAgentPreset', 'workspace/getTeamSettings',
     'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
     'schedule/create', 'schedule/edit', 'schedule/run', 'schedule/deleteInactive', 'job/kill',
@@ -401,14 +401,14 @@ const MAPPED_ACTIONS: ReadonlyArray<readonly [action: RemoteAccessAction, scope:
   ['pluginManager/setPluginEnabled', 'settings:manage'], ['pluginManager/installBundle', 'settings:manage'],
   ['pluginManager/installPublishedBundle', 'settings:manage'], ['pluginManager/updateBundle', 'settings:manage'],
   ['pluginManager/removeBundle', 'settings:manage'], ['pluginManager/waitForInstall', 'settings:manage'],
-  ['pluginManager/cancelInstall', 'settings:manage'],
+  ['pluginManager/cancelInstall', 'settings:manage'], ['workspace/setTeamSettings', 'settings:manage'],
   ['event:plugin-manager/changed', 'settings:manage'], ['event:plugin-manager/install-log', 'settings:manage'],
   ['event:plugin-manager/install-state', 'settings:manage'], ['event:plugin-manager/update-state', 'settings:manage'],
   ...([
     'goals/get', 'schedule/catalog', 'schedule/list', 'schedule/view', 'schedule/history', 'schedule/deliveryLimits',
     'job/list', 'job/follow', 'skills/list', 'agentPresets/list', 'agentPresets/read', 'messageFeedback/list',
     'event:goal/activation-changed', 'event:schedule/changed', 'event:agent-preset/selected',
-    'agentTeams/getDraft', 'workspace/getDefaultAgentPreset',
+    'agentTeams/getDraft', 'agentTeams/getUsage', 'workspace/getDefaultAgentPreset', 'workspace/getTeamSettings',
   ] satisfies readonly RemoteAccessAction[]).map(action => [action, 'sessions:read'] as const),
   ...([
     'goals/create', 'goals/edit', 'goals/clear', 'goals/complete', 'goals/pause', 'goals/resume',
@@ -429,10 +429,15 @@ describe('device scope refusal reason', () => {
     expect(decide('lacking')).toEqual({ kind: 'deny', reason: `scope:${scope}` })
   })
 
-  it('keeps the plugin version exemptions owner-only for a device holding every scope', async () => {
+  it('keeps writer shutdown, team publication and plugin version exemptions owner-only for a device holding every scope', async () => {
     const { ctx } = await setup()
     holdScopes(ctx, { [DEVICE]: DEVICE_SCOPES })
-    for (const action of ['pluginManager/listVersionExemptions', 'pluginManager/setVersionExemption'] as const) {
+    for (const action of [
+      'workspace/getKnowledge', 'workspace/changeKnowledge', 'session/openTeamChat', 'agentTeams/enqueueTask', 'agentTeams/stopTeam',
+      'agentTeams/launchSpecialist', 'agentTeams/getTaskHistory', 'agentTeams/getGoalReport', 'agentTeams/getRecovery',
+      'agentTeams/reconcileCommit', 'agentTeams/stopWriter', 'agentTeams/pullRequest',
+      'pluginManager/listVersionExemptions', 'pluginManager/setVersionExemption',
+    ] as const) {
       expect(ctx.remoteAccess.decide({ principal: deviceOf(DEVICE), action, resources: [GLOBAL] }), action).toEqual({
         kind: 'deny', reason: 'no-allow',
       })

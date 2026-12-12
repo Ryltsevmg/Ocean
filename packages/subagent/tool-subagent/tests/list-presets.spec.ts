@@ -1,6 +1,14 @@
 /** `list_agent_presets` discovery of one delegation tool's preset allowlist. */
 import { executeToolFixture } from '@ocean/ocean-tool-testkit'
+import { mkdtemp, realpath, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
+import Storage from '@ocean/ocean-storage'
+import { DomainFacility } from '@ocean/ocean-storage-domain'
+import * as JsonlSessionPersistence from '@ocean/ocean-session-persistence-jsonl'
+import WorkspaceRegistry from '@ocean/ocean-workspace'
+import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import Loader from '@deepseek-ai/cordis-plugin-loader'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
@@ -14,7 +22,7 @@ import type { MockInstance } from 'vitest'
 import type AgentPresetRegistry from '@ocean/ocean-agent-preset-registry'
 import * as tool from '../src/index.ts'
 import { mountScriptedProvider } from './scripted-provider.ts'
-import { ownContext, testToolSignal, text } from './harness.ts'
+import { callSubagent, ownContext, testToolSignal, text } from './harness.ts'
 
 const ALLOWLIST = ['reviewer', 'writer', 'plain', 'hidden-one', 'broken', 'ghost']
 /** Comfortably above every rendered roster in this spec unless a test lowers it. */
@@ -64,6 +72,35 @@ const failure = (promise: PromiseLike<unknown>) => Promise.resolve(promise)
   .then(() => undefined, (error: unknown) => error as { name: string; code: string; message: string })
 
 describe('list_agent_presets', () => {
+  it('applies the project roster to discovery and delegation for the same Lead', async ({ onTestFinished }) => {
+    const { ctx } = await setupDiscovery({ projectTeam: true })
+    const root = await realpath(await mkdtemp(join(tmpdir(), 'ocean-project-roster-')))
+    onTestFinished(async () => { await rm(root, { recursive: true, force: true }) })
+    await ctx.plugin(JsonlSessionPersistence, { root: join(root, 'storage') })
+    await ctx.plugin(Storage)
+    ctx.storage.backend.register('memory', new MemoryStorageBackend(new MemoryMediaPool()))
+    const facility = new DomainFacility(ctx, { backend: 'memory', routes: {} })
+    ctx.storage.mount('domain', facility)
+    ctx.provide('storageDomain', facility)
+    const agent = await ctx.agentLoop.create(SessionId('lead'), { provider: 'mock', model: 'mock' }, { cwd: root })
+    expect(text(await call(ctx, agent))).toContain('Project team settings are unavailable')
+    await ctx.plugin(WorkspaceRegistry)
+    const unassigned = await ctx.agents.create({ sessionId: SessionId('outside') })
+    expect(text(await call(ctx, unassigned.agent))).toContain('writer persona')
+    const start = (agent_preset: string) => callSubagent(ctx, { description: 'check', prompt: 'check', agent_preset }, { agent })
+    const registry = ctx.workspaceRegistry
+    const workspace = registry.list().find(item => item.sessionIds.includes(agent.id)) ?? await registry.create(root)
+    await workspace.attachSession(agent.id)
+    const role = { preset: 'reviewer', primary: { provider: 'local', model: 'one' }, fallback: { provider: 'local', model: 'two' } }
+    await registry.setTeamSettings(workspace.id, null, { maxParallel: 2, roles: [role, { preset: 'plain' }] })
+    const roster = text(await call(ctx, agent))
+    expect(roster).toBe('reviewer — Reviewer: Reviews files. ' + JSON.stringify({ primary: role.primary, fallback: role.fallback })
+      + '\nplain — (no description)')
+    expect(text(await start('writer'))).toContain('specialist enabled for this project')
+    expect(text(await start('plain'))).toBe('started subagent agent-1')
+    await unassigned.dispose()
+  })
+
   it('defaults discovery off while the delegation schema keeps its preset enum', async () => {
     const { ctx } = await setupDiscovery({ presetDiscovery: false })
     expect(ctx.tools.get('list_agent_presets')).toBeUndefined()

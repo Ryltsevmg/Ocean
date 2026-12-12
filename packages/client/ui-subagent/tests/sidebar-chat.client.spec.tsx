@@ -109,6 +109,7 @@ describe('Sidebar chat registration', () => {
     expect(definition?.title(subagentChatAddress({ ...ADDRESS, childSessionId: 'unknown' as SessionId }))).toBe('unknown')
     expect(definition?.title('invalid')).toBe('Chat')
     expect(registrations.map(entry => entry.options.name)).toEqual([
+      'sidebar.right.tab.guide.entry',
       'sidebar.right.pane.tab',
       'sidebar.chat.conversation',
     ])

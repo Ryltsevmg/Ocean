@@ -25,6 +25,8 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
+为写入任务的工作副本设置沙箱策略 `checkTemporaryRoots: true`。只有 `workspaceOutsideTemp: true` 才确认工作目录与临时写入授权分离。即使沙箱完全生效，缺少此字段时也不能确认分离。
+
 将此服务与一个后端和一个受限消费方组合，消费方运行的每条命令都会在你解析的策略下执行——你只看到隔离结果及其强制执行完整度，永远看不到 runner。
 
 ### 何时选择

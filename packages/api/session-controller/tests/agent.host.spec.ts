@@ -232,6 +232,36 @@ describe('ApiSession Agent lookup and recovery', () => {
 })
 
 describe('ApiSession creation', () => {
+  it('opens a stored coordinator without waking it and rejects a different directory or preset', async () => {
+    const { ctx, agents } = await harness()
+    const meta = { ...header('reserved'), agentPreset: 'teamwork-coordinator' }
+    const other = header('unrelated')
+    providePersistence(ctx, {
+      list: () => Promise.resolve([meta, other]),
+      inspect: (id: SessionId) => Promise.resolve({ meta: id === meta.id ? meta : other, events: [] }),
+    })
+    const workspace = { path: '/workspace', sessionIds: [meta.id, other.id] }
+    const create = vi.spyOn(ctx.agents, 'create')
+    const resume = vi.spyOn(ctx.agents, 'resume')
+    await agents.ensureTeamChat(meta.id, workspace)
+    await expect(agents.ensureTeamChat(meta.id, { ...workspace, path: '/other' })).rejects.toThrow(ApiSessionCwdConflict)
+    await expect(agents.ensureTeamChat(other.id, workspace)).rejects.toThrow('coordinator preset')
+    expect(create).not.toHaveBeenCalled()
+    expect(resume).not.toHaveBeenCalled()
+  })
+
+  it('never remints an attached but missing chat or substitutes a default preset', async () => {
+    const { ctx, agents } = await harness()
+    providePersistence(ctx, { list: () => Promise.resolve([]), inspect: vi.fn() })
+    const create = vi.spyOn(ctx.agents, 'create')
+    const id = SessionId('missing')
+    await expect(agents.ensureTeamChat(id, { path: '/workspace', sessionIds: [id] })).rejects.toMatchObject({
+      code: 'SESSION_QUERY_SESSION_NOT_FOUND',
+    })
+    await expect(agents.ensureTeamChat(id, { path: '/workspace', sessionIds: [] })).rejects.toThrow('no agent preset roster')
+    expect(create).not.toHaveBeenCalled()
+  })
+
   it('rejects a resume that subagent routing adopts before publication', async () => {
     const child = await harness()
     const childMeta = header('resume-child-race')

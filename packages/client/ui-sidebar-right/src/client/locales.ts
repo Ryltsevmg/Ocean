@@ -43,7 +43,8 @@ export const zh = {
   'dock.drop.right': '右分栏',
   'dock.drop.top': '上分栏',
   'dock.drop.bottom': '下分栏',
-  'tab.guide.title': '开始',
+  'tab.guide.open': '打开',
+  'tab.guide.title': '新标签页',
   'tab.guide.more': '更多工具',
   'tab.unavailable': '这类内容还没有可用的查看方式。',
 } satisfies Record<string, string>
@@ -88,7 +89,8 @@ export const en = {
   'dock.drop.right': 'Add right split',
   'dock.drop.top': 'Add top split',
   'dock.drop.bottom': 'Add bottom split',
-  'tab.guide.title': 'Start',
+  'tab.guide.open': 'Open',
+  'tab.guide.title': 'New tab',
   'tab.guide.more': 'More tools',
   'tab.unavailable': 'Nothing here can view this kind of content yet.',
 } satisfies Record<SidebarRightKey, string>
@@ -130,7 +132,8 @@ export const ja = {
   'dock.drop.right': '右に分割を追加',
   'dock.drop.top': '上に分割を追加',
   'dock.drop.bottom': '下に分割を追加',
-  'tab.guide.title': '開始',
+  'tab.guide.open': '開く',
+  'tab.guide.title': '新しいタブ',
   'tab.guide.more': 'その他のツール',
   'tab.unavailable': 'この種類のコンテンツを表示できるものはまだありません。',
 } satisfies Record<keyof typeof en, string>
@@ -172,7 +175,8 @@ export const es = {
   'dock.drop.right': 'Agregar división a la derecha',
   'dock.drop.top': 'Agregar división superior',
   'dock.drop.bottom': 'Agregar división inferior',
-  'tab.guide.title': 'Empezar',
+  'tab.guide.open': 'Abrir',
+  'tab.guide.title': 'Nueva pestaña',
   'tab.guide.more': 'Más herramientas',
   'tab.unavailable': 'Nada aquí puede ver este tipo de contenido todavía.',
 } satisfies Record<keyof typeof en, string>
@@ -214,7 +218,8 @@ export const fr = {
   'dock.drop.right': 'Ajouter une division à droite',
   'dock.drop.top': 'Ajouter une division supérieure',
   'dock.drop.bottom': 'Ajouter une division inférieure',
-  'tab.guide.title': 'Commencer',
+  'tab.guide.open': 'Ouvrir',
+  'tab.guide.title': 'Nouvel onglet',
   'tab.guide.more': "Plus d'outils",
   'tab.unavailable': 'Rien ici ne peut encore afficher ce type de contenu.',
 } satisfies Record<keyof typeof en, string>
@@ -256,7 +261,8 @@ export const de = {
   'dock.drop.right': 'Rechte Teilung hinzufügen',
   'dock.drop.top': 'Oberen Split hinzufügen',
   'dock.drop.bottom': 'Untere Teilung hinzufügen',
-  'tab.guide.title': 'Starten',
+  'tab.guide.open': 'Öffnen',
+  'tab.guide.title': 'Neuer Tab',
   'tab.guide.more': 'Weitere Werkzeuge',
   'tab.unavailable': 'Diese Art von Inhalten kann hier noch nicht angezeigt werden.',
 } satisfies Record<keyof typeof en, string>
@@ -298,7 +304,8 @@ export const ru = {
   'dock.drop.right': 'Добавить правое разделение',
   'dock.drop.top': 'Добавить верхнее разделение',
   'dock.drop.bottom': 'Добавить нижний разрез',
-  'tab.guide.title': 'Старт',
+  'tab.guide.open': 'Открыть',
+  'tab.guide.title': 'Новая вкладка',
   'tab.guide.more': 'Дополнительные инструменты',
   'tab.unavailable': 'Ничто здесь пока не может просматривать такой контент.',
 } satisfies Record<keyof typeof en, string>
@@ -340,7 +347,8 @@ export const pt = {
   'dock.drop.right': 'Adicionar divisão à direita',
   'dock.drop.top': 'Adicionar divisão superior',
   'dock.drop.bottom': 'Adicionar divisão inferior',
-  'tab.guide.title': 'Começar',
+  'tab.guide.open': 'Abrir',
+  'tab.guide.title': 'Nova guia',
   'tab.guide.more': 'Mais ferramentas',
   'tab.unavailable': 'Nada aqui pode visualizar esse tipo de conteúdo ainda.',
 } satisfies Record<keyof typeof en, string>

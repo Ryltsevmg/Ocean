@@ -1,0 +1,18 @@
+# Railway terminates browser HTTPS. This client connects only to the local Ocean listener.
+serverAddr = "{{ .Envs.OCEAN_RELAY_SERVER }}"
+serverPort = {{ .Envs.OCEAN_RELAY_PORT }}
+auth.method = "token"
+auth.tokenSource.type = "file"
+auth.tokenSource.file.path = "{{ .Envs.OCEAN_RELAY_DIR }}/token"
+auth.additionalScopes = ["HeartBeats", "NewWorkConns"]
+transport.tls.enable = true
+transport.tls.disableCustomTLSFirstByte = false
+transport.tls.trustedCaFile = "{{ .Envs.OCEAN_RELAY_DIR }}/control-ca.crt"
+transport.tls.serverName = "relay.ocean.internal"
+
+[[proxies]]
+name = "ocean"
+type = "tcp"
+localIP = "127.0.0.1"
+localPort = 18443
+remotePort = 8443

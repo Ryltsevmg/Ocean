@@ -25,6 +25,14 @@ Use this package to give an agent a named tool that delegates work to a configur
 <a id="use-this-package"></a>
 ## Use this package
 
+With projectTeam, teamTask and a non-shell specialist allowlist, `teamwork_assess` sends the same input to two fresh local sessions. The tool checks both project routes before starting, disables tools and refuses steering during assessment. It waits for both complete text results, running sequentially at a project limit of one. An incomplete pair returns no estimates.
+
+Enable `teamTask` with a local provider and `agentTeams` to expose `task_id` and `expected_revision`. Use both to assign a pending task before sending the prompt. The first message includes its ID and assigned revision. Omit both for an independent delegation. A preset listed in `writerPresets` requires both fields and task write scopes. The Host chooses its checkout, so omit `cwd`. A preset listed in `readerPresets` always runs with read-only file access. Both lists must select allowed presets and cannot overlap. With both options enabled, supply `review_task_id` and the recorded `review_sha` for a reader to inspect a detached commit without claiming the task. Omit assignment fields and `cwd`.
+
+To replace an active writer, pass `replace_writer: true` with its task ID, current revision and a writer preset. The Lead stops the earlier writer and its descendants before handing over the existing checkout. Read the task again after an uncertain result. Ordinary starts never replace an owner. The current writer’s project slot can be reserved for its explicit replacement. Other tasks still wait for capacity. Task cards use the first configured writer or reader preset. The project coordinator must expose the same executable spawn tool. Project routing and concurrency limits apply before handoff or review.
+
+When `projectTeam` is enabled, the coordinator lists only specialists enabled in the attached workspace. An omitted route uses the specialist’s primary profile. Explicit choices must match a configured primary or fallback profile when a primary exists. Session permissions and provider availability are still checked. Project parallelism counts pending starts and active runs across coordinator sessions until teardown.
+
 The optional `cwd` argument selects the child's initial working directory. Relative paths resolve against the caller's current directory; omission inherits it. Existing children retain their own directories when the caller changes directory.
 
 Mount one instance per delegation target, each with a distinct `toolName`. The tool exists exactly while its provider does, so sibling load order and provider reloads never strand it.

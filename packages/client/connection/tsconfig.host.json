@@ -16,6 +16,7 @@
     "src/device-bootstrap.ts",
     "src/device-client.ts",
     "src/device-host-identity.ts",
+    "src/device-lan.ts",
     "src/device-login.ts",
     "src/device-metadata.ts",
     "src/device-pairing.ts",

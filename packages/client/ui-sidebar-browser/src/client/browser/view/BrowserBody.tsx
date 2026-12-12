@@ -7,7 +7,7 @@ import {
   IconChevronLeftOutlineRegular,
   IconChevronRightOutlineRegular,
   IconCloseOutlineRegular,
-  IconEllipsisOutlineRegular,
+  IconEllipsisOutlineRegular, IconEditOutlineRegular,
   IconLinkOutlineRegular,
   IconRefreshOutlineRegular, Tooltip,
   IconRightUpOutlineRegular,
@@ -18,6 +18,7 @@ import {
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@ocean/ocean-client-ui-slots'
 import type { BrowserInjected } from '../BrowserController.ts'
 import type { DesktopBrowserProfileRequest } from '../../../types.ts'
+import { BrowserAnnotation } from './BrowserAnnotation.tsx'
 import { BrowserHistory } from './BrowserHistory.tsx'
 import { BrowserPasswords } from './BrowserPasswords.tsx'
 import { BrowserSiteData } from './BrowserSiteData.tsx'
@@ -57,6 +58,9 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const { mount, loadUrl, restore, goBack, goForward, reload, setSandbox, setAgentEnabled, resumeAgent,
     useBrowserState, useStore, useTabInfo, t } = props
   const { tab } = useTabInfo()
+  const [mobile, setMobile] = useState(false)
+  const [annotating, setAnnotating] = useState(false)
+  const annotateButton = useRef<HTMLButtonElement>(null)
   const [menuOpen, setMenuOpen] = useState(false)
   const [panel, setPanel] = useState<BrowserPanel>()
   const menuButton = useRef<HTMLButtonElement>(null)
@@ -89,11 +93,24 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
   const failure = state?.addressFailure
   const error = frame.error
   const desktop = frame.agentEnabled !== undefined
+  const canAnnotate = tab.visible && frame.agentEnabled === true && !frame.agentBusy && !frame.handoffActive
+    && frame.address === 'observed' && !frame.loading && !error && panel === undefined && !menuOpen
+  useEffect(() => { setAnnotating(false) }, [canAnnotate, frame.target?.url, state?.addressRevision])
   const passwordAccess = desktop && !frame.agentEnabled && !frame.agentBusy
   const origin = frame.address === 'observed' && frame.target?.kind === 'https' && !frame.loading && error === undefined
     ? new URL(frame.target.url).origin : undefined
   const { runProfile } = props
   const run = useCallback((request: DesktopBrowserProfileRequest) => runProfile(tab.id, request), [runProfile, tab.id])
+  const [offer, setOffer] = useState(false)
+  useEffect(() => {
+    setOffer(false)
+    if (!passwordAccess || !origin || !tab.visible) return
+    let active = true
+    void run({ action: 'detect-login', origin }).then((result) => {
+      if (active && result.status === 'ok') setOffer(result.formVisible === true)
+    })
+    return () => { active = false }
+  }, [origin, passwordAccess, tab.visible, run, frame.target?.url])
   const openPanel = (next: BrowserPanel): void => { setPanel(next); setMenuOpen(false) }
   const closePanel = (): void => { setPanel(undefined); menuButton.current?.focus() }
   const openAddress = (value: string): void => { setPanel(undefined); loadUrl(tab.id, value) }
@@ -122,6 +139,10 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
         <button type="button" className={[css.tool, css.externalAction].join(' ')} aria-label={t('external')} title={t('external')} disabled={externalUrl === undefined}
           onClick={externalUrl === undefined ? undefined : () => { window.open(externalUrl, '_blank', 'noopener,noreferrer') }}
         ><IconRightUpOutlineRegular size={14} /></button>
+        {frame.agentEnabled && <button type="button" ref={annotateButton}
+          className={[css.tool, annotating ? css.agentOn : ''].join(' ')}
+          title={t('note.start')} aria-label={t('note.start')} aria-pressed={annotating} disabled={!canAnnotate}
+          onClick={() => { setAnnotating(value => !value) }}><IconEditOutlineRegular /></button>}
         {frame.agentEnabled !== undefined && <button
           type="button"
           className={[css.tool, frame.agentEnabled ? css.agentOn : ''].join(' ')}
@@ -146,8 +167,13 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
           {desktop && <MenuItemButton disabled={!passwordAccess} onSelect={() => { openPanel('passwords') }}>{t('menu.passwords')}</MenuItemButton>}
           <MenuItemButton onSelect={() => { openPanel('history') }}>{t('menu.history')}</MenuItemButton>
           {desktop && <MenuItemButton onSelect={() => { openPanel('siteData') }}>{t('menu.siteData')}</MenuItemButton>}
+          <MenuItemButton onSelect={() => { setMobile(value => !value); setMenuOpen(false) }}>{t(mobile ? 'menu.full' : 'menu.preview')}</MenuItemButton>
         </Menu>
       </form>
+      {offer && passwordAccess && !panel && <div className={css.panelHeading}>
+        <Button size="sm" variant="outline" onClick={() => { setOffer(false); openPanel('passwords') }}>{t('passwords.save')}</Button>
+        <button type="button" className={css.tool} aria-label={t('close')} onClick={() => { setOffer(false) }}><IconCloseOutlineRegular /></button>
+      </div>}
       {panel !== undefined && (panel !== 'passwords' || passwordAccess) && <section className={css.panel} aria-label={t(`menu.${panel}`)}
         onKeyDown={(event) => { if (event.key === 'Escape') { event.stopPropagation(); closePanel() } }}>
         <div className={css.panelHeading}>
@@ -167,8 +193,11 @@ export function BrowserBody(props: BrowserBodyProps): ReactNode {
       {frame.agentFailure !== undefined && <div className={css.agentFailure} role="alert">{t(`agent.${frame.agentFailure}`)}</div>}
       {sandboxed === false && <div className={css.sandboxWarning} role="status">{t('sandbox.warning')}</div>}
       {failure !== undefined && <div className={css.failure} role="alert">{t(`error.${failure}`)}</div>}
-      <div className={css.content} aria-busy={frame.loading}>
+      <div className={[css.content, mobile ? css.mobile : ''].join(' ')} aria-busy={frame.loading}>
         <div id={viewportId} className={css.viewport} aria-label={t('type.label')} />
+        {canAnnotate && annotating && frame.target && <BrowserAnnotation key={state?.addressRevision}
+          viewportId={viewportId} url={frame.target.url} inputActions={props.inputActions} t={t}
+          close={() => { setAnnotating(false); annotateButton.current?.focus() }} />}
         {error !== undefined && <section className={css.loadFailure}>
           <h3 className={css.failureTitle}>{t('load.failed.title')}</h3>
           <p className={css.failureDescription} role="status">{error.code !== undefined && error.description !== undefined

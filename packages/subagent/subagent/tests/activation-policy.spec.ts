@@ -5,8 +5,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { mkdir, mkdtemp, readFile, realpath, rm } from 'node:fs/promises'
+import { assertWorkspaceOutsideTemp, outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { join } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@ocean/ocean-agent'
@@ -29,7 +29,8 @@ const contexts: Context[] = []
 let workspace: string
 
 beforeEach(async () => {
-  workspace = await realpath(await mkdtemp(join(tmpdir(), 'ocean-inherit-')))
+  workspace = await realpath(await mkdtemp(join(outsideTempWorkspaceParent(), '.ocean-inherit-')))
+  assertWorkspaceOutsideTemp(workspace)
 })
 
 afterEach(async () => {
@@ -77,6 +78,40 @@ function toolResultTexts(agent: Agent): string[] {
 }
 
 describe('in-process policy inheritance', () => {
+  it('refuses a checkout with additional write roots at inbox admission', async () => {
+    const { ctx, parent } = await setupWalled([])
+    const checkout = join(workspace, 'checkout')
+    await mkdir(checkout)
+    ctx.on('subagent/start', ({ id }) => { ctx.sandboxPolicy.registerWritableRoot(ctx.agents.get(id)!.session, workspace) })
+    const request = { ...spawnRequest(parent), localSandbox: { mode: 'workspace-write' as const, checkout } }
+    await expect(startPreparedActivation(request)).rejects.toMatchObject({ code: 'SANDBOX_POLICY_DENIED' })
+  })
+
+  it('pins writes to the provisioned checkout even when the parent has full access', async () => {
+    const checkout = join(workspace, 'checkout')
+    await mkdir(checkout)
+    const allowed = join(checkout, 'allowed.txt')
+    const denied = join(workspace, 'denied.txt')
+    const { ctx, parent } = await setupWalled([
+      toolCallResponse('write1', 'write', { file_path: allowed, content: 'child' }),
+      toolCallResponse('write2', 'write', { file_path: denied, content: 'outside' }),
+      textResponse('done'),
+    ])
+    setSandboxMode(parent.session, 'danger-full-access')
+    const request = { ...spawnRequest(parent), cwd: workspace, localSandbox: { mode: 'workspace-write' as const, checkout } }
+    const run = await startPreparedActivation(request)
+    await run.result
+    const child = run.localAgent
+    expect(ctx.sandboxPolicy.resolve({ session: child.session })).toMatchObject({ mode: 'workspace-write', workspaceRoot: checkout })
+    expect(await readFile(allowed, 'utf8')).toBe('child')
+    await expect(readFile(denied, 'utf8')).rejects.toMatchObject({ code: 'ENOENT' })
+    expect(toolResultTexts(child)).toHaveLength(2)
+    await run.dispose()
+    setSandboxMode(parent.session, 'read-only')
+    await expect(startPreparedActivation(request)).rejects.toMatchObject({ code: 'SANDBOX_POLICY_DENIED' })
+    await expect(startPreparedActivation(request, { seed: [] })).rejects.toMatchObject({ code: 'UNSUPPORTED_CAPABILITY' })
+  })
+
   it.each(['auto', 'danger-full-access'] as const)(
     'records the parent %s identity before publishing a OCEAN in-process child',
     async (preset) => {

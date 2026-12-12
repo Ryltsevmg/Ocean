@@ -58,7 +58,7 @@ Streamable HTTP 重定向仅限配置端点的同源地址，但 SDK 允许一�
 | 字段 | 默认值 | 含义 |
 |---|---|---|
 | `transport` | 必填 | `stdio` 或 `streamable-http` |
-| `serverName` | 必填 | 服务器工具名称的 namespace；`[A-Za-z0-9_-]{1,32}`，在一个注册作用域内唯一 |
+| `serverName` | 必填 | 服务器工具名称的 namespace；`[A-Za-z0-9_-]{1,32}`，在一个注册作用域内唯一。即使名称包含 `__` 或以 `_` 结尾，工具发现也会保留完整的命名空间。 |
 | `command` / `args` / `env` / `cwd` | — | stdio：可执行文件、参数、合并到清洗过的环境之上的额外环境变量、工作目录 |
 | `url` / `headers` | — | streamable-http：端点 URL 与额外请求标头 |
 | `toolCallTimeoutMs` | `60,000` | 每次 `tools/call` 或资源请求的超时 |
@@ -139,6 +139,7 @@ Streamable HTTP 重定向仅限配置端点的同源地址，但 SDK 允许一�
 | [`src/tools.ts`](src/tools.ts) | 工具桥接：发现、命名、注册交换、执行、图片投影 |
 | [`src/tool-contract.ts`](src/tool-contract.ts) | 监督器工具契约及工具描述限制 |
 | [`src/transport.ts`](src/transport.ts) | 传输工厂：带清洗环境的 stdio spawn、Streamable HTTP |
+| [`src/review.ts`](src/review.ts) | 从 `./review` 导入 `connectionContractReviewerIn` 和 `createMcpToolContractScope` |
 | [`src/status.ts`](src/status.ts) | 以 Fiber 为键的状态单元，保留最终清理结果 |
 | [`src/probe.ts`](src/probe.ts) | 一次性探测：连接、取身份、列工具、关闭——不注册任何东西 |
 | [`src/deadline.ts`](src/deadline.ts) | 启动与探测预算共用的结算截止器 |

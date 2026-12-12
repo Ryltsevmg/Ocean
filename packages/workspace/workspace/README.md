@@ -25,6 +25,8 @@ Use this package to keep an ordered, persistent list of project directories and 
 <a id="use-this-package"></a>
 ## Use this package
 
+`getTeamSettings(id)` reads the optional project team policy. `setTeamSettings(id, expectedRevision, policy)` checks the current revision under the Workspace and `workspace_team` writer locks. Pass null for the initial revision or to remove the policy. An empty role list permits no specialists. Existing Workspace and preset records remain unchanged. Deletion removes the team row after committing the Workspace removal. A failed cleanup is logged and a new Workspace at the same path never inherits the old identity. `reserveTeamChat(id)` stores a stable coordinator Session id in a separate table before creation. Removing a policy keeps the chat. Recreating the project at the same path gets a new identity. Owner-confirmed decisions, rules and findings live in a separate Workspace table. Each edit checks the collection revision, including after the last deletion. The Host timestamps each changed note and rejects recognizable credentials in text and source labels. Avoid entering sensitive content because detection is incomplete.
+
 The registry holds the backend writer guard across complete mutations and imports committed peer state before inspecting it. This serializes canonical registration, archive and pin membership, order changes, and record edits across Hosts using the same guarded medium. Existing record handles receive the imported snapshot. Synchronous reads use the last imported state, and asynchronous lookup and feed opening refresh it. Runtime activity and the providers that stop it remain local to the Host performing the archive. [ADR-0001](../../../docs/adr/0001-workspace-shared-writer.md)
 
 Use this package to give the product a project list: named directories the user works in, the sessions that ran in each, a stable order, and a way to hide sessions without losing them or bring them back. The API contracts behind each action live in the implementation section.
@@ -118,6 +120,7 @@ Archive admission is a capability seam over two Host events this package declare
 |---|---|
 | [`src/index.ts`](src/index.ts) | Plugin entry: `WorkspaceRegistry` service, header index, bootstrap, operation serialization |
 | [`src/entity.ts`](src/entity.ts) | Package-private `Workspace` implementation and its single `mutate` write path |
+| [`src/presets.ts`](src/presets.ts) | Import `workspacePresetRecord` and `workspacePresetDomainSpec` from `./presets` |
 | [`src/spec.ts`](src/spec.ts) | Domain declarations: record schemas, registry state, `defineDomain` specs |
 | [`src/types.ts`](src/types.ts) | Public `Workspace` interface and `WorkspaceId` brand |
 | [`src/paths.ts`](src/paths.ts) | The `realpath` uniqueness canon |

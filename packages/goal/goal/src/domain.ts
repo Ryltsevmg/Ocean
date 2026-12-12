@@ -104,6 +104,14 @@ export type GoalErrorCode =
 declare module '@deepseek-ai/cordis' {
   interface Events {
     /**
+     * Synchronous completion policies run after revision and phase validation.
+     * @param agent - live goal owner.
+     * @param ref - validated goal identity and revision.
+     * @returns actionable refusal or undefined to continue.
+     * @mode bail
+     */
+    'goal/before-complete'(this: import('@ocean/ocean-scope').Scoped<Agent>, agent: Agent, ref: GoalRef): string | undefined
+    /**
      * Goal mutation accepted by one live agent. The matching `goal/change`
      * session event has already committed. Listener failures are contained.
      * Scope-filtered dispatch (`@ocean/ocean-scope`): agent-scoped listeners receive only that agent.

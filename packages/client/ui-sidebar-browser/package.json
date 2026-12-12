@@ -37,6 +37,7 @@
       "inject": [
         "@ocean/ocean-api-workspace-controller",
         "@ocean/ocean-client-ui-commands",
+        "@ocean/ocean-client-ui-settings",
         "@ocean/ocean-client-ui-session",
         "@ocean/ocean-client-ui-sidebar-right"
       ],
@@ -62,6 +63,7 @@
     "@ocean/ocean-client-ui-dockkit": "workspace:*",
     "@ocean/ocean-client-ui-primitives": "workspace:*",
     "@ocean/ocean-client-ui-renderer": "workspace:*",
+    "@ocean/ocean-client-ui-settings": "workspace:*",
     "@ocean/ocean-client-ui-session": "workspace:*",
     "@ocean/ocean-client-ui-sidebar-right": "workspace:*",
     "@ocean/ocean-client-ui-slots": "workspace:*",
