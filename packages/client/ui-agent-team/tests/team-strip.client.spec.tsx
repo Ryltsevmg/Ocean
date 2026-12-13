@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
+import type { TeamPlanId, TeamPlanView, TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
 import type { SessionListState, SessionSnapshot, SessionSummary } from '@ocean/ocean-api-session-controller/client'
 import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { bindSnapshotSelector, makeTranslate, sessionSnapshot } from '@ocean/ocean-client-test-runtime'
@@ -380,4 +380,28 @@ it('allows resuming a paused team without tasks', () => {
   render(<TeamDelegationStrip {...b.props} />)
   fireEvent.click(screen.getByRole('button', { name: zh['pause.resume'] }))
   expect(b.actions.pauseTeam).toHaveBeenCalledWith(false)
+})
+
+describe('TeamDelegationStrip plans', () => {
+  it('heads the first task of a plan with the request text and the step count', () => {
+    const PLAN = 'plan-1' as TeamPlanId
+    const first: TeamTask = { ...unownedTask, status: 'pending', ready: true, planId: PLAN }
+    const second: TeamTask = { ...first, id: 'task-2' as TeamTaskId, subject: 'Second step', ready: false }
+    const b = bench({
+      value: {
+        enabled: true, tasks: [first, second],
+        plans: [{
+          id: PLAN, sourceMessageId: 'message-1' as TeamPlanView['sourceMessageId'], request: 'Prepare the runtime',
+          goal: 'Ship the runtime', criteria: 'The owner accepts the runtime', tasks: [first, second], completed: 0,
+        }],
+      },
+    })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
+    const heading = view.container.querySelector('[data-team-strip-plan="plan-1"]')
+    expect(heading?.textContent).toContain('Prepare the runtime')
+    expect(heading?.textContent).toContain(zh['plan.steps'].replace('{done}', '0').replace('{total}', '2'))
+    expect(view.container.querySelectorAll('[data-team-strip-plan]')).toHaveLength(1)
+    expect(view.container.querySelector('[data-team-strip-task]')?.previousElementSibling).toBe(heading)
+  })
 })

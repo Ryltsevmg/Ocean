@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { SessionId } from '@ocean/ocean-session/types'
 import type {
   TeamSpecialistRequest,
   TeamTaskHistory, TeamGoalReport, TeamRecovery, TeamUsageSummary, TeamUsageTotals, TeamDraftView, TeamTaskView, TeamTaskId,
-  TeamPullRecord, TeamPullRequest,
+  TeamPullRecord, TeamPullRequest, TeamPlanId, TeamPlanView,
 } from '@ocean/ocean-agent-team/client'
 import type {} from '@ocean/ocean-api-session-controller/client'
 import {
@@ -368,9 +368,21 @@ function DraftDetails({ launch, task, readTaskDraft, readHistory, t }: Pick<Team
   )
 }
 
+/** Heading of one published plan above its first task; the plan's other tasks follow indented. */
+function PlanHeader({ plan, t }: { plan: TeamPlanView; t: TeamBoardProps['t'] }) {
+  return <li className={css.plan} data-team-plan={plan.id}>
+    <p className={css.planRequest}>{plan.request}</p>
+    <p><span className={css.ownerLabel}>{t('plan.goal')}: </span>{plan.goal}</p>
+    <p><span className={css.ownerLabel}>{t('plan.criteria')}: </span>{plan.criteria}</p>
+    <p className={css.progress}>{t('plan.steps', { done: plan.completed, total: plan.tasks.length })}</p>
+  </li>
+}
+
 function TaskRow({
-  canLaunch, task, draftSeq, rootId, catalog, expanded, actions, onToggle, openOwnerChat, byId, buttons, openDependency, t,
+  canLaunch, inPlan, task, draftSeq, rootId, catalog, expanded, actions, onToggle, openOwnerChat, byId, buttons, openDependency, t,
 }: Pick<TeamBoardProps, 't' | 'openOwnerChat'> & {
+  /** Whether a plan heading precedes this task in the list. */
+  inPlan: boolean
   byId: ReadonlyMap<TeamTaskId, VisibleTask>
   buttons: Map<TeamTaskId, HTMLButtonElement>
   openDependency: (id: TeamTaskId) => void
@@ -417,7 +429,7 @@ function TaskRow({
     run(actions.editTaskCriterion(task.id, draft, editRevision), failure => t('criterion.failed', { message: failure }))
   }
   return (
-    <li className={css.task} data-team-task={task.id} data-status={task.status} data-expanded={expanded}>
+    <li className={inPlan ? css.taskInPlan : css.task} data-team-task={task.id} data-status={task.status} data-expanded={expanded}>
       <Tooltip label={task.subject} onlyWhenClipped disabled={expanded} delayMs={500} portal side="top">
         <button
           type="button"
@@ -595,6 +607,14 @@ export function TeamBoard({
     const next = expandedTaskId === task.id ? null : task.id
     setExpandedTaskId(next)
   }
+  const plans = new Map((team.plans ?? []).map(plan => [plan.id, plan]))
+  const opened = new Set<TeamPlanId>()
+  const planHeading = (task: VisibleTask): TeamPlanView | undefined => {
+    const plan = task.planId === undefined ? undefined : plans.get(task.planId)
+    if (plan === undefined || opened.has(plan.id)) return undefined
+    opened.add(plan.id)
+    return plan
+  }
   return (
     <section className={css.board} data-with-members={hasMembers} aria-label={t('trigger')} data-team-panel>
       <h3 className={css.header}>
@@ -604,18 +624,23 @@ export function TeamBoard({
       </h3>
       {failure}
       <ul className={css.tasks}>
-        {tasks.map(task => (
-          <TaskRow
-            key={`${sessionId}:${task.id}`} task={task} rootId={sessionId} catalog={catalog ?? []}
-            byId={byId} buttons={buttons} openDependency={openDependency} openOwnerChat={openOwnerChat}
-            expanded={expandedTaskId === task.id} draftSeq={team?.draftSeq}
-            canLaunch={coordinator && team?.enabled === true && !team.paused && !failure}
-            actions={{ launchSpecialist,
-              reconcileCommit, stopWriter, reassignTask, editTaskCriterion, readTaskDraft, readHistory, pullRequest }}
-            onToggle={() => { toggle(task) }}
-            t={t}
-          />
-        ))}
+        {tasks.map((task) => {
+          const plan = planHeading(task)
+          return <Fragment key={`${sessionId}:${task.id}`}>
+            {plan && <PlanHeader plan={plan} t={t} />}
+            <TaskRow
+              task={task} rootId={sessionId} catalog={catalog ?? []}
+              byId={byId} buttons={buttons} openDependency={openDependency} openOwnerChat={openOwnerChat}
+              expanded={expandedTaskId === task.id} draftSeq={team?.draftSeq}
+              canLaunch={coordinator && team?.enabled === true && !team.paused && !failure}
+              actions={{ launchSpecialist,
+                reconcileCommit, stopWriter, reassignTask, editTaskCriterion, readTaskDraft, readHistory, pullRequest }}
+              onToggle={() => { toggle(task) }}
+              t={t}
+              inPlan={task.planId !== undefined}
+            />
+          </Fragment>
+        })}
       </ul>
       <div className={css.tools}>
         {report}

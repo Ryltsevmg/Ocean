@@ -3,7 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import type { SessionId } from '@ocean/ocean-session/types'
-import type { TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
+import type { TeamPlanId, TeamPlanView, TeamProjection, TeamTaskId, TeamTaskView as TeamTask } from '@ocean/ocean-agent-team/client'
 import type { SessionListState, SessionSummary } from '@ocean/ocean-api-session-controller/client'
 import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { bindSnapshotSelector, makeTranslate } from '@ocean/ocean-client-test-runtime'
@@ -458,5 +458,38 @@ describe('TeamBoard', () => {
     fireEvent.keyDown(document.body, { key: 'Tab' })
     fireEvent.focus(button)
     expect(screen.getByRole('tooltip').textContent).toBe(task.subject)
+  })
+})
+
+describe('TeamBoard plans', () => {
+  it('groups the tasks of one plan under a heading with goal, criteria, and progress', () => {
+    const PLAN = 'plan-1' as TeamPlanId
+    const first: TeamTask = {
+      id: TASK_1, revision: 1, subject: 'Draft the runtime', description: 'The draft is reviewed', status: 'pending',
+      blockedBy: [], writeScopes: [], ready: true, writeScopeWarnings: [], planId: PLAN,
+    }
+    const second: TeamTask = { ...first, id: TASK_2, subject: 'Ship the runtime', blockedBy: [TASK_1], ready: false }
+    const { planId: _planId, ...loose } = first
+    const b = bench({
+      value: {
+        enabled: true, tasks: [first, { ...loose, id: 'task-3' as TeamTaskId, subject: 'Unrelated task' }, second],
+        plans: [{
+          id: PLAN, sourceMessageId: 'message-1' as TeamPlanView['sourceMessageId'], request: 'Prepare the runtime',
+          goal: 'Ship the runtime', criteria: 'The owner accepts the runtime', tasks: [first, second], completed: 0,
+        }],
+      },
+    })
+    const view = render(<TeamBoard {...b.props} />)
+    const heading = view.container.querySelector('[data-team-plan="plan-1"]')
+    expect(heading?.textContent).toContain('Prepare the runtime')
+    expect(heading?.textContent).toContain(zh['plan.goal'] + ': Ship the runtime')
+    expect(heading?.textContent).toContain(zh['plan.criteria'] + ': The owner accepts the runtime')
+    expect(heading?.textContent).toContain(zh['plan.steps'].replace('{done}', '0').replace('{total}', '2'))
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-team-task]')]
+    expect(rows.map(row => row.dataset.teamTask)).toEqual([TASK_1, 'task-3', TASK_2])
+    // The heading precedes the first listed task of the plan; every plan task shares the indented row style.
+    expect(rows[0]!.previousElementSibling).toBe(heading)
+    expect(rows[0]!.className).toBe(rows[2]!.className)
+    expect(rows[1]!.className).not.toBe(rows[0]!.className)
   })
 })

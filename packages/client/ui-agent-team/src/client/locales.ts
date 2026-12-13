@@ -5,6 +5,10 @@ export const NS = 'agent-team'
 
 /** Simplified Chinese dictionary and key source. */
 export const zh = {
+  'plan.request': '用户请求',
+  'plan.goal': '目标',
+  'plan.criteria': '验收标准',
+  'plan.steps': '已完成 {done}/{total} 步',
   'progress.completed': '{count} 已完成',
   'progress.active': '{count} 进行中',
   'progress.pending': '{count} 待处理',
@@ -176,6 +180,10 @@ export type TeamKey = keyof typeof zh
 
 /** English dictionary checked against the Chinese key set. */
 export const en = {
+  'plan.request': 'Request',
+  'plan.goal': 'Goal',
+  'plan.criteria': 'Criteria',
+  'plan.steps': '{done} of {total} steps done',
   'progress.completed': '{count} completed',
   'progress.active': '{count} in progress',
   'progress.pending': '{count} pending',
@@ -344,6 +352,10 @@ export const en = {
 
 /** Japanese copy, checked against the English keys. */
 export const ja = {
+  'plan.request': '依頼',
+  'plan.goal': '目標',
+  'plan.criteria': '完了条件',
+  'plan.steps': 'ステップ {total} 件中 {done} 件完了',
   'progress.completed': '{count}件完了',
   'progress.active': '{count}件進行中',
   'progress.pending': '{count}件保留中',
@@ -512,6 +524,10 @@ export const ja = {
 
 /** Spanish dictionary, checked against the English keys. */
 export const es = {
+  'plan.request': 'Solicitud',
+  'plan.goal': 'Objetivo',
+  'plan.criteria': 'Criterios',
+  'plan.steps': '{done} de {total} pasos completados',
   'progress.completed': '{count} completado',
   'progress.active': '{count} en progreso',
   'progress.pending': '{count} pendiente',
@@ -680,6 +696,10 @@ export const es = {
 
 /** French dictionary, checked against the English keys. */
 export const fr = {
+  'plan.request': 'Demande',
+  'plan.goal': 'Objectif',
+  'plan.criteria': 'Critères',
+  'plan.steps': '{done} étapes terminées sur {total}',
   'progress.completed': '{count} terminé',
   'progress.active': '{count} en cours',
   'progress.pending': '{count} en attente',
@@ -848,6 +868,10 @@ export const fr = {
 
 /** German dictionary, checked against the English keys. */
 export const de = {
+  'plan.request': 'Auftrag',
+  'plan.goal': 'Ziel',
+  'plan.criteria': 'Kriterien',
+  'plan.steps': '{done} von {total} Schritten erledigt',
   'progress.completed': '{count} abgeschlossen',
   'progress.active': '{count} in Bearbeitung',
   'progress.pending': '{count} ausstehend',
@@ -1016,6 +1040,10 @@ export const de = {
 
 /** Russian dictionary, checked against the English keys. */
 export const ru = {
+  'plan.request': 'Поручение',
+  'plan.goal': 'Цель',
+  'plan.criteria': 'Критерии',
+  'plan.steps': 'Выполнено шагов: {done} из {total}',
   'progress.completed': '{count} готово',
   'progress.active': '{count} в работе',
   'progress.pending': '{count} в очереди',
@@ -1184,6 +1212,10 @@ export const ru = {
 
 /** Portuguese dictionary, checked against the English keys. */
 export const pt = {
+  'plan.request': 'Solicitação',
+  'plan.goal': 'Objetivo',
+  'plan.criteria': 'Critérios',
+  'plan.steps': '{done} de {total} etapas concluídas',
   'progress.completed': '{count} concluído',
   'progress.active': '{count} em andamento',
   'progress.pending': '{count} pendente',
