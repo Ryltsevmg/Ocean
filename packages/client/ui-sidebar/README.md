@@ -29,6 +29,8 @@ Start sessions, browse Workspaces and conversations, and open Settings from the 
 
 The sidebar is the navigation shell: users see the brand, start new sessions, collapse the rail, and reach Settings. Feature plugins fill its seats — ui-workspace fills `sidebar.workspaces` and the device selector above Settings at `sidebar.hosts`, ui-settings registers the trigger row and settings panel at `sidebar.settings`.
 
+In Web, the drawer opener has a 44 × 44 CSS pixel target on coarse-pointer devices and keeps the same icon position. Touch browsers in drawer mode show chats, new session and scheduled tasks in the bottom bar when available.
+
 Below 768px, without a native Windows caption, the sidebar keeps its expanded content mounted inside the frame's drawer. The drawer initially focuses its collapse toggle, traps keyboard focus, closes with Escape or a mask press, and restores the invoking control unless a foreground dialog remains open. When an open drawer becomes a collapsed rail, focus remaining in its wide content transfers to the rail toggle before that content unmounts. When a collapsed rail becomes a hidden drawer, the sidebar transfers its own focus to its header opener, preserving focus elsewhere and in foreground dialogs. This includes focus in a global menu identified by the original sidebar control's `aria-controls`. Returning from a closed drawer renders the compact rail immediately, without a crossfade. Its toggle tooltip renders outside the drawer. Opening it does not resize the conversation.
 
 ### Ocean navigation

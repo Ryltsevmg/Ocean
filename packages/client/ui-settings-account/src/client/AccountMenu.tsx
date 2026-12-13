@@ -1,7 +1,7 @@
 /** Sidebar account launcher and locally authoritative sign-out action. */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
-  Toast, Menu, Tooltip, IconPaperPlaneOutlineMedium, IconSettingsOutlineMedium,
+  IconAlarmClockOutlineRegular, Toast, Menu, Tooltip, IconPaperPlaneOutlineMedium, IconSettingsOutlineMedium,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsRenderSlots } from '@ocean/ocean-client-ui-slots'
 import type { AccountSectionInjected } from './AccountSection.tsx'
@@ -105,6 +105,69 @@ export function FeedbackSettingsAction({ close, contactUs, t }: PropsRuntime<'se
   </button>
 }
 
+async function phonePush(value: 'status' | PushSubscription | null): Promise<Response> {
+  return fetch('/connect/phone-push', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value), redirect: 'error',
+  })
+}
+
+function PhoneNotifications({ t }: PropsLocale<'settings.account'>) {
+  const [state, setState] = useState<{ key: string; enabled: boolean }>()
+  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return
+    let disposed = false
+    void phonePush('status').then(async (response) => {
+      if (!response.ok) return
+      const data: unknown = await response.json()
+      if (!disposed && data && typeof data === 'object' && 'key' in data && typeof data.key === 'string'
+        && 'enabled' in data && typeof data.enabled === 'boolean') setState({ key: data.key, enabled: data.enabled })
+    }).catch(() => { /* Hosts without Relay offer no push control. */ })
+    return () => { disposed = true }
+  }, [])
+  if (!state) return null
+  const toggle = async (): Promise<void> => {
+    setBusy(true)
+    setFailed(false)
+    try {
+      if (!state.enabled && await Notification.requestPermission() !== 'granted') { setFailed(true); return }
+      const registration = await navigator.serviceWorker.register('/connect/phone-worker.js')
+      const previous = await registration.pushManager.getSubscription()
+      if (state.enabled) {
+        if (!(await phonePush(null)).ok) { setFailed(true); return }
+        setState({ ...state, enabled: false })
+        await previous?.unsubscribe()
+      } else {
+        const worker = registration.installing
+        if (worker) await new Promise<void>((resolve, reject) => {
+          const check = (): void => {
+            if (worker.state !== 'activated' && worker.state !== 'redundant') return
+            worker.removeEventListener('statechange', check)
+            if (worker.state === 'activated') resolve()
+            else reject(new Error('Phone worker unavailable'))
+          }
+          worker.addEventListener('statechange', check)
+          check()
+        })
+        await previous?.unsubscribe()
+        const target = await registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: state.key })
+        if (!(await phonePush(target)).ok) { await target.unsubscribe(); setFailed(true); return }
+        setState({ ...state, enabled: true })
+      }
+    } catch (_error) {
+      setFailed(true)
+    } finally { setBusy(false) }
+  }
+  return <>
+    <button type="button" className={css.trigger} data-signed-out disabled={busy} onClick={() => { void toggle() }}>
+      <IconAlarmClockOutlineRegular size={16} />
+      <span className={css.label}>{state.enabled ? t('pushDisable') : t('pushEnable')}</span>
+    </button>
+    {failed && <Toast text={t('pushFailed')} onDone={() => { setFailed(false) }} />}
+  </>
+}
+
 /**
  * @param props - Sidebar width, locale, and the current device sign-out operation.
  * @returns A sidebar action that confirms ending the shared browser login.
@@ -114,6 +177,7 @@ export function DeviceDisconnectButton({ wide, t, endDeviceSession }: PropsRunti
   const [confirm, setConfirm] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   return <div className={css.root}>
+    {wide && <PhoneNotifications t={t} />}
     <button ref={trigger} type="button" className={css.trigger} data-collapsed={!wide} data-signed-out
       aria-label={t('deviceSignOut')} aria-haspopup="dialog" onClick={() => { setConfirm(true) }}>
       <LogoutIcon />

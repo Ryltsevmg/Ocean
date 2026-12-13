@@ -11,7 +11,7 @@ import type {} from '@ocean/ocean-client-ui-renderer/client'
 // Type-only: pulls the Session root standard-props merge.
 import type {} from '@ocean/ocean-client-ui-session/client'
 import type { SidebarPanelMetadata, SidebarRootInjected, SidebarSectionInjected } from './contract/slots.ts'
-import { HeaderLeadingControls } from './HeaderLeadingControls.tsx'
+import { HeaderLeadingControls, PhoneNavigation } from './HeaderLeadingControls.tsx'
 import { SidebarRoot } from './SidebarRoot.tsx'
 import { PanelIcon } from './PanelIcon.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type SidebarKey } from './locales.ts'
@@ -106,5 +106,11 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
     inject: injectProps,
   }, HeaderLeadingControls))
+  ctx.slots.inject('shell.bottom', () => ctx.slots.register({
+    name: 'shell.bottom',
+    priority: 100,
+    locale: NS,
+    inject: () => ({ ...injectProps(), showChat: () => { ctx.layout.selectPanel(null) } }),
+  }, PhoneNavigation))
   syncPanels()
 }

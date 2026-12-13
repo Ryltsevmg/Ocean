@@ -1,5 +1,7 @@
 - chromium desktop Send: clears the draft; editor stays focused through response completion
+- chromium mobile Send: attachment, access, model and send targets fit one row at 390px and measure at least 44px per side
 - chromium mobile Send: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button
 - chromium mobile Enter: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button
+- webkit mobile Send: attachment, access, model and send targets fit one row at 390px and measure at least 44px per side
 - webkit mobile Send: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button
 - webkit mobile Enter: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button

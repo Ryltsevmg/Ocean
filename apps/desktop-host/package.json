@@ -22,7 +22,10 @@
     "@ocean/ocean-schedule": "workspace:*",
     "@ocean/ocean-deepseek-account": "workspace:*",
     "@ocean/ocean-workspace": "workspace:*",
-    "@ocean/ocean-plugin-manager": "workspace:*"
+    "@ocean/ocean-plugin-manager": "workspace:*",
+    "@ocean/ocean-brand": "workspace:*",
+    "web-push": "3.6.7",
+    "zod": "4.6.6"
   },
   "devDependencies": {
     "@ocean/ocean-fs": "workspace:*",
@@ -31,6 +34,8 @@
     "@ocean/ocean-session-persistence": "workspace:*",
     "@ocean/ocean-sandbox-policy": "workspace:*",
     "@ocean/ocean-util-workspace-path": "workspace:*",
-    "@ocean/ocean-brand": "workspace:*"
+    "@types/web-push": "3.6.4",
+    "@ocean/ocean-api-gateway": "workspace:*",
+    "@ocean/ocean-api-remote-access": "workspace:*"
   }
 }

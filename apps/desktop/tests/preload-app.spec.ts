@@ -301,7 +301,7 @@ it.each([
       forget(address: string): Promise<unknown>
       discover(): Promise<unknown>
       relay(enable: boolean): Promise<unknown>
-      phone(): Promise<unknown>
+      phone(viaRelay: boolean): Promise<unknown>
       qr(): Promise<unknown>
       pairPassword(address: string, password: string, expectedHostId: string): Promise<unknown>
       close(): Promise<unknown>
@@ -313,14 +313,14 @@ it.each([
   await api.forget('https://host.example/')
   await api.discover()
   await api.relay(false)
-  await api.phone()
+  await api.phone(true)
   await api.qr()
   await api.pairPassword('https://host.example/', 'fixture-password', 'host-id')
   await api.close()
   expect(electron.ipcRenderer.invoke.mock.calls).toEqual([
     [DESKTOP_IPC.remoteForm], [DESKTOP_IPC.remoteConnect, 'https://host.example/', 'fixture-token', false],
     [DESKTOP_IPC.remoteForget, 'https://host.example/'], [DESKTOP_IPC.remoteDiscover],
-    [DESKTOP_IPC.remoteRelay, false], [DESKTOP_IPC.remotePhone], [DESKTOP_IPC.remoteQr],
+    [DESKTOP_IPC.remoteRelay, false], [DESKTOP_IPC.remotePhone, true], [DESKTOP_IPC.remoteQr],
     [DESKTOP_IPC.remotePairPassword, 'https://host.example/', 'fixture-password', 'host-id'], [DESKTOP_IPC.remoteClose],
   ])
 })

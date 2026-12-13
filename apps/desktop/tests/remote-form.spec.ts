@@ -74,7 +74,7 @@ async function render(options: {
     connect: vi.fn<() => Promise<DesktopRemoteResult>>(),
     forget: vi.fn<(address?: string) => Promise<DesktopRemoteResult>>(),
     relay: vi.fn<(enable: boolean) => Promise<boolean>>().mockResolvedValue(true),
-    phone: vi.fn<() => Promise<{ address: string; expiresAt: number; rows: boolean[][] } | undefined>>(),
+    phone: vi.fn<(viaRelay: boolean) => Promise<{ address: string; expiresAt: number; rows: boolean[][] } | undefined>>(),
     qr: vi.fn<() => Promise<boolean[][] | undefined>>(),
     pairLink: vi.fn<(link: string) => Promise<DesktopRemoteResult>>(),
     pair: vi.fn<() => Promise<DesktopRemoteResult>>(),
@@ -430,16 +430,21 @@ it('requests a fresh phone code on click and clears the image on return', async 
 
 it('starts Relay only on confirmation and keeps stop available after showing the QR', async () => {
   const view = await render({ relay: 'idle' })
-  view.bridge.phone.mockResolvedValue(undefined)
+  view.bridge.phone.mockResolvedValue({ address: 'https://local.example/', expiresAt: Date.now() + 60_000, rows: [[true]] })
   const dialog = view.document.querySelector('dialog')!
   dialog.showModal = () => { dialog.open = true }
   view.field('invite').click()
   await vi.waitFor(() => { expect(dialog.textContent).toContain(view.messages.remoteRelayHint) })
+  await vi.waitFor(() => { expect(dialog.querySelector('path')).toBeTruthy() })
+  expect(view.bridge.phone).toHaveBeenCalledWith(false)
+  expect(view.field('relay-start').hidden).toBe(false)
   expect(view.bridge.relay).not.toHaveBeenCalled()
   view.bridge.phone.mockResolvedValue({ address: 'https://relay.example/', expiresAt: Date.now() + 60_000, rows: [[true]] })
   view.field('relay-start').click()
   await vi.waitFor(() => { expect(dialog.querySelector('path')).toBeTruthy() })
   expect(view.bridge.relay).toHaveBeenCalledWith(true)
+  expect(view.bridge.phone).toHaveBeenLastCalledWith(true)
+  expect(view.field('phone-info').textContent).toContain('https://relay.example/')
   dialog.open = false
   dialog.dispatchEvent(new view.window.Event('close'))
   expect(view.field('relay-stop').hidden).toBe(false)
@@ -459,6 +464,25 @@ it('leaves the phone dialog actionable without a local administrator', async () 
   expect(view.field('phone-retry').hidden).toBe(false)
   expect(view.field('relay-start').hidden).toBe(true)
   expect(view.field('relay-stop').hidden).toBe(true)
+})
+
+it('keeps the Relay route on retry and discards an invitation received after closing', async () => {
+  const view = await render({ relay: 'active' })
+  const dialog = view.document.querySelector('dialog')!
+  dialog.showModal = () => { dialog.open = true }
+  view.bridge.phone.mockResolvedValueOnce(undefined)
+  view.field('invite').click()
+  await vi.waitFor(() => { expect(view.field('phone-info').textContent).toBe(view.messages.remoteRelayFailed) })
+  const pending = Promise.withResolvers<{ address: string; expiresAt: number; rows: boolean[][] }>()
+  view.bridge.phone.mockReturnValueOnce(pending.promise)
+  view.field('phone-retry').click()
+  expect(view.bridge.phone.mock.calls).toEqual([[true], [true]])
+  dialog.open = false
+  dialog.dispatchEvent(new view.window.Event('close'))
+  pending.resolve({ address: 'https://relay.example/', expiresAt: Date.now() + 60_000, rows: [[true]] })
+  await pending.promise
+  await Promise.resolve()
+  expect(dialog.querySelector('path')).toBeNull()
 })
 
 it('shows a phone QR only on request and prevents consuming the same grant on Desktop while visible', async () => {

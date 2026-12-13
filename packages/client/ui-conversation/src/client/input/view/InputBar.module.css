@@ -432,6 +432,20 @@
   transform: translateY(-2px);
 }
 
+@media (pointer: coarse) {
+  .add,
+  .primary,
+  .modes button,
+  .standardControls button[aria-haspopup] {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .primary {
+    transform: none;
+  }
+}
+
 /* Solid artwork uses a smaller footprint than the thin send arrow. */
 .continueIcon {
   transform: scale(1.5);

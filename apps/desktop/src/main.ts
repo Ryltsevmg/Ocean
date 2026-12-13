@@ -471,8 +471,23 @@ async function main(): Promise<void> {
     for (const failure of result.failures) console.warn(`desktop login shell: ${failure.shell} failed (${failure.reason})`)
     return result.environment
   })
+  const relayRoot = join(app.getPath('home'), '.config', 'ocean-relay')
+  let relayPort: number | undefined
+  let clearPhones: (() => void) | undefined
+  const relay = app.isPackaged && process.platform !== 'win32'
+    ? new DesktopRelay(relayRoot, () => relayPort, () => { clearPhones?.() }) : undefined
+  const stopRelay = (): void => {
+    relayPort = undefined
+    relay?.stop()
+    clearPhones = undefined
+  }
   let hostEnvironment: NodeJS.ProcessEnv = process.env
-  const prepareHostEnvironment = async (): Promise<void> => { hostEnvironment = await loginShell }
+  const prepareHostEnvironment = async (): Promise<void> => {
+    hostEnvironment = { ...await loginShell }
+    delete hostEnvironment.OCEAN_DESKTOP_RELAY_URL
+    delete hostEnvironment.OCEAN_DESKTOP_RELAY_SOCKET
+    Object.assign(hostEnvironment, await relay?.prepare())
+  }
   let quitting = false
   let startup: Promise<void> | undefined
   let workspaceRecovery: Promise<void> | undefined
@@ -676,7 +691,7 @@ async function main(): Promise<void> {
   const backend = new DesktopBackendController((onFailure) => {
     const hostInspectPort = developmentHostInspectPort(development)
     const host = new DesktopHostProcess(resources.node, resources.ocean, activeProject,
-      hostInspectPort, { ...hostEnvironment, OCEAN_CLIENT_VERSION: desktopClientVersion() }, onFailure,
+      hostInspectPort, { ...hostEnvironment, OCEAN_CLIENT_VERSION: desktopClientVersion() }, (error) => { stopRelay(); onFailure(error) },
       primaryRuntime,
       resources, (next) => { platformView.setSession(next) }, (record) => {
         operationJournal ??= new OperationJournal(join(app.getPath('userData'), 'plugin-operations'), {
@@ -716,6 +731,10 @@ async function main(): Promise<void> {
         const cookie = await authenticateWebHost(ready.url)
         hostCookie = cookie
         hostUrl = ready.url
+        relayPort = Number(new URL(ready.url).port)
+        clearPhones = () => {
+          void host.send({ type: 'relay-stopped' }).catch(() => { console.warn('Desktop Host unavailable during Relay shutdown') })
+        }
         notifications = startNotifications(new RemoteStreamMuxClient(path => openDeviceStreamSocket(new URL(path, ready.url), cookie)))
         void removeLegacyHostCookies(session.defaultSession.cookies, ready.url)
           .catch((error: unknown) => { console.error('desktop: legacy Host cookie cleanup failed', error) })
@@ -744,6 +763,7 @@ async function main(): Promise<void> {
         }, (enabled) => { analyticsEnabled = enabled })
       },
       stop: async () => {
+        stopRelay()
         sharing?.stop()
         analyticsEnabled = false
         stopAccount?.()
@@ -1699,9 +1719,6 @@ async function main(): Promise<void> {
       || event.senderFrame.url !== remoteDialogUrl) throw new Error('Rejected remote connection command')
     return window
   }
-  const relayRoot = join(app.getPath('home'), '.config', 'ocean-relay')
-  const relay = app.isPackaged && process.platform !== 'win32'
-    ? new DesktopRelay(relayRoot, join(process.resourcesPath, 'runtime', 'cli', 'bin', 'ocean')) : undefined
   app.on('will-quit', () => { relay?.stop() })
   ipcMain.handle(DESKTOP_IPC.remoteRelay, async (event, enable: unknown) => {
     assertRemoteDialog(event)
@@ -1879,9 +1896,13 @@ async function main(): Promise<void> {
       || typeof remember !== 'boolean') return remoteFailure('invalid-input', currentDesktopLocale().messages)
     return connectRemoteHost({ address, token, remember, window })
   })
-  ipcMain.handle(DESKTOP_IPC.remotePhone, async (event) => {
+  ipcMain.handle(DESKTOP_IPC.remotePhone, async (event, viaRelay: unknown) => {
     assertRemoteDialog(event)
-    if (await relay?.status() === 'active') return phoneCode(join(relayRoot, 'admin.sock'))
+    if (typeof viaRelay !== 'boolean' || isQuitting() || isMandatory()) return undefined
+    if (viaRelay) {
+      if (await relay?.status() !== 'active') return undefined
+      return phoneCode(join(relayRoot, 'desktop.sock'), true)
+    }
     const path = process.env.OCEAN_DESKTOP_DEVICE_ADMIN_SOCKET
       ?? join(app.getPath('home'), '.ocean-server', process.platform === 'darwin' ? 'macos' : 'run', 'admin.sock')
     return phoneCode(path)

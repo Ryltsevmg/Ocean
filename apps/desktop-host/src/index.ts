@@ -11,6 +11,7 @@ import type {} from '@ocean/ocean-host-webserver'
 import type {} from '@ocean/ocean-deepseek-account'
 import { localDragResource } from './file-drag.ts'
 
+import { installPhonePush } from './phone-push.ts'
 import { installDesktopUpdateTaskControl } from './update-tasks.ts'
 import { installDesktopQuitInspection } from './quit-inspection.ts'
 import { installPlatformSessionPublisher } from './platform-session.ts'
@@ -47,6 +48,7 @@ async function main(): Promise<void> {
   let stopping: Promise<void> | undefined
   const dragReads = new Map<number, AbortController>()
   const dragTasks = new Set<Promise<void>>()
+  let clearPhones: (() => Promise<void>) | undefined
   const control: {
     updateTasks?: ReturnType<typeof installDesktopUpdateTaskControl>
     quitInspection?: ReturnType<typeof installDesktopQuitInspection>
@@ -69,6 +71,10 @@ async function main(): Promise<void> {
   })()
   process.on('message', (message: unknown) => {
     if (typeof message !== 'object' || message === null || !('type' in message)) return
+    if (message.type === 'relay-stopped') {
+      void clearPhones?.().catch(() => { console.warn('Phone notification cleanup failed') })
+      return
+    }
     if (message.type === 'shutdown') { void stop(); return }
     if (message.type === 'file-drag-cancel') {
       if ('requestId' in message && typeof message.requestId === 'number') dragReads.get(message.requestId)?.abort()
@@ -126,6 +132,8 @@ async function main(): Promise<void> {
   })
   process.once('disconnect', () => { void stop() })
   const { ctx } = await application
+  const relay = process.env.OCEAN_DESKTOP_RELAY_URL
+  if (relay) clearPhones = installPhonePush(ctx, new URL(relay).origin)
   installOperationDiagnostics(ctx, record => send({ type: 'plugin-operation', record }), 32, runId)
   control.updateTasks = installDesktopUpdateTaskControl(ctx)
   control.quitInspection = installDesktopQuitInspection(ctx)

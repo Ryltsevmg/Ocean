@@ -24,8 +24,47 @@
   cursor: pointer;
 }
 
+@media (pointer: coarse) {
+  /* Keep the glyph centered in the frame's 28px seat. */
+  :global(html:not([data-platform])) .iconButton {
+    width: 44px;
+    height: 44px;
+    margin: -8px;
+  }
+}
+
 @media (hover: hover) {
   .iconButton:hover {
     background: var(--dsw-alias-interactive-bg-hover);
   }
+}
+
+.phone {
+  display: none;
+}
+
+:global([data-sidebar-drawer]) .phone {
+  display: flex;
+  border-top: 1px solid var(--dsw-alias-border-l3);
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+.phone button {
+  flex: 1;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-height: 54px;
+  gap: 3px;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+}
+
+.phone button[aria-current],
+.phone button:active {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
 }

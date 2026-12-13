@@ -513,17 +513,24 @@ describe('connection node half', () => {
     }
   })
 
-  it.each(['native', 'proxy', 'plaintext'] as const)('exchanges device tokens over %s transport only when protected', async (mode) => {
+  it.each(['native', 'proxy', 'desktop', 'plaintext'] as const)('exchanges device tokens over %s transport only when protected', async (mode) => {
     const origin = 'https://ocean.example'
     const host = await mounted({
-      allowOwnerLogin: false,
-      trustedHosts: ['ocean.example'],
+      allowOwnerLogin: mode === 'desktop',
+      trustedHosts: mode === 'desktop' ? [] : ['ocean.example'],
       maxDeviceExchangesPerWindow: 1,
       maxDeviceTransports: mode === 'native' ? 2 : 3,
       maxDeviceTransportsPerDevice: 2,
-      ...(mode === 'proxy' ? { deviceProxyUrl: origin } : {}),
+      ...(mode === 'proxy' || mode === 'desktop' ? { deviceProxyUrl: origin } : {}),
     }, mode === 'native' ? 'https:' : 'http:')
     try {
+      if (mode === 'desktop') {
+        const local = new Request('http://127.0.0.1/', { headers: { host: '127.0.0.1' } })
+        expect(await host.connection.admitDeviceDocument?.(local)).toBeUndefined()
+        const remote = new Request(origin, { headers: { host: 'ocean.example' } })
+        expect(await host.connection.admitDeviceDocument?.(remote)).toEqual({ rejection: 401 })
+        expect(host.connection.authorizeIndex(remote, fakeResponse().response)).toBe(false)
+      }
       const tokens = new DeviceTokens(host.ctx.credentials)
       const { id, token } = await tokens.issue('Laptop')
       const route = host.routes.find(route => route.path === '/connect')

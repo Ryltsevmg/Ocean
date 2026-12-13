@@ -52,6 +52,8 @@ const phoneInfo = document.querySelector('#phone-info')
 const phoneRetry = document.querySelector('#phone-retry')
 const phoneBack = document.querySelector('#phone-back')
 const phoneImage = document.querySelector('#phone-code')
+const relayHint = document.querySelector('#relay-hint')
+relayHint.textContent = messages.relayHint
 const relayStart = document.querySelector('#relay-start')
 const relayStop = document.querySelector('#relay-stop')
 relayStart.textContent = messages.relayStart
@@ -71,18 +73,14 @@ function clearInvitation() {
 async function invitePhone() {
   clearInvitation()
   const revision = invitationRevision
-  relayStart.hidden = true
+  relayHint.hidden = !view.relay
+  relayStart.hidden = !view.relay || !relayStop.hidden
   phoneRetry.hidden = true
   phoneInfo.textContent = messages.connecting
-  const result = await bridge.phone().catch(() => undefined)
+  const result = await bridge.phone(!relayStop.hidden).catch(() => undefined)
   if (!phoneDialog.open || invitationRevision !== revision) return
   if (!result) {
-    if (view.relay && relayStop.hidden) {
-      phoneInfo.textContent = messages.relayHint
-      relayStart.hidden = false
-      return
-    }
-    phoneInfo.textContent = messages.phoneUnavailable
+    phoneInfo.textContent = relayStop.hidden ? messages.phoneUnavailable : messages.relayFailed
     phoneRetry.hidden = false
     return
   }
@@ -102,6 +100,8 @@ invite.addEventListener('click', () => {
   void invitePhone()
 })
 relayStart.addEventListener('click', async () => {
+  clearInvitation()
+  phoneRetry.hidden = true
   const revision = invitationRevision
   relayStart.disabled = true
   phoneInfo.textContent = messages.connecting
@@ -111,7 +111,10 @@ relayStart.addEventListener('click', async () => {
   relayStop.hidden = !started
   if (!phoneDialog.open || revision !== invitationRevision) return
   if (started) await invitePhone()
-  else phoneInfo.textContent = messages.relayFailed
+  else {
+    phoneInfo.textContent = messages.relayFailed
+    phoneRetry.hidden = false
+  }
 })
 relayStop.addEventListener('click', async () => {
   relayStop.disabled = true

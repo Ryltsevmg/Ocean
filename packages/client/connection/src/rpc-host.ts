@@ -114,7 +114,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
    * @param trustedHosts - deployment authorities accepted by the Host/Origin fence.
    * @param browserAuth - process token and persistent browser-session owner.
    * @param allowOwnerLogin - permit legacy browser and API owner credentials.
-   * @param deviceLogin - verifier for device sessions when owner login is disabled.
+   * @param deviceLogin - verifier for device-only authorities.
    * @param deviceLimits - bounds on device authentication and active transport work.
    * @param drainAdmin - Stop and settle accepted administrative commands before releasing Peers.
    */
@@ -245,7 +245,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
    * @returns A rejection or a lease the caller releases when its transport ends.
    */
   async admitTransport(request: ConnectionTrustRequest & { readonly destroyed: boolean }, socket: boolean): Promise<ConnectionAdmission> {
-    if (this.deviceLogin === undefined) {
+    if (this.deviceLogin === undefined || (this.allowOwnerLogin && this.isTrusted(request))) {
       if (socket) return this.admitConnection(request)
       const admission = this.admit(request)
       return 'rejection' in admission ? admission : { ...admission, release: () => Promise.resolve() }
@@ -259,7 +259,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
    * @returns An admission lease or undefined when legacy index login applies.
    */
   async admitDeviceDocument(request: Request): Promise<ConnectionAdmission | undefined> {
-    if (this.deviceLogin === undefined) return undefined
+    if (this.deviceLogin === undefined || (this.allowOwnerLogin && this.isTrusted(request))) return undefined
     return this.admitDevice(this.deviceLogin, request, () => request.signal.aborted)
   }
 
@@ -480,7 +480,7 @@ export class HostConnectionService extends Service implements HostConnectionHand
    * Authenticate an index request; native TLS listeners mint Secure cookies.
    */
   authorizeIndex(request: ConnectionIndexRequest, response: ConnectionIndexResponse): boolean {
-    if (this.disposed || !this.allowOwnerLogin) {
+    if (this.disposed || !this.allowOwnerLogin || (this.deviceLogin && !this.isTrusted(request))) {
       response.writeHead(401, { 'cache-control': 'no-store' })
       response.end()
       return false

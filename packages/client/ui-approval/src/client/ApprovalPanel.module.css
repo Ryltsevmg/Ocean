@@ -167,6 +167,24 @@
   padding: 16px 20px 20px;
 }
 
+@media (pointer: coarse) {
+  .strip,
+  .body {
+    overflow-wrap: anywhere;
+  }
+
+  .actionRow {
+    flex-wrap: wrap;
+  }
+
+  .actionRow button {
+    min-height: 44px;
+    height: auto;
+    max-width: 100%;
+    overflow-wrap: anywhere;
+  }
+}
+
 @media (hover: hover) {
   .reject:hover:not(:disabled) {
     background: var(--dsw-alias-interactive-bg-hover-danger);

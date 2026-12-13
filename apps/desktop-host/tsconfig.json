@@ -55,6 +55,12 @@
     },
     {
       "path": "../../packages/util/brand"
+    },
+    {
+      "path": "../../packages/api/gateway/tsconfig.host.json"
+    },
+    {
+      "path": "../../packages/api/remote-access/tsconfig.host.json"
     }
   ]
 }

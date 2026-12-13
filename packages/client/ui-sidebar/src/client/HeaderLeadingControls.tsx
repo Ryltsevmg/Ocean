@@ -1,6 +1,6 @@
 /** Window-chrome controls for the fully hidden sidebar (frame shell.leading seat). */
 import {
-  IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, Tooltip,
+  IconClockOutlineRegular, IconFlatListOutlineRegular, IconNewChatOutlineRegular, IconPanelLeftOutlineRegular, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 // Type-only: pulls the frame's shell.leading slot declaration.
@@ -60,5 +60,38 @@ export function HeaderLeadingControls({
         </Tooltip>
       )}
     </div>
+  )
+}
+
+type PhoneProps = PropsRuntime<'shell.bottom'> & InjectFace<SidebarRootInjected> & PropsLocale<'sidebar'>
+  & { showChat: () => void }
+
+/**
+ * @param props - Shared sidebar actions and the current panel selection.
+ * @returns Phone navigation when the browser uses touch input.
+ */
+export function PhoneNavigation({
+  usePanels, usePanelInfo, useRemoteAccess, toggleSidebar, startSession, selectPanel, showChat, t,
+}: PhoneProps) {
+  const schedule = usePanels(rows => rows.find(row => row.id === 'schedules'))
+  const active = usePanelInfo(info => info.activePanelId)
+  const canStart = useRemoteAccess('session/create')
+  if (!window.matchMedia('(pointer: coarse)').matches || document.documentElement.hasAttribute('data-platform')) return null
+  return (
+    <nav className={css.phone} aria-label={t('navigation.label')}>
+      <button type="button" aria-current={active === null ? 'page' : undefined} onClick={active === null ? toggleSidebar : showChat}>
+        <IconFlatListOutlineRegular size={20} />
+        {t('phone.chats')}
+      </button>
+      {canStart && <button type="button" onClick={() => { startSession() }}>
+        <IconNewChatOutlineRegular size={20} />
+        {t('session.new.label')}
+      </button>}
+      {schedule && <button type="button" aria-current={active === schedule.id ? 'page' : undefined}
+        onClick={() => { selectPanel(schedule.id) }}>
+        <IconClockOutlineRegular size={20} />
+        {t('phone.tasks')}
+      </button>}
+    </nav>
   )
 }

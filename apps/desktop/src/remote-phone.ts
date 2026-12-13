@@ -13,9 +13,10 @@ const reply = z.object({ result: z.object({
 /**
  * Request a two-minute session invitation over an owner-only socket. No renderer chooses the socket or rights.
  * @param socketPath - Local administrator endpoint of the server sharing its HTTPS address.
+ * @param shareProjects - Include workspace and file reads for a shared Desktop.
  * @returns QR modules, public URL and expiry, or undefined when no usable invitation was issued.
  */
-export async function phoneCode(socketPath: string): Promise<{
+export async function phoneCode(socketPath: string, shareProjects = false): Promise<{
   rows: boolean[][]
   address: string
   expiresAt: number
@@ -29,7 +30,7 @@ export async function phoneCode(socketPath: string): Promise<{
       const req = request({ method: 'POST', socketPath, path: '/', agent: false, signal: AbortSignal.timeout(5000),
         headers: { 'content-type': 'application/json' } }, resolve)
       req.once('error', reject)
-      req.end(JSON.stringify({ action: 'pair', label: 'Ocean Mobile', ttlSeconds: 120, scopes: ['sessions:read', 'sessions:write'] }))
+      req.end(JSON.stringify({ action: 'pair', label: 'Ocean Mobile', ttlSeconds: 120, scopes: ['sessions:read', 'sessions:write', ...shareProjects ? ['files:read'] : []] }))
     })
     if (response.statusCode !== 200) { response.destroy(); return undefined }
     let body = ''

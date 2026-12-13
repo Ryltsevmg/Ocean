@@ -62,7 +62,7 @@ The Host-side device token store keeps a versioned credential record with SHA-25
 
 A device login has a separate opaque credential whose verifier is stored with the login origin and expiry. Exchange limits active logins per device. Revocation clears the stored logins so they cannot be used for future requests.
 
-Set `allowOwnerLogin: false` to refuse the legacy launch-token exchanges and owner cookies on HTTP and WebSocket. Readiness URLs then omit the launch token. The default preserves local Web login.
+Set `allowOwnerLogin: false` to refuse the legacy launch-token exchanges and owner cookies on HTTP and WebSocket. Readiness URLs then omit the launch token. The default preserves local Web login. With owner login enabled and a remote HTTPS `deviceProxyUrl`, Desktop keeps owner access on loopback and requires device credentials at the proxy authority. Additional trusted owner authorities are incompatible with this configuration.
 
 In device mode, POST `/connect` exchanges an Authorization bearer for a host-only Secure, HttpOnly, SameSite=Strict login cookie. It accepts native TLS or an explicitly configured HTTPS proxy origin with a loopback backend. The proxy must preserve Host, and that authority must pass the trust fence. Forwarded scheme headers do not enable login.
 

@@ -244,6 +244,29 @@ it('keeps mobile submission keyboard navigation in the composer while retaining 
           const input = page.locator('[data-composer-input][contenteditable="true"]')
           await input.fill('Reply with a one-sentence description of event sourcing, then stop.')
           expect(await input.evaluate(element => document.activeElement === element)).toBe(true)
+          if (mobile && submission === 'Send') {
+            const card = page.locator('[data-composer-card]')
+            const controls = card.getByRole('button', { name: /^(Add files or run commands|Access mode|Select model|Send message)/ })
+            await expect.poll(() => controls.count()).toBe(4)
+            await page.getByRole('dialog', { name: 'Navigation' }).waitFor({ state: 'hidden' })
+            const workspace = (await page.getByRole('button', { name: 'Choose workspace', exact: true }).boundingBox())!
+            const preset = (await page.getByTitle('Choose the agent preset for your new task').boundingBox())!
+            expect(workspace.height).toBeGreaterThanOrEqual(44)
+            expect(preset.height).toBeGreaterThanOrEqual(44)
+            expect(preset.y).toBeGreaterThanOrEqual(workspace.y + workspace.height)
+            const boxes = await controls.evaluateAll(buttons => buttons.map((button) => {
+              const { width, height, top, left, right } = button.getBoundingClientRect()
+              return { width, height, top, left, right }
+            }))
+            for (const [index, box] of boxes.entries()) {
+              expect(box.width).toBeGreaterThanOrEqual(44)
+              expect(box.height).toBeGreaterThanOrEqual(44)
+              expect(box.top).toBeCloseTo(boxes[0]!.top, 0)
+              expect(box.left).toBeGreaterThanOrEqual(index === 0 ? 0 : boxes[index - 1]!.right)
+              expect(box.right).toBeLessThanOrEqual(390)
+            }
+            observations.push(`- ${platform}: attachment, access, model and send targets fit one row at 390px and measure at least 44px per side`)
+          }
           if (submission === 'Enter') await page.keyboard.press('Enter')
           else {
             const send = page.getByRole('button', { name: 'Send message', exact: true })
@@ -264,6 +287,15 @@ it('keeps mobile submission keyboard navigation in the composer while retaining 
             await page.keyboard.press(next)
             const attachment = page.getByRole('button', { name: 'Add files or run commands', exact: true })
             expect(await attachment.evaluate(element => document.activeElement === element)).toBe(true)
+            const actions = page.locator('[data-clock] button')
+            await page.locator('[data-clock="end"] button').first().waitFor()
+            for (const button of await actions.all()) {
+              const box = (await button.boundingBox())!
+              expect(box.width).toBeGreaterThanOrEqual(44)
+              expect(box.height).toBeGreaterThanOrEqual(44)
+              expect(box.x).toBeGreaterThanOrEqual(0)
+              expect(box.x + box.width).toBeLessThanOrEqual(390)
+            }
             observations.push(`- ${platform}: clears the draft; focus remains on the composer card through response completion, then advances to the editor and attachment button`)
           } else {
             observations.push(`- ${platform}: clears the draft; editor stays focused through response completion`)

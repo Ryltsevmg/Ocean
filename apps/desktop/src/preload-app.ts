@@ -111,7 +111,7 @@ if (process.isMainFrame && location.href === `${SCHEME}://shell/remote-connectio
       return () => { ipcRenderer.off(DESKTOP_IPC.remoteSshProgress, notify) }
     },
     relay: (enable: boolean) => ipcRenderer.invoke(DESKTOP_IPC.remoteRelay, enable),
-    phone: () => ipcRenderer.invoke(DESKTOP_IPC.remotePhone),
+    phone: (viaRelay: boolean) => ipcRenderer.invoke(DESKTOP_IPC.remotePhone, viaRelay),
     qr: () => ipcRenderer.invoke(DESKTOP_IPC.remoteQr),
     pairLink: (link: string) => ipcRenderer.invoke(DESKTOP_IPC.remotePairLink, link),
     pair: () => ipcRenderer.invoke(DESKTOP_IPC.remotePair),

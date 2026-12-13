@@ -32,7 +32,7 @@ const PROMPT = `Write a file named notes.txt in the workspace containing exactly
 /** Draft used to measure the composer's own text cap: enough lines to pass it. */
 const CAP_PROBE = Array.from({ length: 40 }, (_, index) => `line ${index}`).join('\n')
 
-describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] as const)('web e2e: approval takeover through %s', (method) => {
+describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard', 'touch'] as const)('web e2e: approval takeover through %s', (method) => {
   let scaffold: WebScaffold
   let browser: Browser
   let page: Page
@@ -43,7 +43,11 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
     scaffold = await launchWebScaffold(MODE === 'record' ? {} : { replayFixture: FIXTURE, paceMs: 15, compareReplaySession: true })
     scaffold.ctx.on('session/event', (_session, event: SessionEvent) => { sessionEvents.push(event) })
     browser = await chromium.launch()
-    page = await newEnglishPage(browser)
+    page = method === 'touch'
+      ? await browser.newPage({
+        viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: 'en-US', timezoneId: 'Asia/Shanghai',
+      })
+      : await newEnglishPage(browser)
     tripwire = watchConsole(page)
     await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
     await page.waitForSelector('[class*="frame"]', { timeout: 30_000 })
@@ -122,7 +126,7 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
         }
       } finally { root.style.textAlign = before }
     })
-    expect(defaults).toEqual({ alignment: 'center', wrapping: 'nowrap' })
+    expect(defaults).toEqual({ alignment: 'center', wrapping: method === 'touch' ? 'wrap' : 'nowrap' })
 
     if (MODE !== 'record') {
       if (process.env.OCEAN_VISUAL_QA) await page.screenshot({ path: `.artifacts/ocean-approval-${method}.png`, animations: 'disabled' })
@@ -161,7 +165,18 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard'] a
       await page.setViewportSize(original)
     }
 
-    if (method === 'button') await panel.getByRole('button', { name: 'Allow once' }).click()
+    if (method === 'touch') {
+      const actions = panel.getByRole('button')
+      expect(await actions.count()).toBe(2)
+      for (const button of await actions.all()) {
+        const box = (await button.boundingBox())!
+        expect(box.height).toBeGreaterThanOrEqual(44)
+        expect(box.x).toBeGreaterThanOrEqual(0)
+        expect(box.x + box.width).toBeLessThanOrEqual(390)
+        expect(box.y + box.height).toBeLessThanOrEqual(844)
+      }
+      await panel.getByRole('button', { name: 'Allow once' }).tap()
+    } else if (method === 'button') await panel.getByRole('button', { name: 'Allow once' }).click()
     else {
       await scroll.focus()
       await page.keyboard.press('Enter')

@@ -244,10 +244,22 @@ it('overlays the conversation and closes after navigation without losing its sid
       const original = await sidebar.elementHandle()
       const main = page.locator('[data-slot="main"]').locator('..')
       const closed = await main.boundingBox()
+      const chats = page.locator('[data-shell-bottom]').getByRole('button', { name: 'Chats', exact: true })
+      await chats.tap()
+      await page.getByRole('dialog', { name: 'Navigation', exact: true }).waitFor()
+      await page.keyboard.press('Escape')
+      await expect.poll(() => frame.getAttribute('data-sidebar-collapsed')).toBe('true')
+      await page.getByRole('dialog', { name: 'Navigation', exact: true }).waitFor({ state: 'hidden' })
+      await frame.evaluate(async (el) => {
+        await Promise.all(el.getAnimations({ subtree: true }).filter(a => a instanceof CSSTransition).map(a => a.finished))
+      })
       // A long test-owned duration keeps the transition available until its
       // animation clock is sampled and finished explicitly.
       await frame.evaluate((el) => { el.style.setProperty('--ds-transition-duration-slow', '100s') })
-      await opener.tap()
+      const target = (await opener.boundingBox())!
+      expect(target).toMatchObject({ width: 44, height: 44 })
+      expect(target.x + target.width).toBeLessThanOrEqual(48)
+      await page.touchscreen.tap(target.x + 3, target.y + target.height / 2)
       const drawer = page.getByRole('dialog', { name: 'Navigation', exact: true })
       await drawer.waitFor()
       await assertMaskFade(frame, 0, 1)
@@ -430,7 +442,8 @@ it('overlays the conversation and closes after navigation without losing its sid
         window.visualViewport!.dispatchEvent(new Event('scroll'))
       })
       await expect.poll(() => root.boundingBox()).toEqual({ x: 0, y: 0, width: 390, height: 844 })
-      await expect.poll(async () => (await main.boundingBox())?.height).toBe(844)
+      expect((await page.locator('[data-shell-bottom]').boundingBox())?.height).toBe(55)
+      await expect.poll(async () => (await main.boundingBox())?.height).toBe(844 - 55)
       await opener.tap()
       await expect.poll(async () => (await drawer.boundingBox())?.height).toBe(844)
       const searchWithKeyboard = drawer.getByPlaceholder('Search session names')
@@ -513,7 +526,7 @@ it('overlays the conversation and closes after navigation without losing its sid
         await drawer.waitFor({ state: 'hidden' })
         await opener.tap()
         await expect.poll(async () => (await drawer.boundingBox())?.width).toBe(285)
-        expect(await main.boundingBox()).toEqual({ x: 0, y: 0, width: 669, height: 951 })
+        expect(await main.boundingBox()).toEqual({ x: 0, y: 0, width: 669, height: 951 - 55 })
       } finally {
         await posture.detach()
       }
@@ -575,7 +588,7 @@ it('overlays the conversation and closes after navigation without losing its sid
       expect(console.pageErrors).toEqual([])
       expect(console.warnings).toEqual([])
       const result = [
-        '390px: closed sidebar has no rail; main width 390px',
+        '390px: Chats opens the drawer from the 55px bottom bar; main width 390px',
         'open: main geometry retained; background inert; no resize handle',
         'close: Session navigation, Plugins navigation, mask and Escape',
         'retained: sidebar DOM and opener focus',
@@ -585,7 +598,7 @@ it('overlays the conversation and closes after navigation without losing its sid
         'global panels: browser top inset 48px; macOS keeps its existing clearance',
         'tooltips: sidebar and workspace controls escape the drawer and fit the viewport',
         'search input: 16px on touch; 13px with a fine pointer',
-        'simulated keyboard: homepage and drawer retain 844px layout height without following the 360px visual viewport; Settings stays within the viewport',
+        'simulated keyboard: main content and navigation share 844px, drawer retains 844px height without following the 360px visual viewport; Settings stays within the viewport',
         'keyboard close: layout height stays 844px; sidebar search retained; Settings close remains reachable',
         'shell coverage: drawer backing and mask cover 844px without synthetic safe-area insets',
         'rotation: 844x390 then 390x844 restores shell height and sidebar breakpoint',
@@ -593,7 +606,7 @@ it('overlays the conversation and closes after navigation without losing its sid
         'fold transitions: sidebar controls follow the divider in both directions; reduced motion changes width without animation',
         'drawer mask: opacity transitions from 0 to 1 on open and 1 to 0 on close',
         'reduced motion: drawer and mask settle without transitions',
-        'Web header: only the sidebar opener remains, with 48px leading clearance',
+        'Web header: 44px touch opener within 48px leading clearance',
         'below 768px: plugin and automation pages use 20px insets; Web view tabs align at 20px, while Desktop and wider Web tabs retain 28px',
         'touch selected Session: More remains visible; update time is hidden; pinned rows offer Unpin before More with Workspace action spacing',
         'touch Workspace: actions appear only while expanded, including after folding the focused row',

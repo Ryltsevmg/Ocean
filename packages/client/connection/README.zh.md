@@ -62,7 +62,7 @@ Host 侧设备令牌存储使用带版本的凭据记录，保存 SHA-256 校验
 
 设备登录使用独立的不透明凭据，其校验值与登录来源和到期时间一同保存。交换操作限制每台设备的有效登录数量。撤销会清除已保存的登录凭据，使后续请求无法使用它们。
 
-设置 `allowOwnerLogin: false` 后，HTTP 和 WebSocket 会拒绝旧版启动令牌交换和所有者 Cookie。就绪 URL 不再携带启动令牌。默认设置保留本地 Web 登录。
+设置 `allowOwnerLogin: false` 后，HTTP 和 WebSocket 会拒绝旧版启动令牌交换和所有者 Cookie。就绪 URL 不再携带启动令牌。默认设置保留本地 Web 登录。 启用所有者登录并设置远程 HTTPS `deviceProxyUrl` 后，Desktop 仅允许在回环地址上以所有者身份访问，代理地址要求设备凭据。此配置不允许额外的受信任所有者地址。
 
 在设备模式下，POST `/connect` 用 Authorization 持有者令牌换取仅限当前主机且带 Secure、HttpOnly 和 SameSite=Strict 的登录 Cookie。该路由接受原生 TLS，或明确配置了 HTTPS 来源且后端使用环回地址的代理。代理必须保留 Host，并且该 authority 必须通过信任检查。转发的协议头不会启用登录。
 

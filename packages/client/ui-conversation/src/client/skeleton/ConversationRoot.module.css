@@ -619,6 +619,17 @@
   padding: 0 var(--ocean-composer-side-clearance);
 }
 
+@media (pointer: coarse) {
+  .heroWorkspaceRow {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .heroWorkspaceRow button[aria-haspopup='menu'] {
+    min-height: 44px;
+  }
+}
+
 /* Plugin options share the row, pushed to its right edge. */
 .heroOptions {
   display: flex;

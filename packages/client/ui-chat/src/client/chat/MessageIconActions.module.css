@@ -9,6 +9,25 @@
   height: calc(28px + var(--ocean-content-font-delta, 0px));
 }
 
+@media (pointer: coarse) {
+  .actions {
+    height: auto;
+    flex-wrap: wrap;
+    gap: 4px;
+  }
+
+  .actions button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+
+  .actions .endInfo {
+    flex: none;
+    max-width: 100%;
+    margin-left: 0;
+  }
+}
+
 /* The user clock keeps the secondary tier. */
 .timeStart {
   padding-right: 12px;

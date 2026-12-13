@@ -37,6 +37,8 @@ it.skipIf(process.platform === 'win32')('returns only pixels, address and expiry
   const { socket, commands } = await fixture({ address, grant, expiresAt })
   const result = await phoneCode(socket)
   expect(commands).toEqual([{ action: 'pair', label: 'Ocean Mobile', ttlSeconds: 120, scopes: ['sessions:read', 'sessions:write'] }])
+  await phoneCode(socket, true)
+  expect(commands[1]).toMatchObject({ scopes: ['sessions:read', 'sessions:write', 'files:read'] })
   expect(result).toEqual({ address, expiresAt, rows: encode(`${address}#pair=${grant}`, { border: 4, ecc: 'L' }).data })
 })
 

@@ -9,7 +9,7 @@ import { API_PATH } from './api-path.ts'
 import { CONNECT_PATH, DEVICE_BOOTSTRAP_PATH, DEVICE_PAIR_PATH } from './connect-protocol.ts'
 import { bridge } from './http-bridge.ts'
 import { isLoopbackHostname } from './loopback-hostname.ts'
-import { assertTrustedAuthority } from './api-request-trust.ts'
+import { assertTrustedAuthority, isRemoteAuthority } from './api-request-trust.ts'
 import { DeviceTokens } from './device-tokens.ts'
 import { DeviceBootstrap } from './device-bootstrap.ts'
 import { DevicePairingPassword } from './device-pairing-password.ts'
@@ -128,9 +128,12 @@ export async function apply(ctx: Context, config?: ConnectionConfig): Promise<vo
   if (proxy !== undefined && (proxy.protocol !== 'https:' || proxy.username || proxy.password)) {
     throw new Error('client-connection: deviceProxyUrl must be HTTPS and contain no credentials')
   }
-  const deviceLogin = !resolved.allowOwnerLogin ? new DeviceLogin(
+  if (resolved.allowOwnerLogin && proxy && (!isRemoteAuthority(proxy.host) || trustedHosts.length > 0)) {
+    throw new Error('client-connection: shared device access requires a remote proxy and no additional owner authorities')
+  }
+  const deviceLogin = !resolved.allowOwnerLogin || proxy ? new DeviceLogin(
     new DeviceTokens(ctx.credentials), new DevicePairingPassword(ctx.credentials), {
-      trustedHosts,
+      trustedHosts: resolved.allowOwnerLogin && proxy ? [proxy.host] : trustedHosts,
       identity: await loadDeviceHostIdentity(ctx.credentials, ctx.root),
       ...(proxy === undefined ? {} : { proxyOrigin: proxy.origin }),
       lifetimeMs: (resolved.deviceSessionLifetimeSeconds ?? cookieMaxAgeDays * 86_400) * 1000,

@@ -70,5 +70,5 @@ dialog {
   color: var(--dsw-alias-label-primary);
 }
 dialog::backdrop { background: var(--dsw-alias-bg-mask-1); }
-dialog footer { margin-top: 16px; }
+dialog footer, #relay-hint { margin-top: 16px; }
 #phone-info { color: var(--dsw-alias-label-secondary); }

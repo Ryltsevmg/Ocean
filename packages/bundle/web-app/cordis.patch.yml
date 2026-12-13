@@ -301,8 +301,8 @@
         # deployment values, for example: ['app.internal', ...ctx.webStartup.trustedHosts].
         # The listener's bind IP is accepted separately from this list.
         trustedHosts: !!js ctx.webStartup.trustedHosts
-        deviceAdminSocket: !!js ctx.webStartup.deviceAdminSocket
-        deviceProxyUrl: !!js "ctx.get('profileContext')?.name === 'serve' && ctx.webStartup.publicUrl?.startsWith('https://') ? ctx.webStartup.publicUrl : undefined"
+        deviceAdminSocket: !!js "ctx.get('profileContext')?.name === 'desktop' ? process.env.OCEAN_DESKTOP_RELAY_SOCKET || undefined : ctx.webStartup.deviceAdminSocket"
+        deviceProxyUrl: !!js "ctx.get('profileContext')?.name === 'desktop' ? process.env.OCEAN_DESKTOP_RELAY_URL || undefined : ctx.get('profileContext')?.name === 'serve' && ctx.webStartup.publicUrl?.startsWith('https://') ? ctx.webStartup.publicUrl : undefined"
         allowOwnerLogin: !!js "ctx.get('profileContext')?.name !== 'serve'"
 
     - id: device-bootstrap
