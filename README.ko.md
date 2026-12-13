@@ -1,20 +1,18 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | 한국어
 <!-- USER_LANGUAGES_END -->
 
-AI 에이전트를 위한 데스크톱 작업 공간입니다.
+**macOS, Windows, Linux용 소프트웨어 개발 AI 에이전트.**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [웹사이트](https://oceanharness.com/ko/) · [다운로드](https://github.com/Ryltsevmg/Ocean/releases/latest) · [플러그인](https://oceanharness.com/ko/plugins/) · [사용자 가이드](docs/user/index.ko.md) · [English](README.md)
 
-![Ocean 기본 창](docs/assets/readme/hero.png)
+저장소를 열고 Ocean에 버그 재현과 수정, 테스트 실행을 요청하세요. 같은 세션에서 변경 사항을 검토할 수 있습니다. 아래는 예시 데이터를 사용한 화면입니다.
 
-Ocean은 내 컴퓨터에서 AI 에이전트를 실행합니다. 작업과 파일을 넘기고, 에이전트가 읽고 계획하고 실행하는 내용을 한 대화에서 따라갑니다. 모델은 직접 연결합니다. 선택한 제공업체의 계정이나 API 키입니다. 나머지는 플러그인에서 옵니다.
+![Ocean 기본 창](docs/assets/readme/development.webp)
 
 Ocean은 developer preview 상태입니다. 실행하기 전에 [안전 안내](SAFETY.md)를 읽으세요.
 
@@ -22,9 +20,10 @@ Ocean은 developer preview 상태입니다. 실행하기 전에 [안전 안내](
 
 ## Ocean이 하는 일
 
-- 원하는 결과를 적고, 파일이나 링크를 붙인 뒤, 나중에 저장된 세션으로 돌아옵니다.
-- 설정 → 모델에서 제공업체를 추가합니다. 모델 사용 여부와 가격은 선택한 제공업체가 정합니다.
-- 카탈로그에서 플러그인을 설치합니다. 게시된 색인에는 Super Agent와 Browser control을 포함해 76개의 플러그인이 있습니다. [플러그인 페이지](https://oceanharness.com/ko/plugins/).
+- 독립적인 작업을 하위 에이전트에 맡기고 공유 보드에서 진행 상황을 확인하세요.
+- 설정 → 모델에서 제공업체를 추가합니다. 모델 사용 여부와 가격은 선택한 제공업체가 정합니다. 모델과 추론 수준을 유지하면서 채팅에서 계정을 전환하세요.
+- Ocean Desktop을 실행한 상태에서 휴대폰으로 QR 코드를 스캔하면 Relay를 통해 프로젝트와 채팅을 열 수 있습니다.
+- 카탈로그에서 플러그인을 설치합니다. [플러그인 페이지](https://oceanharness.com/ko/plugins/).
 - Ocean이 닿을 수 있는 사이트와 앱은 사용자가 고릅니다. 로그인과 그 밖의 수동 단계는 사용자에게 남습니다.
 
 <a id="install"></a>

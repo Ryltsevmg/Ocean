@@ -53,3 +53,6 @@ worktrees/
 native/system/test/bin/
 
 # Generated company-signed CUA release record.
+
+# Local audit reports and planning notes
+/reports/
