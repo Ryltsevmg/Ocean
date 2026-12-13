@@ -9,8 +9,8 @@
   en: 54defb17781cb25b
   zh: 750693b8cdec5fa0
 /tool-schema-catalog/tool-package-map:
-  en: 5419e626e552f6eb
-  zh: 151973c103d69bd2
+  en: 01128032ef4a8d81
+  zh: b1172aa1775a6725
 /tool-schema-catalog/ocean-ocean-plugin-manager:
   en: a512df99f80ea0d3
   zh: a512df99f80ea0d3
@@ -296,6 +296,9 @@
 /tool-schema-catalog/ocean-ocean-tool-agent-team/team-pause:
   en: afe0788d0359dfe5
   zh: afe0788d0359dfe5
+/tool-schema-catalog/ocean-ocean-tool-agent-team/team-plan-publish:
+  en: 948b1a3142fbea1b
+  zh: 948b1a3142fbea1b
 /tool-schema-catalog/ocean-ocean-tool-agent-team/team-task-commit:
   en: 54ae167907e3a69e
   zh: 81174fc69b1241eb

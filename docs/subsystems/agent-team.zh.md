@@ -93,128 +93,8 @@ interface TeamEffectReceipt {
 `publishPlan` 在 Lead 日志中以必需的 `team/plan` v1 事件记录一项完整计划。`sourceMessageId` 指向 Lead 自身最近一条空白归一化后与 `request` 相同的人类 `user/message`；否则服务拒绝并报告 `TEAM_PLAN_REQUEST_UNMATCHED`。同一消息的重复返回已记录的计划；新消息与某个未完成计划的文本相同时需要 `repeat`。服务在追加前校验每个步骤和完整依赖图，因此被拒绝的计划不创建任何任务。任务视图携带 `planId`，客户端投影列出计划及其任务和已完成数量。
 
 ```ts type-equiv
-/** Public Agent Teams identities, durable records, and service request values. */
-
-import type { Branded } from '@ocean/ocean-brand'
-import type { ContentBlock } from '@ocean/ocean-llm/types'
-import type { MessageId } from '@ocean/ocean-llm/brand'
-import type { SessionId } from '@ocean/ocean-session/types'
-import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
-
-/** Identifies the implicit team rooted at one top-level Session. */
-export type TeamId = Branded<'TeamId'>
-
-/**
- * Brand one root Session identity as its implicit Team identity.
- * @param id - Root Session identity.
- * @returns the same string branded as a Team identity.
- */
-export function TeamId(id: SessionId | string): TeamId {
-  return id as TeamId
-}
-
-/** Stable identifier for one task in a Team. */
-export type TeamTaskId = Branded<'TeamTaskId'>
-
-/**
- * Brand a validated task id.
- * @param id - Team-local task identity.
- * @returns the same string branded as a Team task identity.
- */
-export function TeamTaskId(id: string): TeamTaskId {
-  return id as TeamTaskId
-}
-
-/** Stable identifier for one durable peer message. */
-export type TeamMessageId = Branded<'TeamMessageId'>
-
-/**
- * Brand a generated peer-message id.
- * @param id - Durable mailbox message identity.
- * @returns the same string branded as a Team message identity.
- */
-export function TeamMessageId(id: string): TeamMessageId {
-  return id as TeamMessageId
-}
-
-/**
- * Host-minted identity of one user relay operation. The Team service mints it
- * before the first delivery attempt; a repeat after an unknown outcome repeats
- * the same identity, and the delivery target answers it with the message the
- * operation already produced. Shares the delivery contract's operation brand,
- * so the target's dedup reads the same value the fact records.
- */
-export type TeamOperationId = SubagentPromptOperationId
-
-/**
- * Brand a host-minted relay operation identity.
- * @param id - Operation identity minted by the Team service.
- * @returns the same string branded as a relay operation identity.
- */
-export function TeamOperationId(id: string): TeamOperationId {
-  return id as TeamOperationId
-}
-
-/**
- * One durable user relay intent toward a Team member: the root-first origin
- * of a message the user sent to that member from the Lead's team context.
- */
-export interface TeamUserIntentSnapshot {
-  /** Host-minted identity of the relay operation; delivery dedup repeats it. */
-  readonly operationId: TeamOperationId
-  /** Session id of the addressed Team member. */
-  readonly childId: SessionId
-  /** Immutable member path captured at send; absent on unnamed members. */
-  readonly childName?: string
-  /** Bounded user text carried to the member. */
-  readonly text: string
-}
-
-/**
- * Teammate lifecycle. Continuable children of the Lead are always `active`;
- * `provisioning` and `failed` appear only in historical roster records.
- */
-export type TeamMemberPhase = 'provisioning' | 'active' | 'failed'
-
-/** Historical roster value written by earlier Team builds on every teammate lifecycle change. */
-export interface TeamMemberSnapshot {
-  readonly id: SessionId
-  readonly name: string
-  readonly description: string
-  readonly provider: string
-  readonly context: 'fresh' | 'fork'
-  readonly phase: TeamMemberPhase
-  readonly error?: string
-}
-
-/** Durable task lifecycle. */
-export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted'
-
-/** User ordering applies only while a task waits. Missing priority means normal. */
-export type TeamPriority = 'high' | 'normal' | 'low'
-
-/** One user instruction with its completion criterion and stable retry identity. */
-export interface EnqueueTeamTaskRequest {
-  readonly operationId: TeamOperationId
-  readonly subject: string
-  readonly description: string
-  readonly priority: TeamPriority
-}
-
-/** Stable identifier for one published plan in a Team. */
-export type TeamPlanId = Branded<'TeamPlanId'>
-
-/**
- * Brand a validated plan id.
- * @param id - Team-local plan identity.
- * @returns the same string branded as a Team plan identity.
- */
-export function TeamPlanId(id: string): TeamPlanId {
-  return id as TeamPlanId
-}
-
 /** One plan step before the Host assigns its task id. */
-export interface TeamPlanStep {
+interface TeamPlanStep {
   /** Step-local key that other steps of the same plan depend on. */
   readonly key: string
   readonly subject: string
@@ -223,140 +103,11 @@ export interface TeamPlanStep {
   readonly blockedBy: readonly string[]
   readonly writeScopes: readonly string[]
 }
+```
 
-/** Public Agent Teams identities, durable records, and service request values. */
-
-import type { Branded } from '@ocean/ocean-brand'
-import type { ContentBlock } from '@ocean/ocean-llm/types'
-import type { MessageId } from '@ocean/ocean-llm/brand'
-import type { SessionId } from '@ocean/ocean-session/types'
-import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
-
-/** Identifies the implicit team rooted at one top-level Session. */
-export type TeamId = Branded<'TeamId'>
-
-/**
- * Brand one root Session identity as its implicit Team identity.
- * @param id - Root Session identity.
- * @returns the same string branded as a Team identity.
- */
-export function TeamId(id: SessionId | string): TeamId {
-  return id as TeamId
-}
-
-/** Stable identifier for one task in a Team. */
-export type TeamTaskId = Branded<'TeamTaskId'>
-
-/**
- * Brand a validated task id.
- * @param id - Team-local task identity.
- * @returns the same string branded as a Team task identity.
- */
-export function TeamTaskId(id: string): TeamTaskId {
-  return id as TeamTaskId
-}
-
-/** Stable identifier for one durable peer message. */
-export type TeamMessageId = Branded<'TeamMessageId'>
-
-/**
- * Brand a generated peer-message id.
- * @param id - Durable mailbox message identity.
- * @returns the same string branded as a Team message identity.
- */
-export function TeamMessageId(id: string): TeamMessageId {
-  return id as TeamMessageId
-}
-
-/**
- * Host-minted identity of one user relay operation. The Team service mints it
- * before the first delivery attempt; a repeat after an unknown outcome repeats
- * the same identity, and the delivery target answers it with the message the
- * operation already produced. Shares the delivery contract's operation brand,
- * so the target's dedup reads the same value the fact records.
- */
-export type TeamOperationId = SubagentPromptOperationId
-
-/**
- * Brand a host-minted relay operation identity.
- * @param id - Operation identity minted by the Team service.
- * @returns the same string branded as a relay operation identity.
- */
-export function TeamOperationId(id: string): TeamOperationId {
-  return id as TeamOperationId
-}
-
-/**
- * One durable user relay intent toward a Team member: the root-first origin
- * of a message the user sent to that member from the Lead's team context.
- */
-export interface TeamUserIntentSnapshot {
-  /** Host-minted identity of the relay operation; delivery dedup repeats it. */
-  readonly operationId: TeamOperationId
-  /** Session id of the addressed Team member. */
-  readonly childId: SessionId
-  /** Immutable member path captured at send; absent on unnamed members. */
-  readonly childName?: string
-  /** Bounded user text carried to the member. */
-  readonly text: string
-}
-
-/**
- * Teammate lifecycle. Continuable children of the Lead are always `active`;
- * `provisioning` and `failed` appear only in historical roster records.
- */
-export type TeamMemberPhase = 'provisioning' | 'active' | 'failed'
-
-/** Historical roster value written by earlier Team builds on every teammate lifecycle change. */
-export interface TeamMemberSnapshot {
-  readonly id: SessionId
-  readonly name: string
-  readonly description: string
-  readonly provider: string
-  readonly context: 'fresh' | 'fork'
-  readonly phase: TeamMemberPhase
-  readonly error?: string
-}
-
-/** Durable task lifecycle. */
-export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted'
-
-/** User ordering applies only while a task waits. Missing priority means normal. */
-export type TeamPriority = 'high' | 'normal' | 'low'
-
-/** One user instruction with its completion criterion and stable retry identity. */
-export interface EnqueueTeamTaskRequest {
-  readonly operationId: TeamOperationId
-  readonly subject: string
-  readonly description: string
-  readonly priority: TeamPriority
-}
-
-/** Stable identifier for one published plan in a Team. */
-export type TeamPlanId = Branded<'TeamPlanId'>
-
-/**
- * Brand a validated plan id.
- * @param id - Team-local plan identity.
- * @returns the same string branded as a Team plan identity.
- */
-export function TeamPlanId(id: string): TeamPlanId {
-  return id as TeamPlanId
-}
-
-/** One plan step before the Host assigns its task id. */
-export interface TeamPlanStep {
-  /** Step-local key that other steps of the same plan depend on. */
-  readonly key: string
-  readonly subject: string
-  readonly description: string
-  /** Keys of the steps that must complete first. */
-  readonly blockedBy: readonly string[]
-  readonly writeScopes: readonly string[]
-}
-
+```ts type-equiv
 /** One complete plan the Lead publishes for a single human request. */
-export interface PublishTeamPlanRequest {
+interface PublishTeamPlanRequest {
   /** Verbatim text of the human request this plan answers. */
   readonly request: string
   /** Overall goal shown with the plan. */
@@ -367,153 +118,11 @@ export interface PublishTeamPlanRequest {
   /** Resolves a request text that already has an unfinished plan: return that plan or publish another one. */
   readonly repeat?: 'existing' | 'new'
 }
+```
 
-/** Public Agent Teams identities, durable records, and service request values. */
-
-import type { Branded } from '@ocean/ocean-brand'
-import type { ContentBlock } from '@ocean/ocean-llm/types'
-import type { MessageId } from '@ocean/ocean-llm/brand'
-import type { SessionId } from '@ocean/ocean-session/types'
-import type { SubagentDelivery, SubagentPromptOperationId } from '@ocean/ocean-subagent/client'
-
-/** Identifies the implicit team rooted at one top-level Session. */
-export type TeamId = Branded<'TeamId'>
-
-/**
- * Brand one root Session identity as its implicit Team identity.
- * @param id - Root Session identity.
- * @returns the same string branded as a Team identity.
- */
-export function TeamId(id: SessionId | string): TeamId {
-  return id as TeamId
-}
-
-/** Stable identifier for one task in a Team. */
-export type TeamTaskId = Branded<'TeamTaskId'>
-
-/**
- * Brand a validated task id.
- * @param id - Team-local task identity.
- * @returns the same string branded as a Team task identity.
- */
-export function TeamTaskId(id: string): TeamTaskId {
-  return id as TeamTaskId
-}
-
-/** Stable identifier for one durable peer message. */
-export type TeamMessageId = Branded<'TeamMessageId'>
-
-/**
- * Brand a generated peer-message id.
- * @param id - Durable mailbox message identity.
- * @returns the same string branded as a Team message identity.
- */
-export function TeamMessageId(id: string): TeamMessageId {
-  return id as TeamMessageId
-}
-
-/**
- * Host-minted identity of one user relay operation. The Team service mints it
- * before the first delivery attempt; a repeat after an unknown outcome repeats
- * the same identity, and the delivery target answers it with the message the
- * operation already produced. Shares the delivery contract's operation brand,
- * so the target's dedup reads the same value the fact records.
- */
-export type TeamOperationId = SubagentPromptOperationId
-
-/**
- * Brand a host-minted relay operation identity.
- * @param id - Operation identity minted by the Team service.
- * @returns the same string branded as a relay operation identity.
- */
-export function TeamOperationId(id: string): TeamOperationId {
-  return id as TeamOperationId
-}
-
-/**
- * One durable user relay intent toward a Team member: the root-first origin
- * of a message the user sent to that member from the Lead's team context.
- */
-export interface TeamUserIntentSnapshot {
-  /** Host-minted identity of the relay operation; delivery dedup repeats it. */
-  readonly operationId: TeamOperationId
-  /** Session id of the addressed Team member. */
-  readonly childId: SessionId
-  /** Immutable member path captured at send; absent on unnamed members. */
-  readonly childName?: string
-  /** Bounded user text carried to the member. */
-  readonly text: string
-}
-
-/**
- * Teammate lifecycle. Continuable children of the Lead are always `active`;
- * `provisioning` and `failed` appear only in historical roster records.
- */
-export type TeamMemberPhase = 'provisioning' | 'active' | 'failed'
-
-/** Historical roster value written by earlier Team builds on every teammate lifecycle change. */
-export interface TeamMemberSnapshot {
-  readonly id: SessionId
-  readonly name: string
-  readonly description: string
-  readonly provider: string
-  readonly context: 'fresh' | 'fork'
-  readonly phase: TeamMemberPhase
-  readonly error?: string
-}
-
-/** Durable task lifecycle. */
-export type TeamTaskStatus = 'pending' | 'in_progress' | 'completed' | 'deleted'
-
-/** User ordering applies only while a task waits. Missing priority means normal. */
-export type TeamPriority = 'high' | 'normal' | 'low'
-
-/** One user instruction with its completion criterion and stable retry identity. */
-export interface EnqueueTeamTaskRequest {
-  readonly operationId: TeamOperationId
-  readonly subject: string
-  readonly description: string
-  readonly priority: TeamPriority
-}
-
-/** Stable identifier for one published plan in a Team. */
-export type TeamPlanId = Branded<'TeamPlanId'>
-
-/**
- * Brand a validated plan id.
- * @param id - Team-local plan identity.
- * @returns the same string branded as a Team plan identity.
- */
-export function TeamPlanId(id: string): TeamPlanId {
-  return id as TeamPlanId
-}
-
-/** One plan step before the Host assigns its task id. */
-export interface TeamPlanStep {
-  /** Step-local key that other steps of the same plan depend on. */
-  readonly key: string
-  readonly subject: string
-  readonly description: string
-  /** Keys of the steps that must complete first. */
-  readonly blockedBy: readonly string[]
-  readonly writeScopes: readonly string[]
-}
-
-/** One complete plan the Lead publishes for a single human request. */
-export interface PublishTeamPlanRequest {
-  /** Verbatim text of the human request this plan answers. */
-  readonly request: string
-  /** Overall goal shown with the plan. */
-  readonly goal: string
-  /** Completion criteria of the whole plan. */
-  readonly criteria: string
-  readonly steps: readonly TeamPlanStep[]
-  /** Resolves a request text that already has an unfinished plan: return that plan or publish another one. */
-  readonly repeat?: 'existing' | 'new'
-}
-
+```ts type-equiv
 /** Durable plan of the Team Lead Session; its tasks are ordinary board tasks. */
-export interface TeamPlanRecord {
+interface TeamPlanRecord {
   readonly id: TeamPlanId
   /** Human message whose normalized text equals {@link request}. */
   readonly sourceMessageId: MessageId
@@ -708,6 +317,8 @@ interface TeamTaskView {
   readonly handoff?: TeamHandoff
   readonly worktree?: TeamWorktree
   readonly pull?: TeamPullRecord
+  /** Plan that published this task; absent for tasks created outside a plan. */
+  readonly planId?: TeamPlanId
 }
 ```
 
@@ -726,6 +337,8 @@ interface TeamProjection {
   readonly draftSeq?: number
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  /** Published plans; absent when the board holds none. */
+  readonly plans?: readonly TeamPlanView[]
   readonly stopPhase?: 'stopping' | 'stopped'
   readonly paused?: boolean
   readonly note?: string
