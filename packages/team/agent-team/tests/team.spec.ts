@@ -2880,3 +2880,38 @@ it('publishes a plan whose steps list a dependency after its dependent', async (
   expect(state.tasks.map(task => task.id)).toEqual(plan.tasks.map(task => task.id))
   expect(teamProjectionView(state).plans?.[0]?.tasks[0]?.ready).toBe(true)
 })
+
+it('re-confirms durability before answering a repeated request with an unfinished plan', async () => {
+  const { ctx, lead } = await setup([])
+  const flush = vi.spyOn(ctx.sessions, 'flush').mockResolvedValueOnce(false).mockResolvedValueOnce(false)
+  human(lead, 'Prepare the report')
+  const request = planRequest('Prepare the report', [planStep('draft')])
+  await expect(ctx.agentTeams.publishPlan(lead, request)).rejects.toMatchObject({ code: 'TEAM_PLAN_PERSISTENCE_UNCONFIRMED' })
+  // A second message with the same text resolves to the unfinished plan only after its flush is confirmed.
+  human(lead, 'Prepare the report')
+  await expect(ctx.agentTeams.publishPlan(lead, { ...request, repeat: 'existing' })).rejects.toMatchObject({ code: 'TEAM_PLAN_PERSISTENCE_UNCONFIRMED' })
+  expect(await ctx.agentTeams.publishPlan(lead, { ...request, repeat: 'existing' })).toMatchObject({ id: TeamPlanId('plan-1') })
+  expect(flush).toHaveBeenCalledTimes(3)
+  expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(1)
+})
+
+it('refuses a plan when the durable numeric task id space is exhausted', async () => {
+  const { ctx, lead } = await setup([])
+  lead.session.append('team/task', {
+    version: 2,
+    teamId: TeamId(lead.id),
+    task: {
+      id: TeamTaskId('task-' + Number.MAX_SAFE_INTEGER),
+      revision: 1,
+      subject: 'last numeric task',
+      description: 'occupies the final safe numeric task id',
+      status: 'pending',
+      blockedBy: [],
+      writeScopes: [],
+    },
+  })
+  human(lead, 'Prepare the report')
+  await expect(ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('draft')])))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
+  expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(0)
+})

@@ -570,7 +570,10 @@ export class TeamTaskBoard {
       })
       const sibling = state.plans?.find(plan => planRequestText(plan.request) === planRequestText(text) && unfinished(plan))
       if (sibling !== undefined) {
-        if (request.repeat === 'existing') return projectPlanView(state, sibling)
+        if (request.repeat === 'existing') {
+          await this.journal.confirmPlan(root, receipt)
+          return projectPlanView(state, sibling)
+        }
         if (request.repeat !== 'new') {
           throw new TeamError(`this request already has unfinished plan "${sibling.id}"`, 'TEAM_PLAN_REPEAT_REQUIRES_CHOICE')
         }
@@ -606,6 +609,9 @@ export class TeamTaskBoard {
       let number = state.nextTaskNumber
       const entries = ordered.map((entry) => {
         const id = TeamTaskId(`task-${number}`)
+        if (!Number.isSafeInteger(number) || state.tasks.some(task => task.id === id)) {
+          throw new TeamError('Team task id space exhausted', 'TEAM_TASK_LIMIT')
+        }
         number += 1
         return { ...entry, id }
       })

@@ -432,6 +432,9 @@ describe('Agent Teams projection events', () => {
     const cyclic = [task({ blockedBy: [TeamTaskId('task-2')] }), task({ id: TeamTaskId('task-2'), blockedBy: [TeamTaskId('task-1')] })]
     expect(() => projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TEAM, plan, tasks: cyclic }, SessionSeq(0))]))
       .toThrow(/lists a dependency cycle/u)
+    expect(() => projectTeam(ROOT, [event('team/plan', {
+      version: 1, teamId: TEAM, plan, tasks: [task({ blockedBy: [TeamTaskId('task-9')] })],
+    }, SessionSeq(0))])).toThrow(/blocker task "task-9" for "task-1" is missing or deleted/u)
     const done = event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed' }) }, SessionSeq(1))
     const view = teamProjectionView(projectionState(projectTeam(ROOT, [published, done])))
     expect(view.plans?.[0]).toMatchObject({ ...plan, completed: 1 })

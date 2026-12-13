@@ -429,6 +429,11 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
       // A stored plan may list a step before the step it depends on: apply dependencies first.
       const pending = [...published.tasks]
       while (pending.length > 0) {
+        const waiting = new Set(pending.map(task => task.id))
+        for (const task of pending) {
+          const blocker = task.blockedBy.find(id => !waiting.has(id) && !next.tasks.some(entry => entry.id === id))
+          if (blocker !== undefined) throw new Error(`blocker task "${blocker}" for "${task.id}" is missing or deleted`)
+        }
         const task = pending.find(candidate => candidate.blockedBy.every(id => next.tasks.some(entry => entry.id === id)))
         if (task === undefined) throw new Error(`team plan "${plan.id}" lists a dependency cycle`)
         pending.splice(pending.indexOf(task), 1)
