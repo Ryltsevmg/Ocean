@@ -426,7 +426,14 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
         throw new Error(`team plan "${plan.id}" is recorded twice`)
       }
       let next = state
-      for (const task of published.tasks) next = applyTask(next, task, event.seq)
+      // A stored plan may list a step before the step it depends on: apply dependencies first.
+      const pending = [...published.tasks]
+      while (pending.length > 0) {
+        const task = pending.find(candidate => candidate.blockedBy.every(id => next.tasks.some(entry => entry.id === id)))
+        if (task === undefined) throw new Error(`team plan "${plan.id}" lists a dependency cycle`)
+        pending.splice(pending.indexOf(task), 1)
+        next = applyTask(next, task, event.seq)
+      }
       return { ...next, plans: [...next.plans ?? [], { ...plan, taskIds: published.tasks.map(task => task.id) }] }
     }
     if (event.type === 'team/task') {

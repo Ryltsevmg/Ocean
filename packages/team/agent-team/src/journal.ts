@@ -137,6 +137,24 @@ export class TeamJournal {
   }
 
   /**
+   * Re-confirm the durability of a plan that stayed visible after an unconfirmed append.
+   * @param root - live tree root whose Session stores the plan.
+   * @param receipt - invocation receipt for the repeat; omitted for direct service calls.
+   * @throws TEAM_PLAN_PERSISTENCE_UNCONFIRMED when the flush fails again or has no listener.
+   */
+  async confirmPlan(root: Agent, receipt?: TeamEffectReceipt): Promise<void> {
+    receipt?.begin()
+    try {
+      const participated = await this.ctx.sessions.flush(root.session)
+      if (!participated) throw new Error('No session durability listener participated')
+    } catch (error: unknown) {
+      const failure = new TeamError('plan durability is not confirmed; publish again to retry', 'TEAM_PLAN_PERSISTENCE_UNCONFIRMED', { cause: error })
+      receipt?.recordUnconfirmed(failure)
+      throw failure
+    }
+  }
+
+  /**
    * Confirm revocation before shutdown and shutdown before checkout reuse.
    * @param root - exact live Lead.
    * @param handoff - observed assignment and stop phase.

@@ -486,10 +486,37 @@ describe('TeamBoard plans', () => {
     expect(heading?.textContent).toContain(zh['plan.criteria'] + ': The owner accepts the runtime')
     expect(heading?.textContent).toContain(zh['plan.steps'].replace('{done}', '0').replace('{total}', '2'))
     const rows = [...view.container.querySelectorAll<HTMLElement>('[data-team-task]')]
-    expect(rows.map(row => row.dataset.teamTask)).toEqual([TASK_1, 'task-3', TASK_2])
+    expect(rows.map(row => row.dataset.teamTask)).toEqual([TASK_1, TASK_2, 'task-3'])
     // The heading precedes the first listed task of the plan; every plan task shares the indented row style.
     expect(rows[0]!.previousElementSibling).toBe(heading)
-    expect(rows[0]!.className).toBe(rows[2]!.className)
-    expect(rows[1]!.className).not.toBe(rows[0]!.className)
+    expect(rows[0]!.className).toBe(rows[1]!.className)
+    expect(rows[2]!.className).not.toBe(rows[0]!.className)
+  })
+})
+
+/** One pending step of a plan, ready to be listed. */
+function planTask(id: string, planId: string, subject: string): TeamTask {
+  return { id: id as TeamTaskId, revision: 1, subject, description: 'd', status: 'pending', blockedBy: [], writeScopes: [], ready: true, writeScopeWarnings: [], planId: planId as TeamPlanId }
+}
+
+/** One published plan view over its tasks. */
+function planView(id: string, tasks: readonly TeamTask[]): TeamPlanView {
+  return { id: id as TeamPlanId, sourceMessageId: 'message-1' as TeamPlanView['sourceMessageId'], request: 'Request ' + id, goal: 'g', criteria: 'c', tasks, completed: 0 }
+}
+
+describe('TeamBoard plans', () => {
+  it('keeps each plan together when priority order interleaves the tasks of two plans', () => {
+    const b1 = planTask('task-1', 'plan-b' as TeamPlanId, 'B1')
+    const a1 = planTask('task-2', 'plan-a' as TeamPlanId, 'A1')
+    const a2 = planTask('task-3', 'plan-a' as TeamPlanId, 'A2')
+    const b2 = planTask('task-4', 'plan-b' as TeamPlanId, 'B2')
+    const { planId: _planId, ...loose } = planTask('task-5', 'plan-b', 'Loose')
+    const b = bench({ value: { enabled: true, tasks: [b1, a1, a2, loose, b2], plans: [planView('plan-a', [a1, a2]), planView('plan-b', [b1, b2])] } })
+    const view = render(<TeamBoard {...b.props} />)
+    const headings = [...view.container.querySelectorAll('[data-team-plan]')].map(node => node.getAttribute('data-team-plan'))
+    expect(headings).toEqual(['plan-b', 'plan-a'])
+    const rows = [...view.container.querySelectorAll<HTMLElement>('[data-team-task]')]
+    expect(rows.map(row => row.dataset.teamTask)).toEqual(['task-1', 'task-4', 'task-2', 'task-3', 'task-5'])
+    expect(rows[4]!.className).not.toBe(rows[0]!.className)
   })
 })

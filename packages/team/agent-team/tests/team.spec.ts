@@ -2865,3 +2865,18 @@ it('limits a plan by the task budget and keeps it to the Lead with a readable Se
   expect(board.listTasks(lead)).toEqual([])
   expect(lead.session.ownEvents().filter(event => event.type.startsWith('team/')).map(event => event.type)).toEqual(['team/mode'])
 })
+
+it('publishes a plan whose steps list a dependency after its dependent', async () => {
+  const { ctx, lead } = await setup([])
+  human(lead, 'Prepare the report')
+  const plan = await ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [
+    planStep('ship', ['review']), planStep('review', ['draft']), planStep('draft'),
+  ]))
+  // Ids follow dependencies: the draft the Lead listed last receives the first id.
+  expect(plan.tasks.map(task => [task.subject, task.ready])).toEqual([['Do draft', true], ['Do review', false], ['Do ship', false]])
+  expect(plan.tasks[2]?.blockedBy).toEqual([plan.tasks[1]?.id])
+  const state = durable(lead)
+  expect(state.failure).toBeUndefined()
+  expect(state.tasks.map(task => task.id)).toEqual(plan.tasks.map(task => task.id))
+  expect(teamProjectionView(state).plans?.[0]?.tasks[0]?.ready).toBe(true)
+})

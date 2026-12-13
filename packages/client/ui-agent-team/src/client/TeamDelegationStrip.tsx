@@ -4,7 +4,7 @@ import { Fragment, useState } from 'react'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { randomUUID } from '@ocean/ocean-util-crypto'
 import { Button, IconPlusOutlineRegular, Modal } from '@ocean/ocean-client-ui-primitives'
-import type { EnqueueTeamTaskRequest, TeamOperationId, TeamPlanId, TeamPlanView, TeamPriority, TeamTaskView } from '@ocean/ocean-agent-team/client'
+import type { EnqueueTeamTaskRequest, TeamOperationId, TeamPriority, TeamTaskView } from '@ocean/ocean-agent-team/client'
 import type {} from '@ocean/ocean-api-session-controller/client'
 import type { SessionSummary } from '@ocean/ocean-api-session-controller/client'
 import { IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconChevronRightOutlineRegular, IconPauseOutlineRegular, IconPlayOutlineRegular, IconUsersOutlineRegular, StateDot, Tooltip, type StateDotState } from '@ocean/ocean-client-ui-primitives'
@@ -13,7 +13,7 @@ import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import type {} from '@ocean/ocean-client-ui-subagent/client'
 import type {} from '@ocean/ocean-client-ui-conversation/client'
 import { NS, type TeamKey } from './locales.ts'
-import { progressLabel } from './TeamBoard.tsx'
+import { planSections, progressLabel } from './TeamBoard.tsx'
 import css from './TeamDelegationStrip.module.css'
 
 /** Callbacks the Client plugin supplies for the strip's pause action and chat links. */
@@ -193,13 +193,6 @@ export function TeamDelegationStrip({
   if (team === undefined || !team.enabled) return null
   const tasks = team.tasks.filter((task): task is VisibleTask => task.status !== 'deleted')
   const plans = new Map((team.plans ?? []).map(plan => [plan.id, plan]))
-  const opened = new Set<TeamPlanId>()
-  const planHeading = (task: VisibleTask): TeamPlanView | undefined => {
-    const plan = task.planId === undefined ? undefined : plans.get(task.planId)
-    if (plan === undefined || opened.has(plan.id)) return undefined
-    opened.add(plan.id)
-    return plan
-  }
   const failure = team.failure === undefined ? null : (
     <div className={css.failure} role="alert"><StateDot state="error" />{t('failure', { message: team.failure })}</div>
   )
@@ -259,20 +252,17 @@ export function TeamDelegationStrip({
       {failureText !== null && <p className={css.failure} role="alert">{failureText}</p>}
       {failure}
       {expanded && tasks.length > 0 && <ul className={css.tasks}>
-        {tasks.map((task) => {
-          const plan = planHeading(task)
-          return <Fragment key={task.id}>
-            {plan && <li className={css.plan} data-team-strip-plan={plan.id}>
-              <span className={css.planRequest}>{plan.request}</span>
-              <span className={css.planProgress}>{t('plan.steps', { done: plan.completed, total: plan.tasks.length })}</span>
-            </li>}
-            <StripTaskRow
-              task={task} sessionId={sessionId} catalog={catalog}
-              prioritize={coordinator ? prioritize : undefined}
-              statuses={statuses} summaries={summaries} openOwnerChat={openOwnerChat} t={t}
-            />
-          </Fragment>
-        })}
+        {planSections(tasks, plans).map(section => <Fragment key={section.plan?.id ?? section.tasks[0]?.id}>
+          {section.plan && <li className={css.plan} data-team-strip-plan={section.plan.id}>
+            <span className={css.planRequest}>{section.plan.request}</span>
+            <span className={css.planProgress}>{t('plan.steps', { done: section.plan.completed, total: section.plan.tasks.length })}</span>
+          </li>}
+          {section.tasks.map(task => <StripTaskRow
+            key={task.id} task={task} sessionId={sessionId} catalog={catalog}
+            prioritize={coordinator ? prioritize : undefined}
+            statuses={statuses} summaries={summaries} openOwnerChat={openOwnerChat} t={t}
+          />)}
+        </Fragment>)}
       </ul>}
       {expanded && expandable && !team.stopPhase && (
         <div className={css.stop}>

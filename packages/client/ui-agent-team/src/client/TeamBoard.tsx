@@ -76,6 +76,32 @@ export function progressLabel(tasks: readonly VisibleTask[], t: TeamBoardProps['
   ].join('\u2002·\u2002')
 }
 
+
+/** One rendered run of the task list: a plan with its tasks, or one task outside any plan. */
+export interface TaskSection {
+  readonly plan: TeamPlanView | undefined
+  readonly tasks: readonly VisibleTask[]
+}
+
+/**
+ * Keep the tasks of one plan together however priority order interleaves them.
+ * @param tasks - Visible tasks in board order.
+ * @param plans - Published plans keyed by id.
+ * @returns Sections in the order of each first listed task; tasks keep their board order.
+ */
+export function planSections(tasks: readonly VisibleTask[], plans: ReadonlyMap<TeamPlanId, TeamPlanView>): TaskSection[] {
+  const sections: TaskSection[] = []
+  const grouped = new Set<TeamTaskId>()
+  for (const task of tasks) {
+    if (grouped.has(task.id)) continue
+    const plan = task.planId === undefined ? undefined : plans.get(task.planId)
+    const members = plan === undefined ? [task] : tasks.filter(entry => entry.planId === plan.id)
+    for (const member of members) grouped.add(member.id)
+    sections.push({ plan, tasks: members })
+  }
+  return sections
+}
+
 /** One localized operation outcome; `text` is already rendered through the dictionary. */
 type CardOutcome = { readonly kind: 'none' } | { readonly kind: 'failed'; readonly text: string }
 
@@ -608,13 +634,6 @@ export function TeamBoard({
     setExpandedTaskId(next)
   }
   const plans = new Map((team?.plans ?? []).map(plan => [plan.id, plan]))
-  const opened = new Set<TeamPlanId>()
-  const planHeading = (task: VisibleTask): TeamPlanView | undefined => {
-    const plan = task.planId === undefined ? undefined : plans.get(task.planId)
-    if (plan === undefined || opened.has(plan.id)) return undefined
-    opened.add(plan.id)
-    return plan
-  }
   return (
     <section className={css.board} data-with-members={hasMembers} aria-label={t('trigger')} data-team-panel>
       <h3 className={css.header}>
@@ -624,23 +643,21 @@ export function TeamBoard({
       </h3>
       {failure}
       <ul className={css.tasks}>
-        {tasks.map((task) => {
-          const plan = planHeading(task)
-          return <Fragment key={`${sessionId}:${task.id}`}>
-            {plan && <PlanHeader plan={plan} t={t} />}
-            <TaskRow
-              task={task} rootId={sessionId} catalog={catalog ?? []}
-              byId={byId} buttons={buttons} openDependency={openDependency} openOwnerChat={openOwnerChat}
-              expanded={expandedTaskId === task.id} draftSeq={team?.draftSeq}
-              canLaunch={coordinator && team?.enabled === true && !team.paused && !failure}
-              actions={{ launchSpecialist,
-                reconcileCommit, stopWriter, reassignTask, editTaskCriterion, readTaskDraft, readHistory, pullRequest }}
-              onToggle={() => { toggle(task) }}
-              t={t}
-              inPlan={task.planId !== undefined}
-            />
-          </Fragment>
-        })}
+        {planSections(tasks, plans).map(section => <Fragment key={section.plan?.id ?? section.tasks[0]?.id}>
+          {section.plan && <PlanHeader plan={section.plan} t={t} />}
+          {section.tasks.map(task => <TaskRow
+            key={`${sessionId}:${task.id}`}
+            task={task} rootId={sessionId} catalog={catalog ?? []}
+            byId={byId} buttons={buttons} openDependency={openDependency} openOwnerChat={openOwnerChat}
+            expanded={expandedTaskId === task.id} draftSeq={team?.draftSeq}
+            canLaunch={coordinator && team?.enabled === true && !team.paused && !failure}
+            actions={{ launchSpecialist,
+              reconcileCommit, stopWriter, reassignTask, editTaskCriterion, readTaskDraft, readHistory, pullRequest }}
+            onToggle={() => { toggle(task) }}
+            t={t}
+            inPlan={section.plan !== undefined}
+          />)}
+        </Fragment>)}
       </ul>
       <div className={css.tools}>
         {report}

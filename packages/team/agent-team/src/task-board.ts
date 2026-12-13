@@ -19,7 +19,6 @@ import type {
   EnqueueTeamTaskRequest,
   PublishTeamPlanRequest,
   TeamPlanRecord,
-  TeamPlanStep,
   TeamPlanView,
   TeamTaskSnapshot,
   TeamTaskView,
@@ -557,7 +556,11 @@ export class TeamTaskBoard {
       signal?.throwIfAborted()
       const state = this.state(root)
       const published = state.plans?.find(plan => plan.sourceMessageId === source)
-      if (published !== undefined) return projectPlanView(state, published)
+      if (published !== undefined) {
+        // The first append may have stayed unconfirmed: the repeat re-drives the flush before it answers.
+        await this.journal.confirmPlan(root, receipt)
+        return projectPlanView(state, published)
+      }
       const text = requiredText(request.request, 'request', 16_384)
       const goal = requiredText(request.goal, 'goal', 200)
       const criteria = requiredText(request.criteria, 'criteria', 16_384)
@@ -578,32 +581,42 @@ export class TeamTaskBoard {
       if (state.tasks.filter(task => task.status !== 'deleted').length + request.steps.length > this.maxTasks) {
         throw new TeamError(`Team task limit ${this.maxTasks} reached`, 'TEAM_TASK_LIMIT')
       }
-      const entries: { key: string; id: TeamTaskId; step: TeamPlanStep }[] = []
-      const seen = new Set<string>()
-      let number = state.nextTaskNumber
-      for (const step of request.steps) {
-        const key = requiredText(step.key, 'key', 64)
-        const id = TeamTaskId(`task-${number}`)
-        if (seen.has(key)) throw new TeamError(`duplicate plan step "${key}"`, 'TEAM_INVALID_ARGUMENT')
-        if (state.tasks.some(task => task.id === id)) throw new TeamError('Team task id space exhausted', 'TEAM_TASK_LIMIT')
-        seen.add(key)
-        entries.push({ key, id, step })
-        number += 1
+      const steps = request.steps.map(step => ({
+        step,
+        key: requiredText(step.key, 'key', 64),
+        depends: step.blockedBy.map(value => requiredText(value, 'blockedBy', 64)),
+      }))
+      const keys = new Set(steps.map(entry => entry.key))
+      if (keys.size !== steps.length) throw new TeamError('plan steps repeat a key', 'TEAM_INVALID_ARGUMENT')
+      for (const entry of steps) {
+        const unknown = entry.depends.find(value => !keys.has(value))
+        if (unknown !== undefined) {
+          throw new TeamError(`plan step "${entry.key}" depends on unknown step "${unknown}"`, 'TEAM_INVALID_ARGUMENT')
+        }
       }
+      // Ids follow dependencies, so the stored event, its fold, and the board list every step after its blockers.
+      const pending = [...steps]
+      const ordered: typeof steps = []
+      while (pending.length > 0) {
+        const next = pending.find(entry => entry.depends.every(value => ordered.some(placed => placed.key === value)))
+        if (next === undefined) throw new TeamError('plan steps form a dependency cycle', 'TEAM_TASK_DEPENDENCY_CYCLE')
+        pending.splice(pending.indexOf(next), 1)
+        ordered.push(next)
+      }
+      let number = state.nextTaskNumber
+      const entries = ordered.map((entry) => {
+        const id = TeamTaskId(`task-${number}`)
+        number += 1
+        return { ...entry, id }
+      })
       const idOf = new Map(entries.map(entry => [entry.key, entry.id]))
-      const tasks = entries.map(({ key, id, step }): TeamTaskSnapshot => ({
+      const tasks = entries.map(({ id, step, depends }): TeamTaskSnapshot => ({
         id,
         revision: 1,
         subject: requiredText(step.subject, 'subject', 200),
         description: requiredText(step.description, 'description', 16_384),
         status: 'pending',
-        blockedBy: step.blockedBy.map((value) => {
-          const blocker = idOf.get(requiredText(value, 'blockedBy', 64))
-          if (blocker === undefined) {
-            throw new TeamError(`plan step "${key}" depends on unknown step "${value}"`, 'TEAM_INVALID_ARGUMENT')
-          }
-          return blocker
-        }),
+        blockedBy: depends.map(value => idOf.get(value) as TeamTaskId),
         writeScopes: this.writeScopes(step.writeScopes),
       }))
       for (const task of tasks) this.assertTaskGraph({ ...state, tasks: [...state.tasks, ...tasks] }, task)

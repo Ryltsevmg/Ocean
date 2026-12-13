@@ -423,15 +423,20 @@ describe('Agent Teams projection events', () => {
       sourceMessageId: createUserMessage({ content: [], source: { kind: 'user' } }).id,
       request: 'Prepare', goal: 'Ship', criteria: 'Accepted',
     }
-    const tasks = [task(), task({ id: TeamTaskId('task-2'), blockedBy: [TeamTaskId('task-1')] })]
+    // The event lists the dependent before its dependency.
+    const tasks = [task({ blockedBy: [TeamTaskId('task-2')] }), task({ id: TeamTaskId('task-2') })]
     const published = event('team/plan', { version: 1, teamId: TEAM, plan, tasks }, SessionSeq(0))
     const state = projectTeam(ROOT, [published])
     expect(state.plans).toEqual([{ ...plan, taskIds: [TeamTaskId('task-1'), TeamTaskId('task-2')] }])
     expect(state.nextTaskNumber).toBe(3)
+    const cyclic = [task({ blockedBy: [TeamTaskId('task-2')] }), task({ id: TeamTaskId('task-2'), blockedBy: [TeamTaskId('task-1')] })]
+    expect(() => projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TEAM, plan, tasks: cyclic }, SessionSeq(0))]))
+      .toThrow(/lists a dependency cycle/u)
     const done = event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed' }) }, SessionSeq(1))
     const view = teamProjectionView(projectionState(projectTeam(ROOT, [published, done])))
     expect(view.plans?.[0]).toMatchObject({ ...plan, completed: 1 })
-    expect(view.plans?.[0]?.tasks.map(entry => [entry.planId, entry.ready])).toEqual([[plan.id, false], [plan.id, true]])
+    expect(view.plans?.[0]?.tasks.map(entry => [entry.id, entry.planId, entry.ready]))
+      .toEqual([[TeamTaskId('task-1'), plan.id, false], [TeamTaskId('task-2'), plan.id, true]])
     expect(teamProjectionView(projectionState(projectTeam(ROOT, [])))).not.toHaveProperty('plans')
     const foreign = projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TeamId('other'), plan, tasks }, SessionSeq(0))])
     expect(foreign.tasks).toEqual([])
