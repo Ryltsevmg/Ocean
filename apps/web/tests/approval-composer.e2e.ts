@@ -40,7 +40,10 @@ describe.each(MODE === 'record' ? ['button'] as const : ['button', 'keyboard', '
   const sessionEvents: SessionEvent[] = []
 
   beforeAll(async () => {
-    scaffold = await launchWebScaffold(MODE === 'record' ? {} : { replayFixture: FIXTURE, paceMs: 15, compareReplaySession: true })
+    scaffold = await launchWebScaffold(MODE === 'record' ? {} : {
+      replayFixture: FIXTURE, paceMs: 15, compareReplaySession: true,
+      extraOverlayPath: fileURLToPath(new URL('./approval-composer.overlay.yml', import.meta.url)),
+    })
     scaffold.ctx.on('session/event', (_session, event: SessionEvent) => { sessionEvents.push(event) })
     browser = await chromium.launch()
     page = method === 'touch'

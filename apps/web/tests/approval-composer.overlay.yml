@@ -1,0 +1,11 @@
+# The recorded approval turn has one model stream and predates the worktree and computer tools.
+- id: optional-session-title-all-prompts
+  disabled: true
+- id: tool-worktree
+  disabled: true
+- id: cua
+  disabled: true
+- id: cua-windows
+  disabled: true
+- id: cua-linux
+  disabled: true
