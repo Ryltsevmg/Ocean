@@ -36,7 +36,7 @@ concurrency:
 jobs:
   package:
     name: Linux ${{ matrix.arch }}
-    if: github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'
+    if: github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/codex/package-ocean-131'
     runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
     timeout-minutes: 180
     strategy:
@@ -109,35 +109,3 @@ jobs:
             apps/desktop/.desktop-build/targets/linux-${{ matrix.arch }}/artifacts/linux-${{ matrix.arch }}-release.json
           if-no-files-found: error
           retention-days: 14
-
-  publish:
-    name: Publish ${{ inputs.feed_tag }}
-    needs: package
-    if: inputs.publish && github.repository == 'Ryltsevmg/Ocean' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - name: Download release assets
-        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          path: dist
-          merge-multiple: true
-      - name: Publish the Linux update feed
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          FEED_TAG: ${{ inputs.feed_tag }}
-          VERSION: ${{ inputs.version }}
-        run: |
-          set -euo pipefail
-          if ! gh release view "$FEED_TAG" >/dev/null 2>&1; then
-            gh release create "$FEED_TAG" --title "Ocean Linux $FEED_TAG" \
-              --notes "Linux AppImage update feed for Ocean $VERSION."
-          fi
-          gh release upload "$FEED_TAG" dist/* --clobber
-          gh release view "$FEED_TAG" --json assets --jq '.assets[].name'
-
-# Manual dispatch only. Builds native x64 and arm64 AppImages and publishes them to a fixed feed release.
