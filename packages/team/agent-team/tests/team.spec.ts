@@ -2915,3 +2915,44 @@ it('refuses a plan when the durable numeric task id space is exhausted', async (
     .rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
   expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(0)
 })
+
+it('rejects a plan that outlives the safe task ids while a plan that fits the last ids succeeds', async () => {
+  const { ctx, lead } = await setup([])
+  const last = Number.MAX_SAFE_INTEGER
+  lead.session.append('team/task', {
+    version: 2,
+    teamId: TeamId(lead.id),
+    task: {
+      id: TeamTaskId('task-' + (last - 2)),
+      revision: 1,
+      subject: 'near the end',
+      description: 'leaves two safe numeric task ids',
+      status: 'pending',
+      blockedBy: [],
+      writeScopes: [],
+    },
+  })
+  human(lead, 'Prepare the report')
+  await expect(ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('a'), planStep('b'), planStep('c')])))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
+  expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(0)
+  const plan = await ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('a'), planStep('b')]))
+  expect(plan.tasks.map(task => task.id)).toEqual([TeamTaskId('task-' + (last - 1)), TeamTaskId('task-' + last)])
+  human(lead, 'Another report')
+  await expect(ctx.agentTeams.publishPlan(lead, planRequest('Another report', [planStep('a')]))).rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
+  expect(durable(lead).failure).toBeUndefined()
+})
+
+it('reports a new plan for a repeated request as unconfirmed while its flush refuses', async () => {
+  const { ctx, lead } = await setup([])
+  human(lead, 'Prepare the report')
+  await ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('draft')]))
+  human(lead, 'Prepare the report')
+  const flush = vi.spyOn(ctx.sessions, 'flush').mockResolvedValueOnce(false)
+  await expect(ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('again')], 'new')))
+    .rejects.toMatchObject({ code: 'TEAM_PLAN_PERSISTENCE_UNCONFIRMED' })
+  expect(flush).toHaveBeenCalledTimes(1)
+  expect(await ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('again')], 'new')))
+    .toMatchObject({ id: TeamPlanId('plan-2') })
+  expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(2)
+})
