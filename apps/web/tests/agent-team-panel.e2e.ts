@@ -878,6 +878,7 @@ describe('web e2e: agent teamwork panel', () => {
 
   it.skipIf(MODE === 'record')('keeps the fixture inventory closed', async () => {
     await assertFixtureInventory(SNAPSHOT_DIR, [
+      'plan.expected.md',
       'blank-board.expected.md',
       'handoff.expected.md', 'scope-conflict.expected.md', 'goal-report.expected.md', 'task.expected.md', 'resize.expected.md', 'info.expected.md', 'task-only.expected.md',
       'disable-confirmation.expected.md', 'collaboration.zh.expected.md',
@@ -1232,3 +1233,44 @@ it('shows the accepted goal evidence after reopening the task', async () => {
     expect(await history.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
   })
 })
+
+it('groups the steps of one published plan under their request in the board and the composer strip', async () => {
+  await withTeamReceiptPage(RECEIPT_LOCALES[0], async (page, scaffold) => {
+    const agent = scaffold.ctx.agents.list()[0]!
+    await scaffold.ctx.agentTeams.setEnabled(agent, true)
+    const plan = await scaffold.ctx.agentTeams.publishPlan(agent, {
+      request: 'Open the task board.', goal: 'Keep the shared board current', criteria: 'Every step is reviewed before the board closes',
+      steps: [
+        { key: 'draft', subject: 'Draft the board note', description: 'The note lists every open task', blockedBy: [], writeScopes: ['docs/board.md'] },
+        { key: 'review', subject: 'Review the board note', description: 'A reviewer accepts the note', blockedBy: ['draft'], writeScopes: [] },
+      ],
+    })
+    await page.getByRole('button', { name: 'Task board', exact: true }).click()
+    const board = page.locator('[data-team-panel]')
+    const heading = board.locator('[data-team-plan]')
+    await heading.waitFor()
+    expect(await heading.getAttribute('data-team-plan')).toBe(String(plan.id))
+    expect(await heading.textContent()).toContain('Open the task board.')
+    expect(await board.locator('[data-team-task]').count()).toBe(2)
+    await compareOrRefreshGolden(join(SNAPSHOT_DIR, 'plan.expected.md'),
+      await captureStableAria(page, '[data-subagent-panel]', scaffold.workspaceCwd), MODE)
+    const strip = page.locator('[data-team-strip]')
+    await strip.locator('button[aria-expanded]').click()
+    await strip.locator('[data-team-strip-plan]').waitFor()
+    expect(await strip.locator('[data-team-strip-plan]').textContent()).toContain('0 of 2 steps done')
+    // A narrow composer keeps the heading on one line above every task row.
+    await page.setViewportSize({ width: 560, height: 900 })
+    await page.waitForTimeout(300)
+    const layout = await strip.evaluate((element) => {
+      const heading = element.querySelector('[data-team-strip-plan]')!
+      const list = heading.parentElement!
+      return {
+        headingHeight: heading.getBoundingClientRect().height,
+        rows: list.querySelectorAll('[data-team-strip-task]').length,
+        listHeight: list.getBoundingClientRect().height,
+        pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
+      }
+    })
+    expect(layout).toEqual({ headingHeight: 22, rows: 2, listHeight: expect.any(Number), pageOverflow: false })
+  })
+}, 120_000)

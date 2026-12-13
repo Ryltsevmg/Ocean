@@ -263,3 +263,14 @@
   color: var(--dsw-alias-label-primary);
   font-size: 12px;
 }
+
+.planRequest {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.planProgress {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}

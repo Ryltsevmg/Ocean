@@ -263,8 +263,8 @@ export function TeamDelegationStrip({
           const plan = planHeading(task)
           return <Fragment key={task.id}>
             {plan && <li className={css.plan} data-team-strip-plan={plan.id}>
-              <span className={css.subject}>{plan.request}</span>
-              <span className={css.progress}>{t('plan.steps', { done: plan.completed, total: plan.tasks.length })}</span>
+              <span className={css.planRequest}>{plan.request}</span>
+              <span className={css.planProgress}>{t('plan.steps', { done: plan.completed, total: plan.tasks.length })}</span>
             </li>}
             <StripTaskRow
               task={task} sessionId={sessionId} catalog={catalog}

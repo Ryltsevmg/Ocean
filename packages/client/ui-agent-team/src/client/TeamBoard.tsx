@@ -607,7 +607,7 @@ export function TeamBoard({
     const next = expandedTaskId === task.id ? null : task.id
     setExpandedTaskId(next)
   }
-  const plans = new Map((team.plans ?? []).map(plan => [plan.id, plan]))
+  const plans = new Map((team?.plans ?? []).map(plan => [plan.id, plan]))
   const opened = new Set<TeamPlanId>()
   const planHeading = (task: VisibleTask): TeamPlanView | undefined => {
     const plan = task.planId === undefined ? undefined : plans.get(task.planId)
