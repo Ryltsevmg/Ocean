@@ -714,7 +714,7 @@ function buildTeamProjection(state: TeamProjectionState): TeamProjection {
     ...state.paused === undefined ? {} : { paused: state.paused },
     ...state.note === undefined ? {} : { note: state.note },
     tasks: projectTaskList(state),
-    ...state.plans?.length && { plans: projectPlanList(state) },
+    ...state.plans && state.plans.length > 0 && { plans: projectPlanList(state, state.plans) },
     ...state.failure === undefined ? {} : { failure: state.failure },
   }
 }

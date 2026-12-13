@@ -440,7 +440,7 @@ describe('Agent Teams projection events', () => {
     const otherPlan = { ...plan, id: TeamPlanId('plan-2') }
     expect(() => projectTeam(ROOT, [published, event('team/plan', { version: 1, teamId: TEAM, plan: otherPlan, tasks }, SessionSeq(1))]))
       .toThrow(/recorded twice/)
-    expect(() => projectTeam(ROOT, [event('team/plan', { version: 2, teamId: TEAM, plan, tasks }, SessionSeq(0))]))
+    expect(() => projectTeam(ROOT, [event('team/plan', { version: 2 as 1, teamId: TEAM, plan, tasks }, SessionSeq(0))]))
       .toThrow(/unsupported Agent Teams event version 2/)
     expect(() => projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TEAM, plan, tasks: [] }, SessionSeq(0))]))
       .toThrow(/team\/plan payload is invalid/)

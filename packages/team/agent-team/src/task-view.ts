@@ -118,9 +118,10 @@ export function projectPlanView(state: TeamState, plan: TeamPlanRecord): TeamPla
 
 /**
  * Derive every plan view in publication order.
- * @param state - Team state supplying plans and tasks.
+ * @param state - Team state supplying the plan tasks.
+ * @param plans - published plans of that state.
  * @returns detached plan views.
  */
-export function projectPlanList(state: TeamState): TeamPlanView[] {
-  return (state.plans ?? []).map(plan => projectPlanView(state, plan))
+export function projectPlanList(state: TeamState, plans: readonly TeamPlanRecord[]): TeamPlanView[] {
+  return plans.map(plan => projectPlanView(state, plan))
 }
