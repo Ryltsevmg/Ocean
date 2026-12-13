@@ -25,9 +25,11 @@ import { MockAdapter, textResponse } from '../../../core/agent-loop/tests/mock-a
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
 import { bindSubagentActivation } from '../../../subagent/subagent/tests/manager-internals.ts'
 import TeamService, { TeamError, TeamId, TeamTaskId } from '../src/index.ts'
-import { TeamOperationId } from '../src/types.ts'
+import { TeamOperationId, TeamPlanId, type PublishTeamPlanRequest, type TeamPlanStep } from '../src/types.ts'
+import type { MessageId } from '@ocean/ocean-llm/brand'
+import type { TeamEffectReceipt } from '../src/journal.ts'
 import * as teamGit from '../src/team-worktree.ts'
-import { teamProjectionDefinition } from '../src/projection.ts'
+import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState } from '../src/projection.ts'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { TestSessionQuery } from './test-session-query.ts'
@@ -2750,4 +2752,116 @@ it('recovers an unconfirmed enqueue and rejects a different goal under the same 
   expect(a).not.toHaveProperty('intakeId')
   expect(lead.session.ownEvents().filter(event => event.type === 'team/task')).toHaveLength(1)
   await expect(ctx.agentTeams.enqueueTask(lead, { ...request, subject: 'Changed' })).rejects.toMatchObject({ code: 'TEAM_OPERATION_MISMATCH' })
+})
+
+/** Record one human prompt in a Session without starting a turn. */
+function human(agent: Agent, text: string): MessageId {
+  const message = createUserMessage({ content: content(text), source: { kind: 'user' } })
+  agent.session.append('user/message', message, { surfaceOp: 'append' })
+  return message.id
+}
+
+/** One plan step with a private write scope. */
+function planStep(key: string, blockedBy: string[] = []): TeamPlanStep {
+  return { key, subject: 'Do ' + key, description: 'Verify ' + key, blockedBy, writeScopes: ['src/' + key + '/'] }
+}
+
+/** One publishable plan for a request text. */
+function planRequest(text: string, steps: readonly TeamPlanStep[], repeat?: PublishTeamPlanRequest['repeat']): PublishTeamPlanRequest {
+  return { request: text, goal: 'Ship the report', criteria: 'The owner accepts the report', steps, ...repeat && { repeat } }
+}
+
+it('publishes one plan per human message and refuses an invalid plan before any task exists', async () => {
+  const { ctx, lead } = await setup([])
+  const board = ctx.agentTeams
+  const source = human(lead, 'Prepare   the monthly report')
+  const plan = await board.publishPlan(lead, planRequest('Prepare the monthly report', [
+    planStep('draft'), planStep('review', ['draft']), planStep('ship', ['draft', 'review']),
+  ]))
+  expect(plan).toMatchObject({ id: TeamPlanId('plan-1'), sourceMessageId: source, request: 'Prepare the monthly report', completed: 0 })
+  expect(plan.tasks.map(task => [task.id, task.planId, task.ready, task.blockedBy, task.writeScopes])).toEqual([
+    [TeamTaskId('task-1'), TeamPlanId('plan-1'), true, [], ['src/draft']],
+    [TeamTaskId('task-2'), TeamPlanId('plan-1'), false, [TeamTaskId('task-1')], ['src/review']],
+    [TeamTaskId('task-3'), TeamPlanId('plan-1'), false, [TeamTaskId('task-1'), TeamTaskId('task-2')], ['src/ship']],
+  ])
+  expect(board.listTasks(lead).map(task => task.planId)).toEqual([plan.id, plan.id, plan.id])
+  expect((await board.getTaskHistory(lead, TeamTaskId('task-2'))).rows.map(row => row.kind)).toEqual(['pending'])
+  // One human message keeps its first plan even when the Lead regenerates the steps.
+  const before = lead.session.ownEvents().length
+  expect(await board.publishPlan(lead, planRequest('Prepare the monthly report', [planStep('other')]))).toEqual(plan)
+  expect(lead.session.ownEvents()).toHaveLength(before)
+  human(lead, 'Loop')
+  const refused: Array<[PublishTeamPlanRequest, string]> = [
+    [planRequest('Loop', [planStep('a', ['b']), planStep('b', ['a'])]), 'TEAM_TASK_DEPENDENCY_CYCLE'],
+    [planRequest('Loop', [planStep('a', ['a'])]), 'TEAM_TASK_DEPENDENCY_CYCLE'],
+    [planRequest('Loop', [planStep('a', ['missing'])]), 'TEAM_INVALID_ARGUMENT'],
+    [planRequest('Loop', [planStep('a'), planStep('a')]), 'TEAM_INVALID_ARGUMENT'],
+    [planRequest('Loop', [{ ...planStep('a'), subject: '' }]), 'TEAM_INVALID_ARGUMENT'],
+    [planRequest('Loop', []), 'TEAM_INVALID_ARGUMENT'],
+    [{ ...planRequest('Loop', [planStep('a')]), goal: ' ' }, 'TEAM_INVALID_ARGUMENT'],
+    [{ ...planRequest('Loop', [planStep('a')]), criteria: '' }, 'TEAM_INVALID_ARGUMENT'],
+    [{ ...planRequest('Loop', [planStep('a')]), request: 'Never said' }, 'TEAM_PLAN_REQUEST_UNMATCHED'],
+  ]
+  for (const [request, code] of refused) await expect(board.publishPlan(lead, request)).rejects.toMatchObject({ code })
+  expect(lead.session.ownEvents()).toHaveLength(before + 1)
+  expect(board.listTasks(lead).map(task => task.id)).toEqual([TeamTaskId('task-1'), TeamTaskId('task-2'), TeamTaskId('task-3')])
+  const state = durable(lead)
+  expect(state.plans).toMatchObject([{ id: plan.id, sourceMessageId: source, taskIds: [TeamTaskId('task-1'), TeamTaskId('task-2'), TeamTaskId('task-3')] }])
+  expect(teamProjectionView(state).plans?.[0]?.completed).toBe(0)
+  await board.updateTask(lead, { taskId: TeamTaskId('task-1'), expectedRevision: 1, action: 'claim' })
+  await board.updateTask(lead, { taskId: TeamTaskId('task-1'), expectedRevision: 2, action: 'complete' })
+  expect(teamProjectionView(durable(lead)).plans?.[0]).toMatchObject({ completed: 1 })
+  expect(teamProjectionView(durable(lead)).plans?.[0]?.tasks[1]?.ready).toBe(true)
+})
+
+it('asks before planning a repeated request and resolves the choice explicitly', async () => {
+  const { ctx, lead } = await setup([])
+  const board = ctx.agentTeams
+  human(lead, 'Prepare the report')
+  const original = await board.publishPlan(lead, planRequest('Prepare the report', [planStep('draft')]))
+  const later = human(lead, 'Prepare the report')
+  const again = planRequest('Prepare the report', [planStep('again')])
+  await expect(board.publishPlan(lead, again)).rejects.toMatchObject({ code: 'TEAM_PLAN_REPEAT_REQUIRES_CHOICE' })
+  expect(await board.publishPlan(lead, { ...again, repeat: 'existing' })).toEqual(original)
+  const second = await board.publishPlan(lead, { ...again, repeat: 'new' })
+  expect(second).toMatchObject({ id: TeamPlanId('plan-2'), sourceMessageId: later })
+  await board.updateTask(lead, { taskId: original.tasks[0]!.id, expectedRevision: 1, action: 'claim' })
+  await board.updateTask(lead, { taskId: original.tasks[0]!.id, expectedRevision: 2, action: 'complete' })
+  expect(await board.publishPlan(lead, { ...again, repeat: 'existing' })).toEqual(second)
+  await board.updateTask(lead, { taskId: second.tasks[0]!.id, expectedRevision: 1, action: 'claim' })
+  await board.updateTask(lead, { taskId: second.tasks[0]!.id, expectedRevision: 2, action: 'complete' })
+  // A third copy of the text finds no unfinished plan to repeat.
+  human(lead, 'Prepare the report')
+  await expect(board.publishPlan(lead, { ...again, repeat: 'existing' })).rejects.toMatchObject({ code: 'TEAM_PLAN_NOT_FOUND' })
+  // With no unfinished plan left, the repeated request is a new assignment.
+  expect(await board.publishPlan(lead, again)).toMatchObject({ id: TeamPlanId('plan-3') })
+  expect(board.listTasks(lead)).toHaveLength(3)
+})
+
+it('keeps a plan with unconfirmed durability and returns it on the retry', async () => {
+  const { ctx, lead } = await setup([])
+  human(lead, 'Prepare the report')
+  const request = planRequest('Prepare the report', [planStep('draft')])
+  vi.spyOn(ctx.sessions, 'flush').mockResolvedValueOnce(false)
+  await expect(ctx.agentTeams.publishPlan(lead, request)).rejects.toMatchObject({ code: 'TEAM_PLAN_PERSISTENCE_UNCONFIRMED' })
+  expect(durable(lead).plans).toHaveLength(1)
+  expect(await ctx.agentTeams.publishPlan(lead, request)).toMatchObject({ id: TeamPlanId('plan-1') })
+  expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(1)
+})
+
+it('limits a plan by the task budget and keeps it to the Lead with a readable Session', async () => {
+  const { ctx, lead, queryFiber } = await setup([], { maxTasks: 2 })
+  const board = ctx.agentTeams
+  human(lead, 'Prepare the report')
+  await expect(board.publishPlan(lead, planRequest('Prepare the report', [planStep('a'), planStep('b'), planStep('c')])))
+    .rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
+  const child = await resident(ctx, lead, 'planner')
+  await expect(board.publishPlan(child, planRequest('Prepare the report', [planStep('a')]))).rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+  const receipt: TeamEffectReceipt = { begin: vi.fn(), recordUnconfirmed: vi.fn(() => false) }
+  await expect(board.publishPlanForTool(child, planRequest('Prepare the report', [planStep('a')]), SIGNAL, receipt))
+    .rejects.toMatchObject({ code: 'TEAM_LEAD_REQUIRED' })
+  await queryFiber.dispose()
+  await expect(board.publishPlan(lead, planRequest('Prepare the report', [planStep('a')]))).rejects.toMatchObject({ code: 'TEAM_RECOVERY_UNAVAILABLE' })
+  expect(board.listTasks(lead)).toEqual([])
+  expect(lead.session.ownEvents().filter(event => event.type.startsWith('team/')).map(event => event.type)).toEqual(['team/mode'])
 })

@@ -106,6 +106,54 @@ export interface EnqueueTeamTaskRequest {
   readonly priority: TeamPriority
 }
 
+/** Stable identifier for one published plan in a Team. */
+export type TeamPlanId = Branded<'TeamPlanId'>
+
+/**
+ * Brand a validated plan id.
+ * @param id - Team-local plan identity.
+ * @returns the same string branded as a Team plan identity.
+ */
+export function TeamPlanId(id: string): TeamPlanId {
+  return id as TeamPlanId
+}
+
+/** One plan step before the Host assigns its task id. */
+export interface TeamPlanStep {
+  /** Step-local key that other steps of the same plan depend on. */
+  readonly key: string
+  readonly subject: string
+  readonly description: string
+  /** Keys of the steps that must complete first. */
+  readonly blockedBy: readonly string[]
+  readonly writeScopes: readonly string[]
+}
+
+/** One complete plan the Lead publishes for a single human request. */
+export interface PublishTeamPlanRequest {
+  /** Verbatim text of the human request this plan answers. */
+  readonly request: string
+  /** Overall goal shown with the plan. */
+  readonly goal: string
+  /** Completion criteria of the whole plan. */
+  readonly criteria: string
+  readonly steps: readonly TeamPlanStep[]
+  /** Resolves a request text that already has an unfinished plan: return that plan or publish another one. */
+  readonly repeat?: 'existing' | 'new'
+}
+
+/** Durable plan of the Team Lead Session; its tasks are ordinary board tasks. */
+export interface TeamPlanRecord {
+  readonly id: TeamPlanId
+  /** Human message whose normalized text equals {@link request}. */
+  readonly sourceMessageId: MessageId
+  readonly request: string
+  readonly goal: string
+  readonly criteria: string
+  /** Plan tasks in publication order. */
+  readonly taskIds: readonly TeamTaskId[]
+}
+
 /** Whole durable task snapshot; every mutation increments {@link revision}. */
 export interface TeamTaskSnapshot {
   readonly intakeId?: TeamOperationId
@@ -247,6 +295,21 @@ export interface TeamTaskView {
   readonly handoff?: TeamHandoff
   readonly worktree?: TeamWorktree
   readonly pull?: TeamPullRecord
+  /** Plan that published this task; absent for tasks created outside a plan. */
+  readonly planId?: TeamPlanId
+}
+
+/** Detached plan view with its non-deleted tasks in publication order. */
+export interface TeamPlanView {
+  readonly id: TeamPlanId
+  /** Human message whose normalized text equals {@link request}. */
+  readonly sourceMessageId: MessageId
+  readonly request: string
+  readonly goal: string
+  readonly criteria: string
+  readonly tasks: readonly TeamTaskView[]
+  /** Number of plan tasks that are completed. */
+  readonly completed: number
 }
 
 /**
@@ -263,6 +326,8 @@ export interface TeamProjection {
   readonly draftSeq?: number
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  /** Published plans; absent when the board holds none. */
+  readonly plans?: readonly TeamPlanView[]
   readonly stopPhase?: 'stopping' | 'stopped'
   readonly paused?: boolean
   readonly note?: string
@@ -709,6 +774,12 @@ declare module '@ocean/ocean-session/types' {
      * origin and the coordinator's reconstruction of the user text.
      */
     'team/user-intent': { version: 1; teamId: TeamId; intent: TeamUserIntentSnapshot }
+    /**
+     * One complete plan of the Team Lead Session: the human request it answers
+     * and every task it creates. Required on read; a reader that skips it
+     * would lose the plan tasks.
+     */
+    'team/plan': { version: 1; teamId: TeamId; plan: Omit<TeamPlanRecord, 'taskIds'>; tasks: readonly TeamTaskSnapshot[] }
     /** Historical mailbox enqueue; new sends use the target Agent inbox. */
     'team/message/queued': { version: 2; teamId: TeamId; message: TeamMessageSnapshot }
     /** Historical acknowledgement that the target Session recorded a queued message. */

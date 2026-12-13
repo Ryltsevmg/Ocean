@@ -115,6 +115,28 @@ for (const backend of backends) {
       await restored.dispose()
     })
 
+    it('restores a published plan after restart and answers a repeated request with the same tasks', async () => {
+      const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-plan-'))
+      roots.push(storageRoot)
+      const id = SessionId('restart-plan')
+      const step = { key: 'draft', subject: 'Draft the report', description: 'The owner accepts the draft', blockedBy: [], writeScopes: ['src/report/'] }
+      const request = { request: 'Prepare the report', goal: 'Ship the report', criteria: 'The owner accepts the report', steps: [step] }
+      const first = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const lead = await first.ctx.agentLoop.create(id, { provider: 'mock', model: 'mock' })
+      lead.session.append('user/message', createUserMessage({ content: [{ type: 'text', text: request.request }], source: { kind: 'user' } }), { surfaceOp: 'append' })
+      const plan = await first.ctx.agentTeams.publishPlan(lead, request)
+      await first.ctx.sessions.flush(lead.session)
+      await first.dispose()
+
+      const second = await stack(backend, storageRoot, [], { defaultEnabled: true })
+      const restored = await second.ctx.agents.resume({ resumeSessionId: id })
+      // One human message keeps one plan: the regenerated steps are discarded.
+      expect(await second.ctx.agentTeams.publishPlan(restored.agent, { ...request, steps: [{ ...step, subject: 'Regenerated' }] })).toEqual(plan)
+      expect(second.ctx.agentTeams.listTasks(restored.agent)).toEqual(plan.tasks)
+      expect(restored.agent.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(1)
+      await restored.dispose()
+    })
+
     it.each(['stopping', 'stopped'] as const)('restores %s and requires confirmed shutdown before resume', async (phase) => {
       const storageRoot = mkdtempSync(join(tmpdir(), 'ocean-team-stop-'))
       roots.push(storageRoot)
@@ -393,7 +415,7 @@ for (const backend of backends) {
       const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
       expect(state).toMatchObject({ enabled: true, paused: true, note: 'holding assignments' })
-      expect(checkpoint['agentTeam']!.ver).toBe(20)
+      expect(checkpoint['agentTeam']!.ver).toBe(21)
       await expect(second.ctx.agentTeams.setPaused(rootHandle.agent, { paused: false })).resolves.toEqual({ paused: false })
       expect(second.ctx.agentTeams.isPaused(rootHandle.agent)).toBe(false)
       const history = rootHandle.agent.session.snapshotEvents().filter(event => event.type === 'team/pause')
@@ -519,7 +541,7 @@ for (const backend of backends) {
       })
       expect(repeat).toEqual(relayed)
       const checkpoint = second.ctx.sessionProjections.checkpoint(rootHandle.agent.session)
-      expect(checkpoint['agentTeam']!.ver).toBe(20)
+      expect(checkpoint['agentTeam']!.ver).toBe(21)
       const state = teamProjectionDefinition.stateSchema.parse(checkpoint['agentTeam']!.val)
       expect(state.intents).toEqual([
         { operationId: relayed.operationId, childId: started.childId, childName: 'agent-1', text: 'resume the check' },

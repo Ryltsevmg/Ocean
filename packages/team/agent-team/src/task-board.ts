@@ -1,6 +1,7 @@
 /** Shared Team task DAG commands and runtime-enriched views. */
 
 import type { Agent } from '@ocean/ocean-agent'
+import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionId } from '@ocean/ocean-session'
 import type { SubagentActivation, SubagentActivationSpec } from '@ocean/ocean-subagent'
@@ -11,17 +12,21 @@ import type { TeamEffectReceipt, TeamJournal } from './journal.ts'
 import type { TeamState } from './projection.ts'
 import { assertTaskGraphCandidate, TeamTaskGraphError } from './task-graph.ts'
 import type { TeamTaskGraphViolation } from './task-graph.ts'
-import { TeamTaskId } from './types.ts'
+import { TeamPlanId, TeamTaskId } from './types.ts'
 import type {
   CommitTeamTaskRequest,
   CreateTeamTaskRequest,
   EnqueueTeamTaskRequest,
+  PublishTeamPlanRequest,
+  TeamPlanRecord,
+  TeamPlanStep,
+  TeamPlanView,
   TeamTaskSnapshot,
   TeamTaskView,
   UpdateTeamTaskRequest,
 } from './types.ts'
-import { projectTaskList, projectTaskView, taskReady, writeScopesOverlap } from './task-view.ts'
-import { requiredText, writeScope } from './validation.ts'
+import { projectPlanView, projectTaskList, projectTaskView, taskReady, writeScopesOverlap } from './task-view.ts'
+import { planRequestText, requiredText, writeScope } from './validation.ts'
 
 const TASK_GRAPH_ERROR_CODES: Record<TeamTaskGraphViolation, string> = {
   missing: 'TEAM_TASK_NOT_FOUND',
@@ -534,6 +539,84 @@ export class TeamTaskBoard {
     for (const entry of this.starting.get(root)?.values() ?? []) check(entry.task, entry.managed)
   }
 
+  /**
+   * Publish one complete plan for a human request as a single Lead-log event.
+   * @param caller - exact live Agent publishing the plan.
+   * @param root - live subagent tree root owning the board.
+   * @param request - Verbatim request text, goal, criteria, and steps keyed by step.
+   * @param source - Human message whose normalized text equals the request.
+   * @param signal - cancellation before append; omitted means no cancellation.
+   * @param receipt - tool invocation receipt; omitted for direct service calls.
+   * @returns The published plan, or the plan a repeat resolves to.
+   * @throws TEAM_PLAN_PERSISTENCE_UNCONFIRMED when the plan is visible but durability is unknown; publish again to read it.
+   */
+  async publishPlan(
+    caller: Agent, root: Agent, request: PublishTeamPlanRequest, source: MessageId, signal?: AbortSignal, receipt?: TeamEffectReceipt,
+  ): Promise<TeamPlanView> {
+    return this.journal.transact(root.id, async () => {
+      signal?.throwIfAborted()
+      const state = this.state(root)
+      const published = state.plans?.find(plan => plan.sourceMessageId === source)
+      if (published !== undefined) return projectPlanView(state, published)
+      const text = requiredText(request.request, 'request', 16_384)
+      const goal = requiredText(request.goal, 'goal', 200)
+      const criteria = requiredText(request.criteria, 'criteria', 16_384)
+      const unfinished = (plan: TeamPlanRecord): boolean => plan.taskIds.some((id) => {
+        const status = state.tasks.find(task => task.id === id)?.status
+        return status !== 'completed' && status !== 'deleted'
+      })
+      const sibling = state.plans?.find(plan => planRequestText(plan.request) === planRequestText(text) && unfinished(plan))
+      if (sibling !== undefined) {
+        if (request.repeat === 'existing') return projectPlanView(state, sibling)
+        if (request.repeat !== 'new') {
+          throw new TeamError(`this request already has unfinished plan "${sibling.id}"`, 'TEAM_PLAN_REPEAT_REQUIRES_CHOICE')
+        }
+      } else if (request.repeat === 'existing') {
+        throw new TeamError('no unfinished plan answers this request', 'TEAM_PLAN_NOT_FOUND')
+      }
+      if (request.steps.length === 0) throw new TeamError('a plan needs at least one step', 'TEAM_INVALID_ARGUMENT')
+      if (state.tasks.filter(task => task.status !== 'deleted').length + request.steps.length > this.maxTasks) {
+        throw new TeamError(`Team task limit ${this.maxTasks} reached`, 'TEAM_TASK_LIMIT')
+      }
+      const entries: { key: string; id: TeamTaskId; step: TeamPlanStep }[] = []
+      const seen = new Set<string>()
+      let number = state.nextTaskNumber
+      for (const step of request.steps) {
+        const key = requiredText(step.key, 'key', 64)
+        const id = TeamTaskId(`task-${number}`)
+        if (seen.has(key)) throw new TeamError(`duplicate plan step "${key}"`, 'TEAM_INVALID_ARGUMENT')
+        if (state.tasks.some(task => task.id === id)) throw new TeamError('Team task id space exhausted', 'TEAM_TASK_LIMIT')
+        seen.add(key)
+        entries.push({ key, id, step })
+        number += 1
+      }
+      const idOf = new Map(entries.map(entry => [entry.key, entry.id]))
+      const tasks = entries.map(({ key, id, step }): TeamTaskSnapshot => ({
+        id,
+        revision: 1,
+        subject: requiredText(step.subject, 'subject', 200),
+        description: requiredText(step.description, 'description', 16_384),
+        status: 'pending',
+        blockedBy: step.blockedBy.map((value) => {
+          const blocker = idOf.get(requiredText(value, 'blockedBy', 64))
+          if (blocker === undefined) {
+            throw new TeamError(`plan step "${key}" depends on unknown step "${value}"`, 'TEAM_INVALID_ARGUMENT')
+          }
+          return blocker
+        }),
+        writeScopes: this.writeScopes(step.writeScopes),
+      }))
+      for (const task of tasks) this.assertTaskGraph({ ...state, tasks: [...state.tasks, ...tasks] }, task)
+      const record: TeamPlanRecord = {
+        id: TeamPlanId(`plan-${(state.plans?.length ?? 0) + 1}`), sourceMessageId: source, request: text, goal, criteria,
+        taskIds: tasks.map(task => task.id),
+      }
+      // The transaction queue may outlive its caller.
+      this.ctx.subagents.rootOf(caller)
+      await this.journal.appendPlanAndFlush(root, { id: record.id, sourceMessageId: source, request: text, goal, criteria }, tasks, receipt)
+      return projectPlanView({ ...state, tasks: [...state.tasks, ...tasks], plans: [...state.plans ?? [], record] }, record)
+    })
+  }
   /** Resolve a task owner through the same durable tree used by Agent discovery. */
   private async resolveAssignee(root: Agent, target: SessionId, signal?: AbortSignal): Promise<{ ownerId: SessionId; ownerName?: string }> {
     if (target === root.id) return { ownerId: target, ownerName: this.ctx.subagents.namesOf(root).self }

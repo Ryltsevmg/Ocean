@@ -7,7 +7,7 @@ import type { SessionEvent, SessionEventMap, SessionEventType, SessionHeader } f
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import { teamProjectionDefinition, teamProjectionView } from '../src/projection.ts'
 import type { TeamProjectionState, TeamState } from '../src/projection.ts'
-import { TeamId, TeamMessageId, TeamOperationId, TeamTaskId } from '../src/types.ts'
+import { TeamId, TeamMessageId, TeamOperationId, TeamPlanId, TeamTaskId } from '../src/types.ts'
 import type {
   TeamDraftAcceptance,
   TeamDraftAssignment,
@@ -417,6 +417,38 @@ describe('Agent Teams projection events', () => {
     }
   })
 
+  it('folds a published plan into ordinary tasks and refuses repeated or malformed plan events', () => {
+    const plan = {
+      id: TeamPlanId('plan-1'),
+      sourceMessageId: createUserMessage({ content: [], source: { kind: 'user' } }).id,
+      request: 'Prepare', goal: 'Ship', criteria: 'Accepted',
+    }
+    const tasks = [task(), task({ id: TeamTaskId('task-2'), blockedBy: [TeamTaskId('task-1')] })]
+    const published = event('team/plan', { version: 1, teamId: TEAM, plan, tasks }, SessionSeq(0))
+    const state = projectTeam(ROOT, [published])
+    expect(state.plans).toEqual([{ ...plan, taskIds: [TeamTaskId('task-1'), TeamTaskId('task-2')] }])
+    expect(state.nextTaskNumber).toBe(3)
+    const done = event('team/task', { version: 2, teamId: TEAM, task: task({ revision: 2, status: 'completed' }) }, SessionSeq(1))
+    const view = teamProjectionView(projectionState(projectTeam(ROOT, [published, done])))
+    expect(view.plans?.[0]).toMatchObject({ ...plan, completed: 1 })
+    expect(view.plans?.[0]?.tasks.map(entry => [entry.planId, entry.ready])).toEqual([[plan.id, false], [plan.id, true]])
+    expect(teamProjectionView(projectionState(projectTeam(ROOT, [])))).not.toHaveProperty('plans')
+    const foreign = projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TeamId('other'), plan, tasks }, SessionSeq(0))])
+    expect(foreign.tasks).toEqual([])
+    expect(foreign.plans).toBeUndefined()
+    expect(() => projectTeam(ROOT, [published, event('team/plan', { version: 1, teamId: TEAM, plan, tasks }, SessionSeq(1))])).toThrow(/recorded twice/)
+    const otherPlan = { ...plan, id: TeamPlanId('plan-2') }
+    expect(() => projectTeam(ROOT, [published, event('team/plan', { version: 1, teamId: TEAM, plan: otherPlan, tasks }, SessionSeq(1))]))
+      .toThrow(/recorded twice/)
+    expect(() => projectTeam(ROOT, [event('team/plan', { version: 2, teamId: TEAM, plan, tasks }, SessionSeq(0))]))
+      .toThrow(/unsupported Agent Teams event version 2/)
+    expect(() => projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TEAM, plan, tasks: [] }, SessionSeq(0))]))
+      .toThrow(/team\/plan payload is invalid/)
+    const extra = { ...plan, taskIds: [] }
+    expect(() => projectTeam(ROOT, [event('team/plan', { version: 1, teamId: TEAM, plan: extra, tasks }, SessionSeq(0))]))
+      .toThrow(/team\/plan payload is invalid/)
+  })
+
   it('leaves numeric allocation unchanged for a branded nonstandard task id', () => {
     const state = projectTeam(ROOT, [event('team/task', {
       version: 2,
@@ -493,11 +525,11 @@ describe('Agent Teams projection events', () => {
       progress: [{ id: task().id, originalCriteria: task().description, worked: 5, completed: 5 }],
       tasks: [task({ revision: 2, status: 'completed', ownerId: CHILD, ownerName: 'reviewer/checker' })],
     })
-    expect(full.checkpoint['agentTeam']!.ver).toBe(20)
+    expect(full.checkpoint['agentTeam']!.ver).toBe(21)
     expect(teamProjectionView(state)).toMatchObject({ enabled: false, tasks: [{ status: 'completed' }] })
   })
 
-  it('rebuilds version-7 through version-19 checkpoints and reuses version-20 checkpoints without owner names', async () => {
+  it('rebuilds version-7 through version-20 checkpoints and reuses version-21 checkpoints without owner names', async () => {
     const ctx = new Context()
     onTestFinished(() => ctx.fiber.dispose())
     await ctx.plugin(SessionProjectionRegistry)
@@ -520,7 +552,7 @@ describe('Agent Teams projection events', () => {
     )
     const full = ctx.sessionProjections.restore({}, records, SessionLogOffset(0), header, SessionLogOffset(0))
     expect(rebuilt).toEqual(full)
-    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(20)
+    expect(rebuilt.checkpoint['agentTeam']!.ver).toBe(21)
     // A version-8 checkpoint without acceptance facts rebuilds to version 10 without backfilling.
     const stale = ctx.sessionProjections.restore(
       { agentTeam: { ver: 8, seq: SessionSeq(1), val: {
@@ -545,14 +577,15 @@ describe('Agent Teams projection events', () => {
       records, SessionLogOffset(0), header, SessionLogOffset(0),
     )
     expect(tenth).toEqual(full)
-    // A version-20 checkpoint without owner names reuses without backfilling; the
+    // A version-21 checkpoint without owner names reuses without backfilling; the
     // wire view carries ownerName only when the stored task recorded it.
-    const checkpoint = { agentTeam: { ver: 20, seq: SessionSeq(1), val: {
+    const checkpoint = { agentTeam: { ver: 21, seq: SessionSeq(1), val: {
       progress: [{ id: historicalTask.id, originalCriteria: historicalTask.description, worked: 1 }],
       id: TEAM, inheritedEventCount: 0, enabled: true, nextTaskNumber: 2,
       drafts: [], intents: [], materializedIntents: [], tasks: [historicalTask],
     } } }
-    for (const ver of [11, 12, 13, 14, 15, 16, 17, 18, 19]) {
+    // A version-20 checkpoint without plan records rebuilds to version 21 without backfilling.
+    for (const ver of [11, 12, 13, 14, 15, 16, 17, 18, 19, 20]) {
       const old = { agentTeam: { ...checkpoint.agentTeam, ver } }
       expect(ctx.sessionProjections.restore(old, records, SessionLogOffset(0), header, SessionLogOffset(0))).toEqual(full)
     }
@@ -602,7 +635,7 @@ describe('Agent Teams projection events', () => {
     const pausedCheckpoint = ctx.sessionProjections.restore(
       {}, records.slice(0, 2), SessionLogOffset(0), header, SessionLogOffset(0),
     ).checkpoint
-    expect(pausedCheckpoint['agentTeam']!.ver).toBe(20)
+    expect(pausedCheckpoint['agentTeam']!.ver).toBe(21)
     expect(teamProjectionDefinition.stateSchema.parse(pausedCheckpoint['agentTeam']!.val))
       .toMatchObject({ paused: true, note: 'hold assignments' })
     const resumed = ctx.sessionProjections.restore(pausedCheckpoint, records.slice(2), SessionLogOffset(2), header, SessionLogOffset(0))

@@ -1,7 +1,7 @@
 /** Pure task-view derivation shared by the task board and the client projection. */
 
 import type { TeamState } from './projection.ts'
-import type { TeamTaskSnapshot, TeamTaskView } from './types.ts'
+import type { TeamPlanRecord, TeamPlanView, TeamTaskSnapshot, TeamTaskView } from './types.ts'
 
 /**
  * Whether two normalized file or directory prefixes overlap on path components.
@@ -48,6 +48,7 @@ export function projectTaskView(state: TeamState, task: TeamTaskSnapshot): TeamT
   const worktree = state.worktrees?.find(record => record.taskId === task.id && record.ownerId === task.ownerId)
   const handoff = state.handoffs?.find(record => record.taskId === task.id && record.ownerId === task.ownerId)
   const pull = state.pulls?.find(record => record.taskId === task.id && record.taskRevision === task.revision)
+  const plan = state.plans?.find(entry => entry.taskIds.includes(task.id))
   const warnings = new Set<string>()
   for (const other of state.tasks) {
     if (other.id === task.id || other.status !== 'in_progress') continue
@@ -66,6 +67,7 @@ export function projectTaskView(state: TeamState, task: TeamTaskSnapshot): TeamT
     writeScopes: [...task.writeScopes],
     ...task.ownerId === undefined ? {} : { ownerId: task.ownerId },
     ...task.ownerName === undefined ? {} : { ownerName: task.ownerName },
+    ...plan && { planId: plan.id },
     ready: task.status === 'pending' && taskReady(state, task),
     writeScopeWarnings: [...warnings],
     ...handoff && { handoff: { ...handoff } },
@@ -88,4 +90,37 @@ export function projectTaskList(state: TeamState): TeamTaskView[] {
     .sort((a, b) => rank[a.priority ?? 'normal'] - rank[b.priority ?? 'normal'])
   let index = 0
   return visible.map(task => projectTaskView(state, task.status === 'pending' ? waiting[index++] as TeamTaskSnapshot : task))
+}
+
+/**
+ * Derive one plan view with its non-deleted tasks in publication order.
+ * @param state - Team state supplying the plan tasks.
+ * @param plan - durable plan to view.
+ * @returns a detached plan view.
+ */
+export function projectPlanView(state: TeamState, plan: TeamPlanRecord): TeamPlanView {
+  const tasks = new Map(state.tasks.map(task => [task.id, task]))
+  const members = plan.taskIds.flatMap((id) => {
+    const task = tasks.get(id)
+    /* v8 ignore next -- the fold stores every plan task before the plan record. */
+    return task === undefined ? [] : [task]
+  })
+  return {
+    id: plan.id,
+    sourceMessageId: plan.sourceMessageId,
+    request: plan.request,
+    goal: plan.goal,
+    criteria: plan.criteria,
+    tasks: members.filter(task => task.status !== 'deleted').map(task => projectTaskView(state, task)),
+    completed: members.filter(task => task.status === 'completed').length,
+  }
+}
+
+/**
+ * Derive every plan view in publication order.
+ * @param state - Team state supplying plans and tasks.
+ * @returns detached plan views.
+ */
+export function projectPlanList(state: TeamState): TeamPlanView[] {
+  return (state.plans ?? []).map(plan => projectPlanView(state, plan))
 }

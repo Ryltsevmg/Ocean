@@ -70,6 +70,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:team/message/queued` | event | `21fb6a90d5068f6a0003b7ab316ed2f56342477146a65c00db0f13c4d8df667d` | [`{ type: "team/message/queued" }`](#persistence-type-sha256-21fb6a90d5068f6a0003b7ab316ed2f56342477146a65c00db0f13c4d8df667d) |
 | `event:team/mode` | event | `920d87e22b7409bcc7224f8b1dc7f5101c33574c75627c65baab12b85cc96e75` | [`{ type: "team/mode" }`](#persistence-type-sha256-920d87e22b7409bcc7224f8b1dc7f5101c33574c75627c65baab12b85cc96e75) |
 | `event:team/pause` | event | `80a42a04a5dc93ffc776a4787213c767b7a6b1a4717cf8ad879fc11c8e2ddf47` | [`{ type: "team/pause" }`](#persistence-type-sha256-80a42a04a5dc93ffc776a4787213c767b7a6b1a4717cf8ad879fc11c8e2ddf47) |
+| `event:team/plan` | event | `c02d623d099df53a81c411295d2eea093d5228b36febb9403efded0bf0c76d6e` | [`{ type: "team/plan" }`](#persistence-type-sha256-c02d623d099df53a81c411295d2eea093d5228b36febb9403efded0bf0c76d6e) |
 | `event:team/pull` | event | `d6e72d5793f6c1ae614c8e5612032e69e65062064317561f1ffcfbb3ee8098eb` | [`{ type: "team/pull" }`](#persistence-type-sha256-d6e72d5793f6c1ae614c8e5612032e69e65062064317561f1ffcfbb3ee8098eb) |
 | `event:team/review-checkout` | event | `82dbcf3c6ea2c9cbbaf99b9eb3c8b1ada171fa0f394b53945586252027a1572a` | [`{ type: "team/review-checkout" }`](#persistence-type-sha256-82dbcf3c6ea2c9cbbaf99b9eb3c8b1ada171fa0f394b53945586252027a1572a) |
 | `event:team/stop` | event | `057caf4a5f7bf9a84c232cf4af73adfc6377fc7dcfa6daf42ed52712a6b6a6c0` | [`{ type: "team/stop" }`](#persistence-type-sha256-057caf4a5f7bf9a84c232cf4af73adfc6377fc7dcfa6daf42ed52712a6b6a6c0) |
@@ -981,7 +982,7 @@ Source: [`packages/core/session/src/types.ts:344`](../packages/core/session/src/
 
 Types: [TeamDraftFact](subsystems/agent-team.md) · [TeamId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:704`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:769`](../packages/team/agent-team/src/types.ts)
 
 <a id="teamhandoff--log-only"></a>
 
@@ -994,7 +995,7 @@ Source: [`packages/team/agent-team/src/types.ts:704`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:691`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:756`](../packages/team/agent-team/src/types.ts)
 
 <a id="teammember--log-only"></a>
 
@@ -1007,7 +1008,7 @@ Source: [`packages/team/agent-team/src/types.ts:691`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md) · [TeamMemberSnapshot](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:687`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:752`](../packages/team/agent-team/src/types.ts)
 
 <a id="teammessagedelivered--log-only"></a>
 
@@ -1025,7 +1026,7 @@ Source: [`packages/team/agent-team/src/types.ts:687`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md) · [TeamMessageId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:715`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:786`](../packages/team/agent-team/src/types.ts)
 
 <a id="teammessagequeued--log-only"></a>
 
@@ -1038,7 +1039,7 @@ Source: [`packages/team/agent-team/src/types.ts:715`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md) · [TeamMessageSnapshot](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:713`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:784`](../packages/team/agent-team/src/types.ts)
 
 <a id="teammode--log-only"></a>
 
@@ -1049,7 +1050,7 @@ Source: [`packages/team/agent-team/src/types.ts:713`](../packages/team/agent-tea
 'team/mode': { enabled: boolean }
 ```
 
-Source: [`packages/team/agent-team/src/types.ts:677`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:742`](../packages/team/agent-team/src/types.ts)
 
 <a id="teampause--log-only"></a>
 
@@ -1064,7 +1065,24 @@ Source: [`packages/team/agent-team/src/types.ts:677`](../packages/team/agent-tea
 'team/pause': { version: 1; paused: boolean; note?: string }
 ```
 
-Source: [`packages/team/agent-team/src/types.ts:683`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:748`](../packages/team/agent-team/src/types.ts)
+
+<a id="teamplan--log-only"></a>
+
+#### `team/plan` — log-only
+
+```ts persistence-catalog
+/**
+ * One complete plan of the Team Lead Session: the human request it answers
+ * and every task it creates. Required on read; a reader that skips it
+ * would lose the plan tasks.
+ */
+'team/plan': { version: 1; teamId: TeamId; plan: Omit<TeamPlanRecord, 'taskIds'>; tasks: readonly TeamTaskSnapshot[] }
+```
+
+Types: [TeamId](subsystems/agent-team.md) · [TeamTaskSnapshot](subsystems/agent-team.md)
+
+Source: [`packages/team/agent-team/src/types.ts:782`](../packages/team/agent-team/src/types.ts)
 
 <a id="teampull--log-only"></a>
 
@@ -1077,7 +1095,7 @@ Source: [`packages/team/agent-team/src/types.ts:683`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:695`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:760`](../packages/team/agent-team/src/types.ts)
 
 <a id="teamreview-checkout--log-only"></a>
 
@@ -1090,7 +1108,7 @@ Source: [`packages/team/agent-team/src/types.ts:695`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:697`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:762`](../packages/team/agent-team/src/types.ts)
 
 <a id="teamstop--log-only"></a>
 
@@ -1101,7 +1119,7 @@ Source: [`packages/team/agent-team/src/types.ts:697`](../packages/team/agent-tea
 'team/stop': { version: 1; phase: 'stopping' | 'stopped' }
 ```
 
-Source: [`packages/team/agent-team/src/types.ts:685`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:750`](../packages/team/agent-team/src/types.ts)
 
 <a id="teamtask--log-only"></a>
 
@@ -1114,7 +1132,7 @@ Source: [`packages/team/agent-team/src/types.ts:685`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md) · [TeamTaskSnapshot](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:689`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:754`](../packages/team/agent-team/src/types.ts)
 
 <a id="teamuser-intent--log-only"></a>
 
@@ -1132,7 +1150,7 @@ Source: [`packages/team/agent-team/src/types.ts:689`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:711`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:776`](../packages/team/agent-team/src/types.ts)
 
 <a id="teamworktree--log-only"></a>
 
@@ -1145,7 +1163,7 @@ Source: [`packages/team/agent-team/src/types.ts:711`](../packages/team/agent-tea
 
 Types: [TeamId](subsystems/agent-team.md)
 
-Source: [`packages/team/agent-team/src/types.ts:693`](../packages/team/agent-team/src/types.ts)
+Source: [`packages/team/agent-team/src/types.ts:758`](../packages/team/agent-team/src/types.ts)
 
 ### `todo/*`
 
@@ -2936,6 +2954,14 @@ SHA-256: `d8a476d2c6fd30df6ec0e799f91716d1518c780d23b4121dce545abfcfb7c5a5`
 SHA-256: `390a926c5323c8e53c57bc05313eb2c9d6308937e6c402db64d1af87bcf42052`
 
 `"team/pause"`
+
+<a id="persistence-type-sha256-c13e36544d05b13cc8ec432a89e606d4bd16a0e26dfe8db6b04bdbfa2bc27ba7"></a>
+
+### `"team/plan"`
+
+SHA-256: `c13e36544d05b13cc8ec432a89e606d4bd16a0e26dfe8db6b04bdbfa2bc27ba7`
+
+`"team/plan"`
 
 <a id="persistence-type-sha256-709d8fec679968a582e9e1f0d6ae6c39c19e9948287981ed5c181228890de148"></a>
 
@@ -5192,7 +5218,7 @@ Sources: [`packages/llm/llm/src/message.ts:35`](../packages/llm/llm/src/message.
 
 SHA-256: `7f2ab3266a637d2108260f12daf43fad1e96848c4b5605fe877f0f16f236421d`
 
-Sources: [`packages/team/agent-team/src/types.ts:396`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:461`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5217,7 +5243,7 @@ Sources: [`packages/team/agent-team/src/types.ts:396`](../packages/team/agent-te
 
 SHA-256: `cb0e05ba49229b07b23bc54f421033f62d2ad4671a35a0f5e16af862e8dbdb61`
 
-Sources: [`packages/team/agent-team/src/types.ts:355`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:420`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5238,7 +5264,7 @@ Sources: [`packages/team/agent-team/src/types.ts:355`](../packages/team/agent-te
 
 SHA-256: `977806ec8f5396744f3776a708af06d04f5820ddfe04452cec32aea1616d5460`
 
-Sources: [`packages/team/agent-team/src/types.ts:418`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:483`](../packages/team/agent-team/src/types.ts)
 
 | kind | Form property | Other required fields | Full definition |
 |---|---|---|---|
@@ -5257,7 +5283,7 @@ Sources: [`packages/team/agent-team/src/types.ts:418`](../packages/team/agent-te
 
 SHA-256: `292745d326a2fca544f36a3d04ea01db32e217f334359bf7cc8062a675ebd33c`
 
-Sources: [`packages/team/agent-team/src/types.ts:372`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:437`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5280,7 +5306,7 @@ Sources: [`packages/team/agent-team/src/types.ts:372`](../packages/team/agent-te
 
 SHA-256: `8cf513804381e7965d63fad8cca15d6536e19ef10b8c5282ac54783a2c187f49`
 
-Sources: [`packages/team/agent-team/src/types.ts:341`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:406`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5301,7 +5327,7 @@ Sources: [`packages/team/agent-team/src/types.ts:341`](../packages/team/agent-te
 
 SHA-256: `822a6402cf409542d9574210d015bcb9e01100e821b7beba3cf1fbf52c6bf180`
 
-Sources: [`packages/team/agent-team/src/types.ts:152`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:200`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5360,7 +5386,7 @@ Sources: [`packages/team/agent-team/src/types.ts:85`](../packages/team/agent-tea
 
 SHA-256: `2eafefdc6f79a4922d68a787a09eaf4dd2b2369c3777fba4c05e800b5678ac8e`
 
-Sources: [`packages/team/agent-team/src/types.ts:328`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:393`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5380,7 +5406,7 @@ Sources: [`packages/team/agent-team/src/types.ts:328`](../packages/team/agent-te
 
 SHA-256: `2152caf1a71e588e4df2358a806dea24936c1c47131134f01a12939d12cdc0c0`
 
-Sources: [`packages/team/agent-team/src/types.ts:548`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:613`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5400,7 +5426,7 @@ Sources: [`packages/team/agent-team/src/types.ts:548`](../packages/team/agent-te
 
 SHA-256: `ce1856e3f4573cb1bbcadb9ff237929b624e592685360c3359add6d56cbcfdb2`
 
-Sources: [`packages/team/agent-team/src/types.ts:188`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:236`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5422,7 +5448,7 @@ Sources: [`packages/team/agent-team/src/types.ts:188`](../packages/team/agent-te
 
 SHA-256: `b83e4e049f7421f21595f7605d69b276bbf66e6c50e7faf52c1e20d765b660a8`
 
-Sources: [`packages/team/agent-team/src/types.ts:179`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:227`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5442,7 +5468,7 @@ Sources: [`packages/team/agent-team/src/types.ts:179`](../packages/team/agent-te
 
 SHA-256: `2e9c0d16cc42c6114b9c6e93b57e4a3f0165542d1be93080897a774db81f67b5`
 
-Sources: [`packages/team/agent-team/src/types.ts:136`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:184`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5460,7 +5486,7 @@ Sources: [`packages/team/agent-team/src/types.ts:136`](../packages/team/agent-te
 
 SHA-256: `025bf05c8d92b2bebd794fb4f6c46e46c25887f542d0b406b5c063f38a0045ba`
 
-Sources: [`packages/team/agent-team/src/types.ts:110`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:158`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5475,6 +5501,14 @@ Sources: [`packages/team/agent-team/src/types.ts:110`](../packages/team/agent-te
 | `status` | required | [`TeamTaskStatus`](#persistence-type-sha256-b2d2a01e51341a3bfec809198952c8c830a7899f4cb6ecd3c1dc0b5d9a2af943) |
 | `subject` | required | `string` |
 | `writeScopes` | required | [`string[]`](#persistence-type-sha256-93c33d9687613293f8c95d46c4d922fe9ceae83b84c384beff5c3315abe005f2) |
+
+<a id="persistence-type-sha256-1242a970ca82c6ef43e6ea57b538276d01e22b15133d48d0929d13af37611a8f"></a>
+
+### `TeamTaskSnapshot[]`
+
+SHA-256: `1242a970ca82c6ef43e6ea57b538276d01e22b15133d48d0929d13af37611a8f`
+
+Array of [`TeamTaskSnapshot`](#persistence-type-sha256-025bf05c8d92b2bebd794fb4f6c46e46c25887f542d0b406b5c063f38a0045ba).
 
 <a id="persistence-type-sha256-b2d2a01e51341a3bfec809198952c8c830a7899f4cb6ecd3c1dc0b5d9a2af943"></a>
 
@@ -5505,7 +5539,7 @@ One of:
 
 SHA-256: `06d02ff59c619a42691273a9284c922bb68b1813821e46a271a2dd573e8a3edb`
 
-Sources: [`packages/team/agent-team/src/types.ts:562`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:627`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -5544,7 +5578,7 @@ Sources: [`packages/team/agent-team/src/types.ts:67`](../packages/team/agent-tea
 
 SHA-256: `4d9bd59d8dc569e6b3b3f88b718d1854d2ab4267b75dd595b69e4412c8e1f883`
 
-Sources: [`packages/team/agent-team/src/types.ts:172`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:220`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6054,6 +6088,8 @@ Array of `number`.
 
 <a id="persistence-type-packagesteamagent-teamsrctypeststeamoperationid"></a>
 
+<a id="persistence-type-packagesteamagent-teamsrctypeststeamplanid"></a>
+
 <a id="persistence-type-packagesteamagent-teamsrctypeststeamtaskid"></a>
 
 <a id="persistence-type-packagesworkflowworkflowsrctypestsworkflowrunid"></a>
@@ -6080,6 +6116,8 @@ Array of `number`.
 
 <a id="persistence-type-teamoperationid"></a>
 
+<a id="persistence-type-teamplanid"></a>
+
 <a id="persistence-type-teamtaskid"></a>
 
 <a id="persistence-type-toolcallid"></a>
@@ -6090,7 +6128,7 @@ Array of `number`.
 
 SHA-256: `4cd48f3e5108bd6ebedf7301c3638839b8b2b9db8dbd493974177fbdeb91a01b`
 
-Sources: [`packages/api/session-controller/src/types.ts:426`](../packages/api/session-controller/src/types.ts) · [`packages/attachment/attachment/src/brand.ts:6`](../packages/attachment/attachment/src/brand.ts) · [`packages/compaction/compaction/src/brand.ts:4`](../packages/compaction/compaction/src/brand.ts) · [`packages/core/session/src/types.ts:22`](../packages/core/session/src/types.ts) · [`packages/feedback/message-feedback/src/types.ts:14`](../packages/feedback/message-feedback/src/types.ts) · [`packages/goal/goal/src/types.ts:17`](../packages/goal/goal/src/types.ts) · [`packages/interaction/commands/src/brand.ts:31`](../packages/interaction/commands/src/brand.ts) · [`packages/interaction/user-approval/src/types.ts:17`](../packages/interaction/user-approval/src/types.ts) · [`packages/jobs/jobs/src/brand.ts:19`](../packages/jobs/jobs/src/brand.ts) · [`packages/llm/llm-retry/src/brand.ts:4`](../packages/llm/llm-retry/src/brand.ts) · [`packages/llm/llm/src/brand.ts:16`](../packages/llm/llm/src/brand.ts) · [`packages/llm/llm/src/brand.ts:31`](../packages/llm/llm/src/brand.ts) · [`packages/llm/llm/src/brand.ts:43`](../packages/llm/llm/src/brand.ts) · [`packages/llm/llm/src/brand.ts:67`](../packages/llm/llm/src/brand.ts) · [`packages/schedule/schedule/src/types.ts:14`](../packages/schedule/schedule/src/types.ts) · [`packages/session/session-title/src/index.ts:42`](../packages/session/session-title/src/index.ts) · [`packages/session/session-title/src/types.ts:17`](../packages/session/session-title/src/types.ts) · [`packages/subagent/subagent/src/control-types.ts:34`](../packages/subagent/subagent/src/control-types.ts) · [`packages/team/agent-team/src/types.ts:10`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:22`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:34`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:52`](../packages/team/agent-team/src/types.ts) · [`packages/workflow/workflow/src/types.ts:13`](../packages/workflow/workflow/src/types.ts)
+Sources: [`packages/api/session-controller/src/types.ts:426`](../packages/api/session-controller/src/types.ts) · [`packages/attachment/attachment/src/brand.ts:6`](../packages/attachment/attachment/src/brand.ts) · [`packages/compaction/compaction/src/brand.ts:4`](../packages/compaction/compaction/src/brand.ts) · [`packages/core/session/src/types.ts:22`](../packages/core/session/src/types.ts) · [`packages/feedback/message-feedback/src/types.ts:14`](../packages/feedback/message-feedback/src/types.ts) · [`packages/goal/goal/src/types.ts:17`](../packages/goal/goal/src/types.ts) · [`packages/interaction/commands/src/brand.ts:31`](../packages/interaction/commands/src/brand.ts) · [`packages/interaction/user-approval/src/types.ts:17`](../packages/interaction/user-approval/src/types.ts) · [`packages/jobs/jobs/src/brand.ts:19`](../packages/jobs/jobs/src/brand.ts) · [`packages/llm/llm-retry/src/brand.ts:4`](../packages/llm/llm-retry/src/brand.ts) · [`packages/llm/llm/src/brand.ts:16`](../packages/llm/llm/src/brand.ts) · [`packages/llm/llm/src/brand.ts:31`](../packages/llm/llm/src/brand.ts) · [`packages/llm/llm/src/brand.ts:43`](../packages/llm/llm/src/brand.ts) · [`packages/llm/llm/src/brand.ts:67`](../packages/llm/llm/src/brand.ts) · [`packages/schedule/schedule/src/types.ts:14`](../packages/schedule/schedule/src/types.ts) · [`packages/session/session-title/src/index.ts:42`](../packages/session/session-title/src/index.ts) · [`packages/session/session-title/src/types.ts:17`](../packages/session/session-title/src/types.ts) · [`packages/subagent/subagent/src/control-types.ts:34`](../packages/subagent/subagent/src/control-types.ts) · [`packages/team/agent-team/src/types.ts:10`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:110`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:22`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:34`](../packages/team/agent-team/src/types.ts) · [`packages/team/agent-team/src/types.ts:52`](../packages/team/agent-team/src/types.ts) · [`packages/workflow/workflow/src/types.ts:13`](../packages/workflow/workflow/src/types.ts)
 
 `string`
 
@@ -6503,7 +6541,7 @@ Array of [`{ capturedFormatVersion?, capturedThroughSeq, compacted, inputIndex, 
 
 SHA-256: `9b65fe427559e750719925a600c3fb8b35e67ab525dc0a55c9ee439441a7b7ea`
 
-Sources: [`packages/team/agent-team/src/types.ts:697`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:762`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6739,6 +6777,20 @@ Sources: [`packages/compaction/compaction/src/types.ts:24`](../packages/compacti
 | `sourceCommandId` | optional | `string` |
 | `turn` | required | [`OptionalSessionSeq`](#persistence-type-sha256-3bd652ebfa8726b3ce3937a4f1bd2759e02f86b3a08a20f9e41a8513656fbc5f) |
 
+<a id="persistence-type-sha256-5708fada38e6730c181e175b56c0992722e36767f3277ae5d58b8ae1814f3ea6"></a>
+
+### `{ criteria, goal, id, request, … }`
+
+SHA-256: `5708fada38e6730c181e175b56c0992722e36767f3277ae5d58b8ae1814f3ea6`
+
+| Property | Presence | Type |
+|---|---|---|
+| `criteria` | required | `string` |
+| `goal` | required | `string` |
+| `id` | required | `string` |
+| `request` | required | `string` |
+| `sourceMessageId` | required | `string` |
+
 <a id="persistence-type-sha256-da60ed58a8fa23d7aa4920ab5c1f4e3d28109cb0797ef9e5c8b125721b847582"></a>
 
 ### `{ cwd }`
@@ -6820,7 +6872,7 @@ Array of [`{ description, name, source? }`](#persistence-type-sha256-477a77525dc
 
 SHA-256: `c2a13242efc3bea4b36a843ddf1524ff4d33c765a71b582fa1fdbfa4fa148434`
 
-Sources: [`packages/team/agent-team/src/types.ts:677`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:742`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6888,7 +6940,7 @@ Sources: [`packages/core/session/src/types.ts:389`](../packages/core/session/src
 
 SHA-256: `397d3eacf5f246fea981775eb27861e8340ee4b10497bc6a5be9366e0737e26e`
 
-Sources: [`packages/team/agent-team/src/types.ts:704`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:769`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -6928,7 +6980,7 @@ Sources: [`packages/llm/llm/src/types.ts:168`](../packages/llm/llm/src/types.ts)
 
 SHA-256: `3b7a3f55c819a4006ea88ffc6eb9e160b7968195c5b1c73d3709acb2d9b9c279`
 
-Sources: [`packages/team/agent-team/src/types.ts:691`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:756`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7081,7 +7133,7 @@ Sources: [`packages/core/agent/src/types.ts:110`](../packages/core/agent/src/typ
 
 SHA-256: `252c75a896813c063753a0cf3f50db7aaa416ba9c50815d433149a25fce4c500`
 
-Sources: [`packages/team/agent-team/src/types.ts:711`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:776`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7125,7 +7177,7 @@ Sources: [`packages/core/session/src/types.ts:210`](../packages/core/session/src
 
 SHA-256: `64bf4cb8d6fc382b178b6513eb5f2351d6d358384d65a198bda8d5cbe23e05e2`
 
-Sources: [`packages/team/agent-team/src/types.ts:422`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:487`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7138,7 +7190,7 @@ Sources: [`packages/team/agent-team/src/types.ts:422`](../packages/team/agent-te
 
 SHA-256: `dd5e994ed9ac7189bb98133223b610466590bac2105ca4b737c6ef61ceb4234a`
 
-Sources: [`packages/team/agent-team/src/types.ts:420`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:485`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7662,7 +7714,7 @@ Sources: [`packages/api/session-controller/src/types.ts:437`](../packages/api/se
 
 SHA-256: `12f91bfde10755d8ca5e5ac5e09fff3e2889157f13d4f8d62367dca9d5becb3a`
 
-Sources: [`packages/team/agent-team/src/types.ts:421`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:486`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -7843,7 +7895,7 @@ Sources: [`packages/llm/llm/src/types.ts:164`](../packages/llm/llm/src/types.ts)
 
 SHA-256: `83dfc590f9083fe43662d519d67aab55b5c325cc9bcb8ffc2f2b3996ea942b48`
 
-Sources: [`packages/team/agent-team/src/types.ts:419`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:484`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8325,7 +8377,7 @@ Sources: [`packages/web/web-search-deepseek/src/provider.ts:61`](../packages/web
 
 SHA-256: `b1ebd5cda47d90d980bb05bffc3f970c51537b9aff15b3bc3d639811727741b1`
 
-Sources: [`packages/team/agent-team/src/types.ts:687`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:752`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8353,7 +8405,7 @@ Sources: [`packages/core/session/src/types.ts:344`](../packages/core/session/src
 
 SHA-256: `ea08ec1df0c33108fd03345b9af199cf04dea450aa045d3c683f216311403403`
 
-Sources: [`packages/team/agent-team/src/types.ts:713`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:784`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8367,7 +8419,7 @@ Sources: [`packages/team/agent-team/src/types.ts:713`](../packages/team/agent-te
 
 SHA-256: `0bcfaf5566d271028429ac7b562cb59053c9d78b8ae14708c35fac835108d1b1`
 
-Sources: [`packages/team/agent-team/src/types.ts:715`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:786`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8395,7 +8447,7 @@ Sources: [`packages/sandbox/sandbox-policy/src/session-mode.ts:33`](../packages/
 
 SHA-256: `98dd9314b0c6b71d6856af66f704249b9ac1b33e48a97d1028ffd7923ff8ee36`
 
-Sources: [`packages/team/agent-team/src/types.ts:683`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:748`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8409,11 +8461,26 @@ Sources: [`packages/team/agent-team/src/types.ts:683`](../packages/team/agent-te
 
 SHA-256: `f116bd09200c33dcf31f67873d430cf12f67b714b362c808220bbc81d452149e`
 
-Sources: [`packages/team/agent-team/src/types.ts:685`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:750`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
 | `phase` | required | [`union (2 variants)`](#persistence-type-sha256-f90e6d1dcd86f0f7ef8eefbaaf14a8eca0009023efe5cd1c50288a97a611aeb4) |
+| `version` | required | `1` |
+
+<a id="persistence-type-sha256-44d8e5588780e57b27c8bfc5306c9b2fe1d1b70fb331bd273f9806b2c32a64f8"></a>
+
+### `{ plan, tasks, teamId, version }`
+
+SHA-256: `44d8e5588780e57b27c8bfc5306c9b2fe1d1b70fb331bd273f9806b2c32a64f8`
+
+Sources: [`packages/team/agent-team/src/types.ts:782`](../packages/team/agent-team/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `plan` | required | [`{ criteria, goal, id, request, … }`](#persistence-type-sha256-5708fada38e6730c181e175b56c0992722e36767f3277ae5d58b8ae1814f3ea6) |
+| `tasks` | required | [`TeamTaskSnapshot[]`](#persistence-type-sha256-1242a970ca82c6ef43e6ea57b538276d01e22b15133d48d0929d13af37611a8f) |
+| `teamId` | required | `string` |
 | `version` | required | `1` |
 
 <a id="persistence-type-sha256-11f70b595aa76897fc4e25a352bfa718c659f44b799e5aa14e84e5a38fe72912"></a>
@@ -8447,7 +8514,7 @@ Sources: [`packages/interaction/permission-presets/src/index.ts:53`](../packages
 
 SHA-256: `372efbd2e374db515d8653b35238df84d67bd7ab2c6f8231d882800ea6d5c657`
 
-Sources: [`packages/team/agent-team/src/types.ts:695`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:760`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8554,7 +8621,7 @@ Sources: [`packages/compaction/compaction-image-offload/src/projection.ts:25`](.
 
 SHA-256: `80b42bec938594d4248102675cb347de54cae6217c2b761697e83c4879068f35`
 
-Sources: [`packages/team/agent-team/src/types.ts:689`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:754`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -8568,7 +8635,7 @@ Sources: [`packages/team/agent-team/src/types.ts:689`](../packages/team/agent-te
 
 SHA-256: `75dc44d3e106f0a0b9fb889678003f8fd6d99e9391ac0655b8c8d1b59200618f`
 
-Sources: [`packages/team/agent-team/src/types.ts:693`](../packages/team/agent-team/src/types.ts)
+Sources: [`packages/team/agent-team/src/types.ts:758`](../packages/team/agent-team/src/types.ts)
 
 | Property | Presence | Type |
 |---|---|---|
@@ -9470,6 +9537,22 @@ SHA-256: `80a42a04a5dc93ffc776a4787213c767b7a6b1a4717cf8ad879fc11c8e2ddf47`
 | `seq` | required | `number` |
 | `time` | required | `number` |
 | `type` | required | `"team/pause"` |
+
+<a id="persistence-type-sha256-c02d623d099df53a81c411295d2eea093d5228b36febb9403efded0bf0c76d6e"></a>
+
+<a id="persistence-type-eventteamplan"></a>
+
+### `{ type: "team/plan" }`
+
+SHA-256: `c02d623d099df53a81c411295d2eea093d5228b36febb9403efded0bf0c76d6e`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`{ plan, tasks, teamId, version }`](#persistence-type-sha256-44d8e5588780e57b27c8bfc5306c9b2fe1d1b70fb331bd273f9806b2c32a64f8) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"team/plan"` |
 
 <a id="persistence-type-sha256-d6e72d5793f6c1ae614c8e5612032e69e65062064317561f1ffcfbb3ee8098eb"></a>
 

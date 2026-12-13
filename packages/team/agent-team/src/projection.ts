@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { brandString } from '@ocean/ocean-brand'
 import type { SessionEvent, SessionEventMap, SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import type { ProjectionDefinition } from '@ocean/ocean-session-projection'
+import type { MessageId } from '@ocean/ocean-llm/brand'
 import type {
   TeamDraftAcceptance,
   TeamDraftAssignment,
@@ -16,6 +17,8 @@ import type {
   TeamProjection,
   TeamGoalReport,
   TeamHandoff,
+  TeamPlanRecord,
+  TeamPlanView,
   TeamPullRecord,
   TeamTaskId,
   TeamTaskSnapshot,
@@ -27,11 +30,12 @@ import type {
 import {
   TeamId as toTeamId,
   TeamOperationId as toTeamOperationId,
+  TeamPlanId as toTeamPlanId,
   TeamTaskId as toTeamTaskId,
 } from './types.ts'
 import { assertTaskGraphCandidate } from './task-graph.ts'
 import { evaluateTeamGoal } from './team-goal.ts'
-import { projectTaskList } from './task-view.ts'
+import { projectPlanList, projectTaskList } from './task-view.ts'
 
 const nonNegativeSafeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)
 const positiveSafeInteger = nonNegativeSafeInteger.min(1)
@@ -69,6 +73,27 @@ const teamTaskEventSchema = z.object({
   teamId: teamIdSchema,
   task: teamTaskSnapshotSchema,
 }).strict() as z.ZodType<SessionEventMap['team/task']>
+
+const numericPlanIdPattern = /^plan-(\d+)$/u
+const messageSchema = z.string().min(1).transform(value => brandString<MessageId>(value))
+const teamPlanIdSchema = z.string().min(1).refine((value) => {
+  const match = numericPlanIdPattern.exec(value)
+  return match === null || Number.isSafeInteger(Number(match[1]))
+}, { message: 'numeric plan id suffix must be a safe integer' }).transform(value => toTeamPlanId(value))
+const teamPlanSourceSchema = z.object({
+  id: teamPlanIdSchema,
+  sourceMessageId: messageSchema,
+  request: z.string(),
+  goal: z.string(),
+  criteria: z.string(),
+}).strict()
+const teamPlanRecordSchema = teamPlanSourceSchema.extend({ taskIds: z.array(teamTaskIdSchema) })
+const teamPlanEventSchema = z.object({
+  version: z.literal(1),
+  teamId: teamIdSchema,
+  plan: teamPlanSourceSchema,
+  tasks: z.array(teamTaskSnapshotSchema).min(1),
+}).strict() as z.ZodType<SessionEventMap['team/plan']>
 
 const gitSha = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u)
 const worktreePath = z.string().regex(/^(?:[a-z]:[\\/]|\/)[^\x00\r\n]+$/iu)
@@ -225,6 +250,8 @@ export interface TeamState {
   readonly note?: string | undefined
   readonly id: TeamId
   readonly tasks: readonly TeamTaskSnapshot[]
+  /** Published plans in publication order. Older sessions have none. */
+  readonly plans?: readonly TeamPlanRecord[]
   /** One verified checkout per assigned task. Older sessions have none. */
   readonly worktrees?: readonly TeamWorktree[]
   readonly handoffs?: readonly TeamHandoff[]
@@ -305,6 +332,7 @@ const teamProjectionEntrySchema = z.object({
   note: z.string().optional(),
   id: teamIdSchema,
   tasks: z.array(teamTaskSnapshotSchema),
+  plans: z.array(teamPlanRecordSchema).optional(),
   intakes: z.array(z.strictObject({ task: teamTaskSnapshotSchema, seq: nonNegativeSafeInteger })).optional(),
   worktrees: z.array(teamWorktreeSchema).optional(),
   handoffs: z.array(handoffSchema).optional(),
@@ -321,7 +349,7 @@ const teamProjectionEntrySchema = z.object({
 /** Decode one persisted Team value and retain the schema failure as its cause. */
 function parsePersisted<T>(
   type: 'team/stop' | 'team/handoff' | 'team/pull' | 'team/task' | 'team/worktree'
-    | 'team/review-checkout' | 'team/mode' | 'team/draft' | 'team/pause' | 'team/user-intent',
+    | 'team/review-checkout' | 'team/mode' | 'team/draft' | 'team/pause' | 'team/user-intent' | 'team/plan',
   schema: z.ZodType<T>,
   value: unknown,
 ): T {
@@ -385,9 +413,22 @@ function applyProjectionEvent(state: TeamProjectionState, event: SessionEvent): 
       return materializeIntent(state, source.operationId)
     }
     if (state.failure !== undefined || (event.type !== 'team/task' && event.type !== 'team/draft'
-      && event.type !== 'team/handoff' && event.type !== 'team/worktree' && event.type !== 'team/review-checkout' && event.type !== 'team/pull')) return state
+      && event.type !== 'team/handoff' && event.type !== 'team/worktree' && event.type !== 'team/review-checkout' && event.type !== 'team/pull' && event.type !== 'team/plan')) return state
     const selector = parsePersisted(event.type, teamEventSelectorSchema, event.data)
     if (selector.teamId !== state.id) return state
+    if (event.type === 'team/plan') {
+      if (selector.version !== 1) {
+        throw new Error(`unsupported Agent Teams event version ${String(selector.version)}`)
+      }
+      const published = parsePersisted(event.type, teamPlanEventSchema, event.data)
+      const { plan } = published
+      if (state.plans?.some(entry => entry.id === plan.id || entry.sourceMessageId === plan.sourceMessageId)) {
+        throw new Error(`team plan "${plan.id}" is recorded twice`)
+      }
+      let next = state
+      for (const task of published.tasks) next = applyTask(next, task, event.seq)
+      return { ...next, plans: [...next.plans ?? [], { ...plan, taskIds: published.tasks.map(task => task.id) }] }
+    }
     if (event.type === 'team/task') {
       if (selector.version !== 2) {
         throw new Error(`unsupported Agent Teams event version ${String(selector.version)}`)
@@ -632,17 +673,29 @@ const teamTaskViewSchema = z.object({
   ownerId: sessionIdSchema.optional(),
   ownerName: z.string().min(1).optional(),
   ready: z.boolean(),
+  planId: teamPlanIdSchema.optional(),
   writeScopeWarnings: z.array(z.string()),
   worktree: teamWorktreeSchema.optional(),
   handoff: handoffSchema.optional(),
   pull: teamPullSchema.optional(),
 }).strict() as z.ZodType<TeamTaskView>
 
+const teamPlanViewSchema = z.object({
+  id: teamPlanIdSchema,
+  sourceMessageId: messageSchema,
+  request: z.string(),
+  goal: z.string(),
+  criteria: z.string(),
+  tasks: z.array(teamTaskViewSchema),
+  completed: nonNegativeSafeInteger,
+}).strict() as z.ZodType<TeamPlanView>
+
 const teamProjectionSchema = z.object({
   reportSeq: nonNegativeSafeInteger.optional(),
   draftSeq: nonNegativeSafeInteger.optional(),
   enabled: z.boolean(),
   tasks: z.array(teamTaskViewSchema),
+  plans: z.array(teamPlanViewSchema).optional(),
   stopPhase: stopPhase.optional(),
   paused: z.boolean().optional(),
   note: z.string().optional(),
@@ -661,6 +714,7 @@ function buildTeamProjection(state: TeamProjectionState): TeamProjection {
     ...state.paused === undefined ? {} : { paused: state.paused },
     ...state.note === undefined ? {} : { note: state.note },
     tasks: projectTaskList(state),
+    ...state.plans?.length && { plans: projectPlanList(state) },
     ...state.failure === undefined ? {} : { failure: state.failure },
   }
 }
@@ -689,6 +743,7 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  * carries the selection, task board, and latest pause with its note. Current
  * subagents are supplied separately by the existing `subagentCatalog`
  * projection.
+ * Version-21 records published plans.
  * Version-18 preserves intake identities and waiting priorities.
  * Version-17 blocks descendant input until an owner resumes a confirmed stop.
  * Version-16 retains retired writer identities across replacement.
@@ -706,7 +761,7 @@ export function teamProjectionView(state: TeamProjectionState): TeamProjection {
  */
 export const teamProjectionDefinition = {
   key: 'agentTeam',
-  stateVersion: 20,
+  stateVersion: 21,
   stateSchema: teamProjectionEntrySchema,
   init: (header, inheritedEventCount: SessionLogOffset) => emptyTeamState(header.id, inheritedEventCount),
   apply: applyProjectionEvent,

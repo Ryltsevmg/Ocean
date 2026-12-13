@@ -67,6 +67,7 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'team/message/queued',
   'team/mode',
   'team/pause',
+  'team/plan',
   'team/pull',
   'team/review-checkout',
   'team/stop',

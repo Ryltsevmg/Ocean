@@ -8,7 +8,7 @@ import type { TeamProjectionState, TeamState } from './projection.ts'
 
 import { TeamId } from './types.ts'
 import { TeamError } from './error.ts'
-import type { TeamHandoff, TeamPullRecord, TeamReviewCheckout, TeamWorktree, TeamCheckout, TeamDraftFact, TeamTaskSnapshot, TeamUserIntentSnapshot } from './types.ts'
+import type { TeamHandoff, TeamPullRecord, TeamReviewCheckout, TeamWorktree, TeamCheckout, TeamDraftFact, TeamTaskSnapshot, TeamUserIntentSnapshot, TeamPlanRecord } from './types.ts'
 
 /** Invocation-owned receipt for a tool mutation. */
 export interface TeamEffectReceipt {
@@ -102,6 +102,33 @@ export class TeamJournal {
       const failure = new TeamError(
         `task "${task.id}" revision ${task.revision} is visible, but persistence was not confirmed; read the task before retrying`,
         'TEAM_TASK_PERSISTENCE_UNCONFIRMED',
+        { cause: error },
+      )
+      receipt?.recordUnconfirmed(failure)
+      throw failure
+    }
+  }
+
+  /**
+   * Append and flush one published plan with every task it creates.
+   * @param root - live tree root whose Session stores the plan.
+   * @param plan - plan identity, source request, goal, and criteria.
+   * @param tasks - complete first revisions of every plan task.
+   * @param receipt - invocation receipt for tool calls; omitted for direct service calls.
+   * @throws TEAM_PLAN_PERSISTENCE_UNCONFIRMED after append when flush fails or has no listener; publish again to read the plan.
+   */
+  async appendPlanAndFlush(
+    root: Agent, plan: Omit<TeamPlanRecord, 'taskIds'>, tasks: readonly TeamTaskSnapshot[], receipt?: TeamEffectReceipt,
+  ): Promise<void> {
+    receipt?.begin()
+    root.session.append('team/plan', { version: 1, teamId: TeamId(root.id), plan, tasks })
+    try {
+      const participated = await this.ctx.sessions.flush(root.session)
+      if (!participated) throw new Error('No session durability listener participated')
+    } catch (error: unknown) {
+      const failure = new TeamError(
+        `plan "${plan.id}" is visible, but persistence was not confirmed; publish again to read the plan`,
+        'TEAM_PLAN_PERSISTENCE_UNCONFIRMED',
         { cause: error },
       )
       receipt?.recordUnconfirmed(failure)
