@@ -530,6 +530,8 @@ interface LlmNativeAuth {
   env: readonly string[]
   /** Whether a stored OAuth sign-in can authenticate the route. */
   oauth: boolean
+  /** Whether OAuth access uses a provider subscription. Absent when the adapter does not report it. */
+  subscription?: boolean
 }
 ```
 
@@ -763,19 +765,13 @@ interface ToolSchema {
 界面正在起草的提供方既没有路由也没有 catalog，因此询问被单独描述：请求携带用户正在编辑的草稿，回复是界面可以采纳的候选，而不是它必须服务的 catalog。
 
 ```ts type-equiv
-/**
- * One interrogation of a provider endpoint that configuration has not stored
- * yet. Configuration surfaces send the draft a user is still editing, so the
- * request carries the endpoint and credential directly instead of naming a
- * route: a provider being added has no route to name.
- */
+/** Draft model discovery or a live check of a saved provider's listing endpoint. */
 interface LlmModelDiscoveryRequest {
-  /**
-   * Route the draft is editing, when it edits an existing one. A route whose
-   * adapter already knows its models answers from that knowledge instead of
-   * asking the endpoint — the adapter's own registry is the better answer, and
-   * it costs no network call.
-   */
+  /** Check only the saved route, without draft overrides. Success returns an empty list. */
+  checkConnection?: boolean
+  /** Read live candidates from the saved endpoint without modifying the served models. */
+  refreshCatalog?: boolean
+  /** Required for a live check. Ordinary discovery may answer from this route's installed catalog. */
   provider?: string
   /**
    * Endpoint to interrogate. Optional because a route the adapter already
@@ -786,6 +782,32 @@ interface LlmModelDiscoveryRequest {
   api?: string
   /** Credential for this interrogation alone; the harness never stores it. */
   apiKey?: string
+}
+```
+
+```ts type-equiv
+/** Balance, plan or allowance reported for the selected provider account. */
+interface LlmKeyLimit {
+  /** Confirmed exhaustion of the current generation allowance. */
+  exhausted?: boolean
+  /** Subscription name reported by the provider. */
+  plan?: string
+  /** Generation limits with optional reset times in Unix milliseconds. */
+  windows?: { label: string; usedPercent: number; resetsAt?: number; remaining?: number; limit?: number }[]
+  /** Monetary balances by currency. */
+  balances?: { currency: string; amount: number }[]
+  /** Credits still available on the key, or null without a cap. */
+  remaining: number | null
+  /** Spending cap in credits. */
+  limit?: number
+  /** Recurrence of the key spending cap. */
+  reset?: 'daily' | 'weekly' | 'monthly'
+  /** Lifetime credits used by this key, independent of the reset period. */
+  usage?: number
+  /** Provider-reported free-tier status. */
+  isFreeTier?: boolean
+  /** Remaining and total daily requests for free models. */
+  freeRequests?: { remaining: number; limit: number }
 }
 ```
 
@@ -806,6 +828,12 @@ interface LlmDiscoveredModel {
   maxTokens?: number
   /** Accepted input types when disclosed by the catalog or endpoint; absent means unknown. */
   inputModalities?: readonly ModelModality[]
+  /** Tool support advertised by the catalog or provider. Absent means unknown. */
+  supportsTools?: boolean
+  /** Reference input and output prices in USD per million tokens. */
+  cost?: { input: number; output: number }
+  /** Catalog level names and their provider values, or false for a non-reasoning model. */
+  reasoningEfforts?: Record<string, string | null> | false
 }
 ```
 
@@ -919,6 +947,13 @@ interface PreparedLlmCall {
  * DeepSeek and library-backed pi-ai adapters meet this contract through different internals.
  */
 declare abstract class LlmAdapter {
+  /**
+   * Read the remaining spending allowance for the active key.
+   * @param provider - saved provider route.
+   * @param signal - caller cancellation.
+   * @returns key limit details, or undefined for unsupported authentication.
+   */
+  remainingKeyCredits?(provider: string, signal: AbortSignal): Promise<LlmKeyLimit | undefined>;
   /**
    * Describe one provider route owned by this adapter.
    * @param provider - a route passed to `registerAdapter()` for this instance.
@@ -1076,29 +1111,28 @@ registerConfigurableProviders(entries: readonly LlmConfigurableProvider[]): Dire
  * directory, and because a provider being *added* has no route to name yet.
  * Disposed with the fiber.
  * @param settingsNs - the namespace whose profiles this discovery serves.
- * @param discover - interrogates one endpoint and must honor the supplied signal.
+ * @param discover - honor cancellation and perform live checks against the saved
+ *   endpoint only. Reject unsupported checks with `DISCOVERY_UNSUPPORTED`.
  * @returns the disposer that withdraws the offer.
  */
 registerModelDiscovery( settingsNs: string, discover: ( request: LlmModelDiscoveryRequest, signal?: AbortSignal, ) => Promise<readonly LlmDiscoveredModel[]>, ): () => void
 
 /**
- * Interrogate one provider endpoint for the models it advertises. The
- * request describes a draft, not a stored route, so nothing here reads or
- * writes settings or credentials — the caller owns both, and the reply is
- * candidate metadata a surface may offer for adoption.
- * @param settingsNs - namespace whose registered discovery serves this draft.
- * @param request - the endpoint, protocol, and one-shot credential to use.
+ * Discover candidate models or check a saved route's live listing without
+ * changing its catalog. A check rejects draft overrides and discards the reply.
+ * @param settingsNs - namespace whose registered discovery serves the provider.
+ * @param request - draft settings, a saved connection check, or a live catalog refresh.
  * @param signal - caller cancellation.
- * @returns the advertised models, deduplicated in endpoint order.
+ * @returns deduplicated models in endpoint order, or an empty list after a successful check.
  */
 async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal, ): Promise<LlmDiscoveredModel[]>
 
 /**
- * Remote adapter for one draft provider interrogation.
- * @param settingsNs - namespace whose registered discovery serves this draft.
- * @param request - endpoint, protocol, and one-shot credential to use.
+ * Remote model discovery. Connection check failures omit endpoint and provider text.
+ * @param settingsNs - namespace whose registered discovery serves the provider.
+ * @param request - draft settings, a saved connection check, or a live catalog refresh.
  * @param signal - caller cancellation supplied by the Remote carrier.
- * @returns advertised models in endpoint order.
+ * @returns advertised models in endpoint order, or an empty list for a successful check.
  * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
  */
 @Remote('discoverModels') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>
@@ -1201,6 +1235,24 @@ stream(options: GenerateOptions): AsyncIterable<StreamChunk>
 Types: [FileAttachmentRef](attachment.zh.md) · [ImageAttachmentRef](attachment.zh.md) · [ImageRequestTarget](attachment.zh.md)
 
 Source: [`packages/llm/llm/src/index.ts`](../../packages/llm/llm/src/index.ts)
+
+<a id="ctxmodellimitscontroller--modellimitscontroller"></a>
+
+### `ctx.modelLimitsController` — `ModelLimitsController`
+
+Reads the saved account without accepting endpoint or credential overrides.
+
+```ts cordis-catalog
+/**
+ * Query the active account’s usage on demand.
+ * @param provider - saved provider route.
+ * @param signal - caller cancellation.
+ * @returns the balance, quota windows or spending limit reported by the provider.
+ */
+@Remote async remaining(provider: string, signal: AbortSignal): Promise<LlmKeyLimit>
+```
+
+Source: [`packages/llm/llm/src/model-limits.ts`](../../packages/llm/llm/src/model-limits.ts)
 
 <a id="llm-events"></a>
 

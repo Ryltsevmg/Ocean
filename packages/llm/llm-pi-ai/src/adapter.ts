@@ -48,6 +48,7 @@ import type {
   GenerateOptions,
   ImageAttachmentAccess,
   LlmModelInfo,
+  LlmKeyLimit,
   LlmProviderInfo,
   LlmResolvedModelInfo,
   PreparedAdapterCall,
@@ -58,6 +59,9 @@ import type {
 } from '@ocean/ocean-llm'
 import type { AttachmentStore, ImageAttachmentRef } from '@ocean/ocean-attachment'
 import { idleWatchdog, timeoutOf } from '@ocean/ocean-timeout'
+import { providerKeyLimit } from './discovery.ts'
+import { subscriptionLimit } from './subscription-limit.ts'
+import { catalogProvider, requiresThinking } from './catalog.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { requestImageTarget, toPiContext } from './context.ts'
 import { conversationUpdates, createModels, getSupportedThinkingLevels } from './models.ts'
@@ -106,7 +110,7 @@ export interface PiAiAdapterOptions {
    * route whose only method is a login would report itself unconfigured on
    * every request no matter how often the human signed in.
    */
-  auth: PiAiAuthInjection
+  auth: PiAiAuthInjection | ((profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>) => PiAiAuthInjection)
   /**
    * Synchronously prepare this call's headers before SDK dispatch. The input
    * contains a fresh copy of profile headers; attribution is enforced afterward.
@@ -163,6 +167,11 @@ function profileOptions(
     // The agent recovery layer owns visible attempts; one adapter call is one SDK attempt.
     maxRetries: 0,
   }
+}
+
+// Omitting the effort disables thinking on Z.ai, even on models that require it.
+function defaultReasoning(model: Model<Api>, configured: ModelThinkingLevel | undefined): ModelThinkingLevel | undefined {
+  return configured ?? (requiresThinking(model) ? getSupportedThinkingLevels(model).at(-1) : undefined)
 }
 
 /**
@@ -286,6 +295,25 @@ export class PiAiAdapter extends LlmAdapter {
     super()
   }
 
+  override async remainingKeyCredits(provider: string, signal: AbortSignal): Promise<LlmKeyLimit | undefined> {
+    const { profiles, models } = this.current()
+    const profile = profiles.get(provider)
+    if (profile === undefined) return undefined
+    const timeout = AbortSignal.timeout(profile.timeoutMs || profile.streamIdleTimeoutMs)
+    const deadline = AbortSignal.any([signal, timeout])
+    if (provider === 'openai-codex' || provider === 'github-copilot') {
+      if (profile.apiKeyEnv !== undefined || profile.api !== undefined || Object.keys(profile.headers ?? {}).length > 0
+        || (profile.baseURL !== undefined && profile.baseURL !== catalogProvider(provider)?.baseUrl)) return undefined
+      const auth = typeof this.config.auth === 'function' ? this.config.auth(profiles) : this.config.auth
+      return subscriptionLimit(provider, models, auth.credentials, deadline)
+    }
+    if (provider !== 'zai' && (provider !== 'openrouter' || profile.apiKeyEnv === undefined)) return undefined
+    const key = profile.apiKeyEnv === undefined
+      ? (await models.getAuth(provider, { signal: deadline }))?.auth.apiKey
+      : await this.config.resolveApiKey(provider, profile)
+    return key === undefined ? undefined : providerKeyLimit(provider, profile.baseURL, key, deadline)
+  }
+
   override imageRequestTarget(provider: string, model: string, image: ImageAttachmentRef) {
     const snapshot = this.current()
     this.modelOf(snapshot, provider, model)
@@ -302,7 +330,8 @@ export class PiAiAdapter extends LlmAdapter {
   private current(): PiAiSnapshot {
     const profiles = this.config.profiles()
     if (this.snapshot?.profiles === profiles) return this.snapshot
-    const models: MutableModels = createModels(this.config.auth)
+    const auth = this.config.auth
+    const models: MutableModels = createModels(typeof auth === 'function' ? auth(profiles) : auth)
     for (const profile of profiles.values()) {
       if (profile.piProvider !== undefined) models.setProvider(profile.piProvider)
     }
@@ -376,7 +405,7 @@ export class PiAiAdapter extends LlmAdapter {
   private modelInfo(snapshot: PiAiSnapshot, provider: string, model: string): LlmResolvedModelInfo {
     const profile = this.profileOf(snapshot, provider)
     const resolvedModel = this.modelOf(snapshot, provider, model)
-    const defaultLevel = describableReasoningLevel(resolvedModel, profile.reasoning)
+    const defaultLevel = describableReasoningLevel(resolvedModel, defaultReasoning(resolvedModel, profile.reasoning))
     // Only a cap the deployment configured is a request default; the
     // catalog's `maxTokens` sizes the model and stops there.
     const configuredMaxTokens = profile.configuredMaxTokens.get(model)
@@ -404,6 +433,36 @@ export class PiAiAdapter extends LlmAdapter {
     return this.streamWithSnapshot(options, this.current())
   }
 
+  /** Check only opted-in routes before dispatch. A failed quota read never authorizes another account. */
+  private async selectAccount(snapshot: PiAiSnapshot, options: GenerateOptions): Promise<PiAiSnapshot> {
+    const { provider, signal } = options
+    const profile = this.profileOf(snapshot, provider)
+    const backup = profile.fallbackAccount
+    if (!backup || !profile.piProvider || signal?.aborted || this.config.profiles() !== snapshot.profiles) return snapshot
+    const model = this.modelOf(snapshot, provider, options.model)
+    if (provider === 'openrouter' && model.cost.input === 0 && model.cost.output === 0) return snapshot
+    let quota: LlmKeyLimit | undefined
+    try {
+      quota = await this.remainingKeyCredits(provider, signal ?? new AbortController().signal)
+    } catch (_error) {
+      // The selected account remains authoritative when its allowance is unknown.
+      return snapshot
+    }
+    const exhausted = provider === 'openrouter'
+      ? quota?.remaining != null && quota.remaining <= 0 : quota?.exhausted === true
+    if (!exhausted || signal?.aborted || this.config.profiles() !== snapshot.profiles) return snapshot
+    const { apiKeyEnv: _primary, fallbackKey, ...rest } = profile
+    const profiles = new Map(snapshot.profiles)
+    profiles.set(provider, {
+      ...rest, activeAccount: backup, ...fallbackKey === undefined ? {} : { apiKeyEnv: fallbackKey },
+    })
+    const auth = this.config.auth
+    if (fallbackKey === undefined && typeof auth !== 'function') return snapshot
+    const models = createModels(typeof auth === 'function' ? auth(profiles) : auth)
+    models.setProvider(profile.piProvider)
+    return { profiles, models }
+  }
+
   private async * streamWithSnapshot(
     options: GenerateOptions,
     snapshot: PiAiSnapshot,
@@ -416,6 +475,7 @@ export class PiAiAdapter extends LlmAdapter {
     // snapshot, and the credential freezes with them. A configuration change
     // mid-request builds a separate snapshot, so this request finishes under
     // the one it started with and the next call picks up the new one.
+    if (snapshot.profiles.get(options.provider)?.fallbackAccount) snapshot = await this.selectAccount(snapshot, options)
     const profile = this.profileOf(snapshot, options.provider)
     const model = this.modelOf(snapshot, options.provider, options.model)
     const updates = conversationUpdates(model)
@@ -430,7 +490,7 @@ export class PiAiAdapter extends LlmAdapter {
       : options
     const reasoning = resolveReasoningLevel(
       model,
-      options.reasoningEffort ?? profile.reasoning,
+      options.reasoningEffort ?? defaultReasoning(model, profile.reasoning),
     )
     let apiKey: string | undefined
     try {

@@ -683,6 +683,69 @@ describe('per-model reasoning efforts', () => {
     return model
   }
 
+  it('serves GLM-5.4 from the Z.ai catalog and inherits its capabilities on manual entries', async () => {
+    expect(catalogModels('zai').get('glm-5.4')).toMatchObject({
+      name: 'GLM-5.4', input: ['text', 'image'], contextWindow: 1_000_000, maxTokens: 131_072,
+      cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+      compat: { supportsReasoningEffort: true, thinkingFormat: 'zai', zaiToolStream: true },
+    })
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const ctx = await harness({
+      providers: { zai: { apiKeyEnv: KEY_ENV, baseURL: server.url, models: [{ id: 'glm-5.4' }] } },
+    })
+    const info = await ctx.llm.resolveModelInfo('zai', 'glm-5.4')
+    expect(info.reasoning?.efforts.map(effort => effort.id)).toEqual(['low', 'high', 'max'])
+    expect(info.reasoning?.defaultEffort).toBe('max')
+    const request = { provider: 'zai', model: 'glm-5.4', messages: [] }
+    await assemble(ctx, request)
+    await assemble(ctx, { ...request, reasoningEffort: ReasoningEffortId('low') })
+    expect(server.requests).toMatchObject(['max', 'low'].map(effort => ({
+      model: 'glm-5.4', thinking: { type: 'enabled', clear_thinking: false }, reasoning_effort: effort,
+    })))
+  })
+
+  it('honors a gateway override and keeps required thinking within the selected levels', async () => {
+    const server = await mockServer([{ events: textEvents }])
+    const ctx = await harness({
+      providers: { zai: {
+        apiKeyEnv: KEY_ENV,
+        baseURL: server.url,
+        modelOverrides: { 'glm-5.4': {
+          name: 'Proxy model', contextWindow: 65536, maxTokens: 4096,
+          input: ['text'], reasoningEfforts: { low: 'low', high: 'high' },
+        } },
+      } },
+    })
+    const info = await ctx.llm.resolveModelInfo('zai', 'glm-5.4')
+    expect(info).toMatchObject({
+      name: 'Proxy model', context: { contextWindow: 65536 }, defaultMaxTokens: 4096,
+      inputModalities: ['text'], reasoning: { defaultEffort: 'high' },
+    })
+    expect(info.reasoning?.efforts.map(effort => effort.id)).toEqual(['low', 'high'])
+    await assemble(ctx, { provider: 'zai', model: 'glm-5.4', messages: [] })
+    expect(server.requests[0]).toMatchObject({ max_tokens: 4096, reasoning_effort: 'high', thinking: { type: 'enabled' } })
+  })
+
+  it('lets a gateway disable reasoning on its own GLM-5.4 profile', async () => {
+    const ctx = await harness({ providers: { zai: { models: [{ id: 'glm-5.4', reasoningEfforts: false }] } } })
+    expect((await ctx.llm.resolveModelInfo('zai', 'glm-5.4')).reasoning).toBeUndefined()
+  })
+
+  it('sends declared efforts for an uncataloged Z.ai model', async () => {
+    const server = await mockServer([{ events: textEvents }])
+    const ctx = await harness({
+      providers: { zai: {
+        apiKeyEnv: KEY_ENV,
+        baseURL: server.url,
+        models: [{ id: 'manual', reasoningEfforts: { high: 'high' } }],
+      } },
+    })
+    await assemble(ctx, {
+      provider: 'zai', model: 'manual', messages: [], reasoningEffort: ReasoningEffortId('high'),
+    })
+    expect(server.requests[0]).toMatchObject({ thinking: { type: 'enabled' }, reasoning_effort: 'high' })
+  })
+
   it('declares selectable levels with their wire spellings on a hand-declared model', () => {
     const model = modelOf(declared([{
       id: 'acme-think',
@@ -1313,7 +1376,7 @@ describe('configurable-provider directory', () => {
       settingsPath: ['providers', 'openai-codex'],
       declared: false,
       defaultBaseURL: 'https://chatgpt.com/backend-api',
-      nativeAuth: { env: [], oauth: true },
+      nativeAuth: { env: [], oauth: true, subscription: true },
     })
   })
 })

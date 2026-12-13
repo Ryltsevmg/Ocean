@@ -14,7 +14,7 @@ import { resolve as resolvePath } from 'node:path'
 import type { AuthContext, Credential, CredentialInfo, CredentialStore } from '@earendil-works/pi-ai'
 import type { Context } from '@deepseek-ai/cordis'
 import {
-  credentialKey, credentialKeyId, credentialKeyScope, credentialRef, isCredentialKeySegment, isCredentialRefName,
+  credentialKey, credentialKeyId, credentialRef, isCredentialKeySegment, isCredentialRefName,
 } from '@ocean/ocean-credentials'
 import type { CredentialKey, CredentialProvider, CredentialRecord } from '@ocean/ocean-credentials'
 import { launchEnvironmentOf } from '@ocean/ocean-launch-environment'
@@ -31,10 +31,11 @@ export const RECORD_SCOPE = 'llm-pi-ai'
 /**
  * The record address for one pi-ai provider id.
  * @param providerId - pi-ai's own provider id, which is also the harness route key.
+ * @param account - saved OAuth slot, omitted for primary credentials.
  * @returns the scoped credential key this adapter family reads and writes.
  */
-export function recordKeyFor(providerId: string): CredentialKey {
-  return credentialKey(RECORD_SCOPE, providerId)
+export function recordKeyFor(providerId: string, account?: string): CredentialKey {
+  return credentialKey(account === undefined ? RECORD_SCOPE : `${RECORD_SCOPE}-account-${account}`, providerId)
 }
 
 /**
@@ -122,6 +123,30 @@ function writableStore(ctx: Context): CredentialProvider {
 }
 
 /**
+ * Pin the Host SDK profile without reading the credentials file or importing its contents.
+ * @param context - Host environment and file checks.
+ * @param provider - configured Bedrock or Vertex route.
+ * @returns scoped pi-ai SDK settings with no API key.
+ */
+export async function cloudProfile(context: AuthContext, provider: string): Promise<Credential> {
+  const missing = (message: string): never => { throw new LlmError(message, 'MISSING_CREDENTIAL') }
+  if (provider === 'amazon-bedrock') {
+    const profile = await context.env('AWS_PROFILE')
+    if (!profile || await context.env('AWS_BEARER_TOKEN_BEDROCK') || await context.env('AWS_BEDROCK_SKIP_AUTH') === '1') {
+      return missing('Set AWS_PROFILE on the Host and disable Bedrock bearer or anonymous authentication')
+    }
+    return { type: 'api_key', env: { AWS_PROFILE: profile } }
+  }
+  const project = await context.env('GOOGLE_CLOUD_PROJECT') || await context.env('GCLOUD_PROJECT')
+  const location = await context.env('GOOGLE_CLOUD_LOCATION')
+  if (!project || !location || await context.env('GOOGLE_CLOUD_API_KEY') || await context.env('GOOGLE_APPLICATION_CREDENTIALS')
+    || !await context.fileExists('~/.config/gcloud/application_default_credentials.json')) {
+    return missing('Use gcloud application default credentials with GOOGLE_CLOUD_PROJECT and GOOGLE_CLOUD_LOCATION on the Host')
+  }
+  return { type: 'api_key', env: { GOOGLE_CLOUD_PROJECT: project, GOOGLE_CLOUD_LOCATION: location } }
+}
+
+/**
  * A pi-ai `CredentialStore` over the harness credential records.
  *
  * pi-ai runs OAuth refresh *inside* `modify()`, so this store's exclusion has
@@ -136,15 +161,22 @@ function writableStore(ctx: Context): CredentialProvider {
  * only `modify` refuses it, because a write that cannot land must not report
  * that it did.
  * @param ctx - the plugin context carrying the optional `ctx.credentials`.
+ * @param cloud - routes explicitly using the Host SDK profile.
+ * @param accounts - OAuth slots pinned to this collection for both reads and refreshes.
  * @returns the store to hand `createModels()`.
  */
-export function credentialStoreFrom(ctx: Context): CredentialStore {
+export function credentialStoreFrom(ctx: Context, accounts?: ReadonlyMap<string, string>, cloud?: ReadonlySet<string>): CredentialStore {
+  const keyFor = (id: string): CredentialKey => recordKeyFor(id, accounts?.get(id))
   return {
     async read(providerId) {
+      if (cloud?.has(providerId)) return cloudProfile(authContextFrom(ctx), providerId)
       const credentials = ctx.get('credentials')
-      if (credentials === undefined) return undefined
       if (!isCredentialKeySegment(providerId)) return undefined
-      return toPiCredential(await credentials.readRecord(recordKeyFor(providerId)))
+      const record = await credentials?.readRecord(keyFor(providerId))
+      if (accounts?.has(providerId) && record?.kind !== 'grant') {
+        throw new LlmError('Sign in to the selected provider account', 'MISSING_CREDENTIAL')
+      }
+      return toPiCredential(record)
     },
     async list(): Promise<readonly CredentialInfo[]> {
       const stored = await ctx.get('credentials')?.listRecords() ?? []
@@ -152,7 +184,7 @@ export function credentialStoreFrom(ctx: Context): CredentialStore {
       for (const entry of stored) {
         // Records another plugin owns are not this collection's to report:
         // their payloads are written in a format pi-ai never agreed to.
-        if (credentialKeyScope(entry.key) !== RECORD_SCOPE) continue
+        if (entry.key !== keyFor(credentialKeyId(entry.key))) continue
         mine.push({
           providerId: credentialKeyId(entry.key),
           type: entry.kind === 'api-key' ? 'api_key' : 'oauth',
@@ -169,7 +201,7 @@ export function credentialStoreFrom(ctx: Context): CredentialStore {
           'UNSTORABLE_PROVIDER_ID',
         )
       }
-      const stored = await writableStore(ctx).modifyRecord(recordKeyFor(providerId), async (current) => {
+      const stored = await writableStore(ctx).modifyRecord(keyFor(providerId), async (current) => {
         const next = await mutate(toPiCredential(current))
         return next === undefined ? undefined : toRecord(next)
       })
@@ -180,7 +212,7 @@ export function credentialStoreFrom(ctx: Context): CredentialStore {
     // escape the `ModelsError` wrapper every other storage failure gets.
     async delete(providerId) {
       if (!isCredentialKeySegment(providerId)) return
-      await writableStore(ctx).deleteRecord(recordKeyFor(providerId))
+      await writableStore(ctx).deleteRecord(keyFor(providerId))
     },
   }
 }

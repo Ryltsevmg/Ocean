@@ -230,6 +230,45 @@ export function providerCopy(template: string, target: ProviderIdentity): string
   return template.replace('{provider}', () => providerTargetLabel(target))
 }
 
+type CheckState = 'checking' | 'listAccessible' | 'accessDenied' | 'checkUnavailable' | 'listingUnavailable' | 'signInRequired'
+
+/** A check belongs to the saved provider snapshot, never to an editor draft. */
+function ConnectionCheck({ row, operations, t, disabled }: {
+  row: ProviderRow
+  operations: ModelsOperations
+  t: ModelsSectionInjected['t']
+  disabled: boolean
+}): ReactNode {
+  const [result, setResult] = useState<{ row: ProviderRow; state: CheckState }>()
+  const state = result?.row === row ? result.state : undefined
+  const checking = state === 'checking'
+  async function check(): Promise<void> {
+    const target = targetOf(row)
+    const pending = { row, state: 'checking' } as const
+    setResult(pending)
+    const answer = await operations.discoverModels(target.settingsNs, { provider: target.provider, checkConnection: true })
+    const next = answer.kind === 'found' ? 'listAccessible' : answer.checkFailure ?? 'checkUnavailable'
+    setResult(current => current === pending ? { row, state: next } : current)
+  }
+  return (
+    <>
+      <span aria-live="polite" className={styles['checkResult']} data-state={state}>
+        {state && !checking ? t(state) : null}
+      </span>
+      <button
+        type="button"
+        className={styles['secondaryButton']}
+        aria-label={providerCopy(t('checkProvider'), row.entry)}
+        aria-busy={checking}
+        disabled={disabled || checking}
+        onClick={() => { void check() }}
+      >
+        {t(checking ? 'checking' : 'check')}
+      </button>
+    </>
+  )
+}
+
 /**
  * Render the Models section content column.
  * @param props - slot-delivered injected dependencies.
@@ -465,6 +504,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
               <div className={styles['rowHead']}>
                 <span className={styles['rowIdentity']}>
                   <span className={styles['rowName']}>{row.entry.displayName}</span>
+                  {row.activeAccount !== undefined && <span className={styles['rowTag']}>{row.activeAccount}</span>}
                   {/* Only the adapter can tell a hand-declared route from a
                       shipped one it also has a stored profile for, so the tag
                       follows its answer and stays off when it gives none. */}
@@ -475,7 +515,7 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                   {row.entry.provider === 'deepseek-account'
                     ? (
                       <span className={styles['accountStatus']}>
-                        <span className={`${styles['credentialDot']} ${styles['credentialDotConfigured']}`} aria-hidden="true" />
+                        <span className={`${styles['credentialDot']} ${styles['credentialDotVerified']}`} aria-hidden="true" />
                         {t('accountSignedIn')}
                       </span>
                     )
@@ -501,6 +541,10 @@ function Loaded({ injected, renderSlot }: { injected: ModelsSectionFace; renderS
                       : null}
                 </span>
                 <span className={styles['rowActions']}>
+                  {!open && row.entry.provider !== 'deepseek-account' && !credentialMissing
+                    && (target.settingsNs === 'llm-pi-ai' || row.entry.provider === 'deepseek-official')
+                    ? <ConnectionCheck row={row} operations={operations} t={t} disabled={state.status !== 'ready'} />
+                    : null}
                   {/* The account catalog comes from the account listing; its model overrides live in cordis.patch.yml. */}
                   {row.entry.provider === 'deepseek-account'
                     ? null

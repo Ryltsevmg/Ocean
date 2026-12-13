@@ -194,3 +194,30 @@ it.each([undefined, null])('notifies an idle client when a badge is replaced and
   expect(changed).toHaveBeenCalledTimes(3)
   expect((await ctx.llm.listModels('deepseek-official'))[0]).not.toHaveProperty('badge')
 })
+
+it('checks the saved DeepSeek key against a fresh listing even while the catalog is cached', async () => {
+  const requests = officialListing((_request, index) => index === 0 ? listing(FLASH)() : new Response('', { status: 401 }))
+  const { ctx } = await host()
+  await ctx.plugin(ApiKey, {})
+  await ids(ctx)
+  const request = { provider: 'deepseek-official', checkConnection: true }
+  await expect(ctx.llm.remoteDiscoverModels(ApiKey.name, request, new AbortController().signal))
+    .rejects.toMatchObject({ details: { status: 401 } })
+  expect(requests[1]?.headers.get('x-api-key')).toBe('fixture-api-key')
+  expect(requests[1]?.redirect).toBe('error')
+})
+
+it('checks only the official saved route and disposes its listing handler with the plugin', async () => {
+  const requests = officialListing(listing(FLASH))
+  const { ctx } = await host()
+  const fiber = await ctx.plugin(ApiKey, {})
+  const request = { provider: 'deepseek-official', checkConnection: true }
+  await expect(ctx.llm.discoverModels(ApiKey.name, request)).resolves.toEqual([])
+  await expect(ctx.llm.discoverModels(ApiKey.name, { ...request, provider: 'other' }))
+    .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+  await expect(ctx.llm.discoverModels(ApiKey.name, { provider: request.provider }))
+    .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+  await fiber.dispose()
+  await expect(ctx.llm.discoverModels(ApiKey.name, request)).rejects.toMatchObject({ code: 'NO_DISCOVERY' })
+  expect(requests).toHaveLength(1)
+})

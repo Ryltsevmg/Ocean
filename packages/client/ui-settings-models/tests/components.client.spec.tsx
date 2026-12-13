@@ -212,7 +212,7 @@ function scriptedFace(overrides: {
         { provider: 'broken', displayName: 'broken', settingsNs: 'llm-pi-ai', settingsPath: ['nope', 'x'], active: false },
         { provider: 'plain', displayName: 'plain', settingsNs: 'llm-plain', settingsPath: ['profiles', 'plain'], active: false },
       ].map(({ active: _active, ...entry }) => entry)))),
-      discoverModels: vi.fn(() => Promise.resolve(remoteOk([]))),
+      discoverModels: vi.fn((): ReturnType<PageContext['remote']['llm']['discoverModels']> => Promise.resolve(remoteOk([]))),
     },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, hasDocument: false, namespaces: wireNamespaces() }))),
@@ -249,6 +249,7 @@ function ctxWith(face: object): PageContext {
   const existing = contexts.get(face)
   if (existing !== undefined) return existing
   const ctx = Object.assign(new Context(), { remote: { ...face,
+    modelOAuth: { status: async () => remoteOk('signed-out') },
     session: { initializeDefaultModel: async () => ({ ok: true, value: undefined }) },
   } })
   contexts.set(face, ctx)
@@ -729,6 +730,44 @@ describe('ModelsSection', () => {
     expect(screen.queryByText('Active')).toBeNull()
     expect(screen.queryByText('Inactive')).toBeNull()
     expect(screen.getByText(en.add)).toBeTruthy()
+  })
+
+  it('checks the saved route on demand and drops the result after refresh', async () => {
+    const { face, controller } = await mountSection()
+    const probe = face.llm.discoverModels
+    expect(probe).not.toHaveBeenCalled()
+    const check = screen.getByRole('button', { name: openaiCopy(en.checkProvider) })
+    fireEvent.click(check)
+    expect(check.hasAttribute('disabled')).toBe(true)
+    expect(probe).toHaveBeenCalledWith('llm-pi-ai', { provider: 'openai', checkConnection: true })
+    expect(await screen.findByText(en.listAccessible)).toBeTruthy()
+    await act(async () => { await controller.load() })
+    expect(screen.queryByText(en.listAccessible)).toBeNull()
+  })
+
+  it('distinguishes a refused key from an unavailable listing', async () => {
+    const { face } = await mountSection()
+    face.llm.discoverModels.mockResolvedValueOnce({
+      ok: false, error: new RemoteError('llm/model-discovery-rejected', 'denied', { settingsNs: 'llm-pi-ai', status: 401 }),
+    }).mockResolvedValueOnce(remoteFail('offline', 'gateway/internal'))
+    const check = screen.getByRole('button', { name: openaiCopy(en.checkProvider) })
+    fireEvent.click(check)
+    expect(await screen.findByText(en.accessDenied)).toBeTruthy()
+    fireEvent.click(check)
+    expect(await screen.findByText(en.checkUnavailable)).toBeTruthy()
+  })
+
+  it.each([
+    [{ status: 404 }, en.listingUnavailable],
+    [{ reason: 'DISCOVERY_UNSUPPORTED' }, en.listingUnavailable],
+    [{ reason: 'MISSING_CREDENTIAL' }, en.signInRequired],
+  ] as const)('explains why the listing cannot be verified for %j', async (details, message) => {
+    const { face } = await mountSection()
+    face.llm.discoverModels.mockResolvedValueOnce({
+      ok: false, error: new RemoteError('llm/model-discovery-rejected', 'failed', { settingsNs: 'llm-pi-ai', ...details }),
+    })
+    fireEvent.click(screen.getByRole('button', { name: openaiCopy(en.checkProvider) }))
+    expect(await screen.findByText(message)).toBeTruthy()
   })
 
   it('leaves the unkeyed provider a plain row once another provider is usable', async () => {

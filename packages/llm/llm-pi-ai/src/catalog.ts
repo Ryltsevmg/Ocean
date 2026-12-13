@@ -1,6 +1,6 @@
 /**
- * Materialization of one provider route's model catalog. The installed pi-ai
- * catalog supplies defaults keyed by model id, and a profile's own model
+ * Materialization of one provider route's model catalog. Ocean entries take
+ * precedence over pi-ai defaults keyed by model id, and a profile's own model
  * entries override them field by field, so a route naming a catalog provider
  * stays configuration-free while a route pi-ai has never heard of is fully
  * describable from `cordis.patch.yml`.
@@ -209,15 +209,59 @@ export function catalogProviderIds(): readonly string[] {
   return [...catalogProviders().keys()]
 }
 
+// https://docs.z.ai/guides/llm/glm-5.4 and https://docs.z.ai/guides/overview/pricing
+type CatalogModel = Model<Api> & { supportsTools?: boolean }
+
+const OCEAN_MODELS: readonly CatalogModel[] = [
+  {
+    provider: 'zai',
+    id: 'glm-5.4',
+    supportsTools: true,
+    name: 'GLM-5.4',
+    type: 'chat',
+    api: 'openai-completions',
+    baseUrl: 'https://api.z.ai/api/coding/paas/v4',
+    input: ['text', 'image'],
+    contextWindow: 1_000_000,
+    maxTokens: 131_072,
+    cost: { input: 1.4, output: 4.4, cacheRead: 0.26, cacheWrite: 0 },
+    reasoning: true,
+    thinkingLevelMap: { off: null, minimal: null, low: 'low', medium: null, high: 'high', xhigh: null, max: 'max' },
+    compat: {
+      supportsStore: false,
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: true,
+      supportsStrictMode: true,
+      maxTokensField: 'max_tokens',
+      thinkingFormat: 'zai',
+      zaiToolStream: true,
+    },
+  },
+]
+
 /**
- * The installed catalog models for one route, indexed by model id.
+ * Identify Ocean models that require a reasoning level.
+ * @param model - resolved model including any gateway overrides.
+ * @returns whether Ocean requires an explicit effort to keep thinking enabled.
+ */
+export function requiresThinking(model: Model<Api>): boolean {
+  return model.reasoning && model.thinkingLevelMap?.off === null
+    && OCEAN_MODELS.some(entry => entry.provider === model.provider && entry.id === model.id)
+}
+
+/**
+ * Ocean and installed models for one route, indexed by model id.
  * @param provider - provider route key.
  * @returns catalog models by id; empty for a route {@link catalogProvider} does not return.
  */
-export function catalogModels(provider: string): Map<string, Model<Api>> {
+export function catalogModels(provider: string): Map<string, CatalogModel> {
   if (!catalogProviders().has(provider)) return new Map()
   const models = getBuiltinModels(provider as BuiltinProvider) as Model<Api>[]
-  return new Map(models.map(model => [model.id, model]))
+  const catalog = new Map(models.map(model => [model.id, model]))
+  for (const model of OCEAN_MODELS) {
+    if (model.provider === provider) catalog.set(model.id, model)
+  }
+  return catalog
 }
 
 /**
@@ -803,6 +847,10 @@ function resolveModelCompat(
 ): { compat: ModelCompat } | Record<string, never> {
   const gate = compatGate(api)
   const configured: Record<string, unknown> = {}
+  // pi-ai's Z.ai detection suppresses reasoning_effort even when the profile declares its wire values.
+  if (provider === 'zai' && base === undefined && api === 'openai-completions' && entry.reasoningEfforts) {
+    configured['supportsReasoningEffort'] = true
+  }
   for (const [field, value] of configuredCompatEntries(route)) {
     if (gate?.[field] !== 'offer') continue
     configured[field] = value

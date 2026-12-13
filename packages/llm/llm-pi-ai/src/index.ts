@@ -65,13 +65,14 @@ import type { AdapterRegistrationHandle, DirectoryRegistrationHandle, LlmConfigu
 import type {} from '@ocean/ocean-fs'
 import { deepEqualJson } from '@ocean/ocean-util-values'
 import { PiAiAdapter } from './adapter.ts'
-import { authContextFrom, credentialStoreFrom } from './auth.ts'
+import { authContextFrom, cloudProfile, credentialStoreFrom, recordKeyFor } from './auth.ts'
 import { catalogProvider, catalogProviderIds } from './catalog.ts'
 import { assertServiceable, Config, resolveProfiles } from './config.ts'
 import type { ResolvedPiAiProviderProfile } from './config.ts'
 import { discoverModels } from './discovery.ts'
 import type { StoredModelDiscoveryProfile } from './discovery.ts'
 import { registerPiAiFlows } from './login.ts'
+import { createModels } from './models.ts'
 import { providerDefaultsOf } from './provider-data.ts'
 import type { PiAiRequestHeaderContext } from './types.ts'
 
@@ -130,6 +131,7 @@ function registrationFacts(profiles: ReadonlyMap<string, ResolvedPiAiProviderPro
       provider,
       displayName: profile.displayName,
       retryPolicy: profile.retryPolicy,
+      activeAccount: profile.activeAccount,
     }))
     .sort((left, right) => left.provider.localeCompare(right.provider))
 }
@@ -215,8 +217,18 @@ export function apply(ctx: Context, config: Config): void {
     // handing pi-ai `undefined` would let it pick up an unrelated ambient key
     // (OPENAI_API_KEY and friends), billing another tenant for a request the
     // deployment meant to authenticate differently.
-    if (ref === undefined) return undefined
     const credentials = ctx.get('credentials')
+    if (ref === undefined) {
+      if (profile.activeAccount !== undefined) {
+        if (profile.accounts?.[profile.activeAccount]?.method === 'host') {
+          await cloudProfile(auth.authContext, provider)
+          return undefined
+        }
+        const slot = await credentials?.describeRecord(recordKeyFor(provider, profile.activeAccount))
+        if (slot?.kind !== 'grant') throw new LlmError('Sign in to the selected provider account', 'MISSING_CREDENTIAL')
+      }
+      return undefined
+    }
     const hit = credentials !== undefined
       ? (await credentials.resolve(ref))?.value
       // Without the seam the environment is the whole credential plane.
@@ -230,14 +242,22 @@ export function apply(ctx: Context, config: Config): void {
     )
   }
 
-  // One store and one ambient context for the whole plugin instance: both read
-  // through `ctx` per call, so they stay correct across the collection rebuilds
-  // a configuration change causes, and a sign-in survives one.
+  // Pin named grants to the collection so a concurrent account switch cannot redirect a refresh.
   const auth = { credentials: credentialStoreFrom(ctx), authContext: authContextFrom(ctx) }
+  const authFor = (snapshot: ReadonlyMap<string, ResolvedPiAiProviderProfile>) => {
+    const accounts = new Map<string, string>()
+    const cloud = new Set<string>()
+    for (const [provider, profile] of snapshot) {
+      if (profile.activeAccount === undefined || profile.apiKeyEnv !== undefined) continue
+      if (profile.accounts?.[profile.activeAccount]?.method === 'host') cloud.add(provider)
+      else accounts.set(provider, profile.activeAccount)
+    }
+    return accounts.size === 0 && cloud.size === 0 ? auth : { ...auth, credentials: credentialStoreFrom(ctx, accounts, cloud) }
+  }
   const adapter = new PiAiAdapter({
     profiles,
     resolveApiKey,
-    auth,
+    auth: authFor,
     prepareHeaders: (request, headers) => ctx.waterfall('llm-pi-ai/request-headers', request, headers, () => headers),
     resolveAttachments: () => ctx.get('attachments'),
     resolveImageAccess: (attachments, ref) => resolveImageAttachmentAccess(
@@ -260,7 +280,13 @@ export function apply(ctx: Context, config: Config): void {
   // Scoped to the authorization seam rather than injected outright, because a
   // composition without it (headless, ACP) simply has no surface to sign in
   // from, while everything else this plugin does still works.
-  ctx.inject(['authorization'], (authorized) => { registerPiAiFlows(authorized, auth) })
+  let syncAccounts: ReturnType<typeof registerPiAiFlows> | undefined
+  ctx.inject(['authorization'], (authorized) => {
+    const sync = registerPiAiFlows(authorized, auth)
+    sync(profiles())
+    syncAccounts = sync
+    authorized.effect(() => () => { if (syncAccounts === sync) syncAccounts = undefined })
+  })
   // The full installed catalog is configurable from the moment the plugin
   // mounts — dormant or not — so configuration surfaces can offer every
   // pi-ai provider before any route exists. Hand-declared routes join it as
@@ -295,16 +321,51 @@ export function apply(ctx: Context, config: Config): void {
       resolveApiKey: () => resolveApiKey(provider, profile),
     }
   }
-  // Interrogating an endpoint is a configuration-time action over a draft, so
-  // it is offered for the whole namespace rather than per route: the provider
-  // a surface is adding does not exist yet. The draft is the whole request
-  // except the stored credential and deployment-owned headers: the curated UI
-  // accepts neither, so an already-configured route supplies both inside the
-  // Host rather than widening the discovery request.
-  ctx.llm.registerModelDiscovery(settingsNs, (request, signal) => discoverModels(
-    { ...request, ...signal === undefined ? {} : { signal } },
-    () => storedDiscoveryProfile(request.provider),
-  ))
+  ctx.llm.registerModelDiscovery(settingsNs, (request, signal) => {
+    if (request.checkConnection || request.refreshCatalog) {
+      const profile = request.provider === undefined ? undefined : profiles().get(request.provider)
+      const provider = profile?.piProvider
+      const model = provider?.getModels()[0]
+      if (profile === undefined || provider === undefined || model === undefined) {
+        throw new LlmError('Connection checks require a configured provider with a model', 'DISCOVERY_UNSUPPORTED')
+      }
+      const timeout = AbortSignal.timeout(profile.timeoutMs || profile.streamIdleTimeoutMs)
+      const deadline = signal === undefined ? timeout : AbortSignal.any([signal, timeout])
+      return discoverModels({
+        ...request.refreshCatalog ? { refreshCatalog: true } : { checkConnection: true },
+        baseURL: model.baseUrl,
+        api: model.api,
+        signal: deadline,
+      }, () => ({
+        headers: profile.headers,
+        resolveApiKey: async () => {
+          const key = await resolveApiKey(profile.provider, profile)
+          if (key !== undefined) return key
+          const installed = catalogProvider(profile.provider)
+          if (installed === undefined || new Headers(profile.headers).has('authorization')) return undefined
+          // Native credentials must stay on the installed provider's endpoint.
+          if (model.baseUrl !== providerDefaultsOf(installed).defaultBaseURL) {
+            throw new LlmError('A custom endpoint needs its own API key for connection checks', 'DISCOVERY_UNSUPPORTED')
+          }
+          const models = createModels(authFor(new Map([[profile.provider, profile]])))
+          models.setProvider(provider)
+          if (model.api === 'anthropic-messages' && (await models.checkAuth(profile.provider, { signal: deadline }))?.type === 'oauth') {
+            throw new LlmError('Anthropic OAuth requires provider-specific model discovery', 'DISCOVERY_UNSUPPORTED')
+          }
+          const resolved = await models.getAuth(profile.provider, { signal: deadline })
+          if (resolved === undefined) throw new LlmError('Sign in before checking this connection', 'MISSING_CREDENTIAL')
+          if (resolved.auth.headers !== undefined || resolved.auth.baseUrl !== undefined || resolved.auth.apiKey === undefined) {
+            throw new LlmError('This sign-in requires provider-specific model discovery', 'DISCOVERY_UNSUPPORTED')
+          }
+          return resolved.auth.apiKey
+        },
+      }))
+    }
+    return discoverModels(
+      { ...request, ...signal === undefined ? {} : { signal } },
+      () => storedDiscoveryProfile(request.provider),
+    )
+  })
   // Route effects bind to this apply fiber via the stable `ctx` reference,
   // even when a swap runs inside the scoped settings callback below. A bare
   // mount (zero routes) is the dormant posture: nothing registers until a
@@ -337,7 +398,7 @@ export function apply(ctx: Context, config: Config): void {
   ensureRegistrationFacts()
 
   ctx.on('loader/volatile-update', () => {
-    try { ensureRegistrationFacts(); ensureDirectory() }
+    try { syncAccounts?.(profiles()); ensureRegistrationFacts(); ensureDirectory() }
     catch (error) {
       ctx.logger.error('llm-pi-ai: configuration conflicts with an existing provider route')
       ctx.logger.error(error)

@@ -465,6 +465,40 @@ Host service backing the generated `ctx.remote.devices` namespace.
 
 Source: [`packages/api/device-controller/src/index.ts`](../../packages/api/device-controller/src/index.ts)
 
+<a id="ctxmodeloauthcontroller--modeloauthcontroller"></a>
+
+### `ctx.modelOAuthController` — `ModelOAuthController`
+
+Only registered model OAuth flows can sign in. Previous Anthropic grants remain removable.
+
+```ts cordis-catalog
+/**
+ * Check sign-in availability and local grant status without returning a token.
+ * @param provider - catalog identifier or named account.
+ * @returns stored grant presence, independent of external account validity.
+ */
+@Remote async status(provider: ModelOAuthTarget): Promise<ModelOAuthStatus>
+
+/**
+ * Open one cancellable OAuth exchange with the initiating browser.
+ * @param provider - catalog identifier or named account.
+ * @param signal - cancelling the caller also withdraws the login.
+ * @returns login prompts and completion on a private stream.
+ */
+@Remote({ mode: 'stream' }) login(provider: ModelOAuthTarget, signal: AbortSignal): RemoteStream<ModelOAuthFrame, ModelOAuthAnswer>
+
+/**
+ * Remove the local sign-in without revoking access at the provider.
+ * @param provider - catalog identifier or named account of the stored grant to remove locally.
+ * @returns after the credential store has removed the grant.
+ */
+@Remote async signOut(provider: ModelOAuthTarget): Promise<void>
+```
+
+Types: [RemoteStream](typert.zh.md)
+
+Source: [`packages/api/settings-controller/src/model-oauth.ts`](../../packages/api/settings-controller/src/model-oauth.ts)
+
 <a id="authorization-events"></a>
 
 ### `authorization/*` events

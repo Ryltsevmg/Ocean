@@ -273,7 +273,7 @@ export interface Config {
 
 ## `@ocean/ocean-api-settings-controller`
 
-- `source`: [`packages/api/settings-controller/src/index.ts:35`](../packages/api/settings-controller/src/index.ts)
+- `source`: [`packages/api/settings-controller/src/index.ts:37`](../packages/api/settings-controller/src/index.ts)
 
 ```ts config-catalog
 /** Host integrations replaceable by direct unit tests. */
@@ -705,6 +705,8 @@ export type OnboardingProcess = 'compact' | 'standard' | 'detailed'
 export interface Config {
   /** Offer the browser API-key step when no native shell owns credential onboarding. */
   credentialOnboarding: boolean
+  /** Seconds between background catalog reads. Zero disables automatic reads. */
+  catalogRefreshSeconds: number
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-client-ui-settings-models -->
@@ -1303,7 +1305,7 @@ export interface Config extends ProtocolConfig, ModelListingConfig {
 
 - `inject`: `llm`
 - `refs`: `Api` (`@earendil-works/pi-ai`) · `CacheRetention` (`@earendil-works/pi-ai`) · `Model` (`@earendil-works/pi-ai`) · `ModelThinkingLevel` (`@earendil-works/pi-ai`) · `OpenAICompletionsCompat` (`@earendil-works/pi-ai`) · [`RetryPolicyConfig`](../packages/llm/llm/src/index.ts) · `ThinkingBudgets` (`@earendil-works/pi-ai`) · `Transport` (`@earendil-works/pi-ai`) · `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/llm/llm-pi-ai/src/config.ts:251`](../packages/llm/llm-pi-ai/src/config.ts)
+- `source`: [`packages/llm/llm-pi-ai/src/config.ts:266`](../packages/llm/llm-pi-ai/src/config.ts)
 
 ```ts config-catalog
 /** Plugin configuration: the provider routes this instance owns. */
@@ -1320,6 +1322,17 @@ export interface Config {
 export interface PiAiProviderProfile {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
+  /** Named credentials, separate from the primary key or sign-in. */
+  accounts?: Record<string, {
+    /** Name shown in the provider's account picker. */
+    displayName: string
+    /** API key, OAuth grant, or cloud profile on the Host. */
+    method: 'api-key' | 'oauth' | 'host'
+  }>
+  /** Omit to use the primary credential. */
+  activeAccount?: string
+  /** Named backup for confirmed exhaustion before a request. Unset disables account switching. */
+  fallbackAccount?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
   displayName?: string
   /**

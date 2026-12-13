@@ -1,5 +1,5 @@
 /** Model catalog and request-local dependencies for DeepSeek Messages. */
-import type { LlmModelInfo, ModelModality, SystemPromptUpdate, ToolUpdate, ResolvedRetryPolicy, ImageAttachmentAccess } from '@ocean/ocean-llm'
+import type { LlmKeyLimit, LlmModelInfo, ModelModality, SystemPromptUpdate, ToolUpdate, ResolvedRetryPolicy, ImageAttachmentAccess } from '@ocean/ocean-llm'
 import type { AttachmentStore, ImageAttachmentRef } from '@ocean/ocean-attachment'
 import type { AnonymousUserId } from '@ocean/ocean-anonymous-user-id'
 import type { DeepSeekLlmApiExtensionRequest, PreparedDeepSeekLlmApiExtensions } from '@ocean/ocean-deepseek-llm-api-extensions'
@@ -99,6 +99,8 @@ export interface DeepSeekAdapterOptions<Connection extends DeepSeekConnectionOpt
   onExtensionsUnaccepted?: (detail: { provider: string; model: string; error: unknown }) => void
   /** Provider label for selectors; omission uses the protocol family name. */
   providerName?: string
+  /** Optional balance lookup on the provider's official API-key route. */
+  keyBalance?: (signal: AbortSignal) => Promise<LlmKeyLimit | undefined>
   /** Provider-owned catalog availability; omission exposes no discovery entries. */
   discoverModels?: (provider: string) => Promise<LlmModelInfo[]>
   /** Current validated connection facts; called once per operation. */

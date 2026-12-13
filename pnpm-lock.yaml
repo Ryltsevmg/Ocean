@@ -1682,6 +1682,9 @@ importers:
       '@ocean/ocean-agent-preset-registry':
         specifier: workspace:*
         version: link:../../preset/agent-preset-registry
+      '@ocean/ocean-authorization':
+        specifier: workspace:*
+        version: link:../../credentials/authorization
       '@ocean/ocean-credentials':
         specifier: workspace:*
         version: link:../../credentials/credentials
@@ -5036,6 +5039,9 @@ importers:
       '@ocean/ocean-client-ui-session':
         specifier: workspace:*
         version: link:../ui-session
+      '@ocean/ocean-client-ui-settings':
+        specifier: workspace:*
+        version: link:../ui-settings
       '@ocean/ocean-client-ui-slots':
         specifier: workspace:*
         version: link:../ui-slots

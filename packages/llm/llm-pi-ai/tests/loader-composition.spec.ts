@@ -142,7 +142,7 @@ describe('llm-pi-ai real dormant composition', () => {
     expect(server.headers[0]?.authorization).toBe('Bearer key-from-store')
   })
 
-  it('offers OpenAI sign-in by API key only, while other subscription logins stay', async () => {
+  it('offers API keys for OpenAI and Anthropic and OAuth for Codex', async () => {
     const { ctx } = await loadComposition()
     const methods = (provider: string): string[] | undefined => ctx.authorization.list()
       .find(entry => entry.key === recordKeyFor(provider))?.methods.map(method => method.id)
@@ -150,12 +150,14 @@ describe('llm-pi-ai real dormant composition', () => {
     // pi-ai's Sign in with ChatGPT needs an installation ID the harness does
     // not supply, so the route offers only its key login.
     expect(methods('openai')).toEqual(['api-key'])
-    expect(methods('anthropic')).toEqual(['oauth', 'api-key'])
+    expect(methods('anthropic')).toEqual(['api-key'])
+    expect(methods('openai-codex')).toEqual(['oauth'])
   })
 
   it('uses settings-only route headers for model discovery', async () => {
     vi.stubEnv('PI_COMPOSITION_KEY', '')
-    const server = await mockServer([{ body: JSON.stringify({ data: [{ id: 'acme-private' }] }) }])
+    const listing = { body: JSON.stringify({ data: [{ id: 'acme-private' }] }) }
+    const server = await mockServer([listing, listing])
     const { ctx, settingsPath } = await loadComposition()
 
     await writeFile(settingsPath, [
@@ -183,7 +185,10 @@ describe('llm-pi-ai real dormant composition', () => {
       baseURL: server.url,
       api: 'openai-completions',
     })).resolves.toEqual([{ id: 'acme-private', name: 'acme-private' }])
-    expect(server.paths).toEqual(['/models'])
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'acme-gateway', checkConnection: true })).resolves.toEqual([])
+    expect(server.paths).toEqual(['/models', '/models'])
+    expect(server.headers[1]?.authorization).toBe('Bearer key-from-store')
+    expect(server.headers[1]?.['x-company-code']).toBe('private-tenant')
     expect(server.headers[0]?.['x-company-code']).toBe('private-tenant')
     expect(server.headers[0]?.authorization).toBe('Bearer key-from-store')
     expect(server.headers[0]?.accept).toBe('application/json')

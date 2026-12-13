@@ -2,16 +2,9 @@
  * Answering "which models can this provider serve?" for the configuration
  * surface's "fetch available models" action.
  *
- * A route the installed pi-ai catalog ships is answered **from that catalog**,
- * with no network call at all: pi-ai's registry is the authoritative list for
- * its own providers, and it carries the capacities a listing endpoint would
- * not disclose. Only a route the catalog does not describe — a gateway, a
- * self-hosted server — is interrogated over the wire.
- *
- * Neither path is a catalog refresh. Nothing here is stored: the request
- * carries a draft the user is still editing, and the reply is candidate
- * metadata the surface offers for adoption. `cordis.patch.yml` remains the only
- * thing that decides what a route serves.
+ * Catalog reads return local capabilities and reasoning levels. A live
+ * refresh requests the saved endpoint, leaving selection and persistence
+ * to the user. Draft endpoints can be interrogated before they are saved.
  *
  * OpenAI-compatible, Anthropic Messages, and Gemini protocols are interrogated
  * through their native model-listing endpoints. The OpenAI and Anthropic parser
@@ -24,9 +17,10 @@
  */
 
 import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@ocean/ocean-llm'
-import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@ocean/ocean-llm'
+import type { LlmDiscoveredModel, LlmKeyLimit, LlmModelDiscoveryOperation } from '@ocean/ocean-llm'
 import { attributionHeaders } from '@ocean/ocean-llm'
-import { catalogModels } from './catalog.ts'
+import { catalogModels, THINKING_LEVELS } from './catalog.ts'
+import { getSupportedThinkingLevels } from './models.ts'
 
 /**
  * Protocols whose model listing this module can read. OpenAI protocols use
@@ -65,6 +59,92 @@ const GEMINI_MODEL_LIMIT = 1000
  */
 const MAX_RESPONSE_BYTES = 4 * 1024 * 1024
 
+/** Read only the official endpoint for the saved route, never a proxy or draft.
+ * @param provider - active provider id.
+ * @param baseURL - saved base URL, absent for the built-in route.
+ * @param key - active saved API key.
+ * @param signal - caller cancellation with the provider deadline.
+ * @returns provider quota information or undefined for an unsupported route.
+ */
+export async function providerKeyLimit(
+  provider: string, baseURL: string | undefined, key: string, signal: AbortSignal,
+): Promise<LlmKeyLimit | undefined> {
+  const base = baseURL?.replace(/\/+$/, '')
+  const zai = provider === 'zai' && (base === undefined || base === 'https://api.z.ai/api/coding/paas/v4')
+  const openRouter = provider === 'openrouter' && (base === undefined || base === 'https://openrouter.ai/api/v1')
+  if (!zai && !openRouter) return undefined
+  const url = zai ? 'https://api.z.ai/api/monitor/usage/quota/limit' : 'https://openrouter.ai/api/v1/key'
+  const response = await fetch(url, {
+    method: 'GET', signal, redirect: 'error',
+    headers: { ...attributionHeaders(), authorization: zai ? key : `Bearer ${key}` },
+  })
+  if (!response.ok) {
+    await response.body?.cancel()
+    throw new LlmError('Provider refused the key limit request', 'DISCOVERY_FAILED', { status: response.status })
+  }
+  const body: unknown = JSON.parse(await readBounded(response, url))
+  return zai ? codingPlanLimit(body) : openRouterLimit(body)
+}
+
+function codingPlanLimit(body: unknown): LlmKeyLimit {
+  const reply = body as { success?: unknown; data?: { level?: unknown; limits?: unknown } } | null
+  const data = reply?.data
+  if (reply?.success !== true || !Array.isArray(data?.limits)) {
+    throw new LlmError('Z.ai did not return a Coding Plan quota', 'DISCOVERY_FAILED')
+  }
+  const windows: NonNullable<LlmKeyLimit['windows']> = []
+  const limits: readonly unknown[] = data.limits
+  for (const raw of limits) {
+    const item = raw as Record<string, unknown> | null
+    if (item?.['type'] !== 'CREDIT_LIMIT' && item?.['type'] !== 'TOKENS_LIMIT') continue
+    const label = item['unit'] === 3 && item['number'] === 5 ? '5h'
+      : item['unit'] === 6 && item['number'] === 1 ? '7d' : undefined
+    const usedPercent = item['percentage']
+    const resetsAt = item['nextResetTime']
+    const remaining = item['remaining']
+    const limit = item['usage']
+    if (!label || !nonnegative(usedPercent) || usedPercent > 100) continue
+    windows.push({
+      label, usedPercent,
+      ...nonnegative(resetsAt) && resetsAt >= 1e12 && resetsAt < 1e13 ? { resetsAt } : {},
+      ...nonnegative(remaining) && nonnegative(limit) && limit > 0 && remaining <= limit ? { remaining, limit } : {},
+    })
+  }
+  if (windows.length === 0) throw new LlmError('Z.ai omitted supported Coding Plan windows', 'DISCOVERY_FAILED')
+  const level = data.level
+  const plan = typeof level === 'string' && /^(lite|pro|max|ultra|plus|enterprise)$/i.test(level)
+    ? `GLM Coding Plan ${level}` : 'GLM Coding Plan'
+  // A full rolling window can still be backed by a separate credits pack.
+  return { remaining: null, plan, windows }
+}
+
+function openRouterLimit(body: unknown): LlmKeyLimit {
+  if (typeof body === 'object' && body !== null && 'data' in body) {
+    const { data } = body
+    if (typeof data === 'object' && data !== null && 'limit_remaining' in data) {
+      const remaining = data.limit_remaining
+      if (remaining === null || (typeof remaining === 'number' && Number.isFinite(remaining))) {
+        const result: LlmKeyLimit = { remaining }
+        if ('limit' in data && nonnegative(data.limit)) result.limit = data.limit
+        if ('usage' in data && nonnegative(data.usage)) result.usage = data.usage
+        if ('is_free_tier' in data && typeof data.is_free_tier === 'boolean') result.isFreeTier = data.is_free_tier
+        if ('limit_reset' in data) {
+          const reset = data.limit_reset
+          if (reset === 'daily' || reset === 'weekly' || reset === 'monthly') result.reset = reset
+        }
+        const daily = 'free_model_daily_requests' in data ? data.free_model_daily_requests : undefined
+        if (typeof daily === 'object' && daily !== null && 'limit' in daily && 'remaining' in daily
+          && nonnegative(daily.limit) && nonnegative(daily.remaining)
+          && Number.isSafeInteger(daily.limit) && Number.isSafeInteger(daily.remaining)) {
+          result.freeRequests = { remaining: daily.remaining, limit: daily.limit }
+        }
+        return result
+      }
+    }
+  }
+  throw new LlmError('OpenRouter omitted a valid key limit', 'DISCOVERY_FAILED')
+}
+
 /** Capacity fields nested by enriched model-directory replies. */
 interface ListingLimit {
   context?: unknown
@@ -93,6 +173,42 @@ interface ListingEntry {
   maxTokens?: unknown
   limit?: ListingLimit | null
   top_provider?: ListingTopProvider | null
+  pricing?: { prompt?: unknown; completion?: unknown } | null
+  cost?: { input?: unknown; output?: unknown } | null
+  capabilities?: { effort?: Record<string, { supported?: unknown } | undefined> } | null
+  reasoning?: { supported_efforts?: unknown; mandatory?: unknown } | null
+  reasoning_options?: unknown
+  supported_parameters?: unknown
+  input_modalities?: unknown
+  architecture?: { input_modalities?: unknown } | null
+}
+
+function nonnegative(value: unknown): value is number {
+  return typeof value === 'number' && Number.isFinite(value) && value >= 0
+}
+
+function perMillion(value: unknown): number | undefined {
+  if (typeof value !== 'string' || !/^\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value)) return undefined
+  return Number((Number(value) * 1_000_000).toPrecision(12))
+}
+
+function listingMetadata(entry: ListingEntry): Pick<LlmDiscoveredModel, 'cost' | 'reasoningEfforts'> {
+  const result: Pick<LlmDiscoveredModel, 'cost' | 'reasoningEfforts'> = {}
+  const input = entry.pricing ? perMillion(entry.pricing.prompt) : entry.cost?.input
+  const output = entry.pricing ? perMillion(entry.pricing.completion) : entry.cost?.output
+  if (nonnegative(input) && nonnegative(output)) result.cost = { input, output }
+  const options: readonly ({ type?: unknown; values?: unknown } | null)[] = Array.isArray(entry.reasoning_options)
+    ? entry.reasoning_options : []
+  const efforts: unknown = entry.reasoning?.supported_efforts ?? options.find(option => option?.type === 'effort')?.values
+  const levels = THINKING_LEVELS.filter(level => level !== 'off' && (Array.isArray(efforts)
+    ? efforts.includes(level) : entry.capabilities?.effort?.[level]?.supported === true))
+  if (levels.length > 0) {
+    result.reasoningEfforts = {
+      ...entry.reasoning?.mandatory === false ? { off: null } : {},
+      ...Object.fromEntries(levels.map(level => [level, level])),
+    }
+  }
+  return result
 }
 
 /** A positive integer field of a listing entry, or `undefined` when absent or unusable. */
@@ -136,8 +252,11 @@ function listingUrl(baseURL: string, api: string): string {
  * is checked first so an honest server is turned away without transferring
  * anything; the accumulated total is what actually enforces the bound, because
  * a server that under-declares (or streams) tells us nothing up front.
+ * @param response - unconsumed provider response.
+ * @param url - endpoint without credentials for diagnostics.
+ * @returns UTF-8 response text within the listing size limit.
  */
-async function readBounded(response: Response, url: string): Promise<string> {
+export async function readBounded(response: Response, url: string): Promise<string> {
   const oversized = (): LlmError =>
     new LlmError(`${url} answered with more than ${MAX_RESPONSE_BYTES} bytes`, 'DISCOVERY_FAILED')
   const declared = Number(response.headers.get('content-length') ?? Number.NaN)
@@ -214,6 +333,9 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
     const id = label(key, entry?.id)
     if (id === undefined) continue
     const name = label(entry?.name, entry?.display_name, entry?.displayName) ?? id
+    const inputs = entry?.input_modalities ?? entry?.architecture?.input_modalities
+    const inputModalities = Array.isArray(inputs)
+      ? (['text', 'image'] as const).filter(type => inputs.includes(type)) : []
     const contextWindow = capacity(
       entry?.contextWindow,
       entry?.context_window,
@@ -232,6 +354,10 @@ function readListing(body: unknown): LlmDiscoveredModel[] {
     models.push({
       id,
       name,
+      ...entry && listingMetadata(entry),
+      ...Array.isArray(entry?.supported_parameters) && entry.supported_parameters.includes('tools')
+        ? { supportsTools: true } : {},
+      ...inputModalities.length === 0 ? {} : { inputModalities },
       ...contextWindow === undefined ? {} : { contextWindow },
       ...maxTokens === undefined ? {} : { maxTokens },
     })
@@ -334,6 +460,14 @@ export async function discoverModels(
         contextWindow: model.contextWindow,
         maxTokens: model.maxTokens,
         inputModalities: [...model.input],
+        ...model.cost.input > 0 || model.cost.output > 0
+          ? { cost: { input: model.cost.input, output: model.cost.output } } : {},
+        ...model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools },
+        reasoningEfforts: model.reasoning
+          ? Object.fromEntries(getSupportedThinkingLevels(model).map(level => [
+            level, model.thinkingLevelMap?.[level] ?? (level === 'off' ? null : level),
+          ]))
+          : false,
       }))
     }
   }
@@ -381,6 +515,7 @@ export async function discoverModels(
     for (const [name, value] of Object.entries(attributionHeaders())) headers.set(name, value)
     response = await fetch(url, {
       method: 'GET',
+      ...request.checkConnection || request.refreshCatalog ? { redirect: 'error' } : {},
       headers,
       ...request.signal === undefined ? {} : { signal: request.signal },
     })
@@ -394,6 +529,7 @@ export async function discoverModels(
     throw new LlmError(
       `${url} answered ${response.status}${response.status === 401 || response.status === 403 ? '; check the API key' : ''}`,
       'DISCOVERY_FAILED',
+      { status: response.status },
     )
   }
   let text: string
@@ -414,5 +550,8 @@ export async function discoverModels(
   } catch (error: unknown) {
     throw new LlmError(`${url} did not answer with JSON`, 'DISCOVERY_FAILED', { cause: error })
   }
-  return api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body)
+  const models = api === 'google-generative-ai' ? readGeminiListing(body) : readListing(body)
+  if (!request.refreshCatalog) return models
+  const secrets = [apiKey, ...Object.values(stored?.headers ?? {})].filter((value): value is string => !!value)
+  return models.filter(model => !secrets.some(value => model.id.includes(value) || model.name?.includes(value)))
 }

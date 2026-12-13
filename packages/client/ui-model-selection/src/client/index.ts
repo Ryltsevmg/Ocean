@@ -26,6 +26,7 @@ import { IconDataOutlineRegular } from '@ocean/ocean-client-ui-primitives'
 import type { ModelDirectoryState } from './directory.ts'
 import { ModelDirectoryResolver } from './service.ts'
 import type { ModelSelectInjected } from './slots.ts'
+import { accountMenu, type AccountMenu } from './accounts.ts'
 import { ModelSelect } from './ModelSelect.tsx'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelKey } from './locales.ts'
 import { orderModelProviders } from './provider-order.ts'
@@ -104,7 +105,7 @@ function selectionOf(state: ModelDirectoryState, id: string): ModelSelection | u
 const NS = 'model'
 
 /** Required services: the contribution registry, the seat's slot registry, locale, and the service's own faces. */
-export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.session']
+export const inject = ['commandUi', 'locale', 'sessions', 'slots', 'remote', 'remote.session', 'configForms', 'remote.settings']
 
 /**
  * Client plugin body: mount ModelDirectoryResolver, register the `model` dictionaries,
@@ -176,12 +177,13 @@ export function apply(ctx: ClientContext): void {
         'conversation.input.model.label': { kind: 'single', scope: 'session', inline: true },
         'conversation.input.model.options': { kind: 'list', scope: 'session' },
       },
-      inject: (sessionId): ModelSelectInjected => {
+      inject: (sessionId): ModelSelectInjected & { accounts: (provider: string) => AccountMenu | undefined } => {
         const directory = models.directoryFor(sessionId)
         const available = sessions.subagentAddress(sessionId) === undefined
         return {
           available,
           directory: directory.store,
+          accounts: provider => accountMenu(provider, ctx.configForms.describe(), ctx.remote.settings),
           load: () => {
             if (available) directory.load().catch(() => { /* surfaced on the store */ })
           },

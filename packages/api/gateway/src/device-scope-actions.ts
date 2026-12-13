@@ -48,6 +48,7 @@ export const DEVICE_SCOPE_ACTIONS: Readonly<Record<DeviceScope, readonly RemoteA
     'workspace/setTeamSettings',
     'settings/describe', 'settings/update', 'settings/replace', 'settings/mutate', 'event:settings/document-updated',
     'credentials/describe', 'credentials/set', 'credentials/unset', 'event:credentials/reference-updated',
+    'modelLimits/remaining', 'modelOAuth/status', 'modelOAuth/login', 'modelOAuth/signOut',
     'llm/listProviders', 'llm/listConfigurableProviders',
     'llm/discoverModels', 'permissionPresets/catalog', 'event:llm/adapters-updated', 'event:credentials/record-updated',
     'pluginInventory/list', 'pluginRegistryProbe/fastest',

@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import LocalCredentialProvider from '@ocean/ocean-credentials-local'
 import { credentialKey, credentialRef } from '@ocean/ocean-credentials'
 import { createLaunchEnvironmentSnapshot, OCEAN_LAUNCH_ENVIRONMENT_KEY } from '@ocean/ocean-launch-environment'
-import { authContextFrom, credentialStoreFrom, recordKeyFor } from '../src/auth.ts'
+import { authContextFrom, cloudProfile, credentialStoreFrom, recordKeyFor } from '../src/auth.ts'
 
 const home = vi.hoisted(() => ({ unavailable: false }))
 
@@ -256,5 +256,55 @@ describe('pi-ai ambient auth context', () => {
     home.unavailable = true
 
     await expect(context.fileExists(join(dir, 'creds'))).resolves.toBe(true)
+  })
+})
+
+it('pins grant reads, refresh writes, list and sign-out to the selected account', async () => {
+  const ctx = await stored()
+  const provider = 'openai-codex'
+  const primary = credentialStoreFrom(ctx)
+  const work = credentialStoreFrom(ctx, new Map([[provider, '0123456789abcdef0123456789abcdef']]))
+  const grant = { type: 'oauth' as const, access: 'sample', refresh: 'fixture', expires: 42 }
+  await primary.modify(provider, async () => grant)
+  await expect(work.read(provider)).rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+  await expect(work.list()).resolves.toEqual([])
+  await work.modify(provider, async () => ({ ...grant, expires: 55 }))
+  await expect(work.read(provider)).resolves.toMatchObject({ expires: 55 })
+  await expect(work.list()).resolves.toEqual([{ providerId: provider, type: 'oauth' }])
+  await work.delete(provider)
+  await expect(work.read(provider)).rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+  await expect(primary.read(provider)).resolves.toEqual(grant)
+  await ctx.fiber.dispose()
+})
+
+describe('Host cloud profiles', () => {
+  it('checks the standard ADC file and pins project and location without a key', async () => {
+    const values = new Map([['GCLOUD_PROJECT', 'sandbox'], ['GOOGLE_CLOUD_LOCATION', 'global']])
+    const fileExists = vi.fn(async () => true)
+    const context = { env: async (name: string) => values.get(name), fileExists }
+    await expect(cloudProfile(context, 'google-vertex')).resolves.toEqual({
+      type: 'api_key', env: { GOOGLE_CLOUD_PROJECT: 'sandbox', GOOGLE_CLOUD_LOCATION: 'global' },
+    })
+    expect(fileExists).toHaveBeenCalledWith('~/.config/gcloud/application_default_credentials.json')
+    fileExists.mockResolvedValue(false)
+    await expect(cloudProfile(context, 'google-vertex')).rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+    values.set('GOOGLE_CLOUD_API_KEY', 'other')
+    fileExists.mockResolvedValue(true)
+    await expect(cloudProfile(context, 'google-vertex')).rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+  })
+
+  it('pins AWS_PROFILE and bypasses a saved primary record', async () => {
+    const ctx = await stored([{ source: 'process', values: { AWS_PROFILE: 'work' } }])
+    await ctx.credentials.modifyRecord(recordKeyFor('amazon-bedrock'), async () => ({ kind: 'api-key', key: 'other' }))
+    const store = credentialStoreFrom(ctx, undefined, new Set(['amazon-bedrock']))
+    await expect(store.read('amazon-bedrock')).resolves.toEqual({ type: 'api_key', env: { AWS_PROFILE: 'work' } })
+  })
+
+  it('rejects missing profiles and credentials which would take priority', async () => {
+    for (const values of [{}, { AWS_PROFILE: 'work', AWS_BEARER_TOKEN_BEDROCK: 'other' }]) {
+      const ctx = await stored([{ source: 'process', values }])
+      const store = credentialStoreFrom(ctx, undefined, new Set(['amazon-bedrock']))
+      await expect(store.read('amazon-bedrock')).rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+    }
   })
 })

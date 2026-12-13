@@ -79,6 +79,10 @@ export function joinProviderDirectory(
 export interface ProviderRow {
   /** Account route has usable credentials for the configured inference origin. */
   accountAvailable?: boolean
+  /** Named account selected by the saved provider profile. */
+  activeAccount?: string
+  /** Named API keys and the primary login can all be edited without switching the runtime account. */
+  accountRefs?: readonly string[]
   /** The directory entry (route id, display name, settings address, live state). */
   entry: ProviderDirectoryEntry
   /** Whether any layer configures this provider (its profile resolves). */
@@ -124,6 +128,41 @@ export interface ModelsSettingsState {
  */
 export function deriveKeyRef(provider: string): string {
   return `${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
+}
+
+/**
+ * Derive the credential reference independently of the account name.
+ * @param provider - built-in provider id.
+ * @param id - independent account id, stable across renames.
+ * @returns the Host credential reference for this account.
+ */
+export function accountKeyRef(provider: string, id: string): string {
+  return `OCEAN_ACCOUNT_${id.toUpperCase()}_${deriveKeyRef(provider)}`
+}
+
+/** Public fields of one configured account. */
+export interface ProviderAccount {
+  id: string
+  displayName: string
+  method: 'api-key' | 'oauth' | 'host'
+}
+
+/**
+ * Read named accounts for the provider selector.
+ * @param value - account dictionary from a settings layer.
+ * @returns accounts with valid credential identifiers and methods.
+ */
+export function providerAccounts(value: unknown): ProviderAccount[] {
+  if (typeof value !== 'object' || value === null) return []
+  const result: ProviderAccount[] = []
+  for (const [id, entry] of Object.entries(value as Record<string, unknown>)) {
+    if (!/^[a-f0-9]{32}$/.test(id) || typeof entry !== 'object' || entry === null) continue
+    if (!('displayName' in entry) || typeof entry.displayName !== 'string' || !('method' in entry)) continue
+    if (entry.method === 'api-key' || entry.method === 'oauth' || entry.method === 'host') {
+      result.push({ id, displayName: entry.displayName, method: entry.method })
+    }
+  }
+  return result
 }
 
 /**
@@ -252,7 +291,12 @@ export class ModelsSettingsStore {
       const namespace = namespaces.get(entry.settingsNs)
       const configured = namespace !== undefined
         && (entry.settingsPath.length === 0 || this.schema.getPath(namespace.value, entry.settingsPath) !== undefined)
-      const removable = namespace !== undefined
+      const accounts = namespace !== undefined && entry.settingsNs === 'llm-pi-ai' && entry.declared !== true
+        ? providerAccounts(this.schema.getPath(namespace.value, [...entry.settingsPath, 'accounts'])) : []
+      const selected = this.schema.getPath(namespace?.value, [...entry.settingsPath, 'activeAccount'])
+      const account = accounts.find(item => item.id === selected)
+      const primary = entry.provider === 'deepseek-account' ? undefined : apiKeyEnvOf(namespace, entry.settingsPath, this.schema)
+      const removable = namespace !== undefined && accounts.length === 0
         && entry.settingsPath.length > 0
         && this.schema.hasPath(namespace.user, entry.settingsPath)
         && !this.schema.hasPath(namespace.base, entry.settingsPath)
@@ -260,7 +304,12 @@ export class ModelsSettingsStore {
         entry,
         configured,
         removable,
-        apiKeyEnv: entry.provider === 'deepseek-account' ? undefined : apiKeyEnvOf(namespace, entry.settingsPath, this.schema),
+        apiKeyEnv: account === undefined ? primary : account.method === 'api-key' ? accountKeyRef(entry.provider, account.id) : undefined,
+        ...account === undefined ? {} : { activeAccount: account.displayName },
+        ...accounts.length === 0 ? {} : { accountRefs: [
+          ...primary === undefined ? entry.nativeAuth?.env ?? [] : [primary],
+          ...accounts.filter(item => item.method === 'api-key').map(item => accountKeyRef(entry.provider, item.id)),
+        ] },
         credential: undefined,
       }
     })
@@ -272,7 +321,8 @@ export class ModelsSettingsStore {
       }
     }
     const refs = [...new Set(rows.filter(row => row.entry.provider !== 'deepseek-account').flatMap(row =>
-      row.apiKeyEnv === undefined ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv]))]
+      row.accountRefs ?? (row.apiKeyEnv === undefined
+        ? [deriveKeyRef(row.entry.provider), ...row.entry.nativeAuth?.env ?? []] : [row.apiKeyEnv])))]
     const credentials: Record<string, CredentialInfo> = {}
     let credentialError: string | null = null
     // credentials.describe accepts at most 64 references per request.
@@ -299,7 +349,7 @@ export class ModelsSettingsStore {
           ...named === undefined ? {} : { credential: named },
           ...derived === undefined ? {} : { derivedCredential: derived },
           ...credentialError === null ? { credentialChecks: Object.fromEntries(
-            (row.apiKeyEnv === undefined ? row.entry.nativeAuth?.env ?? [] : [row.apiKeyEnv])
+            (row.accountRefs ?? (row.apiKeyEnv === undefined ? row.entry.nativeAuth?.env ?? [] : [row.apiKeyEnv]))
               .flatMap((ref) => {
                 const info = credentials[ref]
                 return info === undefined ? [] : [[ref, info] as const]

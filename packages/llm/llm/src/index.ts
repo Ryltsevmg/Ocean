@@ -14,6 +14,7 @@ import type {
   RequestMessage,
   LlmConfigurableProvider,
   LlmDiscoveredModel,
+  LlmKeyLimit,
   LlmFailure,
   LlmImageRequestPricing,
   LlmModelContext,
@@ -27,6 +28,8 @@ import type {
   ToolSchema,
   ToolUpdate,
 } from './types.ts'
+import { ModelLimitsController } from './model-limits.ts'
+export { ModelLimitsController } from './model-limits.ts'
 import { freezeMessage } from './message.ts'
 import { resolveRetryPolicy } from './retry-policy.ts'
 import type { ResolvedRetryPolicy } from './retry-policy.ts'
@@ -222,6 +225,14 @@ export interface PreparedAdapterCall {
  */
 export abstract class LlmAdapter {
   /**
+   * Read the remaining spending allowance for the active key.
+   * @param provider - saved provider route.
+   * @param signal - caller cancellation.
+   * @returns key limit details, or undefined for unsupported authentication.
+   */
+  remainingKeyCredits?(provider: string, signal: AbortSignal): Promise<LlmKeyLimit | undefined>
+
+  /**
    * Describe one provider route owned by this adapter.
    * @param provider - a route passed to `registerAdapter()` for this instance.
    * @returns detached display metadata whose id must equal `provider`.
@@ -376,6 +387,7 @@ export class LlmRuntime extends TypertRemoteService {
 
   constructor(ctx: Context) {
     super(ctx, 'llm')
+    ctx.plugin(ModelLimitsController, { lookup: (provider: string) => this.adapters.get(provider)?.adapter })
   }
 
   /** Notify topology observers without letting one broken listener veto the commit. */
@@ -578,7 +590,8 @@ export class LlmRuntime extends TypertRemoteService {
    * directory, and because a provider being *added* has no route to name yet.
    * Disposed with the fiber.
    * @param settingsNs - the namespace whose profiles this discovery serves.
-   * @param discover - interrogates one endpoint and must honor the supplied signal.
+   * @param discover - honor cancellation and perform live checks against the saved
+   *   endpoint only. Reject unsupported checks with `DISCOVERY_UNSUPPORTED`.
    * @returns the disposer that withdraws the offer.
    */
   registerModelDiscovery(
@@ -604,14 +617,12 @@ export class LlmRuntime extends TypertRemoteService {
   }
 
   /**
-   * Interrogate one provider endpoint for the models it advertises. The
-   * request describes a draft, not a stored route, so nothing here reads or
-   * writes settings or credentials — the caller owns both, and the reply is
-   * candidate metadata a surface may offer for adoption.
-   * @param settingsNs - namespace whose registered discovery serves this draft.
-   * @param request - the endpoint, protocol, and one-shot credential to use.
+   * Discover candidate models or check a saved route's live listing without
+   * changing its catalog. A check rejects draft overrides and discards the reply.
+   * @param settingsNs - namespace whose registered discovery serves the provider.
+   * @param request - draft settings, a saved connection check, or a live catalog refresh.
    * @param signal - caller cancellation.
-   * @returns the advertised models, deduplicated in endpoint order.
+   * @returns deduplicated models in endpoint order, or an empty list after a successful check.
    */
   async discoverModels(
     settingsNs: string,
@@ -622,6 +633,11 @@ export class LlmRuntime extends TypertRemoteService {
     if (discover === undefined) {
       throw new LlmError(`no model discovery is registered for "${settingsNs}"`, 'NO_DISCOVERY')
     }
+    if ((request.checkConnection || request.refreshCatalog) && (!request.provider
+      || (request.checkConnection && request.refreshCatalog) || request.apiKey !== undefined
+      || request.baseURL !== undefined || request.api !== undefined)) {
+      throw new LlmError('live discovery requires one operation and a saved provider without draft overrides', 'INVALID_DISCOVERY')
+    }
     // One of the two identifies what to describe: a route the adapter knows, or
     // an endpoint to ask. Neither leaves nothing to answer about.
     if ((request.provider ?? '').length === 0 && (request.baseURL ?? '').length === 0) {
@@ -630,6 +646,8 @@ export class LlmRuntime extends TypertRemoteService {
     const discovered = signal === undefined
       ? await discover(request)
       : await discover(request, signal)
+    // A provider can echo credentials into arbitrary listing fields.
+    if (request.checkConnection) return []
     const seen = new Set<string>()
     const models: LlmDiscoveredModel[] = []
     for (const model of discovered) {
@@ -637,6 +655,9 @@ export class LlmRuntime extends TypertRemoteService {
       seen.add(model.id)
       models.push({
         id: model.id,
+        ...model.cost === undefined ? {} : { cost: model.cost },
+        ...model.supportsTools === undefined ? {} : { supportsTools: model.supportsTools },
+        ...model.reasoningEfforts === undefined ? {} : { reasoningEfforts: model.reasoningEfforts },
         ...model.name === undefined ? {} : { name: model.name },
         ...model.contextWindow === undefined ? {} : { contextWindow: model.contextWindow },
         ...model.maxTokens === undefined ? {} : { maxTokens: model.maxTokens },
@@ -647,11 +668,11 @@ export class LlmRuntime extends TypertRemoteService {
   }
 
   /**
-   * Remote adapter for one draft provider interrogation.
-   * @param settingsNs - namespace whose registered discovery serves this draft.
-   * @param request - endpoint, protocol, and one-shot credential to use.
+   * Remote model discovery. Connection check failures omit endpoint and provider text.
+   * @param settingsNs - namespace whose registered discovery serves the provider.
+   * @param request - draft settings, a saved connection check, or a live catalog refresh.
    * @param signal - caller cancellation supplied by the Remote carrier.
-   * @returns advertised models in endpoint order.
+   * @returns advertised models in endpoint order, or an empty list for a successful check.
    * @throws RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.
    */
   @Remote('discoverModels')
@@ -665,10 +686,14 @@ export class LlmRuntime extends TypertRemoteService {
     } catch (error: unknown) {
       throw new RemoteError(
         'llm/model-discovery-rejected',
-        error instanceof Error ? error.message : String(error),
+        request.checkConnection ? 'Provider connection check failed'
+          : request.refreshCatalog ? 'Provider listing request failed'
+            : error instanceof Error ? error.message : String(error),
         {
           settingsNs,
-          ...request.baseURL === undefined ? {} : { baseURL: request.baseURL },
+          ...request.checkConnection || request.refreshCatalog || request.baseURL === undefined ? {} : { baseURL: request.baseURL },
+          ...error instanceof LlmError ? { reason: error.code } : {},
+          ...error instanceof LlmError && error.failure.status !== undefined ? { status: error.failure.status } : {},
         },
         { cause: error },
       )

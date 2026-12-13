@@ -7,7 +7,8 @@
 
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {
-  LlmDiscoveredModel, LlmModelDiscoveryRequest, RemoteFailure,
+  LlmDiscoveredModel,
+  LlmKeyLimit, LlmModelDiscoveryRequest, RemoteFailure,
   SettingsNamespaceView, SettingsPathOpView,
 } from '@ocean/ocean-api-remotes/client'
 import { accessRefusal, accessRefusalText } from '@ocean/ocean-client-ui-primitives'
@@ -35,10 +36,17 @@ export type ModelDiscoveryOutcome =
    * The interrogation was refused: with the Host's own diagnostic, or with the
    * common explanation when the Host refused the device the call came from.
    */
-  | { readonly kind: 'refused'; readonly message: string }
+  | { readonly kind: 'refused'; readonly message: string; readonly checkFailure?: 'accessDenied' | 'listingUnavailable' | 'signInRequired' }
 
 /** The Host operations the Models page and its cards invoke. */
 export interface ModelsOperations {
+  /**
+   * @param provider - saved provider route.
+   * @returns the active account’s reported quota or balance, or undefined on failure.
+   */
+  readonly readKeyLimit?: (provider: string) => Promise<LlmKeyLimit | undefined>
+  /** Browser sign-in for catalog providers that offer it. */
+  readonly oauth?: Pick<ClientContext['remote']['modelOAuth'], 'status' | 'login' | 'signOut'>
   /**
    * Store one credential literal under its reference.
    * @param ref - credential reference name.
@@ -96,6 +104,15 @@ function discoveryFailureText(failure: RemoteFailure, t: TranslateNS<'common'>):
  */
 export function createModelsOperations(ctx: ClientContext, t: TranslateNS<'common'>): ModelsOperations {
   return {
+    readKeyLimit: async (provider) => {
+      const response = await ctx.remote.modelLimits.remaining(provider)
+      return response.ok ? response.value : undefined
+    },
+    oauth: {
+      status: provider => ctx.remote.modelOAuth.status(provider),
+      login: (provider, signal) => ctx.remote.modelOAuth.login(provider, signal),
+      signOut: provider => ctx.remote.modelOAuth.signOut(provider),
+    },
     storeCredential: async (ref, value) => {
       const response = await ctx.remote.credentials.set(ref, value)
       return response.ok ? undefined : response.error.message
@@ -112,9 +129,16 @@ export function createModelsOperations(ctx: ClientContext, t: TranslateNS<'commo
     },
     discoverModels: async (settingsNs, request) => {
       const response = await ctx.remote.llm.discoverModels(settingsNs, request)
-      return response.ok
-        ? { kind: 'found', models: response.value }
-        : { kind: 'refused', message: discoveryFailureText(response.error, t) }
+      if (response.ok) return { kind: 'found', models: response.value }
+      const { error } = response
+      const details = error.code === 'llm/model-discovery-rejected' ? error.details : undefined
+      const message = discoveryFailureText(error, t)
+      if (details?.status === 401 || details?.status === 403) return { kind: 'refused', message, checkFailure: 'accessDenied' }
+      if (details?.reason === 'MISSING_CREDENTIAL') return { kind: 'refused', message, checkFailure: 'signInRequired' }
+      if (details?.reason === 'DISCOVERY_UNSUPPORTED' || details?.status === 404) {
+        return { kind: 'refused', message, checkFailure: 'listingUnavailable' }
+      }
+      return { kind: 'refused', message }
     },
   }
 }

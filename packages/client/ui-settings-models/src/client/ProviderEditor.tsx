@@ -35,12 +35,14 @@ import { EditorFooter } from './EditorFooter.tsx'
 import { ModelListEditor } from './ModelListEditor.tsx'
 import { validateReasoningEfforts } from './ModelReasoningEfforts.tsx'
 import type { ReasoningEffortsFailure } from './ModelReasoningEfforts.tsx'
-import { deriveKeyRef, protocolChoices, reasoningLevelChoices } from './store.ts'
+import { accountKeyRef, deriveKeyRef, protocolChoices, providerAccounts, reasoningLevelChoices } from './store.ts'
 import { protocolLabel } from './protocol-label.ts'
 import { protocolNeedsKey, protocolReasoningLevels } from './protocol-rules.ts'
 import type { ModelsOperations } from './operations.ts'
 import type { SettingsSchemaOperations } from './schema-operations.ts'
 import type { en } from './locales.ts'
+import { KeyLimit } from './KeyLimit.tsx'
+import { ModelOAuth } from './ModelOAuth.tsx'
 import { ApiKeyInput } from './ApiKeyInput.tsx'
 import { RetryPolicyEditor, retryPolicyDefaults, retryPolicyFailure } from './RetryPolicyEditor.tsx'
 import styles from './ModelsSection.module.css'
@@ -111,6 +113,9 @@ export interface ProviderEditorProps {
    */
   onBusyChange?: (busy: boolean) => void
 }
+
+const ZAI_CODING = 'https://api.z.ai/api/coding/paas/v4'
+const ZAI_GENERAL = 'https://api.z.ai/api/paas/v4'
 
 /** A user-section subtree as a plain draft object (absent → empty). */
 function draftAt(
@@ -205,8 +210,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const keyRemoval = typeof keyDraft === 'object' ? keyDraft : undefined
   const [busy, setBusy] = useState(false)
   const [listBusy, setListBusy] = useState(false)
+  const [loginBusy, setLoginBusy] = useState(false)
   const { onBusyChange } = props
-  useEffect(() => { onBusyChange?.(busy || listBusy) }, [busy, listBusy, onBusyChange])
+  useEffect(() => { onBusyChange?.(busy || listBusy || loginBusy) }, [busy, listBusy, loginBusy, onBusyChange])
   const [failure, setFailure] = useState<string | undefined>(undefined)
   const [customizedOpen, setCustomizedOpen] = useState(false)
   // A settings success advances both retry baselines immediately. Keeping the
@@ -219,9 +225,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   const root = useMemo(() => schema.rehydrate(namespace.schema), [namespace.schema, schema])
   const node = useMemo(() => schema.nodeAtPath(root, settingsPath), [root, schema, settingsPath])
   const fallback = schema.getPath(namespace.value, settingsPath)
-  const disabled = props.readOnly || busy
+  const disabled = props.readOnly || busy || loginBusy
   const layout = layoutOf(namespace.ns)
-  const keyRef = refFor(schema, namespace, settingsPath, props.provider)
+  const [removingAccount, setRemovingAccount] = useState(false)
   // The same schema read the create card makes, so the choices offered here
   // and there cannot drift apart: both come from the adapter's own `Config`.
   // Only the pi-ai layout has a per-route protocol for the read to find, and
@@ -235,6 +241,40 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const value = schema.getPath(source, [key])
     return typeof value === 'string' && value.trim().length > 0 ? value : undefined
   }
+  const hostProfile = props.provider === 'amazon-bedrock' ? t('hostAws')
+    : props.provider === 'google-vertex' ? t('hostGoogle') : undefined
+  const supportsAccounts = layout === 'pi-ai' && props.declared !== true && props.nativeAuth !== undefined
+    && (fallback !== undefined || hostProfile !== undefined) && props.credentialOnly !== true
+  const baseProfile = schema.getPath(namespace.base, settingsPath)
+  const baseAccount = stringAt(baseProfile, 'activeAccount')
+  const activeId = stringAt(draft, 'activeAccount') ?? baseAccount
+  const baseAccounts = schema.getPath(baseProfile, ['accounts'])
+  const accounts = supportsAccounts ? providerAccounts({
+    ...isRecord(baseAccounts) ? baseAccounts : {},
+    ...isRecord(draft['accounts']) ? draft['accounts'] : {},
+  }) : []
+  const account = accounts.find(item => item.id === activeId)
+  const accountChanged = activeId !== stringAt(fallback, 'activeAccount')
+  const addingAccount = account !== undefined && !schema.hasPath(committedOriginal, ['accounts', account.id])
+    && !schema.hasPath(baseProfile, ['accounts', account.id])
+  const accountNameInvalid = account !== undefined && !removingAccount && (account.displayName.trim() === ''
+    || accounts.some(other => other.id !== account.id && other.displayName.trim() === account.displayName.trim()))
+  const keyRef = account === undefined
+    ? refFor(schema, namespace, settingsPath, props.provider) : accountKeyRef(props.provider, account.id)
+  const selectAccount = (choice: string): void => {
+    setFailure(undefined)
+    setKeyDraft(undefined)
+    const id = choice === 'api-key' || choice === 'oauth' || choice === 'host'
+      ? Array.from(crypto.getRandomValues(new Uint8Array(16)), byte => byte.toString(16).padStart(2, '0')).join('') : undefined
+    setDraft((previous) => {
+      const current = schema.deletePath(previous, ['fallbackAccount'])
+      if (choice === '') return schema.deletePath(current, ['activeAccount'])
+      if (id === undefined) return schema.setPath(current, ['activeAccount'], choice)
+      return {
+        ...schema.setPath(current, ['accounts', id], { method: choice, displayName: choice === 'host' ? hostProfile : '' }), activeAccount: id,
+      }
+    })
+  }
   const setField = (key: string, next: string | undefined): void => {
     // A value of nothing but whitespace is cleared, not stored: `stringAt`
     // already reports it as absent, so the field would otherwise render empty
@@ -245,17 +285,14 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       ? schema.deletePath(current, [key])
       : schema.setPath(current, [key], value))
   }
-  const clearsDerivedRef = keyRemoval !== undefined && layout === 'pi-ai'
+  const clearsDerivedRef = account === undefined && keyRemoval !== undefined && layout === 'pi-ai'
     && props.nativeAuth !== undefined && stringAt(draft, 'apiKeyEnv') === deriveKeyRef(props.provider)
 
   // The model list is validated by the same per-row checker for both families,
   // so a bad row is named by its position rather than by a blanket message.
-  // Only a hand-declared pi-ai route's rows edit reasoning levels — the one
-  // model list with no installed catalog behind it — so only there are the
-  // levels read and the declarations checked.
   const schemaReasoningLevels = useMemo(
-    () => layout === 'pi-ai' && props.declared === true ? reasoningLevelChoices(namespace, schema) : [],
-    [layout, props.declared, namespace, schema],
+    () => layout === 'pi-ai' ? reasoningLevelChoices(namespace, schema) : [],
+    [layout, namespace, schema],
   )
   // What the form currently shows, which is what an interrogation must ask and
   // what decides the protocol's own constraints: an edited-but-unsaved protocol.
@@ -286,9 +323,9 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
   // provider already has a stored key is edited without re-entering it.
   const keyValue = keyText.trim()
   // A route whose protocol cannot authenticate without a key needs a key reference or a typed key.
-  const protocolNeedsKeyHere = layout === 'pi-ai' && protocolNeedsKey(probeApi)
+  const protocolNeedsKeyHere = account === undefined && layout === 'pi-ai' && protocolNeedsKey(probeApi)
     && stringAt(draft, 'apiKeyEnv') === undefined && stringAt(fallback, 'apiKeyEnv') === undefined
-  const protocolKeyMissing = protocolNeedsKeyHere && keyValue.length === 0
+  const protocolKeyMissing = (protocolNeedsKeyHere || (addingAccount && account.method === 'api-key')) && keyValue.length === 0
   const credentialRequiredFailure = (props.credentialRequired === true
     && keyText.length > 0 && keyValue.length === 0) || protocolKeyMissing
     ? 'keyRequired' as const
@@ -315,10 +352,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const ns = namespace.ns
     // Removing a catalog route's conventional reference restores native auth.
     // Other aliases and custom routes keep their named environment fallback.
-    const profileDraft = clearsDerivedRef ? schema.deletePath(draft, ['apiKeyEnv']) : draft
+    let profileDraft = clearsDerivedRef ? schema.deletePath(draft, ['apiKeyEnv']) : draft
+    if (removingAccount && account !== undefined) {
+      const previous = stringAt(committedOriginal, 'activeAccount')
+      const remaining = schema.deletePath(draft, ['accounts', account.id])
+      profileDraft = previous === undefined || previous === account.id
+        ? schema.deletePath(remaining, ['activeAccount'])
+        : schema.setPath(remaining, ['activeAccount'], previous)
+    }
     // A pi-ai profile names the conventional reference only when this page is
     // about to store a key. Otherwise the provider keeps its native auth path.
-    const next = layout === 'pi-ai' && stringAt(profileDraft, 'apiKeyEnv') === undefined
+    const next = account === undefined && layout === 'pi-ai' && stringAt(profileDraft, 'apiKeyEnv') === undefined
       && stringAt(schema.getPath(namespace.base, settingsPath), 'apiKeyEnv') === undefined && keyValue.length > 0
       ? schema.setPath(profileDraft, ['apiKeyEnv'], keyRef)
       : profileDraft
@@ -347,6 +391,17 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       : materializesNativeProfile
         ? [{ op: 'set', path: [...settingsPath], value: {} }]
         : pathOps(settingsPath, committedOriginal, next)
+    if (removingAccount && account !== undefined) {
+      if (account.method === 'api-key') {
+        const removed = await operations.removeCredential(keyRef)
+        if (removed !== undefined) return removed
+      } else if (account.method === 'oauth') {
+        const target = { provider: props.provider, account: account.id }
+        const status = await operations.oauth?.status(target)
+        if (!status?.ok || status.value === 'unavailable') return t('oauthFailure')
+        if (status.value === 'signed-in' && !(await operations.oauth?.signOut(target))?.ok) return t('oauthFailure')
+      }
+    }
     if (keyRemoval !== undefined && keyRemoval.removed !== true) {
       const removed = await operations.removeCredential(keyRemoval.ref)
       if (removed !== undefined) return removed
@@ -377,7 +432,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
         setFailure(failure)
         return
       }
-      props.onClose(true)
+      if (!addingAccount || account.method !== 'oauth') props.onClose(true)
     } finally {
       setBusy(false)
     }
@@ -418,29 +473,37 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     const defaultMaxTokens = schema.getPath(fallback, ['maxTokens'])
     const defaultInput = schema.getPath(fallback, ['defaultInput'])
     const baseURL = stringAt(fallback, 'baseURL') ?? props.defaultBaseURL
+    const endpoint = stringAt(draft, 'baseURL') ?? stringAt(baseProfile, 'baseURL') ?? props.defaultBaseURL
+    const savedEndpoint = endpoint === baseURL
+    const zai = props.provider === 'zai' && layout === 'pi-ai' && !props.declared
+    const coding = (endpoint ?? ZAI_CODING) === ZAI_CODING
+    const backups = accounts.filter(item => item.id !== activeId && (
+      (props.provider === 'openrouter' && item.method === 'api-key')
+      || (props.provider === 'openai-codex' && item.method === 'oauth')
+    ))
     const endpointEnv = props.baseURLEnv ?? []
     const endpointHint = family === 'deepseek' ? t('deepSeekEndpointHint')
       : baseURL === undefined && endpointEnv.length > 0 ? t('baseUrlEnvironment').replace('{env}', () => endpointEnv.join(', ')) : undefined
     // A named reference is the only credential the adapter reads for this
     // route. Without one, a catalog route authenticates the way the directory
     // reports, and a declared route sends no key at all.
-    const namedRef = clearsDerivedRef
+    const namedRef = account !== undefined ? account.method === 'api-key' ? keyRef : undefined : clearsDerivedRef
       ? stringAt(schema.getPath(namespace.base, settingsPath), 'apiKeyEnv')
       : stringAt(fallback, 'apiKeyEnv')
-    const nativeAuth = namedRef === undefined ? props.nativeAuth : undefined
+    const nativeAuth = account === undefined && namedRef === undefined ? props.nativeAuth : undefined
     // Display method-neutral references without changing the adapter's lookup.
     const authRefs = namedRef === undefined
       ? (nativeAuth?.env ?? []).filter(ref => !endpointEnv.includes(ref)) : [namedRef]
-    const visibleRefs = authRefs.filter(ref => !ref.toLowerCase().includes('oauth'))
+    const visibleRefs = account === undefined ? authRefs.filter(ref => !ref.toLowerCase().includes('oauth')) : []
     const keyHint = visibleRefs[0]
     const checkedRefs = authRefs.map(ref => [
-      ref, props.credentialChecks?.[ref] ?? (ref === namedRef ? props.credential : undefined),
+      ref, props.credentialChecks?.[ref] ?? (!accountChanged && ref === namedRef ? props.credential : undefined),
     ] as const)
     const detected = checkedRefs.find(([, info]) => info?.configured === true)
     const detectedRef = detected?.[0]
     const detectedVisibleRef = detectedRef === undefined || !visibleRefs.includes(detectedRef) ? undefined : detectedRef
     const missingRefs = checkedRefs.length > 0 && checkedRefs.every(([, info]) => info?.configured === false)
-    const savedCredential = detected?.[1]?.source === 'file' && detectedVisibleRef !== undefined
+    const savedCredential = detected?.[1]?.source === 'file' && (account !== undefined || detectedVisibleRef !== undefined)
     const credentialHint = props.credentialRequired === true
       ? undefined
       : keyText.length > 0 ? savedCredential ? t('keyReplacePending') : undefined
@@ -462,7 +525,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       </Tooltip>
     )
     // A provider with no native key authentication has no key for this field to store.
-    const keylessNativeAuth = nativeAuth?.env.length === 0 && nativeAuth.oauth
+    const keylessNativeAuth = account?.method === 'host' || account?.method === 'oauth' || (nativeAuth?.env.length === 0 && nativeAuth.oauth)
     const keyPlaceholder = keyHint === undefined || props.credentialRequired === true
       ? t('keyPlaceholder')
       : t('keyPlaceholderFallback').replace('{hint}', () => keyHint)
@@ -479,7 +542,105 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
     }
     return (
       <>
-        {keylessNativeAuth
+        {zai && (
+          <label className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('zaiEndpoint')}</span>
+            <select className={`${styles['input']} ${styles['selectInput']}`} disabled={disabled}
+              value={endpoint ?? ZAI_CODING}
+              onChange={(event) => { setField('baseURL', event.target.value) }}>
+              <option value={ZAI_CODING}>{t('codingPlan')}</option>
+              <option value={ZAI_GENERAL}>{t('generalApi')}</option>
+              {!coding && endpoint !== ZAI_GENERAL && <option value={endpoint}>{t('baseUrl')}</option>}
+            </select>
+          </label>
+        )}
+        {supportsAccounts && props.nativeAuth !== undefined && (
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('providerAccount')}</span>
+            <select
+              className={`${styles['input']} ${styles['selectInput']}`}
+              aria-label={t('providerAccount')}
+              value={activeId ?? ''}
+              disabled={disabled || accountNameInvalid || addingAccount || removingAccount || keyText !== '' || keyRemoval !== undefined}
+              onChange={(event) => { selectAccount(event.target.value) }}
+            >
+              {baseAccount === undefined && <option value="">{t('accountPrimary')}</option>}
+              {accounts.map(item => (
+                <option key={item.id} value={item.id}>{item.displayName || t('accountName')}</option>
+              ))}
+              {hostProfile !== undefined && !accounts.some(item => item.method === 'host')
+                && probeApi === undefined && probeBaseURL === undefined
+                && <option value="host">{hostProfile}</option>}
+              {(props.nativeAuth.env.length > 0 || !props.nativeAuth.oauth) && <option value="api-key">{t('accountAddKey')}</option>}
+              {props.provider !== 'openai' && props.nativeAuth.oauth && operations.oauth !== undefined
+                && (stringAt(draft, 'baseURL') ?? stringAt(baseProfile, 'baseURL') ?? props.defaultBaseURL) === props.defaultBaseURL
+                && <option value="oauth">{t('accountAddOAuth')}</option>}
+            </select>
+            {account?.method === 'host' && (
+              <p className={styles['advancedHint']}>{t('hostProfileHint').replace('{settings}', props.provider === 'amazon-bedrock'
+                ? 'AWS_PROFILE' : 'gcloud auth application-default login, GOOGLE_CLOUD_PROJECT, GOOGLE_CLOUD_LOCATION')}</p>
+            )}
+            {account !== undefined && !schema.hasPath(baseProfile, ['accounts', account.id]) && <>
+              <label className={styles['field']}>
+                <span className={styles['fieldLabel']}>{t('accountName')}</span>
+                <input
+                  className={styles['input']}
+                  value={account.displayName}
+                  disabled={disabled || removingAccount}
+                  aria-invalid={accountNameInvalid}
+                  onChange={(event) => {
+                    const value = event.target.value
+                    setDraft(current => schema.setPath(current, ['accounts', account.id, 'displayName'], value))
+                  }}
+                />
+              </label>
+              {accountNameInvalid && <p className={styles['advancedHint']}>{t('accountNameRequired')}</p>}
+              {addingAccount && account.method === 'oauth' && <p className={styles['advancedHint']}>{t('accountOAuthPending')}</p>}
+              {removingAccount
+                ? <p className={styles['notice']}>{t('accountRemovalPending')}</p>
+                : !addingAccount && (
+                  <div>
+                    <button
+                      type="button" className={styles['dangerButton']}
+                      disabled={disabled || keyText !== '' || keyRemoval !== undefined}
+                      onClick={() => { setRemovingAccount(true) }}
+                    >
+                      {t('accountRemove')}
+                    </button>
+                  </div>
+                )}
+            </>}
+          </div>
+        )}
+        {!removingAccount && !addingAccount && backups.length > 0 && !probeBaseURL && !probeApi && (
+          <div className={styles['field']}>
+            <span className={styles['fieldLabel']}>{t('backupAccount')}</span>
+            <select className={`${styles['input']} ${styles['selectInput']}`} disabled={disabled}
+              aria-label={t('backupAccount')} value={stringAt(draft, 'fallbackAccount') ?? ''}
+              onChange={(event) => { setField('fallbackAccount', event.target.value) }}>
+              <option value="">{t('modelReasoningDisabled')}</option>
+              {backups.map(item => <option key={item.id} value={item.id}>{item.displayName}</option>)}
+            </select>
+            <p className={styles['advancedHint']}>{t('backupHint')}</p>
+          </div>
+        )}
+        {!removingAccount && !addingAccount && account?.method !== 'api-key'
+          && (props.nativeAuth?.oauth === true || (props.provider === 'anthropic' && fallback !== undefined)) && operations.oauth !== undefined && (
+          <ModelOAuth
+            key={account?.id ?? props.provider}
+            provider={props.provider}
+            account={account?.id}
+            api={operations.oauth}
+            subscription={props.nativeAuth?.subscription === true}
+            readLimit={!accountChanged && savedEndpoint && (props.provider === 'openai-codex' || props.provider === 'github-copilot')
+              ? operations.readKeyLimit : undefined}
+            t={t}
+            disabled={props.readOnly || busy}
+            keyOverrides={namedRef !== undefined || keyText.length > 0}
+            onBusyChange={setLoginBusy}
+          />
+        )}
+        {keylessNativeAuth || removingAccount
           ? null
           : <div className={styles['field']}>
             <span className={styles['fieldLabel']}>
@@ -488,6 +649,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
             </span>
             <ApiKeyInput
               t={t}
+              key={keyRef}
               value={keyText}
               {...keyDraft === undefined && savedCredential ? {
                 saved: {
@@ -516,6 +678,11 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               ? null
               : <p className={styles[protocolKeyMissing ? 'advancedHint' : 'error']}>{t(shownKeyFailure)}</p>}
           </div>}
+        {operations.readKeyLimit !== undefined && !accountChanged && !removingAccount
+          && keyText === '' && keyRemoval === undefined && savedEndpoint && detectedRef !== undefined
+          && ((supportsAccounts && props.provider === 'openrouter' && endpoint === props.defaultBaseURL && namedRef === detectedRef)
+            || (zai && coding) || (props.provider === 'deepseek-official' && (!endpoint || endpoint === 'https://api.deepseek.com/anthropic')))
+          && <KeyLimit key={detectedRef} provider={props.provider} read={operations.readKeyLimit} disabled={disabled} t={t} />}
         {props.credentialOnly === true ? null : <details
           className={styles['customized']}
           onToggle={(event) => { setCustomizedOpen(event.currentTarget.open) }}
@@ -627,6 +794,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
               : (
                 <ModelListEditor
                   {...catalogProps}
+                  refreshSaved={props.declared !== true && fallback !== undefined && customizedOpen && !accountChanged && !removingAccount}
                   catalogProvider={props.declared === true ? undefined : props.provider}
                   reasoningLevels={reasoning.levels}
                   reasoningLevelsOnly={reasoning.levelsOnly}
@@ -673,7 +841,7 @@ export function ProviderEditor(props: ProviderEditorProps): ReactNode {
       <EditorFooter
         t={t}
         busy={busy}
-        submitDisabled={disabled || layout === 'unknown'
+        submitDisabled={disabled || accountNameInvalid || layout === 'unknown'
           || (props.credentialOnly !== true && modelFailure !== undefined)
           || retryFailure !== undefined
           || shownKeyFailure !== undefined

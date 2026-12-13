@@ -9,19 +9,22 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 使用 API 密钥，或登录支持账号授权的提供商。
   - list:
     - listitem:
       - text: openrouter
+      - button "检查 openrouter 连接": 检查
       - button "编辑 openrouter": 编辑
       - button "删除 openrouter": 删除
       - alert: "llm-pi-ai: provider \"openrouter\" model \"111\" needs an api; the installed catalog does not describe it, so set the route's api to the wire protocol its endpoint speaks"
     - listitem:
       - text: zai
+      - button "检查 zai 连接": 检查
       - button "编辑 zai": 编辑
       - button "删除 zai": 删除
     - listitem:
       - text: acme-gateway 自定义
+      - button "检查 acme-gateway 连接": 检查
       - button "编辑 acme-gateway": 编辑
       - button "删除 acme-gateway": 删除
       - alert: "llm-pi-ai: provider \"acme-gateway\" model \"custom-model\" needs an api; the installed catalog does not describe it, so set the route's api to the wire protocol its endpoint speaks"

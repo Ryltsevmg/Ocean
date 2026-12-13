@@ -9,18 +9,23 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 使用 API 密钥，或登录支持账号授权的提供商。
   - list:
     - listitem:
       - text: minimax-cn
-      - img "API 密钥已配置"
+      - img "密钥已配置，未验证"
+      - button "检查 minimax-cn 连接": 检查
       - button "编辑 minimax-cn": 编辑
       - button "删除 minimax-cn": 删除
     - listitem:
       - text: openai
       - button "编辑 openai": 编辑
       - button "删除 openai": 删除
-      - text: openai API 密钥
+      - text: openai 账号
+      - combobox "账号":
+        - option "主账号" [selected]
+        - option "添加 API 密钥账号"
+      - text: API 密钥
       - button "认证说明": "?"
       - textbox "API 密钥":
         - /placeholder: 留空使用环境认证（OPENAI_API_KEY）
@@ -50,7 +55,7 @@
             - text: GPT-6 Astra
           - text: 上下文窗口
           - textbox "上下文窗口 1":
-            - /placeholder: 1M
+            - /placeholder: 272K
             - text: 272K
           - text: 最大输出 token 数
           - textbox "最大输出 token 数 1":
@@ -62,11 +67,20 @@
             - text: 文本
             - checkbox "图片" [checked]
             - text: 图片
+          - group "推理等级 1":
+            - text: 推理等级
+            - button "推理等级说明": "?"
+            - combobox "推理等级 1":
+              - option "继承目录" [selected]
+              - option "自定义等级"
+              - option "关闭"
+            - text: low · medium · high · xhigh · max
           - button "添加模型"
       - button "取消"
       - button "保存"
     - listitem:
       - text: Acme 网关 自定义
+      - button "检查 Acme 网关 (acme-gateway) 连接": 检查
       - button "编辑 Acme 网关 (acme-gateway)": 编辑
       - button "删除 Acme 网关 (acme-gateway)": 删除
   - button "添加模型提供商"

@@ -10,6 +10,7 @@ import { LocalCredentialProvider } from '@ocean/ocean-credentials-local'
 import { liveConfig } from '../../../settings/settings/tests/live-config.ts'
 import * as LlmPiAi from '@ocean/ocean-llm-pi-ai'
 import { recordKeyFor } from '../src/auth.ts'
+import { catalogProvider } from '../src/catalog.ts'
 import AuthorizationService from '@ocean/ocean-authorization'
 import { assemble } from './assemble.ts'
 import { closeMockServers, mockServer, textEvents } from './mock-server.ts'
@@ -168,7 +169,7 @@ describe('request-level dynamic profiles', () => {
       settingsPath: ['providers', 'openai'],
       declared: false,
       defaultBaseURL: 'https://api.openai.com/v1',
-      nativeAuth: { env: ['OPENAI_API_KEY'], oauth: true },
+      nativeAuth: { env: ['OPENAI_API_KEY'], oauth: false },
     })
     await configurations.get(ctx)!.update({
       providers: { deepseek: { apiKeyEnv: 'PI_DYNAMIC_KEY', baseURL: server.url } },
@@ -314,5 +315,53 @@ describe('request-level dynamic profiles', () => {
     // changed, so no swap should happen at all.
     await configurations.get(ctx)!.update({ providers: { anthropic: {}, openai: {} } })
     expect(ctx.llm.listProviders().map(provider => provider.id)).toEqual(before)
+  })
+})
+
+describe('named provider accounts', () => {
+  const account = '0123456789abcdef0123456789abcdef'
+  it('switches accounts on the next request and refuses a missing named key', async () => {
+    const server = await mockServer([{ events: textEvents }, { events: textEvents }])
+    const profile = {
+      apiKeyEnv: 'PI_PRIMARY_KEY', baseURL: server.url,
+      accounts: { [account]: { method: 'api-key' as const, displayName: 'Work' } },
+    }
+    const ctx = await boot(await home(), { providers: { deepseek: profile } })
+    await ctx.credentials.set(credentialRef('PI_PRIMARY_KEY'), 'base')
+    const request = { provider: 'deepseek', model: 'deepseek-flash', messages: [] }
+    await assemble(ctx, request)
+    await configurations.get(ctx)!.update({ providers: { deepseek: { activeAccount: account } } })
+    expect((await assemble(ctx, request)).finish).toMatchObject({ kind: 'error', failure: { code: 'MISSING_CREDENTIAL' } })
+    await ctx.credentials.set(credentialRef('OCEAN_ACCOUNT_0123456789ABCDEF0123456789ABCDEF_DEEPSEEK_API_KEY'), 'work')
+    await assemble(ctx, request)
+    expect(server.headers.map(headers => headers.authorization)).toEqual(['Bearer base', 'Bearer work'])
+    expect((await ctx.credentials.resolve(credentialRef('PI_PRIMARY_KEY')))?.value).toBe('base')
+  })
+
+  it('registers only saved OAuth slots and withdraws removed slots without deleting the primary grant', async () => {
+    const ctx = await boot(await home(), {}, { authorization: true })
+    const key = recordKeyFor('openai-codex', account)
+    expect(ctx.authorization.describe(key)).toBeUndefined()
+    await configurations.get(ctx)!.update({ providers: {
+      'openai-codex': { accounts: { [account]: { method: 'oauth', displayName: 'Work' } }, activeAccount: account },
+    } })
+    expect(ctx.authorization.describe(key)?.methods.map(method => method.id)).toEqual(['oauth'])
+    await ctx.credentials.modifyRecord(recordKeyFor('openai-codex'), async () => ({ kind: 'grant', payload: {} }))
+    await expect(ctx.llm.listModels('openai-codex')).resolves.toEqual([])
+    const login = vi.spyOn(catalogProvider('openai-codex')!.auth.oauth!, 'login')
+      .mockResolvedValue({ type: 'oauth', access: 'sample', refresh: 'fixture', expires: 42 })
+    try {
+      await expect(ctx.authorization.begin({
+        key, method: 'oauth', interaction: { notify: vi.fn(), prompt: vi.fn() },
+      })).resolves.toEqual({ status: 'authorized' })
+    } finally {
+      login.mockRestore()
+    }
+    expect(await ctx.credentials.readRecord(key)).toMatchObject({ kind: 'grant', payload: { access: 'sample' } })
+    expect(await ctx.credentials.readRecord(recordKeyFor('openai-codex'))).toEqual({ kind: 'grant', payload: {} })
+    expect((await ctx.llm.listModels('openai-codex')).length).toBeGreaterThan(0)
+    await configurations.get(ctx)!.replace({})
+    expect(ctx.authorization.describe(key)).toBeUndefined()
+    expect(ctx.authorization.describe(recordKeyFor('openai-codex'))).toBeDefined()
   })
 })

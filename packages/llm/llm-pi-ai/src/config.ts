@@ -23,6 +23,7 @@ import { resolveRetryPolicy, RetryPolicySchema } from '@ocean/ocean-llm'
 import type { ResolvedRetryPolicy, RetryPolicyConfig } from '@ocean/ocean-llm'
 import { deepEqualJson } from '@ocean/ocean-util-values'
 import {
+  catalogProvider,
   CACHE_CONTROL_FORMATS,
   CHAT_TEMPLATE_VARS,
   MAX_TOKENS_FIELDS,
@@ -41,6 +42,7 @@ import type {
   PiAiReasoningEfforts,
   RouteCatalog,
 } from './catalog.ts'
+import { loginMethods } from './login.ts'
 import { buildProvider, supportedProtocols } from './provider.ts'
 
 /** Default maximum idle interval while an adapter stream read is outstanding. */
@@ -105,6 +107,17 @@ export type {
 export interface PiAiProviderProfile {
   /** Credential reference (environment-variable name) resolved per request through `ctx.credentials`. */
   apiKeyEnv?: string
+  /** Named credentials, separate from the primary key or sign-in. */
+  accounts?: Record<string, {
+    /** Name shown in the provider's account picker. */
+    displayName: string
+    /** API key, OAuth grant, or cloud profile on the Host. */
+    method: 'api-key' | 'oauth' | 'host'
+  }>
+  /** Omit to use the primary credential. */
+  activeAccount?: string
+  /** Named backup for confirmed exhaustion before a request. Unset disables account switching. */
+  fallbackAccount?: string
   /** Name shown by configuration surfaces; defaults to the route key. */
   displayName?: string
   /**
@@ -216,6 +229,8 @@ export interface ResolvedPiAiProviderProfile
   displayName: string
   /** Validated credential reference, when one is configured. */
   apiKeyEnv?: CredentialRef
+  /** Validated credential reference of the designated backup, if it uses an API key. */
+  fallbackKey?: CredentialRef
   /** Positive finite provider-idle interval after defaulting. */
   streamIdleTimeoutMs: number
   /** Positive request-level base64 image payload bound after defaulting. */
@@ -354,6 +369,12 @@ const modelOverride: z<PiAiModelOverride> = z.object(modelFields)
 
 const profile = z.object({
   apiKeyEnv: z.string().role('credential-ref'),
+  accounts: z.dict(z.object({
+    displayName: z.string().required(),
+    method: z.union(['api-key', 'oauth', 'host']).required(),
+  })),
+  activeAccount: z.string(),
+  fallbackAccount: z.string(),
   displayName: z.string(),
   api: z.union(supportedProtocols()),
   baseURL: z.string(),
@@ -416,6 +437,43 @@ function rejectRemovedFields(provider: string, source: PiAiProviderProfile): voi
   }
 }
 
+/** Resolve an explicit account without changing the saved primary credential. */
+function accountKey(provider: string, source: PiAiProviderProfile): string | undefined {
+  const { activeAccount, accounts } = source
+  if (Object.keys(accounts ?? {}).length === 0 && activeAccount === undefined) return source.apiKeyEnv
+  const installed = catalogProvider(provider)
+  if (installed === undefined) throw new Error('Named accounts require a catalog provider')
+  for (const [id, slot] of Object.entries(accounts ?? {})) {
+    if (!/^[a-f0-9]{32}$/.test(id) || slot.displayName.trim() === '') {
+      throw new Error('A provider account needs a 32-digit lowercase hexadecimal id and a name')
+    }
+    if (slot.method === 'host' && provider !== 'amazon-bedrock' && provider !== 'google-vertex') {
+      throw new Error('Host cloud profiles require Amazon Bedrock or Google Vertex AI')
+    }
+    if (slot.method === 'oauth' && provider !== 'anthropic' && !loginMethods(installed).some(method => method.id === 'oauth')) {
+      throw new Error('This provider does not offer OAuth sign-in')
+    }
+  }
+  if (activeAccount === undefined) return source.apiKeyEnv
+  if (!accounts || !Object.hasOwn(accounts, activeAccount)) throw new Error('The active provider account does not exist')
+  if (Object.keys(source.headers ?? {}).some(name => /^(authorization|x-api-key|x-goog-api-key|api-key)$/i.test(name))) {
+    throw new Error('Remove authentication headers before selecting a named account')
+  }
+  if (accounts[activeAccount]?.method === 'host') {
+    if (source.baseURL !== undefined || source.api !== undefined || Object.keys(source.headers ?? {}).length > 0) {
+      throw new Error('Host cloud profiles require the catalog protocol and endpoint without header overrides')
+    }
+    return undefined
+  }
+  if (accounts[activeAccount]?.method === 'oauth') {
+    if (source.baseURL !== undefined && source.baseURL !== installed.baseUrl) {
+      throw new Error('A named OAuth account requires the catalog endpoint')
+    }
+    return undefined
+  }
+  return `OCEAN_ACCOUNT_${activeAccount.toUpperCase()}_${provider.toUpperCase().replace(/[^A-Z0-9]+/g, '_')}_API_KEY`
+}
+
 /** Reject a profile header that Fetch cannot put on a provider request. */
 function assertValidHeaders(provider: string, headers: Readonly<Record<string, string>> | undefined): void {
   for (const [name, value] of Object.entries(headers ?? {})) {
@@ -457,6 +515,17 @@ export function resolveProfiles(
       throw new Error(`llm-pi-ai: provider "${provider}" has an empty displayName`)
     }
     assertValidHeaders(provider, source.headers)
+    const apiKeyEnv = accountKey(provider, source)
+    const backup = source.fallbackAccount
+    let fallbackKey: string | undefined
+    if (backup !== undefined) {
+      const expected = provider === 'openrouter' ? 'api-key' : provider === 'openai-codex' ? 'oauth' : undefined
+      if (!expected || source.accounts?.[backup]?.method !== expected || backup === source.activeAccount
+        || source.baseURL !== undefined || source.api !== undefined || Object.keys(source.headers ?? {}).length > 0) {
+        throw new Error('Choose a different named fallback account on a supported default provider endpoint')
+      }
+      fallbackKey = accountKey(provider, { ...source, activeAccount: backup })
+    }
     const streamIdleTimeoutMs = source.streamIdleTimeoutMs ?? DEFAULT_STREAM_IDLE_TIMEOUT_MS
     if (!Number.isFinite(streamIdleTimeoutMs)
       || streamIdleTimeoutMs <= 0
@@ -520,18 +589,19 @@ export function resolveProfiles(
         ...source.api === undefined ? {} : { api: source.api },
         ...source.baseURL === undefined ? {} : { baseURL: source.baseURL },
         models: catalog.models,
-        namesCredential: source.apiKeyEnv !== undefined,
+        namesCredential: apiKeyEnv !== undefined,
       })
     } catch (error) {
       if (validation === 'strict' || !(error instanceof PiAiCatalogError)) throw error
       catalogError ??= error.message
     }
-    const { apiKeyEnv, retryPolicy, models: _models, displayName: _displayName, ...rest } = source
+    const { apiKeyEnv: _primaryKey, retryPolicy, models: _models, displayName: _displayName, ...rest } = source
     resolved.set(provider, {
       ...rest,
       provider,
       displayName,
       ...apiKeyEnv === undefined ? {} : { apiKeyEnv: credentialRef(apiKeyEnv) },
+      ...fallbackKey === undefined ? {} : { fallbackKey: credentialRef(fallbackKey) },
       streamIdleTimeoutMs,
       maxRequestImageBytes,
       maxRequestImages,

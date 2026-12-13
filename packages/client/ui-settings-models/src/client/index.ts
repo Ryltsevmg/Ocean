@@ -23,7 +23,8 @@ import type { DeepSeekOnboardingInjected } from './DeepSeekOnboardingDialog.tsx'
 import { WelcomeNotice } from './WelcomeNotice.tsx'
 import type { WelcomeNoticeInjected } from './WelcomeNotice.tsx'
 import { WelcomeNoticeStore } from './welcome-store.ts'
-import { ModelsSettingsStore } from './store.ts'
+import { ModelsSettingsStore, providerUsable } from './store.ts'
+import { catalogCache } from './catalog-cache.ts'
 import { createModelsOperations } from './operations.ts'
 import { createSettingsSchemaOperations } from './schema-operations.ts'
 import { en, ja, es, fr, de, ru, pt, zh, type ModelsKey } from './locales.ts'
@@ -65,7 +66,7 @@ export function refreshIfLoaded(controller: ModelsSettingsStore): void {
  * constrained; registration depends on each slot through `slots.inject()`.
  */
 export const inject = [
-  'slots', 'locale', 'remote', 'remote.credentials', 'remote.llm', 'remote.settings', 'remote.session',
+  'slots', 'locale', 'remote', 'remote.credentials', 'remote.modelOAuth', 'remote.modelLimits', 'remote.llm', 'remote.settings', 'remote.session',
   'configForms', 'settingsSchema',
 ]
 
@@ -85,7 +86,9 @@ export function apply(ctx: ClientContext): void {
   const schema = createSettingsSchemaOperations(ctx.settingsSchema)
   // Bound once here, where the Remote namespaces are declared in this plugin's
   // own `inject`; the cards receive callbacks and never a context.
-  const operations = createModelsOperations(ctx, ctx.locale.bind('common'))
+  const remote = createModelsOperations(ctx, ctx.locale.bind('common'))
+  const cache = catalogCache((ns, request) => remote.discoverModels(ns, request))
+  const operations = configured.catalogRefreshSeconds === 0 ? remote : { ...remote, discoverModels: cache.discover }
   const controller = new ModelsSettingsStore(ctx, schema, ctx.configForms.describe())
   // Registration-time text (the nav label thunk) and the inject faces share
   // one bound translate; copy freshness rides the locale revision.
@@ -119,7 +122,23 @@ export function apply(ctx: ClientContext): void {
   // mirror refresh before this store joins that refresh. The welcome notice
   // follows its settings scope, so it needs no subscription here.
   ctx.effect(() => {
-    const refreshModels = (): void => { refreshIfLoaded(controller) }
+    const refreshModels = (): void => {
+      cache.clear()
+      refreshIfLoaded(controller)
+    }
+    const warm = (refresh = false): void => {
+      const snapshot = controller.store.getSnapshot()
+      if (snapshot.status !== 'ready' || !snapshot.writable) return
+      const ns = snapshot.namespaces.get('llm-pi-ai')
+      if (!ns) return
+      const providers = snapshot.rows.flatMap((row) => {
+        const entry = row.entry
+        if (entry.settingsNs !== ns.ns || entry.declared || !row.configured || !providerUsable(row) || entry.error) return []
+        const endpoint = schema.getPath(ns.value, [...entry.settingsPath, 'baseURL'])
+        return endpoint === undefined || endpoint === entry.defaultBaseURL ? [entry.provider] : []
+      })
+      cache.warm(providers, refresh)
+    }
     const disposers = [
       ctx.remote.$on('settings/document-updated', () => { refreshModels() }),
       ctx.remote.$on('credentials/record-updated', refreshModels),
@@ -127,7 +146,13 @@ export function apply(ctx: ClientContext): void {
       ctx.remote.$on('llm/adapters-updated', refreshModels),
       ctx.on('connection/reset', refreshModels),
     ]
+    if (configured.catalogRefreshSeconds > 0) {
+      const timer = setInterval(() => { warm(true) }, configured.catalogRefreshSeconds * 1000)
+      disposers.push(() => { clearInterval(timer) }, controller.store.subscribe(warm))
+      void controller.load()
+    }
     return () => {
+      cache.clear()
       welcomeController.dispose()
       for (const dispose of disposers) dispose()
     }

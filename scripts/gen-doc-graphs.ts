@@ -221,6 +221,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Owns streaming intake, durable storage, and staged receipt lifetime; the Session controller binds receipts to accepted submissions.',
   },
   {
+    key: 'modelLimitsController',
+    pkg: 'llm',
+    title: 'Model API key limits',
+    mode: 'core',
+    note: 'Reports the spending cap remaining on the active provider key.',
+  },
+  {
     key: 'llm',
     pkg: 'llm',
     title: 'LLM adapter registry',
@@ -318,6 +325,13 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Host credential-surface Remote controller',
     mode: 'core',
     note: 'Projects the credential-reference seam onto the generated Remote namespace: batch fan-out, view projection, and refusal mapping live here, not on the seam Definition.',
+  },
+  {
+    key: 'modelOAuthController',
+    pkg: 'api-settings-controller',
+    title: 'Host model OAuth Remote controller',
+    mode: 'core',
+    note: 'Exchanges login prompts and answers over a private stream and keeps provider grants on the Host.',
   },
   {
     key: 'settingsController',
@@ -448,7 +462,7 @@ const SERVICE_ROLES: ServiceRole[] = [
     title: 'Authorization flow registry',
     mode: 'seam',
     implementations: [],
-    consumers: ['llm-pi-ai'],
+    consumers: ['api-settings-controller', 'llm-pi-ai'],
     note: 'Flows are registered by the plugin that knows how to obtain one credential and keyed by the record they write; the seam owns the conversation and the one-attempt-per-key lifecycle, never the protocol.',
   },
   {

@@ -161,7 +161,7 @@ export type {
 } from '@ocean/ocean-settings/types'
 // Provider registry and discovery vocabulary for the llm namespace.
 export type {
-  LlmConfigurableProvider, LlmDiscoveredModel,
+  LlmConfigurableProvider, LlmDiscoveredModel, LlmKeyLimit,
   LlmModelDiscoveryRequest, LlmNativeAuth, LlmProviderInfo,
 } from '@ocean/ocean-llm/types'
 // Reference-discovery result vocabulary for the fileReferences and

@@ -10,20 +10,22 @@
 import type { AuthEvent, AuthPrompt, AuthType, Provider } from '@earendil-works/pi-ai'
 import type { Context } from '@deepseek-ai/cordis'
 import type { AuthorizationMethod, AuthorizationPrompt, AuthorizationSession } from '@ocean/ocean-authorization'
-import { isCredentialKeySegment } from '@ocean/ocean-credentials'
+import { isCredentialKeySegment, type CredentialKey } from '@ocean/ocean-credentials'
 import { catalogProvider, catalogProviderIds } from './catalog.ts'
-import { recordKeyFor } from './auth.ts'
+import { credentialStoreFrom, recordKeyFor } from './auth.ts'
 import type { PiAiAuthInjection } from './adapter.ts'
 import { createModels } from './models.ts'
+import type { ResolvedPiAiProviderProfile } from './config.ts'
 
 /**
  * Catalog providers whose OAuth login this adapter does not offer. pi-ai's Sign
  * in with ChatGPT (`openai`) identifies the installation to OpenAI with a
  * stable UUID that the app supplies through `LoginOptions.getDeviceId`, and it
  * refuses to start without one. The harness keeps no installation ID meant for
- * a third-party account sign-in, so the route signs in with an API key.
+ * a third-party account sign-in, so the route signs in with an API key. Claude consumer
+ * subscription credentials are reserved for Anthropic's own clients.
  */
-const UNSERVED_OAUTH: ReadonlySet<string> = new Set(['openai'])
+const UNSERVED_OAUTH: ReadonlySet<string> = new Set(['openai', 'anthropic'])
 
 /**
  * The login methods one catalog provider offers.
@@ -37,7 +39,7 @@ const UNSERVED_OAUTH: ReadonlySet<string> = new Set(['openai'])
  * @param provider - the installed catalog provider, if pi-ai ships one.
  * @returns its methods, most preferred first; empty when it offers no login.
  */
-function loginMethods(provider: Provider | undefined): AuthorizationMethod[] {
+export function loginMethods(provider: Provider | undefined): AuthorizationMethod[] {
   const methods: AuthorizationMethod[] = []
   const oauth = provider === undefined || UNSERVED_OAUTH.has(provider.id) ? undefined : provider.auth.oauth
   if (oauth !== undefined) methods.push({ id: 'oauth', label: oauth.loginLabel ?? oauth.name })
@@ -127,8 +129,12 @@ function restate(prompt: AuthPrompt): AuthorizationPrompt {
  * moment the plugin mounts rather than appearing once a profile does.
  * @param ctx - the plugin context carrying `ctx.authorization`.
  * @param auth - the injectables every collection here is built with.
+ * @returns refresh the named OAuth flows after the owning Loader updates its profiles.
  */
-export function registerPiAiFlows(ctx: Context, auth: PiAiAuthInjection): void {
+export function registerPiAiFlows(
+  ctx: Context,
+  auth: PiAiAuthInjection,
+): (profiles: ReadonlyMap<string, ResolvedPiAiProviderProfile>) => void {
   for (const providerId of catalogProviderIds()) {
     const provider = catalogProvider(providerId)
     const [first, ...rest] = loginMethods(provider)
@@ -146,27 +152,48 @@ export function registerPiAiFlows(ctx: Context, auth: PiAiAuthInjection): void {
         providerId)
       continue
     }
-    ctx.authorization.registerFlow({
-      key: recordKeyFor(providerId),
-      label: provider.name,
-      methods: [first, ...rest],
-      async run(session) {
-        // A collection of its own, holding only the provider being signed
-        // into: login is not serving requests, and the credential it produces
-        // lands in the shared store either way.
-        const models = createModels(auth)
-        models.setProvider(provider)
-        // Total over the two ids declared above, and the seam only ever hands
-        // back one a flow declared.
-        const type: AuthType = session.method === 'oauth' ? 'oauth' : 'api_key'
-        // pi-ai persists what the login returns through that same store, which
-        // is what makes it the single writer of this record.
-        await models.login(providerId, type, {
-          signal: session.signal,
-          notify: (event) => { relay(event, session) },
-          prompt: prompt => session.prompt(restate(prompt)),
-        })
-      },
-    })
+    registerLogin(ctx, provider, [first, ...rest], auth)
   }
+  const slots = new Map<CredentialKey, () => void>()
+  return (profiles) => {
+    const removed = new Set(slots.keys())
+    for (const [id, profile] of profiles) {
+      for (const [account, slot] of Object.entries(profile.accounts ?? {})) {
+        if (slot.method !== 'oauth' || id === 'anthropic') continue
+        const key = recordKeyFor(id, account)
+        if (removed.delete(key)) continue
+        const provider = catalogProvider(id)
+        const method = loginMethods(provider).find(candidate => candidate.id === 'oauth')
+        if (provider === undefined || method === undefined) throw new Error('Named sign-in requires OAuth')
+        slots.set(key, registerLogin(ctx, provider, [method], {
+          ...auth, credentials: credentialStoreFrom(ctx, new Map([[id, account]])),
+        }, account))
+      }
+    }
+    for (const key of removed) {
+      slots.get(key)?.()
+      slots.delete(key)
+    }
+  }
+}
+
+function registerLogin(
+  ctx: Context, provider: Provider, methods: [AuthorizationMethod, ...AuthorizationMethod[]],
+  auth: PiAiAuthInjection, account?: string,
+): () => void {
+  return ctx.authorization.registerFlow({
+    key: recordKeyFor(provider.id, account),
+    label: provider.name,
+    methods,
+    async run(session) {
+      const models = createModels(auth)
+      models.setProvider(provider)
+      const type: AuthType = session.method === 'oauth' ? 'oauth' : 'api_key'
+      await models.login(provider.id, type, {
+        signal: session.signal,
+        notify: (event) => { relay(event, session) },
+        prompt: prompt => session.prompt(restate(prompt)),
+      })
+    },
+  })
 }

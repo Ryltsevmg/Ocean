@@ -290,21 +290,17 @@ export interface LlmNativeAuth {
   env: readonly string[]
   /** Whether a stored OAuth sign-in can authenticate the route. */
   oauth: boolean
+  /** Whether OAuth access uses a provider subscription. Absent when the adapter does not report it. */
+  subscription?: boolean
 }
 
-/**
- * One interrogation of a provider endpoint that configuration has not stored
- * yet. Configuration surfaces send the draft a user is still editing, so the
- * request carries the endpoint and credential directly instead of naming a
- * route: a provider being added has no route to name.
- */
+/** Draft model discovery or a live check of a saved provider's listing endpoint. */
 export interface LlmModelDiscoveryRequest {
-  /**
-   * Route the draft is editing, when it edits an existing one. A route whose
-   * adapter already knows its models answers from that knowledge instead of
-   * asking the endpoint — the adapter's own registry is the better answer, and
-   * it costs no network call.
-   */
+  /** Check only the saved route, without draft overrides. Success returns an empty list. */
+  checkConnection?: boolean
+  /** Read live candidates from the saved endpoint without modifying the served models. */
+  refreshCatalog?: boolean
+  /** Required for a live check. Ordinary discovery may answer from this route's installed catalog. */
   provider?: string
   /**
    * Endpoint to interrogate. Optional because a route the adapter already
@@ -325,12 +321,39 @@ export interface LlmModelDiscoveryOperation extends LlmModelDiscoveryRequest {
 
 declare module '@ocean/ocean-typert-protocol' {
   interface RemoteErrorDetailsMap {
-    /** A draft provider interrogation refused or failed. */
+    /** A model discovery or saved connection check failed. */
     'llm/model-discovery-rejected': {
+      /** Provider HTTP status and failure code, when available. */
+      readonly status?: number
+      readonly reason?: string
       readonly settingsNs: string
       readonly baseURL?: string
     }
   }
+}
+
+/** Balance, plan or allowance reported for the selected provider account. */
+export interface LlmKeyLimit {
+  /** Confirmed exhaustion of the current generation allowance. */
+  exhausted?: boolean
+  /** Subscription name reported by the provider. */
+  plan?: string
+  /** Generation limits with optional reset times in Unix milliseconds. */
+  windows?: { label: string; usedPercent: number; resetsAt?: number; remaining?: number; limit?: number }[]
+  /** Monetary balances by currency. */
+  balances?: { currency: string; amount: number }[]
+  /** Credits still available on the key, or null without a cap. */
+  remaining: number | null
+  /** Spending cap in credits. */
+  limit?: number
+  /** Recurrence of the key spending cap. */
+  reset?: 'daily' | 'weekly' | 'monthly'
+  /** Lifetime credits used by this key, independent of the reset period. */
+  usage?: number
+  /** Provider-reported free-tier status. */
+  isFreeTier?: boolean
+  /** Remaining and total daily requests for free models. */
+  freeRequests?: { remaining: number; limit: number }
 }
 
 /**
@@ -349,6 +372,12 @@ export interface LlmDiscoveredModel {
   maxTokens?: number
   /** Accepted input types when disclosed by the catalog or endpoint; absent means unknown. */
   inputModalities?: readonly ModelModality[]
+  /** Tool support advertised by the catalog or provider. Absent means unknown. */
+  supportsTools?: boolean
+  /** Reference input and output prices in USD per million tokens. */
+  cost?: { input: number; output: number }
+  /** Catalog level names and their provider values, or false for a non-reasoning model. */
+  reasoningEfforts?: Record<string, string | null> | false
 }
 
 /**

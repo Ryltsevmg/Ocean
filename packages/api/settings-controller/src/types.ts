@@ -32,3 +32,23 @@ declare module '@ocean/ocean-typert-protocol' {
 export interface SettingsDocumentOpenValue {
   readonly opened: true
 }
+
+/** An installed provider's primary sign-in, or one named OAuth slot. */
+export type ModelOAuthTarget = string | { provider: string; account: string }
+
+/** Whether a provider offers a managed browser sign-in and has a stored grant. */
+export type ModelOAuthStatus = 'unavailable' | 'signed-in' | 'signed-out'
+
+/** One event confined to the browser that opened the provider login stream. */
+export type ModelOAuthFrame =
+  | { kind: 'notice'; message: string; url?: string; code?: string }
+  | { kind: 'text' | 'secret'; id: number; message: string; placeholder?: string }
+  | { kind: 'select'; id: number; message: string; options: { id: string; label: string }[] }
+  | { kind: 'withdraw'; id: number }
+  | { kind: 'authorized' | 'cancelled' | 'failed' }
+
+/** A reply belongs to a single prompt on one stream. */
+export interface ModelOAuthAnswer {
+  id: number
+  value: string
+}

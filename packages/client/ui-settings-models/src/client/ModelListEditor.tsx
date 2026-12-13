@@ -18,7 +18,7 @@
  * rows the user can still fill in by hand.
  */
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@ocean/ocean-api-remotes/client'
 import { AnimatedRows, Button, IconPlusOutlineRegular, Modal } from '@ocean/ocean-client-ui-primitives'
@@ -73,10 +73,12 @@ export interface ModelListEditorProps {
   models: readonly ModelDraft[]
   /** Installed provider whose catalog supplies defaults without endpoint I/O. */
   catalogProvider?: string | undefined
+  /** Refresh only the saved account when its advanced editor is open. */
+  refreshSaved?: boolean
   /**
-   * Reasoning levels a hand-declared route's rows may declare in
+   * Reasoning levels a model may declare in
    * `reasoningEfforts`, in escalation order; absent or empty shows no
-   * reasoning control, leaving a catalog model's levels to the catalog.
+   * reasoning control.
    */
   reasoningLevels?: readonly string[] | undefined
   /** Whether the route's protocol accepts only {@link reasoningLevels}, each sent under its own name. */
@@ -138,9 +140,10 @@ function capacitySpelling(value: number | undefined): string {
 }
 
 /** Adopt a candidate, preserving disclosed capacities and input types. */
-function adopt(candidate: LlmDiscoveredModel): ModelDraft {
+function adopt(candidate: LlmDiscoveredModel, inherit: boolean): ModelDraft {
   return {
     id: candidate.id,
+    ...!inherit && candidate.reasoningEfforts ? { reasoningEfforts: candidate.reasoningEfforts } : {},
     ...candidate.name === undefined ? {} : { name: candidate.name },
     ...candidate.contextWindow === undefined ? {} : { contextWindow: candidate.contextWindow },
     ...candidate.maxTokens === undefined ? {} : { maxTokens: candidate.maxTokens },
@@ -174,12 +177,27 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
     return () => { current = false }
   }, [catalogProvider, operations, probe.settingsNs])
   const catalog = inheritedCatalog?.provider === catalogProvider ? inheritedCatalog?.models : undefined
-  const inputDefaults = useMemo(() => new Map(catalog?.map(model => [model.id, model.inputModalities])), [catalog])
+  const catalogById = useMemo(() => new Map(catalog?.map(model => [model.id, model])), [catalog])
+  const [live, setLive] = useState<{
+    provider: string
+    models: readonly LlmDiscoveredModel[] | undefined
+  }>()
+  const refreshProvider = props.refreshSaved ? catalogProvider : undefined
+  useEffect(() => {
+    if (refreshProvider === undefined) return
+    let current = true
+    void operations.discoverModels(probe.settingsNs, { provider: refreshProvider, refreshCatalog: true }).then((answer) => {
+      if (current) setLive({ provider: refreshProvider, models: answer.kind === 'found' ? answer.models : undefined })
+    })
+    return () => { current = false }
+  }, [refreshProvider, operations, probe.settingsNs])
+  const listing = live?.provider === refreshProvider ? live : undefined
   const [candidates, setCandidates] = useState<readonly LlmDiscoveredModel[] | undefined>(undefined)
   // Candidates whose checkbox the user flipped from its default. The default
   // is read from the list at render, so a row drafted while the fetch was in
   // flight opens checked rather than being removed by a stale selection.
   const [flipped, setFlipped] = useState<ReadonlySet<string>>(new Set())
+  const detailsId = useId()
   const [candidateQuery, setCandidateQuery] = useState('')
   const rowState = useModelRows(models, onChange, disabled)
 
@@ -250,7 +268,17 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const pickedByDefault = (id: string): boolean => configuredIds.size === 0 || configuredIds.has(id)
   const isPicked = (id: string): boolean => pickedByDefault(id) !== flipped.has(id)
 
-  const activeCandidates = candidates ?? []
+  const activeCandidates = useMemo(() => {
+    if (candidates === undefined) return []
+    if (listing?.models === undefined) return candidates
+    const merged = new Map(candidates.map(model => [model.id, model]))
+    for (const model of listing.models) {
+      const local = merged.get(model.id)
+      if (!local) merged.set(model.id, model)
+      else merged.set(model.id, { ...model, ...local, ...model.cost && { cost: model.cost } })
+    }
+    return [...merged.values()]
+  }, [candidates, listing])
   const listed = new Set(activeCandidates.map(candidate => candidate.id))
   // An unchecked candidate leaves the list. A row the listing does not name,
   // including a half-typed row without an id, is outside the picker and stays.
@@ -264,7 +292,7 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
   const keptIds = new Set(keptRows.map(model => textOf(model, 'id')))
   const addedRows = activeCandidates
     .filter(candidate => isPicked(candidate.id) && !keptIds.has(candidate.id))
-    .map(adopt)
+    .map(candidate => adopt(candidate, catalogById.has(candidate.id)))
   // An empty list serves the whole catalog, so emptying a non-empty list
   // would restore every model instead of removing the unchecked ones.
   const emptiesList = models.length > 0 && keptRows.length === 0 && addedRows.length === 0
@@ -355,9 +383,10 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
             model={model}
             position={index + 1}
             inputField="input"
-            inputFallback={inputDefaults.get(textOf(model, 'id')) ?? props.defaultInput}
+            catalogModel={catalogById.get(textOf(model, 'id'))}
+            inputFallback={props.defaultInput}
             inputLoading={catalogProvider !== undefined && catalog === undefined}
-            reasoningLevels={props.reasoningLevels}
+            reasoningLevels={catalogProvider !== undefined && catalog === undefined ? undefined : props.reasoningLevels}
             reasoningLevelsOnly={props.reasoningLevelsOnly}
             expanded={expanded}
             disabled={disabled}
@@ -413,6 +442,11 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           </>
         )}
       >
+        {refreshProvider !== undefined && (
+          <p aria-live="polite" className={styles['modelCatalogMeta']}>
+            {t(listing === undefined ? 'fetching' : listing.models?.length ? 'catalogLive' : 'catalogFallback')}
+          </p>
+        )}
         <div className={styles['candidateToolbar']}>
           <input
             className={`${styles['input']} ${styles['candidateSearch']}`}
@@ -435,16 +469,23 @@ export function ModelListEditor(props: ModelListEditorProps): ReactNode {
           ? <p className={styles['candidateEmpty']} role="status">{t('fetchNoMatches')}</p>
           : (
             <ul className={styles['candidateList']}>
-              {visibleCandidates.map(candidate => (
+              {visibleCandidates.map((candidate, index) => (
                 <li key={candidate.id} className={styles['candidate']}>
                   <label className={styles['candidateLabel']}>
                     <input
                       type="checkbox"
+                      aria-label={candidate.id}
+                      aria-describedby={`${detailsId}-${index}`}
                       checked={isPicked(candidate.id)}
                       onChange={() => { toggle(candidate.id) }}
                     />
                     <span className={styles['candidateId']} title={candidate.name ?? candidate.id}>
-                      {candidate.id}
+                      <span>{candidate.id}</span>
+                      <span id={`${detailsId}-${index}`} className={styles['candidateDetails']}>
+                        {candidate.supportsTools && <span>{t('toolsSupported')}</span>}{' '}
+                        {candidate.reasoningEfforts && <span>{t('modelReasoning')} {Object.keys(candidate.reasoningEfforts).join(', ')}</span>}{' '}
+                        {candidate.cost && <span>{t('pricePerMillion')} {candidate.cost.input} / {candidate.cost.output}</span>}
+                      </span>
                     </span>
                   </label>
                 </li>

@@ -339,3 +339,15 @@ describe('imageRequestPricing resolution', () => {
     expect(ctx.llm.imageRequestPricing('a', 'vision')).toBeUndefined()
   })
 })
+
+it('rejects draft overrides before a saved connection check can resolve credentials', async () => {
+  const ctx = await setup()
+  const discover = vi.fn(() => Promise.resolve([]))
+  ctx.llm.registerModelDiscovery('llm-example', discover)
+  for (const draft of [{ baseURL: 'https://other.invalid' }, { apiKey: 'replacement' }, { api: 'alternate' }, { provider: '' }]) {
+    await expect(ctx.llm.discoverModels('llm-example', { provider: 'configured', checkConnection: true, ...draft }))
+      .rejects.toMatchObject({ code: 'INVALID_DISCOVERY' })
+  }
+  expect(discover).not.toHaveBeenCalled()
+  await ctx.fiber.dispose()
+})

@@ -1,8 +1,8 @@
 /**
  * Host Remote owner for the configuration surfaces over the settings-domain
- * seams. Two namespaces: `settings`, the redacted reads and writes of
+ * seams. Namespaces: `settings`, the redacted reads and writes of
  * `ctx.settings`, owned by the class below; and `credentials`, mounted from
- * here as its own plugin.
+ * here alongside model OAuth.
  *
  * @module @ocean/ocean-api-settings-controller
  */
@@ -18,9 +18,11 @@ import type {
 import { Remote, RemoteError, TypertRemoteService } from '@ocean/ocean-typert-protocol'
 import type { JsonValue } from '@ocean/ocean-util-values'
 import { z } from 'zod'
+import { ModelOAuthController } from './model-oauth.ts'
 import { CredentialsController } from './credentials.ts'
 import type { SettingsDocumentOpenValue } from './types.ts'
 
+export { ModelOAuthController } from './model-oauth.ts'
 export { CredentialsController } from './credentials.ts'
 export type * from './types.ts'
 
@@ -77,8 +79,8 @@ export class SettingsController extends TypertRemoteService {
   private readonly openTextFile: (path: string, signal: AbortSignal) => Promise<void>
 
   /**
-   * Register the settings namespace and mount the credentials namespace beside
-   * it. Both namespaces stay registered when a provider is absent so calls can
+   * Register settings, credentials, and model OAuth. The namespaces remain
+   * registered when a provider is absent so calls can
    * return the configuration API's actionable missing-provider diagnostic.
    * @param ctx - Host context where settings and credential providers may be mounted.
    */
@@ -86,6 +88,7 @@ export class SettingsController extends TypertRemoteService {
     super(ctx, 'settingsController', { namespace: 'settings' })
     this.openTextFile = internals.openTextFile ?? openNativeTextFile
     ctx.plugin(CredentialsController)
+    ctx.plugin(ModelOAuthController)
   }
 
   /**

@@ -21,23 +21,23 @@
   en: 6cabf850b2829b6f
   zh: 58ccffc7a4f5638e
 /ocean-ocean-llm-pi-ai/use-this-package/configure-provider-routes:
-  en: e6246f07b1c4c5ac
-  zh: 47919dbe36bea99e
+  en: ed42db3b9353d4e4
+  zh: 72db8a794c82f592
 /ocean-ocean-llm-pi-ai/use-this-package/sign-in-to-a-provider:
-  en: c36f66438638ae08
-  zh: 066a2fc4cb97c86f
+  en: 9e1f00f2b2434a57
+  zh: f99b11f9263ba0c2
 /ocean-ocean-llm-pi-ai/use-this-package/resolve-the-model-catalog:
   en: 376f83206858b601
   zh: 38bb6993609c96a6
 /ocean-ocean-llm-pi-ai/use-this-package/run-with-reasoning-and-wire-compatibility:
-  en: b58b917e7f250aee
-  zh: aff599081bac08c3
+  en: 3acd8e380586fe89
+  zh: 4a3b4751a1989bda
 /ocean-ocean-llm-pi-ai/use-this-package/change-configuration-at-runtime:
   en: 92f554e1718614ca
   zh: f17ed3ad3e5d28e2
 /ocean-ocean-llm-pi-ai/use-this-package/discover-models-from-endpoints:
-  en: ac930f29006456cf
-  zh: 8d37c47f02761452
+  en: d4b2fbe57caa18ea
+  zh: fe7618fff3c81807
 /ocean-ocean-llm-pi-ai/use-this-package/failures-and-recovery:
   en: 3c1edbc63de24a1a
   zh: 01592718c3a2c79f
@@ -54,8 +54,8 @@
   en: 01520c709ee2202c
   zh: de919d3f2ff61046
 /ocean-ocean-llm-pi-ai/understand-the-implementation/registration-and-directory:
-  en: 0c6df3e8b6a75372
-  zh: 476666a6f209542c
+  en: 70690aec8b02b162
+  zh: 4cc3986e99737781
 /ocean-ocean-llm-pi-ai/understand-the-implementation/generated-provider-metadata:
   en: 477d277e9ac35c8f
   zh: 96870ca333fb6510
@@ -93,8 +93,8 @@
   en: b6bd570c0159ba08
   zh: 7d2d91eea6a8d830
 /ocean-ocean-llm-pi-ai/known-limitations-and-deferred-work:
-  en: 680d698d1a32ec84
-  zh: 87436ff947a102d6
+  en: 86a090948959a3e5
+  zh: bdae267170e05d36
 /ocean-ocean-llm-pi-ai/known-limitations-and-deferred-work/dev-note:
   en: 81906fbee2f49fd5
   zh: 24edf46deee28ed4

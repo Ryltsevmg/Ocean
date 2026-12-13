@@ -1712,20 +1712,20 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'registerModelDiscovery( settingsNs: string, discover: ( request: LlmModelDiscoveryRequest, signal?: AbortSignal, ) => Promise<readonly LlmDiscoveredModel[]>, ): () => void',
         description: 'Offer to interrogate provider endpoints on behalf of the settings namespace this plugin owns. The namespace is the key because that is what a configuration surface already holds from the configurable-provider directory, and because a provider being *added* has no route to name yet. Disposed with the fiber.',
-        parameters: [{ name: 'settingsNs', description: 'the namespace whose profiles this discovery serves.' }, { name: 'discover', description: 'interrogates one endpoint and must honor the supplied signal.' }],
+        parameters: [{ name: 'settingsNs', description: 'the namespace whose profiles this discovery serves.' }, { name: 'discover', description: 'honor cancellation and perform live checks against the saved endpoint only. Reject unsupported checks with `DISCOVERY_UNSUPPORTED`.' }],
         returns: 'the disposer that withdraws the offer.',
       },
       {
         signature: 'async discoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal?: AbortSignal, ): Promise<LlmDiscoveredModel[]>',
-        description: 'Interrogate one provider endpoint for the models it advertises. The request describes a draft, not a stored route, so nothing here reads or writes settings or credentials — the caller owns both, and the reply is candidate metadata a surface may offer for adoption.',
-        parameters: [{ name: 'settingsNs', description: 'namespace whose registered discovery serves this draft.' }, { name: 'request', description: 'the endpoint, protocol, and one-shot credential to use.' }, { name: 'signal', description: 'caller cancellation.' }],
-        returns: 'the advertised models, deduplicated in endpoint order.',
+        description: 'Discover candidate models or check a saved route\'s live listing without changing its catalog. A check rejects draft overrides and discards the reply.',
+        parameters: [{ name: 'settingsNs', description: 'namespace whose registered discovery serves the provider.' }, { name: 'request', description: 'draft settings, a saved connection check, or a live catalog refresh.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'deduplicated models in endpoint order, or an empty list after a successful check.',
       },
       {
         signature: '@Remote(\'discoverModels\') async remoteDiscoverModels( settingsNs: string, request: LlmModelDiscoveryRequest, signal: AbortSignal, ): Promise<LlmDiscoveredModel[]>',
-        description: 'Remote adapter for one draft provider interrogation.',
-        parameters: [{ name: 'settingsNs', description: 'namespace whose registered discovery serves this draft.' }, { name: 'request', description: 'endpoint, protocol, and one-shot credential to use.' }, { name: 'signal', description: 'caller cancellation supplied by the Remote carrier.' }],
-        returns: 'advertised models in endpoint order.',
+        description: 'Remote model discovery. Connection check failures omit endpoint and provider text.',
+        parameters: [{ name: 'settingsNs', description: 'namespace whose registered discovery serves the provider.' }, { name: 'request', description: 'draft settings, a saved connection check, or a live catalog refresh.' }, { name: 'signal', description: 'caller cancellation supplied by the Remote carrier.' }],
+        returns: 'advertised models in endpoint order, or an empty list for a successful check.',
         throws: ['RemoteError with `llm/model-discovery-rejected` when discovery refuses or fails.'],
       },
       {
@@ -1900,6 +1900,44 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Delete one item after checking its version; absence succeeds without an event.',
         parameters: [{ name: 'request', description: 'Session, message, and observed item version.' }],
         returns: 'the stable absent postcondition or an explicit failure.',
+      },
+    ],
+  },
+  {
+    key: 'modelLimitsController',
+    summary: 'Reads the saved account without accepting endpoint or credential overrides.',
+    description: 'Reads the saved account without accepting endpoint or credential overrides.',
+    methods: [
+      {
+        signature: '@Remote async remaining(provider: string, signal: AbortSignal): Promise<LlmKeyLimit>',
+        description: 'Query the active account’s usage on demand.',
+        parameters: [{ name: 'provider', description: 'saved provider route.' }, { name: 'signal', description: 'caller cancellation.' }],
+        returns: 'the balance, quota windows or spending limit reported by the provider.',
+      },
+    ],
+  },
+  {
+    key: 'modelOAuthController',
+    summary: 'Only registered model OAuth flows can sign in.',
+    description: 'Only registered model OAuth flows can sign in. Previous Anthropic grants remain removable.',
+    methods: [
+      {
+        signature: '@Remote async status(provider: ModelOAuthTarget): Promise<ModelOAuthStatus>',
+        description: 'Check sign-in availability and local grant status without returning a token.',
+        parameters: [{ name: 'provider', description: 'catalog identifier or named account.' }],
+        returns: 'stored grant presence, independent of external account validity.',
+      },
+      {
+        signature: '@Remote({ mode: \'stream\' }) login(provider: ModelOAuthTarget, signal: AbortSignal): RemoteStream<ModelOAuthFrame, ModelOAuthAnswer>',
+        description: 'Open one cancellable OAuth exchange with the initiating browser.',
+        parameters: [{ name: 'provider', description: 'catalog identifier or named account.' }, { name: 'signal', description: 'cancelling the caller also withdraws the login.' }],
+        returns: 'login prompts and completion on a private stream.',
+      },
+      {
+        signature: '@Remote async signOut(provider: ModelOAuthTarget): Promise<void>',
+        description: 'Remove the local sign-in without revoking access at the provider.',
+        parameters: [{ name: 'provider', description: 'catalog identifier or named account of the stored grant to remove locally.' }],
+        returns: 'after the credential store has removed the grant.',
       },
     ],
   },
@@ -6584,7 +6622,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmAdapter',
-    declaration: 'export abstract class LlmAdapter {\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
+    declaration: 'export abstract class LlmAdapter {\n    remainingKeyCredits?(provider: string, signal: AbortSignal): Promise<LlmKeyLimit | undefined>;\n    providerInfo(provider: string): LlmProviderInfo;\n    providerRetryPolicy(_provider: string): ResolvedRetryPolicy | undefined;\n    imageRequestPricing(_provider: string, _model: string): LlmImageRequestPricing | undefined;\n    imageRequestTarget(_provider: string, _model: string, image: ImageAttachmentRef): ImageRequestTarget;\n    listModels(_provider: string): Promise<readonly LlmModelInfo[]>;\n    resolveModel(provider: string, model: string, _signal?: AbortSignal): Promise<LlmResolvedModelInfo>;\n    async prepareCall(provider: string, model: string, signal?: AbortSignal): Promise<PreparedAdapterCall>;\n    abstract stream(options: GenerateOptions): AsyncIterable<StreamChunk>;\n}',
   },
   {
     name: 'LlmAttemptId',
@@ -6608,7 +6646,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmDiscoveredModel',
-    declaration: 'export interface LlmDiscoveredModel {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    inputModalities?: readonly ModelModality[];\n}',
+    declaration: 'export interface LlmDiscoveredModel {\n    id: string;\n    name?: string;\n    contextWindow?: number;\n    maxTokens?: number;\n    inputModalities?: readonly ModelModality[];\n    supportsTools?: boolean;\n    cost?: {\n        input: number;\n        output: number;\n    };\n    reasoningEfforts?: Record<string, string | null> | false;\n}',
   },
   {
     name: 'LlmFailure',
@@ -6621,6 +6659,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'LlmImageRequestPricing',
     declaration: 'export interface LlmImageRequestPricing {\n    priceImages(images: readonly ImageBlock[]): readonly LlmImageRequestPrice[];\n}',
+  },
+  {
+    name: 'LlmKeyLimit',
+    declaration: 'export interface LlmKeyLimit {\n    exhausted?: boolean;\n    plan?: string;\n    windows?: {\n        label: string;\n        usedPercent: number;\n        resetsAt?: number;\n        remaining?: number;\n        limit?: number;\n    }[];\n    balances?: {\n        currency: string;\n        amount: number;\n    }[];\n    remaining: number | null;\n    limit?: number;\n    reset?: \'daily\' | \'weekly\' | \'monthly\';\n    usage?: number;\n    isFreeTier?: boolean;\n    freeRequests?: {\n        remaining: number;\n        limit: number;\n    };\n}',
   },
   {
     name: 'LlmModelBadge',
@@ -6636,7 +6678,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelDiscoveryRequest',
-    declaration: 'export interface LlmModelDiscoveryRequest {\n    provider?: string;\n    baseURL?: string;\n    api?: string;\n    apiKey?: string;\n}',
+    declaration: 'export interface LlmModelDiscoveryRequest {\n    checkConnection?: boolean;\n    refreshCatalog?: boolean;\n    provider?: string;\n    baseURL?: string;\n    api?: string;\n    apiKey?: string;\n}',
   },
   {
     name: 'LlmModelInfo',
@@ -6648,7 +6690,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmNativeAuth',
-    declaration: 'export interface LlmNativeAuth {\n    env: readonly string[];\n    oauth: boolean;\n}',
+    declaration: 'export interface LlmNativeAuth {\n    env: readonly string[];\n    oauth: boolean;\n    subscription?: boolean;\n}',
   },
   {
     name: 'LlmProviderInfo',
@@ -6905,6 +6947,22 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'ModelModalityMap',
     declaration: 'export interface ModelModalityMap {\n    text: \'text\';\n    image: \'image\';\n}',
+  },
+  {
+    name: 'ModelOAuthAnswer',
+    declaration: 'export interface ModelOAuthAnswer {\n    id: number;\n    value: string;\n}',
+  },
+  {
+    name: 'ModelOAuthFrame',
+    declaration: 'export type ModelOAuthFrame = {\n    kind: \'notice\';\n    message: string;\n    url?: string;\n    code?: string;\n} | {\n    kind: \'text\' | \'secret\';\n    id: number;\n    message: string;\n    placeholder?: string;\n} | {\n    kind: \'select\';\n    id: number;\n    message: string;\n    options: {\n        id: string;\n        label: string;\n    }[];\n} | {\n    kind: \'withdraw\';\n    id: number;\n} | {\n    kind: \'authorized\' | \'cancelled\' | \'failed\';\n};',
+  },
+  {
+    name: 'ModelOAuthStatus',
+    declaration: 'export type ModelOAuthStatus = \'unavailable\' | \'signed-in\' | \'signed-out\';',
+  },
+  {
+    name: 'ModelOAuthTarget',
+    declaration: 'export type ModelOAuthTarget = string | {\n    provider: string;\n    account: string;\n};',
   },
   {
     name: 'ModelProviderGroup',

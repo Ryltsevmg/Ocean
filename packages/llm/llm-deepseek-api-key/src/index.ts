@@ -6,9 +6,10 @@ import type {} from '@deepseek-ai/cordis-plugin-loader'
 import { launchEnvironmentOf } from '@ocean/ocean-launch-environment'
 import {
   catalogModelInfo, createModelListingCache, refuseListedModel, registerDeepSeekProvider, requestModelListing, resolveListedCatalog,
-  resolveDeepSeekApiKey,
+  PUBLIC_BASE_URL, resolveDeepSeekApiKey,
 } from '@ocean/ocean-llm-deepseek'
 import type { CatalogRefusal, DeepSeekCatalogModel, ListingView, ModelListing } from '@ocean/ocean-llm-deepseek'
+import { requestBalance } from './balance.ts'
 import { Config, plainOptions, resolveAdapterOptions } from './config.ts'
 import type { ResolvedDeepSeekOptions } from './config.ts'
 
@@ -74,11 +75,29 @@ export function apply(ctx: Context, config: Config): void {
     }
     return { ...connection, models: catalog.resolution, offered: catalog.offered, refusals: catalog.refusals, badges: catalog.badges }
   }
+  const settingsNs = ctx.fiber.entry?.options.id ?? name
   ctx.llm.registerConfigurableProviders([
-    { provider: PROVIDER, displayName: 'DeepSeek', settingsNs: ctx.fiber.entry?.options.id ?? name, settingsPath: [] },
+    { provider: PROVIDER, displayName: 'DeepSeek', settingsNs, settingsPath: [] },
   ])
+  ctx.llm.registerModelDiscovery(settingsNs, async (request, signal) => {
+    const connection = options()
+    if (!request.checkConnection || request.provider !== PROVIDER || connection.listing === undefined) {
+      throw new LlmError('DeepSeek connection checks require the official model listing', 'DISCOVERY_UNSUPPORTED')
+    }
+    const timeout = AbortSignal.timeout(connection.listing.timeoutMs)
+    await requestModelListing(connection.listing.url, { 'x-api-key': await resolveApiKey(connection) },
+      signal === undefined ? timeout : AbortSignal.any([signal, timeout]))
+    return []
+  })
   registerDeepSeekProvider<OfficialConnection>(ctx, PROVIDER, {
     providerName: 'DeepSeek',
+    keyBalance: async (signal) => {
+      const connection = options()
+      if (connection.baseURL.replace(/\/+$/, '') !== PUBLIC_BASE_URL) return undefined
+      const key = await resolveApiKey(connection)
+      const timeout = AbortSignal.timeout(connection.listing?.timeoutMs ?? connection.streamIdleTimeoutMs)
+      return requestBalance(key, AbortSignal.any([signal, timeout]))
+    },
     options: () => {
       const connection = options()
       return connectionOf(connection, connection.listing === undefined ? undefined : listings.current())

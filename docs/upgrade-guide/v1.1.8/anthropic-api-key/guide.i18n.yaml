@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.1.8/anthropic-api-key/guide.md
+/:
+  en: fc8053caac3bcebb
+  zh: bca65d963c981e33
+/use-an-api-key-for-new-anthropic-connections:
+  en: 6accffeb8ac1cb46
+  zh: eab7c26ff2023270
+/use-an-api-key-for-new-anthropic-connections/change:
+  en: 9a44d94f52f093f1
+  zh: c7a437a84d93f801
+/use-an-api-key-for-new-anthropic-connections/migration:
+  en: 9ebe93d784179541
+  zh: aadd64b3690cc6d3

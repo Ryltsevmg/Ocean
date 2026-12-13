@@ -41,11 +41,12 @@ import {
 } from '@ocean/ocean-client-ui-primitives'
 import type { PropsLocale, PropsRenderSlots, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { ModelLabelOwner, ModelSelectInjected } from './slots.ts'
+import type { AccountMenu } from './accounts.ts'
 import css from './ModelSelect.module.css'
 import { orderModelProviders } from './provider-order.ts'
 
 /** Which pane the dropdown shows: the two-row root or one drilled-in list. */
-type Pane = 'root' | 'model' | 'effort'
+type Pane = 'root' | 'model' | 'effort' | 'account'
 
 /** One dynamic effort row; undefined means preserve the provider default. */
 interface EffortChoice {
@@ -61,8 +62,9 @@ interface EffortChoice {
  * @returns the trigger and, while open, the two-level menu.
  */
 export function ModelSelect(
-  { locked, available, directory, load, select, resolveText, t, renderSlot }:
-  ModelSelectInjected & Pick<PropsRuntime<'conversation.input.model'>, 'locked'> & PropsLocale<'model'>
+  { locked, available, directory, load, select, resolveText, t, renderSlot, accounts }:
+  ModelSelectInjected & { accounts?: (provider: string) => AccountMenu | undefined }
+    & Pick<PropsRuntime<'conversation.input.model'>, 'locked'> & PropsLocale<'model'>
     & Omit<PropsRenderSlots<'conversation.input.model.label' | 'conversation.input.model.options'>, 'SessionProvider'>,
 ) {
   const state = useSyncExternalStore(
@@ -153,7 +155,14 @@ export function ModelSelect(
       })),
     ], [reasoning, t])
   const { pending } = state
-  const busy = pending !== null
+  const [openedAccounts, setOpenedAccounts] = useState<AccountMenu>()
+  const account = openedAccounts?.provider === state.current?.provider ? openedAccounts : undefined
+  const [switching, setSwitching] = useState(false)
+  const busy = pending !== null || switching
+  const primary = t('account.primary')
+  useEffect(() => {
+    if (pane === 'account' && account === undefined) setPane('root')
+  }, [pane, account])
 
   const reload = (): void => {
     lastActionRef.current = 'load'
@@ -181,7 +190,7 @@ export function ModelSelect(
 
   // Pane switches unmount the focused row; restore focus inside the menu so
   // keyboard navigation remains available.
-  const paneFocus = useRef<'drill' | 'model' | 'effort' | null>(null)
+  const paneFocus = useRef<'drill' | 'model' | 'effort' | 'account' | null>(null)
   const previousShowSearch = useRef(showSearch)
   useEffect(() => {
     const changedSearchMode = previousShowSearch.current !== showSearch
@@ -203,9 +212,9 @@ export function ModelSelect(
       ;(target ?? triggerRef.current)?.focus()
       return
     }
-    const cell = itemRefs.current[intent === 'effort' ? 1 : 0]
+    const cell = itemRefs.current[intent === 'account' ? reasoning === undefined ? 1 : 2 : intent === 'effort' ? 1 : 0]
     ;(cell !== null && cell !== undefined && !cell.disabled ? cell : triggerRef.current)?.focus()
-  }, [open, pane, showSearch])
+  }, [open, pane, showSearch, reasoning])
 
   useEffect(() => {
     const viewport = groupsRef.current
@@ -228,6 +237,7 @@ export function ModelSelect(
     setHighlightedIndex(null)
     if (currentChoice === undefined) paneFocus.current = 'drill'
     setPane(currentChoice === undefined ? 'model' : 'root')
+    setOpenedAccounts(state.current === null ? undefined : accounts?.(state.current.provider))
     setOpen(true)
     reload()
   }
@@ -406,6 +416,23 @@ export function ModelSelect(
     submit(selection)
   }
 
+  const chooseAccount = async (menu: AccountMenu, id: string): Promise<void> => {
+    if (id === menu.active) {
+      close(true)
+      return
+    }
+    setSwitching(true)
+    close(true)
+    try {
+      if (await menu.choose(id)) return
+    } catch (_error) {
+      // A transport failure can leave the write outcome unknown. Reopen against the settings mirror.
+    } finally {
+      setSwitching(false)
+    }
+    setToast({ seq: ++toastSeq.current, text: t('account.error') })
+  }
+
   const waiting = currentChoice === undefined && state.status === 'loading'
   const modelLabel = waiting
     ? t('trigger.loading')
@@ -470,6 +497,7 @@ export function ModelSelect(
         onBlur={() => { setSelectionFocus(false) }}
         disabled={locked}
         onClick={() => {
+          if (switching) return
           if (open) {
             close(true)
           } else {
@@ -513,6 +541,16 @@ export function ModelSelect(
                 <button ref={itemRef()} type="button" role="menuitem" className={css.cell} onClick={() => { drill('effort') }}>
                   <span className={css.cellLabel}>{t('menu.effort')}</span>
                   <span className={css.cellValue}>{effortLabel}</span>
+                  <IconChevronRightOutlineRegular className={css.cellChevron} />
+                </button>
+              )}
+              {account !== undefined && (
+                <button ref={itemRef()} type="button" role="menuitem" className={css.cell}
+                  disabled={locked || busy} onClick={() => { drill('account') }}>
+                  <span className={css.cellLabel}>{t('menu.account')}</span>
+                  <span className={css.cellValue}>
+                    {account.active === '' ? primary : account.options.find(item => item.id === account.active)?.label}
+                  </span>
                   <IconChevronRightOutlineRegular className={css.cellChevron} />
                 </button>
               )}
@@ -638,6 +676,25 @@ export function ModelSelect(
               {state.status === 'ready' && filteredGroups.length === 0 && (
                 <div className={css.empty} role="status">{t(choices.length === 0 ? 'empty.models' : 'search.empty')}</div>
               )}
+            </>
+          )}
+
+          {pane === 'account' && account !== undefined && (
+            <>
+              <div className={css.status}>
+                {t('account.scope')}{account.clearsFallback && <> {t('account.fallback')}</>}
+              </div>
+              <div className={clsx(css.groups, 'scrollable')}>
+                {account.options.map(option => (
+                  <button ref={itemRef()} key={option.id} type="button" role="menuitemradio"
+                    aria-checked={option.id === account.active} disabled={locked || busy}
+                    className={clsx(css.option, option.id === account.active && css.selected)}
+                    onClick={() => { void chooseAccount(account, option.id) }}>
+                    <span className={css.optionCopy}><span className={css.modelName}>{option.id === '' ? primary : option.label}</span></span>
+                    <span className={css.check}>{option.id === account.active && <IconCheckOutlineRegular />}</span>
+                  </button>
+                ))}
+              </div>
             </>
           )}
 

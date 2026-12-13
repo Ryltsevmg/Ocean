@@ -2,17 +2,18 @@
   - heading "选择模型" [level=2]
   - button "关闭"
   - paragraph: 以下是模型提供商的可用模型，勾选的模型即为模型列表。
+  - paragraph: 正在询问提供商…
   - searchbox "搜索模型"
   - button "取消全选"
   - list:
     - listitem:
       - checkbox "MiniMax-M2.7" [checked]
-      - text: MiniMax-M2.7
+      - text: MiniMax-M2.7 推理等级 off, minimal, low, medium, high 输入 / 输出 · 美元每百万 token 0.3 / 1.2
     - listitem:
       - checkbox "MiniMax-M2.7-highspeed" [checked]
-      - text: MiniMax-M2.7-highspeed
+      - text: MiniMax-M2.7-highspeed 推理等级 off, minimal, low, medium, high 输入 / 输出 · 美元每百万 token 0.6 / 2.4
     - listitem:
       - checkbox "MiniMax-M3" [checked]
-      - text: MiniMax-M3
+      - text: MiniMax-M3 推理等级 off, minimal, low, medium, high 输入 / 输出 · 美元每百万 token 0.3 / 1.2
   - button "取消"
   - button "更新列表"

@@ -1176,3 +1176,22 @@ describe('provider-local catalog failures', () => {
     expect(screen.getByText(/empty catalog/).closest('details')).toBeNull()
   })
 })
+
+it('switches an account explicitly for all chats and leaves the session model alone', async () => {
+  const choose = vi.fn(async () => true)
+  const accounts = vi.fn(() => ({
+    provider: 'zai', active: '', clearsFallback: true, options: [{ id: '', label: '' }, { id: 'work', label: 'Work' }], choose,
+  }))
+  const select = vi.fn()
+  render(<ModelSelect renderSlot={renderLabel} locked={false} available directory={createSnapshotStore(state({
+    current: { provider: 'zai', model: 'glm-5.4' }, groups: [{ id: 'zai', name: 'Z.AI', models: [{ id: 'glm-5.4', name: 'GLM' }] }],
+  }))} load={vi.fn()} resolveText={resolveText} select={select} accounts={accounts} t={t} />)
+  fireEvent.click(screen.getByRole('button'))
+  fireEvent.click(screen.getByRole('menuitem', { name: /账号/ }))
+  expect(screen.getByText(zh['account.scope'] + ' ' + zh['account.fallback'])).toBeTruthy()
+  expect(choose).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('menuitemradio', { name: 'Work' }))
+  await waitFor(() => { expect(screen.queryByRole('menu')).toBeNull() })
+  expect(choose).toHaveBeenCalledExactlyOnceWith('work')
+  expect(select).not.toHaveBeenCalled()
+})

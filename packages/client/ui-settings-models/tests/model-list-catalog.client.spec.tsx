@@ -104,3 +104,42 @@ it('restores inherited image input after a failed catalog read is retried manual
   expect(discover).toHaveBeenCalledTimes(2)
   expect(onChange).not.toHaveBeenCalled()
 })
+
+it('adds live candidates to the local picker without changing the configured selection', async () => {
+  const onChange = vi.fn()
+  const discover = vi.fn<ModelsOperations['discoverModels']>(async (_ns, request) => ({
+    kind: 'found', models: request.refreshCatalog
+      ? [{ id: 'new', inputModalities: ['text', 'image'], reasoningEfforts: { high: 'high' }, cost: { input: 1, output: 2 } }, { id: 'stored', name: 'Duplicate', supportsTools: true }]
+      : [{ id: 'stored', name: 'Installed' }],
+  }))
+  render(<ModelListEditor
+    models={[{ id: 'stored', contextWindow: 42 }]} onChange={onChange} catalogProvider="zai" refreshSaved
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'zai' }} disabled={false} t={key => en[key]} onBusyChange={() => {}}
+    operations={operations(discover)}
+  />)
+  await waitFor(() => { expect(discover).toHaveBeenCalledWith('llm-pi-ai', { provider: 'zai', refreshCatalog: true }) })
+  expect(onChange).not.toHaveBeenCalled()
+  fireEvent.click(screen.getByRole('button', { name: en.fetchModels }))
+  const picker = within(await screen.findByRole('dialog', { name: en.fetchTitle }))
+  expect(picker.getAllByRole('checkbox')).toHaveLength(2)
+  expect(picker.getByRole('checkbox', { name: 'stored', description: en.toolsSupported })).toBeTruthy()
+  const fresh = picker.getByRole('checkbox', {
+    name: 'new', description: `${en.modelReasoning} high ${en.pricePerMillion} 1 / 2`,
+  })
+  fireEvent.click(fresh)
+  fireEvent.click(picker.getByRole('button', { name: en.fetchAdopt }))
+  expect(onChange).toHaveBeenCalledWith([{ id: 'stored', contextWindow: 42 }, { id: 'new', input: ['text', 'image'], reasoningEfforts: { high: 'high' } }])
+})
+
+it('keeps local candidates available when a live catalog is unavailable', async () => {
+  render(<ModelListEditor
+    models={[]} onChange={vi.fn()} catalogProvider="zai" refreshSaved
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'zai' }} disabled={false} t={key => en[key]} onBusyChange={() => {}}
+    operations={operations(async (_ns, request) => request.refreshCatalog
+      ? { kind: 'refused', message: 'offline' } : { kind: 'found', models: [{ id: 'stored' }] })}
+  />)
+  fireEvent.click(screen.getByRole('button', { name: en.fetchModels }))
+  const picker = within(await screen.findByRole('dialog', { name: en.fetchTitle }))
+  expect(await picker.findByText(en.catalogFallback)).toBeTruthy()
+  expect(picker.getByRole('checkbox', { name: /stored/ })).toBeTruthy()
+})

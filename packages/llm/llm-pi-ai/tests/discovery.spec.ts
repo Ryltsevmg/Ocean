@@ -143,6 +143,19 @@ describe('draft-provider model discovery', () => {
     expect(server.headers[0]?.['user-agent']).toBe(userAgent())
   })
 
+  it('retains supported input types from live listings without assuming vision', async () => {
+    const server = await listingServer({ body: JSON.stringify({ data: [
+      { id: 'vision', supported_parameters: ['tools'], architecture: { input_modalities: ['text', 'image', 'image', 'audio'] } },
+      { id: 'camera', input_modalities: ['image'] },
+      { id: 'unknown', input_modalities: 'image' },
+      { id: 'voice', input_modalities: ['audio'] },
+    ] }) })
+    const ctx = await harness()
+    const models = await ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url })
+    expect(models.map(model => model.supportsTools)).toEqual([true, undefined, undefined, undefined])
+    expect(models.map(model => model.inputModalities)).toEqual([['text', 'image'], ['image'], undefined, undefined])
+  })
+
   it('reads an enriched models map using route ids and nested capacities', async () => {
     const server = await listingServer({
       body: JSON.stringify({
@@ -550,10 +563,10 @@ const RECORDED_LISTINGS = [
     file: 'openrouter-2026-09-02.json',
     api: 'openai-completions',
     models: [
-      { id: 'anthropic/claude-fable-5.1', name: 'Anthropic: Claude Fable 5.1', contextWindow: 1_000_000, maxTokens: 128_000 },
+      { id: 'anthropic/claude-fable-5.1', reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }, cost: { input: 10, output: 50 }, name: 'Anthropic: Claude Fable 5.1', supportsTools: true, inputModalities: ['text', 'image'], contextWindow: 1_000_000, maxTokens: 128_000 },
       // The router's own aggregate route reports no completion cap.
-      { id: 'openrouter/auto-beta', name: 'Auto Router (Beta)', contextWindow: 2_000_000 },
-      { id: 'deepseek/deepseek-v4-flash', name: 'DeepSeek: DeepSeek V4 Flash 0423', contextWindow: 1_048_576, maxTokens: 384_000 },
+      { id: 'openrouter/auto-beta', name: 'Auto Router (Beta)', supportsTools: true, inputModalities: ['text', 'image'], contextWindow: 2_000_000 },
+      { id: 'deepseek/deepseek-v4-flash', cost: { input: 0.08708, output: 0.17416 }, reasoningEfforts: { off: null, high: 'high', xhigh: 'xhigh' }, name: 'DeepSeek: DeepSeek V4 Flash 0423', supportsTools: true, inputModalities: ['text'], contextWindow: 1_048_576, maxTokens: 384_000 },
     ],
   },
   {
@@ -561,9 +574,9 @@ const RECORDED_LISTINGS = [
     file: 'models-dev-anthropic-2026-09-02.json',
     api: 'openai-completions',
     models: [
-      { id: 'claude-opus-4-7', name: 'Claude Opus 4.7', contextWindow: 1_000_000, maxTokens: 128_000 },
-      { id: 'claude-fable-5-1', name: 'Claude Fable 5.1', contextWindow: 1_000_000, maxTokens: 128_000 },
-      { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5 (latest)', contextWindow: 200_000, maxTokens: 64_000 },
+      { id: 'claude-opus-4-7', cost: { input: 5, output: 25 }, reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }, name: 'Claude Opus 4.7', contextWindow: 1_000_000, maxTokens: 128_000 },
+      { id: 'claude-fable-5-1', cost: { input: 10, output: 50 }, reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }, name: 'Claude Fable 5.1', contextWindow: 1_000_000, maxTokens: 128_000 },
+      { id: 'claude-haiku-4-5', cost: { input: 1, output: 5 }, name: 'Claude Haiku 4.5 (latest)', contextWindow: 200_000, maxTokens: 64_000 },
     ],
   },
   {
@@ -581,8 +594,8 @@ const RECORDED_LISTINGS = [
     file: 'anthropic-reference-example.json',
     api: 'anthropic-messages',
     // The reference example fills both capacities with 0, which is not a
-    // usable capacity, so the row carries the name alone.
-    models: [{ id: 'claude-opus-5', name: 'Claude Opus 5' }],
+    // usable capacity, so both capacities are omitted.
+    models: [{ id: 'claude-opus-5', reasoningEfforts: { low: 'low', medium: 'medium', high: 'high', xhigh: 'xhigh', max: 'max' }, name: 'Claude Opus 5' }],
   },
 ]
 
@@ -594,4 +607,131 @@ describe('recorded provider listings', () => {
 
     await expect(ctx.llm.discoverModels('llm-pi-ai', { baseURL: server.url, api })).resolves.toEqual(models)
   })
+})
+
+describe('saved provider connection checks', () => {
+  it('refreshes the saved endpoint without reflecting credentials or replacing the configured selection', async () => {
+    const server = await listingServer({ body: JSON.stringify({ data: [
+      { id: 'glm-new', context_length: 45000 }, { id: 'echo-private-value' },
+    ] }) })
+    vi.stubEnv('REFRESH_KEY', 'private-value')
+    const ctx = new Context()
+    try {
+      await ctx.plugin(LlmRuntime)
+      await ctx.plugin(LlmPiAi, { providers: { zai: {
+        apiKeyEnv: 'REFRESH_KEY', baseURL: server.url, models: [{ id: 'glm-5.4' }],
+      } } })
+      const refresh = { provider: 'zai', refreshCatalog: true }
+      await expect(ctx.llm.discoverModels('llm-pi-ai', { ...refresh, baseURL: server.url }))
+        .rejects.toMatchObject({ code: 'INVALID_DISCOVERY' })
+      await expect(ctx.llm.discoverModels('llm-pi-ai', refresh))
+        .resolves.toEqual([{ id: 'glm-new', name: 'glm-new', contextWindow: 45000 }])
+      expect(server.paths).toEqual(['/models'])
+      expect(server.headers[0]?.authorization).toBe('Bearer private-value')
+      const catalog = await ctx.llm.discoverModels('llm-pi-ai', { provider: 'zai' })
+      expect(catalog.find(model => model.id === 'glm-5.4')?.supportsTools).toBe(true)
+      expect(catalog.find(model => model.id === 'glm-5.4')?.reasoningEfforts).toEqual({ low: 'low', high: 'high', max: 'max' })
+      expect((await ctx.llm.listModels('zai')).map(model => model.id)).toEqual(['glm-5.4'])
+    } finally {
+      await ctx.fiber.dispose()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('bypasses the installed catalog and keeps returned provider data on the Host', async () => {
+    const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'private' }] }) })
+    vi.stubEnv('CHECK_PROVIDER_KEY', 'fixture')
+    const ctx = new Context()
+    try {
+      await ctx.plugin(LlmRuntime)
+      await ctx.plugin(LlmPiAi, { providers: { zai: { apiKeyEnv: 'CHECK_PROVIDER_KEY', baseURL: server.url } } })
+      const request = { provider: 'zai', checkConnection: true }
+      await expect(ctx.llm.discoverModels('llm-pi-ai', request)).resolves.toEqual([])
+      expect(server.paths).toEqual(['/models'])
+      expect(server.headers[0]?.authorization).toBe('Bearer fixture')
+      await expect(ctx.llm.discoverModels('llm-pi-ai', { ...request, provider: 'unknown' }))
+        .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+    } finally {
+      await ctx.fiber.dispose()
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('reports the listing refusal without returning the provider response', async () => {
+    const server = await listingServer({ status: 403, body: 'private' })
+    const ctx = new Context()
+    try {
+      await ctx.plugin(LlmRuntime)
+      await ctx.plugin(LlmPiAi, { providers: { zai: { baseURL: server.url, headers: { authorization: 'fixture' } } } })
+      await expect(ctx.llm.remoteDiscoverModels('llm-pi-ai', { provider: 'zai', checkConnection: true }, new AbortController().signal))
+        .rejects.toMatchObject({ details: { status: 403 }, message: 'Provider connection check failed' })
+    } finally {
+      await ctx.fiber.dispose()
+    }
+  })
+})
+
+it('resolves native Z.ai credentials only on their catalog endpoint and blocks redirects', async () => {
+  const requests: Request[] = []
+  vi.stubGlobal('fetch', (input: string, init: RequestInit) => {
+    requests.push(new Request(input, init))
+    return Promise.resolve(Response.json({ data: [{ id: 'advertised' }] }))
+  })
+  vi.stubEnv('ZAI_API_KEY', 'fixture')
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: { zai: {}, openai: { baseURL: 'https://other.invalid' } } })
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'zai', checkConnection: true })).resolves.toEqual([])
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'openai', checkConnection: true }))
+      .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+    expect(requests).toHaveLength(1)
+    expect(requests[0]?.url).toBe('https://api.z.ai/api/coding/paas/v4/models')
+    expect(requests[0]?.headers.get('authorization')).toBe('Bearer fixture')
+    expect(requests[0]?.redirect).toBe('error')
+  } finally {
+    await ctx.fiber.dispose()
+    vi.unstubAllEnvs()
+  }
+})
+
+it('stops before the network if native authentication is absent or needs provider-specific headers', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  vi.stubEnv('ZAI_API_KEY', undefined)
+  vi.stubEnv('ANTHROPIC_AUTH_TOKEN', 'fixture')
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: { zai: {}, anthropic: {} } })
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'zai', checkConnection: true }))
+      .rejects.toMatchObject({ code: 'MISSING_CREDENTIAL' })
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'anthropic', checkConnection: true }))
+      .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    await ctx.fiber.dispose()
+    vi.unstubAllEnvs()
+  }
+})
+
+it('uses the selected named account for both checks and catalog refreshes', async () => {
+  const account = '0123456789abcdef0123456789abcdef'
+  const server = await listingServer({ body: JSON.stringify({ data: [{ id: 'glm-5.4' }] }) })
+  vi.stubEnv('CHECK_PROVIDER_KEY', 'primary')
+  vi.stubEnv('OCEAN_ACCOUNT_0123456789ABCDEF0123456789ABCDEF_ZAI_API_KEY', 'work')
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: { zai: {
+      apiKeyEnv: 'CHECK_PROVIDER_KEY', baseURL: server.url,
+      accounts: { [account]: { displayName: 'Work', method: 'api-key' } }, activeAccount: account,
+    } } })
+    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'zai', checkConnection: true })
+    await ctx.llm.discoverModels('llm-pi-ai', { provider: 'zai', refreshCatalog: true })
+    expect(server.headers.map(headers => headers.authorization)).toEqual(['Bearer work', 'Bearer work'])
+  } finally {
+    await ctx.fiber.dispose()
+    vi.unstubAllEnvs()
+  }
 })

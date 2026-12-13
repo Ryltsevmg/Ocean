@@ -1,8 +1,9 @@
-/** Reasoning-level declarations for a model on a hand-declared pi-ai route. */
+/** Reasoning-level declarations for manually configured pi-ai models. */
 
 import { useState } from 'react'
 import type { ReactNode } from 'react'
 import { IconPlusOutlineRegular, IconTrashOutlineRegular, Switch, Tooltip } from '@ocean/ocean-client-ui-primitives'
+import type { LlmDiscoveredModel } from '@ocean/ocean-api-remotes/client'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
 import { modelDrafts } from './DeepSeekModelsEditor.tsx'
 import type { ModelsKey } from './locales.ts'
@@ -52,7 +53,6 @@ function readEfforts(model: DeepSeekModelDraft): Entries | undefined {
 function withEfforts(model: DeepSeekModelDraft, entries: Entries | undefined): DeepSeekModelDraft {
   const next = { ...model }
   if (entries === undefined) {
-    // Absent is how a hand-declared model says it does not reason.
     Reflect.deleteProperty(next, 'reasoningEfforts')
     return next
   }
@@ -105,6 +105,8 @@ export function validateReasoningEfforts(value: unknown, only?: readonly string[
 interface ModelReasoningEffortsProps {
   /** Effective model row, including fields outside the curated editor. */
   model: DeepSeekModelDraft
+  /** A catalog model can inherit levels or explicitly disable them. */
+  catalogModel?: LlmDiscoveredModel | undefined
   /** Levels the adapter's schema accepts as `reasoningEfforts` keys, in escalation order. */
   levels: readonly string[]
   /** Whether the route's protocol accepts only {@link levels}, each sent under its own name. */
@@ -120,7 +122,7 @@ interface ModelReasoningEffortsProps {
 }
 
 /**
- * Edit the `reasoningEfforts` a hand-declared pi-ai model offers: a switch,
+ * Edit the `reasoningEfforts` a pi-ai model offers: an inheritance selector or switch,
  * then one row per level pairing the level with the value sent for it. Every
  * row is read from the model, so a reused instance shows its new model.
  * @param props - model declaration and row replacement action.
@@ -175,7 +177,11 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
     ...levels.includes(level) ? [] : [level],
     ...levels.filter(choice => choice === level || !used.includes(choice)),
   ]
-  const initialEntries = INITIAL_LEVELS.filter(level => levels.includes(level)).map(level => [level, defaultValue(level)] as const)
+  const defaults = props.catalogModel?.reasoningEfforts
+  const inherited = defaults ? Object.entries(defaults) : []
+  const initialEntries = inherited.length > 0 && !levelsOnly
+    ? inherited
+    : INITIAL_LEVELS.filter(level => levels.includes(level)).map(level => [level, defaultValue(level)] as const)
 
   const refused = entries?.some(([level, wire]) => !acceptedValue(level, wire)) === true
   const missingLevel = entries !== undefined && !used.some(level => level !== 'off')
@@ -190,15 +196,37 @@ export function ModelReasoningEfforts(props: ModelReasoningEffortsProps): ReactN
             <button type="button" className={styles['helpButton']} aria-label={t('modelReasoningHelp')}>?</button>
           </Tooltip>
         </span>
-        <Switch
-          checked={entries !== undefined}
-          label={label}
-          disabled={disabled}
-          onChange={(on) => { write(on ? initialEntries : undefined) }}
-        />
+        {props.catalogModel === undefined
+          ? (
+            <Switch
+              checked={entries !== undefined}
+              label={label}
+              disabled={disabled}
+              onChange={(on) => { write(on ? initialEntries : undefined) }}
+            />
+          )
+          : (
+            <select
+              className={`${styles['input']} ${styles['selectInput']}`}
+              aria-label={label}
+              value={entries !== undefined ? 'custom' : model['reasoningEfforts'] === false ? 'disabled' : 'inherit'}
+              disabled={disabled}
+              onChange={(event) => {
+                const mode = event.target.value
+                if (mode === 'disabled') onChange({ ...model, reasoningEfforts: false })
+                else write(mode === 'custom' ? initialEntries : undefined)
+              }}
+            >
+              <option value="inherit">{t('modelReasoningInherit')}</option>
+              <option value="custom">{t('modelReasoningCustom')}</option>
+              <option value="disabled">{t('modelReasoningDisabled')}</option>
+            </select>
+          )}
       </div>
       {entries === undefined
-        ? null
+        ? model['reasoningEfforts'] === undefined && inherited.length > 0
+          ? <span className={styles['modelCatalogMeta']}>{inherited.map(([level]) => level).join(' · ')}</span>
+          : null
         : (
           <>
             {entries.length > 0

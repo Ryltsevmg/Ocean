@@ -108,6 +108,8 @@ async function bench(locale: 'zh' | 'en' = 'zh') {
   }
   const remote = Object.assign(new TestRemote(ctx), { session: sessionRemote })
   ctx.reflect.provide('remote.session', sessionRemote)
+  ctx.reflect.provide('remote.settings', {})
+  ctx.provide('configForms', { describe: () => ({ getSnapshot: () => ({ view: undefined }) }) })
   const blocks = new Map<SessionId, { reason: string } | undefined>()
   ctx.provide('conversation', {
     blocks: {

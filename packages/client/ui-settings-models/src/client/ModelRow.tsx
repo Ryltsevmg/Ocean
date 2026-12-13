@@ -5,6 +5,8 @@ import {
   IconChevronDownOutlineRegular, IconChevronRightOutlineRegular, IconDragHandleOutlineRegular,
   IconTrashOutlineRegular, Tooltip, useRowDragPreview,
 } from '@ocean/ocean-client-ui-primitives'
+import type { LlmDiscoveredModel } from '@ocean/ocean-api-remotes/client'
+import { formatCapacity } from './DeepSeekModelsEditor.tsx'
 import type { DeepSeekModelDraft } from './DeepSeekModelsEditor.tsx'
 import type { ModelsKey } from './locales.ts'
 import { ModelInputTypes } from './ModelInputTypes.tsx'
@@ -27,6 +29,7 @@ interface ModelRowProps {
   position: number
   order: ModelRowOrder
   inputField: 'inputModalities' | 'input'
+  catalogModel?: LlmDiscoveredModel | undefined
   inputFallback?: readonly string[] | undefined
   inputLoading?: boolean
   /** Levels the row's `reasoningEfforts` may declare; absent or empty shows no reasoning control. */
@@ -161,7 +164,8 @@ export function ModelRow(props: ModelRowProps): ReactNode {
                     type="text"
                     inputMode="numeric"
                     value={props[field].value}
-                    placeholder={props[field].placeholder}
+                    placeholder={props.catalogModel?.[field] === undefined
+                      ? props[field].placeholder : formatCapacity(props.catalogModel[field])}
                     aria-label={`${t(field)} ${String(position)}`}
                     disabled={disabled}
                     onChange={(event) => { props[field].onChange(event.target.value) }}
@@ -171,11 +175,13 @@ export function ModelRow(props: ModelRowProps): ReactNode {
               ))}
               <ModelInputTypes
                 model={model} field={props.inputField} position={position}
-                fallback={props.inputFallback} disabled={disabled || props.inputLoading === true} t={t} onChange={props.onChange}
+                fallback={props.catalogModel?.inputModalities ?? props.inputFallback}
+                disabled={disabled || props.inputLoading === true} t={t} onChange={props.onChange}
               />
               {props.reasoningLevels !== undefined && props.reasoningLevels.length > 0
                 ? (
                   <ModelReasoningEfforts
+                    catalogModel={props.catalogModel}
                     model={model} levels={props.reasoningLevels} levelsOnly={props.reasoningLevelsOnly === true}
                     position={position} disabled={disabled} t={t} onChange={props.onChange}
                   />

@@ -107,3 +107,40 @@ describe('request image policy bounds', () => {
     }).toThrow(message)
   })
 })
+
+describe('named account validation', () => {
+  const id = '0123456789abcdef0123456789abcdef'
+  const accounts = { [id]: { method: 'oauth' as const, displayName: 'Work' } }
+  it('limits Host profiles to native cloud endpoints and preserves primary keys', () => {
+    const profile = { activeAccount: id, apiKeyEnv: 'PRIMARY', accounts: { [id]: { method: 'host' as const, displayName: 'Host' } } }
+    expect(() => resolveProfiles({ openai: profile })).toThrow(/Host cloud profiles/)
+    for (const provider of ['google-vertex', 'amazon-bedrock']) {
+      const resolved = resolveProfiles({ [provider]: profile }).get(provider)!
+      expect(resolved.apiKeyEnv).toBeUndefined()
+      expect(resolved.piProvider?.getModels().length).toBeGreaterThan(0)
+      expect(profile.apiKeyEnv).toBe('PRIMARY')
+      expect(() => resolveProfiles({ [provider]: { ...profile, baseURL: 'https://proxy.example' } })).toThrow(/catalog protocol/)
+    }
+  })
+
+  it('refuses unknown, malformed or unsupported accounts', () => {
+    expect(() => resolveProfiles({ openrouter: { activeAccount: id } })).toThrow(/does not exist/)
+    expect(() => resolveProfiles({ openrouter: { accounts: { bad: accounts[id] } } })).toThrow(/hexadecimal/)
+    expect(() => resolveProfiles({ 'custom-route': { accounts } })).toThrow(/catalog provider/)
+    expect(() => resolveProfiles({ zai: { accounts } })).toThrow(/does not offer OAuth/)
+  })
+  it('keeps named grants away from custom endpoints and competing authorization headers', () => {
+    const profile = { activeAccount: id, accounts }
+    expect(() => resolveProfiles({ openrouter: { ...profile, baseURL: 'https://other.invalid' } })).toThrow(/catalog endpoint/)
+    expect(() => resolveProfiles({ openrouter: { ...profile, headers: { Authorization: 'fixture' } } })).toThrow(/headers/)
+    expect(resolveProfiles({ openrouter: { ...profile, apiKeyEnv: 'MY_PRIMARY' } }).get('openrouter')?.apiKeyEnv).toBeUndefined()
+  })
+})
+
+it('rejects unknown, self-referential and custom endpoint fallback accounts', () => {
+  const id = 'a'.repeat(32)
+  const profile = { fallbackAccount: id, accounts: { [id]: { method: 'api-key' as const, displayName: 'Backup' } } }
+  for (const extra of [{ accounts: {} }, { activeAccount: id }, { baseURL: 'https://proxy.example' }]) {
+    expect(() => resolveProfiles({ openrouter: { ...profile, ...extra } })).toThrow(/fallback/i)
+  }
+})

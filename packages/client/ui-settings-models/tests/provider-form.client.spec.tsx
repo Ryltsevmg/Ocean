@@ -105,6 +105,7 @@ function piAiNamespace(
 
 function scriptedFace(options: {
   providers?: Record<string, JsonValue>
+  nativeAuth?: { env: string[]; oauth: boolean }
   /** User layer, when it differs from the effective section. */
   userProviders?: Record<string, JsonValue>
   /** Composition layer, for a route a `cordis.yml` pins rather than the page. */
@@ -134,10 +135,12 @@ function scriptedFace(options: {
           settingsNs: 'llm-pi-ai',
           settingsPath: ['providers', provider],
           declared: options.declaredRoutes?.includes(provider) ?? false,
+          ...options.nativeAuth === undefined ? {} : { nativeAuth: options.nativeAuth },
         })),
       ))),
       discoverModels: discover,
     },
+    modelOAuth: { status: vi.fn(() => Promise.resolve(remoteOk('signed-out'))) },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, namespaces: [namespace] }))),
       mutate,
@@ -147,7 +150,7 @@ function scriptedFace(options: {
         Object.fromEntries(refs.map(ref => [ref, { configured: false, writable: true }])),
       ))),
       set,
-      unset: vi.fn(),
+      unset: vi.fn(() => Promise.resolve(remoteOk(undefined))),
     },
   }
   return { face, discover, mutate, set, namespace }
@@ -194,7 +197,7 @@ interface MutateCall {
 
 /** The latest interrogation payload; fails the case when nothing was asked. */
 function lastProbe(discover: ReturnType<typeof vi.fn>): unknown {
-  const call = (discover.mock.calls as [string, Record<string, unknown>][]).at(-1)
+  const call = (discover.mock.calls as [string, Record<string, unknown>][]).findLast(([, request]) => !request['refreshCatalog'])
   if (call === undefined) throw new Error('no interrogation was recorded')
   return { settingsNs: call[0], ...call[1] }
 }
@@ -262,6 +265,111 @@ function within_(scope: HTMLElement, label: string): HTMLElement {
   if (found === undefined) throw new Error(`no "${label}" button`)
   return found
 }
+
+describe('provider accounts', () => {
+  const account = '0123456789abcdef0123456789abcdef'
+  const nativeAuth = { env: ['OPENAI_API_KEY'], oauth: false }
+  const route = { apiKeyEnv: 'PRIMARY_KEY', accounts: { [account]: { displayName: 'Work', method: 'api-key' } } }
+
+  it.each(['amazon-bedrock', 'google-vertex'])('selects the Host profile without writing credentials for %s', async (provider) => {
+    const { mutate, set } = await mountSection({ nativeAuth, providers: { [provider]: { apiKeyEnv: 'PRIMARY_KEY' } } })
+    openEditor(provider)
+    const picker = screen.getByRole<HTMLSelectElement>('combobox', { name: en.providerAccount })
+    fireEvent.change(picker, { target: { value: 'host' } })
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+    const id = picker.value
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalled() })
+    expect(firstMutate(mutate).ops).toContainEqual({ op: 'set', path: ['providers', provider, 'accounts', id, 'method'], value: 'host' })
+    expect(set).not.toHaveBeenCalled()
+  })
+
+  it('creates an independent account key without overwriting the primary reference', async () => {
+    const { mutate, set } = await mountSection({ nativeAuth })
+    openEditor('openai')
+    const picker = screen.getByRole<HTMLSelectElement>('combobox', { name: en.providerAccount })
+    fireEvent.change(picker, { target: { value: 'api-key' } })
+    expect(buttonNamed(en.apply).disabled).toBe(true)
+    fireEvent.change(screen.getByLabelText(en.accountName), { target: { value: 'Work' } })
+    fireEvent.change(screen.getByLabelText(en.keyInput), { target: { value: 'fixture-key' } })
+    const id = picker.value
+    expect(id).toMatch(/^[a-f0-9]{32}$/)
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(set).toHaveBeenCalledWith(`OCEAN_ACCOUNT_${id.toUpperCase()}_OPENAI_API_KEY`, 'fixture-key') })
+    const { ops } = firstMutate(mutate)
+    expect(ops).toContainEqual({ op: 'set', path: ['providers', 'openai', 'activeAccount'], value: id })
+    expect(ops).toContainEqual({ op: 'set', path: ['providers', 'openai', 'accounts', id, 'displayName'], value: 'Work' })
+    expect(JSON.stringify(ops)).not.toMatch(/apiKeyEnv|fixture-key/)
+  })
+
+  it('switches back to the primary account without clearing a saved key', async () => {
+    const { mutate, set, face } = await mountSection({ nativeAuth, providers: { openai: { ...route, activeAccount: account } } })
+    expect(face.credentials.describe).toHaveBeenCalledWith(expect.arrayContaining(['PRIMARY_KEY', `OCEAN_ACCOUNT_${account.toUpperCase()}_OPENAI_API_KEY`]))
+    expect(screen.getByText('Work')).toBeTruthy()
+    openEditor('openai')
+    const picker = screen.getByLabelText<HTMLSelectElement>(en.providerAccount)
+    expect(picker.value).toBe(account)
+    fireEvent.change(picker, { target: { value: '' } })
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'unset', path: ['providers', 'openai', 'activeAccount'] }])
+    expect(set).not.toHaveBeenCalled()
+    expect(face.credentials.unset).not.toHaveBeenCalled()
+  })
+
+  it('renames a saved account without moving its secret', async () => {
+    const { mutate, set, face } = await mountSection({ nativeAuth, providers: { openai: { ...route, activeAccount: account } } })
+    openEditor('openai')
+    fireEvent.change(screen.getByLabelText(en.accountName), { target: { value: 'Shared' } })
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'set', path: ['providers', 'openai', 'accounts', account, 'displayName'], value: 'Shared' }])
+    expect(set).not.toHaveBeenCalled()
+    expect(face.credentials.unset).not.toHaveBeenCalled()
+  })
+
+  it('removes only the selected account key on apply', async () => {
+    const { mutate, face } = await mountSection({ nativeAuth, providers: { openai: { ...route, activeAccount: account } } })
+    openEditor('openai')
+    fireEvent.click(buttonNamed(en.accountRemove))
+    expect(face.credentials.unset).not.toHaveBeenCalled()
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(face.credentials.unset).toHaveBeenCalledExactlyOnceWith(`OCEAN_ACCOUNT_${account.toUpperCase()}_OPENAI_API_KEY`)
+    expect(firstMutate(mutate).ops).toContainEqual({ op: 'unset', path: ['providers', 'openai', 'activeAccount'] })
+  })
+
+  it('keeps the active account when removing another one', async () => {
+    const other = 'abcdef0123456789abcdef0123456789'
+    const accounts = { ...route.accounts, [other]: { method: 'api-key', displayName: 'Personal' } }
+    const { mutate } = await mountSection({ nativeAuth, providers: { openai: { ...route, accounts, activeAccount: account } } })
+    openEditor('openai')
+    fireEvent.change(screen.getByLabelText(en.providerAccount), { target: { value: other } })
+    fireEvent.click(buttonNamed(en.accountRemove))
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(firstMutate(mutate).ops).toEqual([{ op: 'unset', path: ['providers', 'openai', 'accounts', other] }])
+  })
+
+  it('requires a saved account before starting a separate browser sign-in', async () => {
+    const { face } = await mountSection({ nativeAuth: { env: [], oauth: true }, providers: { 'openai-codex': {} } })
+    openEditor('openai-codex')
+    await screen.findByText(en.chatgptLogin)
+    fireEvent.change(screen.getByLabelText(en.providerAccount), { target: { value: 'oauth' } })
+    expect(screen.queryByText(en.chatgptLogin)).toBeNull()
+    expect(screen.getByText(en.accountOAuthPending)).toBeTruthy()
+    expect(face.modelOAuth.status).toHaveBeenCalledExactlyOnceWith('openai-codex')
+  })
+
+  it('isolates OAuth sign-in from the primary API key', async () => {
+    const providers = { openai: { ...route, activeAccount: account, accounts: { [account]: { displayName: 'Work', method: 'oauth' } } } }
+    const { face } = await mountSection({ nativeAuth: { ...nativeAuth, oauth: true }, providers })
+    openEditor('openai')
+    expect(await screen.findByText(en.oauthSignIn)).toBeTruthy()
+    expect(face.modelOAuth.status).toHaveBeenCalledWith({ provider: 'openai', account })
+    expect(screen.queryByLabelText(en.keyInput)).toBeNull()
+  })
+})
 
 describe('protocolChoices', () => {
   it('reads the protocols out of the namespace schema and nothing else', async () => {
@@ -554,10 +662,77 @@ describe('endpoint interrogation', () => {
     const types = within(screen.getByRole('group', { name: `${en.modelInputTypes} 1` }))
     await waitFor(() => { expect(types.getByRole<HTMLInputElement>('checkbox', { name: en.modelInputImage }).disabled).toBe(false) })
     expect(types.getByRole<HTMLInputElement>('checkbox', { name: en.modelInputImage }).checked).toBe(input?.length !== 1)
-    expect(discover).toHaveBeenCalledExactlyOnceWith('llm-pi-ai', { provider: 'openai' })
+    expect(screen.getByRole<HTMLSelectElement>('combobox', { name: `${en.modelReasoning} 1` }).value).toBe('inherit')
+    expect(discover).toHaveBeenNthCalledWith(1, 'llm-pi-ai', { provider: 'openai' })
     fireEvent.click(screen.getByText(en.apply))
     await waitFor(() => { expect(screen.queryByRole('button', { name: en.apply })).toBeNull() })
     expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['disabled', { reasoningEfforts: false }],
+    ['custom', { reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }],
+  ])('supports %s reasoning on a catalog model without changing its other overrides', async (mode, override) => {
+    const discover = vi.fn(() => Promise.resolve(ok([{ id: 'vision', contextWindow: 256_000, maxTokens: 32_000 }])))
+    const model = { id: 'vision', input: ['image'], name: 'My vision model' }
+    const { mutate } = await mountSection({ discover, providers: { openai: { models: [model] } } })
+    openEditor('openai')
+    expandModel(1)
+    const control = await screen.findByRole('combobox', { name: `${en.modelReasoning} 1` })
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.contextWindow} 1`).placeholder).toBe('256K')
+    expect(screen.getByLabelText<HTMLInputElement>(`${en.maxTokens} 1`).placeholder).toBe('32K')
+    fireEvent.change(control, { target: { value: mode } })
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set', path: ['providers', 'openai', 'models'], value: [{ ...model, ...override }],
+    }])
+  })
+
+  it('starts a catalog override with the supported levels and their provider values', async () => {
+    const reasoningEfforts = { low: 'low', high: 'high', max: 'highest' }
+    const discover = vi.fn(() => Promise.resolve(ok([{ id: 'vision', reasoningEfforts }])))
+    const { mutate } = await mountSection({ discover, providers: { openai: { models: [{ id: 'vision' }] } } })
+    openEditor('openai')
+    expandModel(1)
+    expect(await screen.findByText('low · high · max')).toBeTruthy()
+    fireEvent.change(screen.getByRole('combobox', { name: `${en.modelReasoning} 1` }), { target: { value: 'custom' } })
+    expect(screen.getByLabelText<HTMLInputElement>(`max ${en.modelReasoningValue}`).value).toBe('highest')
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set', path: ['providers', 'openai', 'models'], value: [{ id: 'vision', reasoningEfforts }],
+    }])
+  })
+
+  it('restores inherited reasoning for a catalog model after an explicit override', async () => {
+    const discover = vi.fn(() => Promise.resolve(ok([{ id: 'vision' }])))
+    const model = { id: 'vision', contextWindow: 64_000, reasoningEfforts: false }
+    const { mutate } = await mountSection({ discover, providers: { openai: { models: [model] } } })
+    openEditor('openai')
+    expandModel(1)
+    const control = await screen.findByRole<HTMLSelectElement>('combobox', { name: `${en.modelReasoning} 1` })
+    expect(control.value).toBe('disabled')
+    fireEvent.change(control, { target: { value: 'inherit' } })
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set', path: ['providers', 'openai', 'models'], value: [{ id: 'vision', contextWindow: 64_000 }],
+    }])
+  })
+
+  it('saves reasoning levels for a manual model on a catalog provider', async () => {
+    const discover = vi.fn(() => Promise.resolve(ok([{ id: 'existing' }])))
+    const { mutate } = await mountSection({ discover, providers: { openai: { models: [{ id: 'new-model' }] } } })
+    openEditor('openai')
+    expandModel(1)
+    fireEvent.click(await screen.findByRole('switch', { name: `${en.modelReasoning} 1` }))
+    fireEvent.click(screen.getByText(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledTimes(1) })
+    expect(firstMutate(mutate).ops).toEqual([{
+      op: 'set', path: ['providers', 'openai', 'models'],
+      value: [{ id: 'new-model', reasoningEfforts: { off: null, low: 'low', medium: 'medium', high: 'high' } }],
+    }])
   })
 
   it('inherits a custom provider default input and persists an explicit model override', async () => {
@@ -1234,10 +1409,8 @@ describe('hand-declared providers', () => {
 
   it.each([
     ['blocks a hand-declared route', true],
-    ['leaves a catalog route to the adapter', false],
+    ['blocks a catalog route', false],
   ])('%s whose stored reasoning levels the adapter refuses', async (_label, declared) => {
-    // Only a hand-declared route's rows edit reasoning levels, so only there
-    // can the card name the row and offer the switch that repairs it.
     await mountSection({
       providers: {
         'acme-gateway': {
@@ -1250,8 +1423,8 @@ describe('hand-declared providers', () => {
     openEditor('acme-gateway')
 
     const refusal = `${en.model} 1: ${en.modelReasoningNeedsLevel}`
-    expect(screen.queryByText(refusal) !== null).toBe(declared)
-    expect(buttonNamed(en.apply).disabled).toBe(declared)
+    expect(screen.getByText(refusal)).toBeDefined()
+    expect(buttonNamed(en.apply).disabled).toBe(true)
   })
 
   it('retries only the key after the profile landed, and reports the provider on cancel', async () => {
@@ -1917,4 +2090,27 @@ describe('API key field', () => {
     await waitFor(() => { expect(load).toHaveBeenCalledOnce() })
     expect(screen.queryByRole('textbox', { name: en.customRoute })).toBeNull()
   })
+})
+
+it('switches Z.ai to the general API only on apply', async () => {
+  const { mutate } = await mountSection({ nativeAuth: { env: ['ZAI_API_KEY'], oauth: false }, providers: { zai: { apiKeyEnv: 'ZAI_API_KEY' } } })
+  openEditor('zai')
+  fireEvent.change(screen.getByLabelText('Z.ai endpoint'), { target: { value: 'https://api.z.ai/api/paas/v4' } })
+  expect(mutate).not.toHaveBeenCalled()
+  fireEvent.click(buttonNamed(en.apply))
+  await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+  expect(firstMutate(mutate).ops).toContainEqual({ op: 'set', path: ['providers', 'zai', 'baseURL'], value: 'https://api.z.ai/api/paas/v4' })
+})
+
+it('requires explicit selection of a backup account', async () => {
+  const id = 'a'.repeat(32)
+  const { mutate } = await mountSection({ nativeAuth: { env: ['OPENROUTER_API_KEY'], oauth: false },
+    providers: { openrouter: { apiKeyEnv: 'OPENROUTER_API_KEY', accounts: { [id]: { method: 'api-key', displayName: 'Work' } } } } })
+  openEditor('openrouter')
+  const control = screen.getByLabelText<HTMLSelectElement>('Backup account')
+  expect(control.value).toBe('')
+  fireEvent.change(control, { target: { value: id } })
+  fireEvent.click(buttonNamed(en.apply))
+  await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+  expect(firstMutate(mutate).ops).toContainEqual({ op: 'set', path: ['providers', 'openrouter', 'fallbackAccount'], value: id })
 })

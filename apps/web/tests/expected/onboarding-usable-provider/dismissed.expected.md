@@ -9,7 +9,7 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 使用 API 密钥，或登录支持账号授权的提供商。
   - list:
     - listitem:
       - text: DeepSeek
@@ -18,7 +18,7 @@
   - tablist "添加方式":
     - tab "第三方模型提供商" [selected]
     - tab "自定义模型 API"
-  - paragraph: 从内置目录中选择 OpenAI、Anthropic、Kimi 等提供商，填入其 API 密钥即可使用。
+  - paragraph: 选择提供商和登录方式。
   - tabpanel "第三方模型提供商":
     - text: 提供商
     - combobox "提供商":

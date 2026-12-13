@@ -33,6 +33,9 @@ export class DeepSeekAdapter<C extends Connection = Connection> extends LlmAdapt
 
   override providerInfo(provider: string) { return { id: provider, name: this.dependencies.providerName ?? 'DeepSeek' } }
   override providerRetryPolicy(_provider: string) { return this.dependencies.options().retryPolicy }
+  override async remainingKeyCredits(_provider: string, signal: AbortSignal) {
+    return this.dependencies.keyBalance?.(signal)
+  }
   override async listModels(provider: string) {
     return this.dependencies.discoverModels?.(provider) ?? []
   }

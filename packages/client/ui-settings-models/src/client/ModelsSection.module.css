@@ -63,6 +63,7 @@
 
 .rowHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
 }
@@ -105,12 +106,35 @@
   corner-shape: round;
 }
 
+.checkResult {
+  margin-inline-end: 6px;
+  font-size: 12px;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.rowHead:has(.checkResult:not(:empty)) .credentialDotConfigured,
+.checkResult:empty {
+  display: none;
+}
+
+.checkResult[data-state='listAccessible'] {
+  color: color-mix(in srgb, var(--dsw-alias-state-success-primary) 55%, var(--dsw-alias-label-primary));
+}
+
+.checkResult[data-state='accessDenied'] {
+  color: color-mix(in srgb, var(--dsw-alias-state-error-primary) 55%, var(--dsw-alias-label-primary));
+}
+
 .credentialDotConfigured {
+  background: var(--dsw-alias-state-warn-primary);
+}
+
+.credentialDotVerified {
   background: var(--dsw-alias-state-success-primary);
 }
 
 .credentialDotMissing {
-  background: var(--dsw-alias-state-error-primary);
+  background: var(--dsw-alias-label-secondary);
 }
 
 .accountStatus {
@@ -125,6 +149,8 @@
 
 .rowActions {
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 4px;
   margin-left: auto;
@@ -752,6 +778,7 @@
 
 .modelReasoningHead {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -824,6 +851,11 @@
 select.input {
   max-width: 240px;
   cursor: pointer;
+}
+
+select.retryMode {
+  max-width: 100%;
+  width: fit-content;
 }
 
 .input:focus {
@@ -938,8 +970,8 @@ select.input {
   }
 }
 
-.fetchDialog {
-  max-width: 520px;
+[role="dialog"].fetchDialog {
+  width: min(560px, 100%);
 
   /* The candidate list scrolls inside this dialog, an elevated surface, so the
      scrollbar indirection is rebound here rather than on the scrolling child:
@@ -947,6 +979,20 @@ select.input {
      ui-theme styles/scrollbar.css for the contract). */
   --ocean-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
   --ocean-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+
+.quotaWindow {
+  display: grid;
+  gap: 4px;
+  margin-top: 8px;
+}
+
+.quotaWindow progress,
+.advancedHint progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+  accent-color: var(--dsw-alias-state-business-primary);
 }
 
 .candidateToolbar {
@@ -987,11 +1033,21 @@ select.input {
 .candidateId {
   flex: 1 1 auto;
   min-width: 0;
-  font-family: var(--ds-font-family-code);
   font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+.candidateId > span:first-child {
+  font-family: var(--ds-font-family-code);
+}
+
+.candidateDetails {
+  display: flex;
+  flex-direction: column;
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
 }
 
 .candidateEmpty {

@@ -387,7 +387,7 @@ export function RetryPolicyEditor(props: RetryPolicyEditorProps): ReactNode {
     <div className={styles['field']} role="group" aria-labelledby={labelId}>
       <span id={labelId} className={styles['fieldLabel']}>{t('retryPolicy')}</span>
       <select
-        className={`${styles['input']} ${styles['selectInput']}`}
+        className={`${styles['input']} ${styles['selectInput']} ${styles['retryMode']}`}
         value={mode ?? ''}
         aria-labelledby={labelId}
         aria-describedby={failure !== undefined && failure.path === undefined ? props.failureId : undefined}

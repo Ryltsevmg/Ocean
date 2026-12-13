@@ -90,8 +90,10 @@ describe('pi-ai login flows', () => {
     // else could ever configure it.
     expect(offered.find(entry => entry.key === CODEX)?.methods)
       .toEqual([{ id: 'oauth', label: expect.stringContaining('ChatGPT') as string }])
-    // A provider offering both keeps both, the subscription login first.
+    // Consumer Claude subscriptions are unavailable to third-party clients.
     expect(offered.find(entry => entry.key === recordKeyFor('anthropic'))?.methods.map(one => one.id))
+      .toEqual(['api-key'])
+    expect(offered.find(entry => entry.key === recordKeyFor('github-copilot'))?.methods.map(one => one.id))
       .toEqual(['oauth', 'api-key'])
     // A key-only provider still gets a flow, because pi-ai collects the key
     // through its own prompt rather than leaving it to the settings form.

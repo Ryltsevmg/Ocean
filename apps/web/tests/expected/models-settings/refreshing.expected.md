@@ -9,15 +9,17 @@
   - button "打开配置文件"
   - button "关闭"
   - heading "模型" [level=2]
-  - paragraph: 填入各提供商的 API 密钥即可使用其模型。
+  - paragraph: 使用 API 密钥，或登录支持账号授权的提供商。
   - list:
     - listitem:
       - text: minimax-cn
-      - img "API 密钥已配置"
+      - img "密钥已配置，未验证"
+      - button "检查 minimax-cn 连接" [disabled]: 检查
       - button "编辑 minimax-cn" [disabled]: 编辑
       - button "删除 minimax-cn" [disabled]: 删除
     - listitem:
       - text: Acme 网关 自定义
+      - button "检查 Acme 网关 (acme-gateway) 连接" [disabled]: 检查
       - button "编辑 Acme 网关 (acme-gateway)" [disabled]: 编辑
       - button "删除 Acme 网关 (acme-gateway)" [disabled]: 删除
   - button "添加模型提供商" [disabled]
