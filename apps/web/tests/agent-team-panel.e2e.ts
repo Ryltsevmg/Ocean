@@ -1271,6 +1271,6 @@ it('groups the steps of one published plan under their request in the board and 
         pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       }
     })
-    expect(layout).toEqual({ headingHeight: 22, rows: 2, listHeight: expect.any(Number), pageOverflow: false })
+    expect(layout).toEqual({ headingHeight: 22, rows: 2, listHeight: expect.any(Number) as number, pageOverflow: false })
   })
 }, 120_000)

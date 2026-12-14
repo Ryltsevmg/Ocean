@@ -81,14 +81,16 @@ export function installModifierChord(handlers: {
   const hidden = (): void => { if (document.hidden) chord.cancel() }
   // A modal or terminal can consume keyup before it reaches the window.
   const focus = (event: FocusEvent): void => { if (handlers.blocked(event)) chord.cancel() }
-  window.addEventListener('keydown', chord.down)
-  window.addEventListener('keyup', chord.up)
+  const onKeyDown = (event: KeyboardEvent): void => { chord.down(event) }
+  const onKeyUp = (event: KeyboardEvent): void => { chord.up(event) }
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', chord.cancel)
   document.addEventListener('focusin', focus, true)
   document.addEventListener('visibilitychange', hidden)
   return () => {
-    window.removeEventListener('keydown', chord.down)
-    window.removeEventListener('keyup', chord.up)
+    window.removeEventListener('keydown', onKeyDown)
+    window.removeEventListener('keyup', onKeyUp)
     window.removeEventListener('blur', chord.cancel)
     document.removeEventListener('focusin', focus, true)
     document.removeEventListener('visibilitychange', hidden)

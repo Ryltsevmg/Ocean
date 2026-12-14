@@ -506,10 +506,10 @@ function planView(id: string, tasks: readonly TeamTask[]): TeamPlanView {
 
 describe('TeamBoard plans', () => {
   it('keeps each plan together when priority order interleaves the tasks of two plans', () => {
-    const b1 = planTask('task-1', 'plan-b' as TeamPlanId, 'B1')
-    const a1 = planTask('task-2', 'plan-a' as TeamPlanId, 'A1')
-    const a2 = planTask('task-3', 'plan-a' as TeamPlanId, 'A2')
-    const b2 = planTask('task-4', 'plan-b' as TeamPlanId, 'B2')
+    const b1 = planTask('task-1', 'plan-b', 'B1')
+    const a1 = planTask('task-2', 'plan-a', 'A1')
+    const a2 = planTask('task-3', 'plan-a', 'A2')
+    const b2 = planTask('task-4', 'plan-b', 'B2')
     const { planId: _planId, ...loose } = planTask('task-5', 'plan-b', 'Loose')
     const b = bench({ value: { enabled: true, tasks: [b1, a1, a2, loose, b2], plans: [planView('plan-a', [a1, a2]), planView('plan-b', [b1, b2])] } })
     const view = render(<TeamBoard {...b.props} />)

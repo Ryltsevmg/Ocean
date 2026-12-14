@@ -64,7 +64,7 @@ async function disposeRecording(capture: Recording): Promise<void> {
 /** Render a compact microphone or an expanded capture, transcription, or retry row. */
 export function VoiceInput(props: VoiceInputProps) {
   const { sessionId, inputActions, locked, onActiveChange,
-  createRecording, registerDictation, transcribe, useSpeechReadiness, t } = props
+    createRecording, registerDictation, transcribe, useSpeechReadiness, t } = props
   const readiness = useSpeechReadiness(value => value), catalog = readiness.catalog
   const provider = catalog?.providers.find(item => item.id === catalog.selection.providerId)
   const usable = readiness.connected && (provider?.preparation.phase === 'ready' || provider?.preparation.phase === 'standby'

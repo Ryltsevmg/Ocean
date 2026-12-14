@@ -2901,7 +2901,7 @@ it('refuses a plan when the durable numeric task id space is exhausted', async (
     version: 2,
     teamId: TeamId(lead.id),
     task: {
-      id: TeamTaskId('task-' + Number.MAX_SAFE_INTEGER),
+      id: TeamTaskId(`task-${Number.MAX_SAFE_INTEGER}`),
       revision: 1,
       subject: 'last numeric task',
       description: 'occupies the final safe numeric task id',
@@ -2923,7 +2923,7 @@ it('rejects a plan that outlives the safe task ids while a plan that fits the la
     version: 2,
     teamId: TeamId(lead.id),
     task: {
-      id: TeamTaskId('task-' + (last - 2)),
+      id: TeamTaskId(`task-${last - 2}`),
       revision: 1,
       subject: 'near the end',
       description: 'leaves two safe numeric task ids',
@@ -2937,7 +2937,7 @@ it('rejects a plan that outlives the safe task ids while a plan that fits the la
     .rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
   expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(0)
   const plan = await ctx.agentTeams.publishPlan(lead, planRequest('Prepare the report', [planStep('a'), planStep('b')]))
-  expect(plan.tasks.map(task => task.id)).toEqual([TeamTaskId('task-' + (last - 1)), TeamTaskId('task-' + last)])
+  expect(plan.tasks.map(task => task.id)).toEqual([TeamTaskId(`task-${last - 1}`), TeamTaskId(`task-${last}`)])
   human(lead, 'Another report')
   await expect(ctx.agentTeams.publishPlan(lead, planRequest('Another report', [planStep('a')]))).rejects.toMatchObject({ code: 'TEAM_TASK_LIMIT' })
   expect(durable(lead).failure).toBeUndefined()

@@ -84,7 +84,7 @@ export class HexProvider implements SpeechPreparation {
    */
   prepare(options: SpeechPreparationOptions = {}): void {
     if (options.downloadSource !== undefined) throw new Error('HEX manages model downloads; a download source cannot be selected')
-    this.run(async signal => {
+    this.run(async (signal) => {
       using preparation = deadline(signal, this.config.prepareTimeoutMs, 'SPEECH_HEX_PREPARE_TIMEOUT')
       await this.startPreparation(preparation.signal)
     })
@@ -115,7 +115,8 @@ export class HexProvider implements SpeechPreparation {
       ? { phase: 'checking', step: 'verify', startedAt: Date.now() }
       : { phase: 'downloading', step: 'model', resource: this.config.model, completedBytes: 0,
         totalBytes: model.downloadBytes ?? this.entry.downloadBytes })
-    await service.prepare(this.config.model, this.entry.prepareLanguage, signal, (progress) => { this.publish(this.progressState(progress)) })
+    await service.prepare(this.config.model, this.entry.prepareLanguage, signal,
+      (progress) => { this.publish(this.progressState(progress)) })
     signal.throwIfAborted()
     this.warm = true
     this.publish({ phase: 'ready' })
@@ -159,7 +160,7 @@ export class HexProvider implements SpeechPreparation {
   async transcribe(input: SpeechInput, signal: AbortSignal): Promise<Transcript> {
     if (!this.info.languages.includes(input.language)) throw new Error(`Unsupported HEX language: ${input.language}`)
     if (input.audio.byteLength > this.config.maxAudioBytes) throw new Error('Speech audio exceeds the HEX upload limit')
-    return await this.enqueue(async combined => {
+    return await this.enqueue(async (combined) => {
       const phase = this.state.phase
       if (phase !== 'ready' && phase !== 'standby') throw new Error('Prepare the local speech provider before recording')
       using inference = deadline(combined, this.config.inferenceTimeoutMs, 'SPEECH_HEX_INFERENCE_TIMEOUT')
