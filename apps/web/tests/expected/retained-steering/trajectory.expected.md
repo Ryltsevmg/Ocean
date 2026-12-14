@@ -25,9 +25,9 @@
     - row "USER, Also acknowledge this second message.":
       - cell "USER"
       - cell "Also acknowledge this second message."
-    - 'row "CONTEXT, <system-reminder> The following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries. Current working directory: \"{{cwd}}/workspace\". Current OCEAN file policy: workspace-write. Any available operation enforced by the OCEAN file sandbox may modify files under the session workspace: \"/private/var/folders/1f/00fgf175653c2py…"':
+    - 'row "CONTEXT, <system-reminder> The following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries. Current working directory: \"{{cwd}}/workspace\". Current OCEAN file policy: workspace-write. Any available operation enforced by the OCEAN file sandbox may modify files under the session workspace: \"{{cwd}}…"':
       - cell "CONTEXT"
-      - 'cell "<system-reminder> The following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries. Current working directory: \"{{cwd}}/workspace\". Current OCEAN file policy: workspace-write. Any available operation enforced by the OCEAN file sandbox may modify files under the session workspace: \"/private/var/folders/1f/00fgf175653c2py…"'
+      - 'cell "<system-reminder> The following information describes your current session. It replaces earlier versions of this context, including any retained in conversation summaries. Current working directory: \"{{cwd}}/workspace\". Current OCEAN file policy: workspace-write. Any available operation enforced by the OCEAN file sandbox may modify files under the session workspace: \"{{cwd}}…"'
     - row "SYSTEM, Tools Updated":
       - cell "SYSTEM"
       - cell "Tools Updated"

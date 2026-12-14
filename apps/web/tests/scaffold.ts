@@ -1610,12 +1610,28 @@ export async function readPersistedEvents(scaffold: WebScaffold, id: SessionId):
 const ARIA_AGE =
   /(?:now|\d+min|\d+h|\d+d|\d+mo|\d+y|刚刚|\d+分钟|\d+小时|\d+天|\d+个月|\d+年)(?=")/g
 
+/**
+ * Tokenize a workspace path that an aria snapshot cut off at its text limit.
+ * @param value - snapshot text after complete-path replacement.
+ * @param cwd - scaffold workspace directory.
+ * @returns the snapshot with any truncated workspace prefix tokenized.
+ */
+function replaceTruncatedWebCwd(value: string, cwd: string): string {
+  let normalized = value
+  for (let length = cwd.length - 1; length >= Math.min(4, cwd.length - 1); length -= 1) {
+    const truncated = `${cwd.slice(0, length)}…`
+    if (normalized.includes(truncated)) normalized = normalized.split(truncated).join('{{cwd}}…')
+  }
+  return normalized
+}
+
 function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): string {
   // The session heading renders the workspace's basename, not the full
   // path, so both spellings must collapse to the token.
   const base = workspaceCwd.split('/').pop()!
-  return (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
+  const withCwd = (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
     .split(workspaceCwd).join('{{cwd}}')
+  return replaceTruncatedWebCwd(withCwd, workspaceCwd)
     .split(base).join('{{workspace}}')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '{{uuid}}')
     .replace(/(?<=-)[0-9a-f]{16}(?![0-9a-f])/gi, '{{uuid}}')
