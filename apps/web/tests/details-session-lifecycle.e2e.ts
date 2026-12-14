@@ -214,7 +214,7 @@ describe.skipIf(MODE === 'record')('web e2e: details panel follows the current S
     await page.locator('[data-sidebar-right-expand]').click()
     await blankColumn.locator('[data-dockkit-add-tab]').click()
     await blankColumn.locator('[data-sidebar-right-guide-entry="terminal"]')
-      .getByRole('button', { name: /^New terminal/u }).click()
+      .getByRole('button', { name: /^Terminal\b/u }).click()
     const agent = scaffold.ctx.agents.list().find(agent => agent.session.header.cwd === workspace)
     if (agent === undefined) throw new Error('Blank Session has no workspace Agent')
     await expect.poll(() => scaffold.ctx.terminalController.list(agent.id).map(terminal => terminal.state)).toEqual(['running'])
@@ -356,7 +356,7 @@ describe.skipIf(MODE === 'record')('web e2e: details panel follows the current S
     await paneAt(column, 0).locator('[data-dockkit-tab]').filter({ hasText: 'Files' }).click()
     await expect.poll(() => paneAt(column, 0).locator('[data-files-state="tree"]').count()).toBe(1)
     const retainedA = await paneSnapshot(page)
-    expect(retainedA.map(pane => pane.tabs.map(tab => tab.title))).toEqual([['Files', 'Start'], ['Files']])
+    expect(retainedA.map(pane => pane.tabs.map(tab => tab.title))).toEqual([['Files', 'New tab'], ['Files']])
     await checkpoint('A normal: two panes')
 
     await column.locator('[data-sidebar-right-mode="fullscreen"]').click()

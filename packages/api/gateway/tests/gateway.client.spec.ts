@@ -1293,6 +1293,32 @@ describe('Client Typert API', () => {
     expect(ctx.get('remote.probe')).toBeUndefined()
   })
 
+  it('disposes a namespace whose dependent disposes another contribution while unloading', async () => {
+    const ctx = await bench(vi.fn<ConnectionHandle['rpc']['call']>())
+    const { scope: _scope, ...base } = directDescriptor()
+    const nested: InvocationDescriptor = {
+      ...base,
+      id: '@fixture/nested#nested/create',
+      namespace: 'nested',
+      method: 'create',
+    }
+    const disposeProbe = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [base] })
+    const disposeNested = await ctx.remote.$mount({ package: '@fixture/nested', descriptors: [nested] })
+    const dependent = ctx.inject(['remote.probe'], (probeCtx) => {
+      probeCtx.effect(() => async () => { await disposeNested() })
+    })
+    await dependent
+
+    const outcome = await Promise.race([
+      disposeProbe().then(() => 'disposed'),
+      new Promise<string>((resolve) => { setTimeout(() => { resolve('blocked') }, 1000) }),
+    ])
+
+    expect(outcome).toBe('disposed')
+    expect(ctx.get('remote.probe')).toBeUndefined()
+    expect(ctx.get('remote.nested')).toBeUndefined()
+  })
+
   it('fails a method obtained from a withdrawn namespace getter', async () => {
     const ctx = await bench(vi.fn<ConnectionHandle['rpc']['call']>())
     const dispose = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })

@@ -213,10 +213,10 @@ class ClientRemoteService extends Service implements ClientRemote {
 
   async $mount(contribution: TypertRemoteContribution): ReturnType<TypertClientRemote['$mount']> {
     const callerCtx = this.ctx
-    const owned = callerCtx.effect(async () => {
-      const dispose = await this.enqueue(() => this.mountContribution(callerCtx, contribution))
-      return () => this.enqueue(dispose)
-    }, `api-gateway.client.$mount(${JSON.stringify(contribution.package)})`)
+    const owned = callerCtx.effect(
+      () => this.enqueue(() => this.mountContribution(callerCtx, contribution)),
+      `api-gateway.client.$mount(${JSON.stringify(contribution.package)})`,
+    )
     await owned
     return async () => { await owned() }
   }
@@ -254,7 +254,7 @@ class ClientRemoteService extends Service implements ClientRemote {
   private async mountContribution(
     callerCtx: Context,
     contribution: TypertRemoteContribution,
-  ): Promise<TypertDisposer> {
+  ): Promise<() => Promise<void>> {
     this.validateContribution(contribution)
     const disposeRemote = callerCtx.typert.remotes.register(contribution)
     const groups = new Map<string, InvocationDescriptor[]>()
@@ -263,19 +263,26 @@ class ClientRemoteService extends Service implements ClientRemote {
       if (group === undefined) groups.set(descriptor.namespace, [descriptor])
       else group.push(descriptor)
     }
-    const installed: TypertDisposer[] = []
+    const installed: Array<() => Promise<void> | undefined> = []
     try {
       for (const [namespace, descriptors] of groups) {
         installed.push(await this.installNamespace(namespace, descriptors))
       }
     } catch (error) {
-      for (const dispose of installed.reverse()) await dispose()
+      for (const withdraw of installed.reverse()) await withdraw()
       await disposeRemote()
       throw error
     }
     return async () => {
-      for (const dispose of installed.reverse()) await dispose()
-      await disposeRemote()
+      for (const withdraw of installed.reverse()) {
+        let disposal: Promise<void> | undefined
+        // A namespace fiber settles after its dependents unload, and their
+        // teardown may mount or dispose other contributions: wait outside the
+        // mutation queue so a nested $mount does not deadlock behind this one.
+        await this.enqueue(() => { disposal = withdraw() })
+        await disposal
+      }
+      await this.enqueue(disposeRemote)
     }
   }
 
@@ -331,12 +338,13 @@ class ClientRemoteService extends Service implements ClientRemote {
    * takes the group in one synchronous step.
    * @param name - Remote namespace.
    * @param descriptors - Every contribution descriptor naming that namespace.
-   * @returns disposer unmounting the group and the namespace once empty.
+   * @returns synchronous withdrawal of the group, plus the namespace fiber
+   *   disposal to await once the mutation queue is released.
    */
   private async installNamespace(
     name: string,
     descriptors: readonly InvocationDescriptor[],
-  ): Promise<TypertDisposer> {
+  ): Promise<() => Promise<void> | undefined> {
     let namespace = this.namespaces.get(name)
     let installed: InstalledMethod[]
     if (namespace === undefined) {
@@ -345,7 +353,7 @@ class ClientRemoteService extends Service implements ClientRemote {
       installed = installMethods(namespace.service, descriptors)
     }
     const handle = namespace
-    return async () => {
+    return () => {
       for (const method of [...installed].reverse()) {
         /* v8 ignore next -- Cordis effect disposers are idempotent and invoke this cleanup at most once. */
         if (!method.token.active) continue
@@ -354,7 +362,7 @@ class ClientRemoteService extends Service implements ClientRemote {
         if (method.scoped) handle.service.remove('scoped', method.descriptor.method, method.token)
         if (method.direct) handle.service.remove('direct', method.descriptor.method, method.token)
       }
-      await this.disposeNamespace(name, handle)
+      return this.disposeNamespace(name, handle)
     }
   }
 
@@ -392,10 +400,10 @@ class ClientRemoteService extends Service implements ClientRemote {
     return { namespace, installed }
   }
 
-  private async disposeNamespace(name: string, namespace: RemoteNamespaceHandle): Promise<void> {
+  private disposeNamespace(name: string, namespace: RemoteNamespaceHandle): Promise<void> | undefined {
     if (!namespace.service.empty || this.namespaces.get(name) !== namespace) return
     this.namespaces.delete(name)
-    await namespace.dispose()
+    return namespace.dispose()
   }
 
   private invokeMethod(

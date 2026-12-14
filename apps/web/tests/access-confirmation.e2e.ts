@@ -131,11 +131,11 @@ describe('web e2e: Full access confirmation', () => {
     expect(tripwire.pageErrors).toEqual([])
   })
 
-  it('offers only the three standard modes in both pickers', async () => {
+  it('offers the standard modes and the experimental auto-review add-on in both pickers', async () => {
     const access = page.locator('button[aria-label^="访问模式"]').first()
     await access.click()
     await expect.poll(() => page.getByRole('menuitem').allTextContents())
-      .toEqual(['仅可查看', '工作区内修改', '完全权限'])
+      .toEqual(['仅可查看', '工作区内修改', '完全权限', '自动审查EXP'])
     await page.keyboard.press('Escape')
     const input = page.locator('[data-composer-input]').first()
     await writeComposerDraft(page, input, '/permission')
@@ -143,7 +143,7 @@ describe('web e2e: Full access confirmation', () => {
     await input.press('Enter')
     const slash = page.locator('[aria-label="/permission 选项"]')
     await slash.waitFor()
-    expect(await slash.getByRole('option').count()).toBe(3)
+    expect(await slash.getByRole('option').count()).toBe(4)
     await page.keyboard.press('Escape')
     expect(tripwire.pageErrors).toEqual([])
   })
