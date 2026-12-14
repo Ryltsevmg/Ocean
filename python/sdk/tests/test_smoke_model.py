@@ -205,7 +205,13 @@ def test_child_prompt_precedes_runtime_context(prompt_name: str, expected: str) 
 def test_mcp_smoke_requests_the_discovered_tool() -> None:
     mcp_tool = SMOKE["MCP_TOOL"]
     chunks = SMOKE["completion_chunks"]({
-        "messages": [{"role": "user", "content": [{"type": "text", "text": SMOKE["MCP_PROMPT"]}]}],
+        "messages": [
+            {"role": "system", "content": [{
+                "type": "text",
+                "text": f"Available MCP integrations (tool count): {SMOKE['MCP_SERVER']} (1)",
+            }]},
+            {"role": "user", "content": [{"type": "text", "text": SMOKE["MCP_PROMPT"]}]},
+        ],
         "tools": [{"name": mcp_tool, "input_schema": {"type": "object"}}],
     })
 

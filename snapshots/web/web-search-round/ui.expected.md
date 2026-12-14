@@ -6,6 +6,7 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Statistics"
   - button "More conversation views"
 - text: Use web_search once with queries ["Ocean snapshot search","Ocean multi-query search"]. Then reply exactly SEARCH_DONE and stop. {{clock}}
 - button "Copy"
@@ -27,6 +28,7 @@
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "Open voice input setup"
 - button "Send message" [disabled]
 - button "1 turns 2 steps · {{throughput}} tok/s": 1 turns 2 steps{{throughput}} tok/s
 - button "29 tok · Cache hit 0%": 29 tokCache hit 0%
