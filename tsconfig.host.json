@@ -12,7 +12,7 @@
     "apps/web/tests/fixtures/restart-host.ts",
     "apps/web/tests/ocean-bundled-codex.e2e.ts",
     "snapshots/session/headless.snapshot.ts",
-    "apps/web/tests/home-whale.e2e.ts",
+    "apps/web/tests/home-logo.e2e.ts",
     "apps/web/tests/sidebar-drawer.e2e.ts",
     "apps/web/tests/japanese-plugin-metadata.e2e.ts",
     "apps/web/tests/additional-locales.e2e.ts",
