@@ -1,20 +1,18 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | 日本語 | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-AI エージェントのためのデスクトップ作業空間です。
+**macOS、Windows、Linux で使えるソフトウェア開発用 AI エージェント。**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [ウェブサイト](https://oceanharness.com/ja/) · [ダウンロード](https://github.com/Ryltsevmg/Ocean/releases/latest) · [プラグイン](https://oceanharness.com/ja/plugins/) · [ユーザーガイド](docs/user/index.ja.md) · [English](README.md)
 
-![Ocean のメインウィンドウ](docs/assets/readme/hero.png)
+リポジトリを開き、バグの再現、修正、テストの実行を Ocean に依頼します。同じセッションで変更を確認できます。以下はサンプルデータを使った例です。
 
-Ocean は、あなたのコンピュータで AI エージェントを動かします。タスクとファイルを渡し、何を読み、計画し、実行するかを一つのチャットで追います。モデルは自分で用意します。選んだプロバイダーのアカウントまたは API キーです。それ以外はプラグインから来ます。
+![Ocean のメインウィンドウ](docs/assets/readme/development.webp)
 
 Ocean は developer preview です。実行前に[安全上の注意](SAFETY.md)を読んでください。
 
@@ -22,9 +20,10 @@ Ocean は developer preview です。実行前に[安全上の注意](SAFETY.md)
 
 ## Ocean ができること
 
-- 望む結果を説明し、ファイルやリンクを添え、あとから保存したセッションに戻ります。
-- 「設定 → モデル」でプロバイダーを追加します。モデルを使えるか、その価格は、選んだプロバイダーが決めます。
-- カタログからプラグインをインストールします。公開インデックスには 76 個のプラグインがあり、Super Agent と Browser control を含みます。[プラグインのページ](https://oceanharness.com/ja/plugins/)。
+- 独立した作業をサブエージェントに任せ、共有ボードで進捗を確認できます。
+- 「設定 → モデル」でプロバイダーを追加します。モデルを使えるか、その価格は、選んだプロバイダーが決めます。 モデルと推論レベルを維持したままチャットでアカウントを切り替えられます。
+- Ocean Desktop を起動したままスマートフォンで QR コードを読み取ると、Relay 経由でプロジェクトやチャットを開けます。
+- カタログからプラグインをインストールします。[プラグインのページ](https://oceanharness.com/ja/plugins/)。
 - Ocean が到達できるサイトとアプリは、あなたが選びます。ログインとその他の手作業は、あなたのままです。
 
 <a id="install"></a>

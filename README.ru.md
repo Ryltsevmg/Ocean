@@ -1,20 +1,18 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | Русский | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-Настольное приложение для ИИ-агентов.
+**ИИ-агенты для разработки на macOS, Windows и Linux.**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [Сайт](https://oceanharness.com/) · [Скачать](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Плагины](https://oceanharness.com/plugins/) · [Руководство](docs/user/index.ru.md) · [English](README.md)
 
-![Главное окно Ocean](docs/assets/readme/hero.png)
+Откройте репозиторий и попросите Ocean воспроизвести ошибку, исправить её и запустить тесты. Проверьте изменения в той же сессии. Ниже показан пример с тестовыми данными.
 
-Ocean запускает ИИ-агента на вашем компьютере. Вы ставите задачу, добавляете файлы и следите за тем, что агент читает, планирует и делает, в одном чате. Модель вы подключаете свою: аккаунт или API-ключ выбранного провайдера. Остальное приходит из плагинов.
+![Главное окно Ocean](docs/assets/readme/development.webp)
 
 Ocean находится в статусе developer preview. Перед запуском прочитайте [заметку о безопасности](SAFETY.md).
 
@@ -22,9 +20,10 @@ Ocean находится в статусе developer preview. Перед зап�
 
 ## Что умеет Ocean
 
-- Опишите результат, добавьте файлы или ссылки, потом вернитесь к сохранённым сессиям.
-- Добавьте провайдера в «Настройки → Модели». Доступ к моделям и цену определяет выбранный провайдер.
-- Ставьте плагины из каталога. В опубликованном индексе 76 плагинов, среди них Super Agent и Browser control. [Страницы плагинов](https://oceanharness.com/plugins/).
+- Поручайте независимые задачи субагентам и следите за ходом работы на общей доске.
+- Добавьте провайдера в «Настройки → Модели». Доступ к моделям и цену определяет выбранный провайдер. Переключайте аккаунты в чате с сохранением модели и глубины рассуждений.
+- Отсканируйте QR-код, чтобы открыть проекты и чаты на телефоне через Relay. Оставьте Ocean Desktop запущенным.
+- Ставьте плагины из каталога. [Страницы плагинов](https://oceanharness.com/plugins/).
 - Вы выбираете, к каким сайтам и приложениям Ocean получает доступ. Вход в аккаунты и другие ручные шаги остаются за вами.
 
 <a id="install"></a>

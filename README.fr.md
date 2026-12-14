@@ -1,20 +1,18 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | [Español](README.es.md) | Français | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-Espace de travail de bureau pour les agents d’IA.
+**Agents IA pour le développement logiciel sous macOS, Windows et Linux.**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [Site](https://oceanharness.com/fr/) · [Télécharger](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Plugins](https://oceanharness.com/fr/plugins/) · [Guide d’utilisation](docs/user/index.fr.md) · [English](README.md)
 
-![Fenêtre principale d’Ocean](docs/assets/readme/hero.png)
+Ouvrez un dépôt et demandez à Ocean de reproduire un bug, de le corriger et de lancer les tests. Vérifiez les modifications dans la même session. La capture utilise des données fictives.
 
-Ocean lance un agent d’IA sur votre ordinateur. Vous lui donnez une tâche et des fichiers, et vous suivez ce qu’il lit, planifie et fait dans un seul chat. Vous apportez votre modèle : un compte ou une clé d’API du fournisseur que vous choisissez. Le reste vient des plugins.
+![Fenêtre principale d’Ocean](docs/assets/readme/development.webp)
 
 Ocean est en developer preview. Lisez l’[avis de sécurité](SAFETY.md) avant de le lancer.
 
@@ -22,9 +20,10 @@ Ocean est en developer preview. Lisez l’[avis de sécurité](SAFETY.md) avant 
 
 ## Ce que fait Ocean
 
-- Décrivez le résultat voulu, joignez des fichiers ou des liens, puis revenez plus tard aux sessions enregistrées.
-- Ajoutez un fournisseur dans Paramètres → Modèles. L’accès aux modèles et leur prix dépendent du fournisseur choisi.
-- Installez des plugins depuis le catalogue. L’index publié compte 76 plugins, dont Super Agent et Browser control. [Pages des plugins](https://oceanharness.com/fr/plugins/).
+- Confiez des tâches indépendantes à des sous-agents et suivez leur progression sur le tableau partagé.
+- Ajoutez un fournisseur dans Paramètres → Modèles. L’accès aux modèles et leur prix dépendent du fournisseur choisi. Changez de compte dans la conversation en conservant le modèle et le niveau de raisonnement.
+- Scannez le code QR pour accéder aux projets et aux conversations sur votre téléphone via Relay. Laissez Ocean Desktop ouvert.
+- Installez des plugins depuis le catalogue. [Pages des plugins](https://oceanharness.com/fr/plugins/).
 - Vous choisissez les sites et les applications qu’Ocean peut atteindre. Les connexions aux comptes et les autres étapes manuelles restent les vôtres.
 
 <a id="install"></a>

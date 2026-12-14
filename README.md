@@ -1,5 +1,3 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 English | [中文](README.zh.md)
@@ -8,23 +6,24 @@ English | [中文](README.zh.md)
 [Русский](README.ru.md) | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-Desktop workspace for AI agents.
+**AI agents for software development on macOS, Windows and Linux.**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [Website](https://oceanharness.com/en/) · [Download](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Plugins](https://oceanharness.com/en/plugins/) · [User guide](docs/user/index.md) · [Русский](README.ru.md)
 
-![Ocean main window](docs/assets/readme/hero.png)
+Open a repository and ask Ocean to reproduce a bug, fix it and run the tests. Review the changes in the same session. The example below uses sample data.
 
-Ocean runs an AI agent on your computer. You give it a task and some files, and you follow what it reads, plans and does in one chat. You bring your own model: an account or an API key from the provider you choose. Everything else comes from plugins.
+![Ocean main window](docs/assets/readme/development.webp)
 
 Ocean is a developer preview. Read the [safety notice](SAFETY.md) before you run it.
 
 ## What Ocean does
 
-- Describe the result you want, attach files or links, and come back to saved sessions later.
-- Add a provider under Settings → Models. Access to the models and their price depend on the provider you pick.
-- Install plugins from the catalog. The published index lists 76 plugins, including Super Agent and Browser control. [Plugin pages](https://oceanharness.com/en/plugins/).
+- Delegate independent tasks to subagents and track progress on the shared board.
+- Add a provider under Settings → Models. Access to the models and their price depend on the provider you pick. Switch accounts in chat without losing your model or reasoning level.
+- Scan a QR code to access projects and chats on your phone via Relay. Keep Ocean Desktop running.
+- Install plugins from the catalog. [Plugin pages](https://oceanharness.com/en/plugins/).
 - You choose which sites and apps Ocean may reach. Logins and other manual steps stay yours.
 
 ## Install

@@ -2,15 +2,12 @@
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write README.md
-/:
-  en: 7fb540bb9791748a
-  zh: 7fb540bb9791748a
 /ocean:
-  en: 4db3737461d7ed58
-  zh: a48e3ab5707f1904
+  en: 090d70b8d6e03472
+  zh: bf55fd575704d222
 /ocean/what-ocean-does:
-  en: 9367ded09cafa931
-  zh: e07383663952c3cf
+  en: 1c6421c10ce43913
+  zh: c5551c24f0234509
 /ocean/install:
   en: 0c080b9b3cf2d8b0
   zh: 0c101fbf5403f55e

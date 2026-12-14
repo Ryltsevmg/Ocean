@@ -1,5 +1,3 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 [English](README.md) | 中文
@@ -8,23 +6,24 @@
 [Русский](README.ru.md) | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md) | [Deutsch](README.de.md) | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-面向 AI agent（智能体）的桌面工作空间。
+**适用于 macOS、Windows 和 Linux 的 AI 编程智能体。**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [网站](https://oceanharness.com/en/) · [下载](https://github.com/Ryltsevmg/Ocean/releases/latest) · [插件](https://oceanharness.com/en/plugins/) · [用户指南](docs/user/index.zh.md) · [Русский](README.ru.md)
 
-![Ocean 主窗口](docs/assets/readme/hero.png)
+打开代码仓库，让 Ocean 复现并修复问题、运行测试，然后在同一会话中检查改动。下图使用示例数据。
 
-Ocean 在你的电脑上运行 AI agent。你给出任务和文件，并在同一个对话里查看它读取、计划和执行的内容。模型由你自己接入：所选模型提供商的账号或 API 密钥。其余能力来自插件。
+![Ocean 主窗口](docs/assets/readme/development.webp)
 
 Ocean 处于开发者预览状态。运行前请阅读[安全说明](SAFETY.zh.md)。
 
 ## Ocean 能做什么
 
-- 描述你要的结果，附上文件或链接，之后再回到已保存的会话。
-- 在「设置 → 模型」中添加提供商。能否使用模型以及价格由你选择的提供商决定。
-- 从目录安装插件。已发布索引列出 76 个插件，其中包括 Super Agent 和 Browser control。[插件页面](https://oceanharness.com/en/plugins/)。
+- 将独立任务分配给子智能体，在共享看板上跟踪进度。
+- 在「设置 → 模型」中添加提供商。能否使用模型以及价格由你选择的提供商决定。 在对话中切换账号，保留当前模型和推理深度。
+- 保持 Ocean Desktop 运行，用手机扫描二维码，通过 Relay 访问项目和对话。
+- 从目录安装插件。[插件页面](https://oceanharness.com/en/plugins/)。
 - 由你决定 Ocean 可以访问哪些网站和应用。登录和其他手动步骤仍由你完成。
 
 ## 安装

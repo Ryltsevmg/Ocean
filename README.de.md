@@ -1,20 +1,18 @@
-![Ocean](docs/assets/readme/cover.png)
-
 # Ocean
 
 <!-- USER_LANGUAGES_START -->
 [English](README.md) | [中文](README.zh.md) | [Русский](README.ru.md) | [日本語](README.ja.md) | [Español](README.es.md) | [Français](README.fr.md) | Deutsch | [Português](README.pt.md) | [한국어](README.ko.md)
 <!-- USER_LANGUAGES_END -->
 
-Desktop-Arbeitsbereich für KI-Agenten.
+**KI-Agenten für die Softwareentwicklung unter macOS, Windows und Linux.**
 
 [![Release](https://img.shields.io/github/v/release/Ryltsevmg/Ocean)](https://github.com/Ryltsevmg/Ocean/releases/latest) [![License: MIT](https://img.shields.io/github/license/Ryltsevmg/Ocean)](LICENSE) ![Platforms](https://img.shields.io/badge/platforms-macOS%20%7C%20Windows%20%7C%20Linux-blue)
 
 [Website](https://oceanharness.com/de/) · [Herunterladen](https://github.com/Ryltsevmg/Ocean/releases/latest) · [Plugins](https://oceanharness.com/de/plugins/) · [Benutzerhandbuch](docs/user/index.de.md) · [English](README.md)
 
-![Ocean-Hauptfenster](docs/assets/readme/hero.png)
+Öffnen Sie ein Repository und bitten Sie Ocean, einen Fehler nachzustellen, ihn zu beheben und die Tests auszuführen. Prüfen Sie die Änderungen in derselben Sitzung. Das Bild zeigt Beispieldaten.
 
-Ocean führt einen KI-Agenten auf Ihrem Computer aus. Sie geben eine Aufgabe und Dateien vor und verfolgen in einem Chat, was er liest, plant und tut. Das Modell bringen Sie mit: ein Konto oder einen API-Schlüssel des Anbieters, den Sie wählen. Alles andere kommt aus Plugins.
+![Ocean-Hauptfenster](docs/assets/readme/development.webp)
 
 Ocean ist eine Developer Preview. Lesen Sie vor dem Start die [Sicherheitshinweise](SAFETY.md).
 
@@ -22,9 +20,10 @@ Ocean ist eine Developer Preview. Lesen Sie vor dem Start die [Sicherheitshinwei
 
 ## Was Ocean tut
 
-- Beschreiben Sie das gewünschte Ergebnis, hängen Sie Dateien oder Links an und kehren Sie später zu gespeicherten Sitzungen zurück.
-- Fügen Sie unter Einstellungen → Modelle einen Anbieter hinzu. Der Zugang zu den Modellen und ihr Preis hängen vom gewählten Anbieter ab.
-- Installieren Sie Plugins aus dem Katalog. Der veröffentlichte Index enthält 76 Plugins, darunter Super Agent und Browser control. [Plugin-Seiten](https://oceanharness.com/de/plugins/).
+- Verteilen Sie unabhängige Aufgaben auf Unteragenten und verfolgen Sie den Fortschritt auf dem gemeinsamen Board.
+- Fügen Sie unter Einstellungen → Modelle einen Anbieter hinzu. Der Zugang zu den Modellen und ihr Preis hängen vom gewählten Anbieter ab. Wechseln Sie im Chat das Konto und behalten Sie Modell und Denkstufe bei.
+- Scannen Sie den QR-Code für den Zugriff auf Projekte und Chats per Relay auf Ihrem Smartphone. Lassen Sie Ocean Desktop geöffnet.
+- Installieren Sie Plugins aus dem Katalog. [Plugin-Seiten](https://oceanharness.com/de/plugins/).
 - Sie wählen, welche Websites und Apps Ocean erreichen darf. Anmeldungen und andere manuelle Schritte bleiben bei Ihnen.
 
 <a id="install"></a>
