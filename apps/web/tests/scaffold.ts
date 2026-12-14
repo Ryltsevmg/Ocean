@@ -199,6 +199,7 @@ export function recordedSessionFixturePath(path: string, version: number): strin
 /** The shipped composition under test: the ocean-base and ocean-web-app bundle patches over the empty profile root. */
 const BASE_PATCH_PATH = join(REPO_ROOT, 'packages/bundle/base/cordis.patch.yml')
 const WEB_BUNDLE_DIR = join(REPO_ROOT, 'packages/bundle/web-app')
+const RECORDED_SNAPSHOT_OVERLAY = join(REPO_ROOT, 'apps/web/tests/recorded-snapshot.overlay.yml')
 const WEB_BUNDLE_PATCH = (JSON.parse(readFileSync(join(WEB_BUNDLE_DIR, 'package.json'), 'utf8')) as { ocean: { bundle: { patch: string[] } } }).ocean.bundle
 /** The installation anchor whose dependency surface the runtime resolution mirrors. */
 const INSTALL_ANCHOR = join(REPO_ROOT, 'apps/cli/package.json')
@@ -580,10 +581,16 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
   // drifting).
   const basePatches = loadOverlayPatches('web e2e scaffold', BASE_PATCH_PATH)
   const surfacePatches = bundlePatchPaths(WEB_BUNDLE_DIR, WEB_BUNDLE_PATCH).flatMap(file => loadOverlayPatches('web e2e scaffold', file))
-  const extraOverlayPatches = options.extraOverlayPath === undefined
+  const recordedOverlayPatches = options.replayFixture === undefined
     ? []
-    : (typeof options.extraOverlayPath === 'string' ? [options.extraOverlayPath] : options.extraOverlayPath)
-      .flatMap(path => loadOverlayPatches('web e2e scaffold', path))
+    : loadOverlayPatches('web e2e scaffold', RECORDED_SNAPSHOT_OVERLAY)
+  const extraOverlayPatches = [
+    ...recordedOverlayPatches,
+    ...(options.extraOverlayPath === undefined
+      ? []
+      : (typeof options.extraOverlayPath === 'string' ? [options.extraOverlayPath] : options.extraOverlayPath)
+        .flatMap(path => loadOverlayPatches('web e2e scaffold', path))),
+  ]
   const composedRows = composeEntries([basePatches, surfacePatches, extraOverlayPatches])
   const webRuntimeConfig = composedRows.find(row => row.id === 'web-runtime')?.config as {
     surfaceContext?: boolean
@@ -600,9 +607,6 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     ...mode === 'record' || options.deepSeekMissingCredential === true
       ? []
       : [{ id: 'agent-default-model', config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }],
-    // Recorded model scripts cover the conversation only; the optional title
-    // generator would consume an unrecorded response.
-    ...options.replayFixture === undefined ? [] : [{ id: 'optional-session-title-all-prompts', disabled: true }],
     ...extraOverlayPatches,
     { id: 'agent-preset-registry', config: { default: 'standard' } },
     { id: 'session-persistence-jsonl', config: { root: persistenceRoot } },
