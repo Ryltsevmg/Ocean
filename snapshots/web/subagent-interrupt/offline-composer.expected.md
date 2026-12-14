@@ -9,6 +9,7 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Statistics"
   - button "More conversation views"
 - text: Explain event sourcing in one sentence.Your final answer is delivered automatically if your parent is still online. Include the result and relevant evidence in that answer; the parent does not receive your full transcript, tool output, or reasoning. If your last action is a message to your parent, the completion notice omits your final answer; include the result and relevant evidence in that message. {{clock}}
 - button "Copy"
@@ -25,8 +26,10 @@
     - button "Edit queued message"
     - button "Remove queued message"
     - button "Steer queued message"
+- status: Direct to member · Accepted by member
 - textbox "Cmd/Ctrl+Enter steers all queued messages"
 - button "Add files or run commands"
 - 'button "Access mode, current: Custom"': Custom
+- button "Open voice input setup"
 - button "Stop generating"
 - button "Send message" [disabled]

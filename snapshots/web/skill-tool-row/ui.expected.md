@@ -5,6 +5,7 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Statistics"
   - button "More conversation views"
 - text: Load the editing-cordis-compositions skill with the skill tool, then reply DONE. {{date}} {{clock}}
 - button "Copy"
@@ -29,6 +30,7 @@
 - button "Add files or run commands"
 - 'button "Access mode, current: Custom"': Custom
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "Open voice input setup"
 - button "Send message" [disabled]
 - button "1 turns 2 steps"
 - button "310 tok · Cache hit 0%": 310 tokCache hit 0%

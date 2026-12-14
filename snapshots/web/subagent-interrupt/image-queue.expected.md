@@ -9,6 +9,7 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Statistics"
   - button "More conversation views"
 - navigation "Turn navigation":
   - button "Jump to turn 1"
@@ -48,9 +49,11 @@
     - button "Edit queued message" [disabled]
     - button "Remove queued message"
     - button "Steer queued message"
+- status: Images go directly to the member · Accepted by member
 - textbox "Cmd/Ctrl+Enter steers all queued messages"
 - button "Add files or run commands"
 - 'button "Access mode, current: Custom"': Custom
+- button "Open voice input setup"
 - button "Stop generating"
 - button "Send message" [disabled]
 - button "1 turns 1 steps"

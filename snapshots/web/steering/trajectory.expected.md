@@ -6,6 +6,7 @@
   - tablist:
     - tab "Chat"
     - tab "Trajectory" [selected]
+    - tab "Statistics"
   - button "More conversation views"
 - toolbar "Trajectory toolbar":
   - button "Use actual duration": Duration
@@ -51,6 +52,7 @@
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "Open voice input setup"
 - button "Send message" [disabled]
 - button "1 turns 2 steps · {{throughput}} tok/s": 1 turns 2 steps{{throughput}} tok/s
 - button "30 tok · Cache hit 0%": 30 tokCache hit 0%
