@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useState } from 'react'
+import { Fragment, useCallback, useEffect, useState } from 'react'
 import type { SessionId } from '@ocean/ocean-session/types'
 import type {
   TeamSpecialistRequest,
   TeamTaskHistory, TeamGoalReport, TeamRecovery, TeamUsageSummary, TeamUsageTotals, TeamDraftView, TeamTaskView, TeamTaskId,
-  TeamPullRecord, TeamPullRequest,
+  TeamPullRecord, TeamPullRequest, TeamPlanId, TeamPlanView,
 } from '@ocean/ocean-agent-team/client'
 import type {} from '@ocean/ocean-api-session-controller/client'
 import {
@@ -74,6 +74,32 @@ export function progressLabel(tasks: readonly VisibleTask[], t: TeamBoardProps['
     ...active > 0 ? [t('progress.active', { count: active })] : [],
     ...pending > 0 ? [t('progress.pending', { count: pending })] : [],
   ].join('\u2002·\u2002')
+}
+
+
+/** One rendered run of the task list: a plan with its tasks, or one task outside any plan. */
+export interface TaskSection {
+  readonly plan: TeamPlanView | undefined
+  readonly tasks: readonly VisibleTask[]
+}
+
+/**
+ * Keep the tasks of one plan together however priority order interleaves them.
+ * @param tasks - Visible tasks in board order.
+ * @param plans - Published plans keyed by id.
+ * @returns Sections in the order of each first listed task; tasks keep their board order.
+ */
+export function planSections(tasks: readonly VisibleTask[], plans: ReadonlyMap<TeamPlanId, TeamPlanView>): TaskSection[] {
+  const sections: TaskSection[] = []
+  const grouped = new Set<TeamTaskId>()
+  for (const task of tasks) {
+    if (grouped.has(task.id)) continue
+    const plan = task.planId === undefined ? undefined : plans.get(task.planId)
+    const members = plan === undefined ? [task] : tasks.filter(entry => entry.planId === plan.id)
+    for (const member of members) grouped.add(member.id)
+    sections.push({ plan, tasks: members })
+  }
+  return sections
 }
 
 /** One localized operation outcome; `text` is already rendered through the dictionary. */
@@ -368,9 +394,21 @@ function DraftDetails({ launch, task, readTaskDraft, readHistory, t }: Pick<Team
   )
 }
 
+/** Heading of one published plan above its first task; the plan's other tasks follow indented. */
+function PlanHeader({ plan, t }: { plan: TeamPlanView; t: TeamBoardProps['t'] }) {
+  return <li className={css.plan} data-team-plan={plan.id}>
+    <p className={css.planRequest}>{plan.request}</p>
+    <p><span className={css.ownerLabel}>{t('plan.goal')}: </span>{plan.goal}</p>
+    <p><span className={css.ownerLabel}>{t('plan.criteria')}: </span>{plan.criteria}</p>
+    <p className={css.progress}>{t('plan.steps', { done: plan.completed, total: plan.tasks.length })}</p>
+  </li>
+}
+
 function TaskRow({
-  canLaunch, task, draftSeq, rootId, catalog, expanded, actions, onToggle, openOwnerChat, byId, buttons, openDependency, t,
+  canLaunch, inPlan, task, draftSeq, rootId, catalog, expanded, actions, onToggle, openOwnerChat, byId, buttons, openDependency, t,
 }: Pick<TeamBoardProps, 't' | 'openOwnerChat'> & {
+  /** Whether a plan heading precedes this task in the list. */
+  inPlan: boolean
   byId: ReadonlyMap<TeamTaskId, VisibleTask>
   buttons: Map<TeamTaskId, HTMLButtonElement>
   openDependency: (id: TeamTaskId) => void
@@ -417,7 +455,7 @@ function TaskRow({
     run(actions.editTaskCriterion(task.id, draft, editRevision), failure => t('criterion.failed', { message: failure }))
   }
   return (
-    <li className={css.task} data-team-task={task.id} data-status={task.status} data-expanded={expanded}>
+    <li className={inPlan ? css.taskInPlan : css.task} data-team-task={task.id} data-status={task.status} data-expanded={expanded}>
       <Tooltip label={task.subject} onlyWhenClipped disabled={expanded} delayMs={500} portal side="top">
         <button
           type="button"
@@ -595,6 +633,7 @@ export function TeamBoard({
     const next = expandedTaskId === task.id ? null : task.id
     setExpandedTaskId(next)
   }
+  const plans = new Map((team?.plans ?? []).map(plan => [plan.id, plan]))
   return (
     <section className={css.board} data-with-members={hasMembers} aria-label={t('trigger')} data-team-panel>
       <h3 className={css.header}>
@@ -604,9 +643,11 @@ export function TeamBoard({
       </h3>
       {failure}
       <ul className={css.tasks}>
-        {tasks.map(task => (
-          <TaskRow
-            key={`${sessionId}:${task.id}`} task={task} rootId={sessionId} catalog={catalog ?? []}
+        {planSections(tasks, plans).map(section => <Fragment key={section.plan?.id ?? section.tasks[0]?.id}>
+          {section.plan && <PlanHeader plan={section.plan} t={t} />}
+          {section.tasks.map(task => <TaskRow
+            key={`${sessionId}:${task.id}`}
+            task={task} rootId={sessionId} catalog={catalog ?? []}
             byId={byId} buttons={buttons} openDependency={openDependency} openOwnerChat={openOwnerChat}
             expanded={expandedTaskId === task.id} draftSeq={team?.draftSeq}
             canLaunch={coordinator && team?.enabled === true && !team.paused && !failure}
@@ -614,8 +655,9 @@ export function TeamBoard({
               reconcileCommit, stopWriter, reassignTask, editTaskCriterion, readTaskDraft, readHistory, pullRequest }}
             onToggle={() => { toggle(task) }}
             t={t}
-          />
-        ))}
+            inPlan={section.plan !== undefined}
+          />)}
+        </Fragment>)}
       </ul>
       <div className={css.tools}>
         {report}

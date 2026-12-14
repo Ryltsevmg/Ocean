@@ -354,3 +354,27 @@
   outline: 2px solid var(--dsw-alias-link);
   outline-offset: 1px;
 }
+
+.plan {
+  margin: 4px 0 0;
+  padding: 4px 0 4px 8px;
+  border-left: 2px solid var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-secondary);
+  font-size: 12px;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+}
+
+.plan p {
+  margin: 0;
+}
+
+.planRequest {
+  color: var(--dsw-alias-label-primary);
+  font-weight: 600;
+}
+
+.taskInPlan {
+  min-width: 0;
+  padding-left: 10px;
+}

@@ -24,6 +24,15 @@ export function taskHistory(events: readonly SessionEvent[], inherited: number, 
           ...task.ownerName && { actor: task.ownerName } })
         break
       }
+      case 'team/plan': {
+        if (event.data.teamId !== teamId) break
+        for (const task of event.data.tasks) {
+          if (task.id === id && task.status !== 'deleted') {
+            rows.push({ seq, time, kind: task.status, detail: task.description, revision: task.revision })
+          }
+        }
+        break
+      }
       case 'team/draft': {
         if (event.data.teamId !== teamId) break
         const { fact } = event.data

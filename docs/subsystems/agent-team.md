@@ -87,6 +87,53 @@ interface TeamEffectReceipt {
 }
 ```
 
+<a id="plans"></a>
+## Plans
+
+`publishPlan` records one complete plan as the required `team/plan` v1 event in the Lead log. `sourceMessageId` names the latest own human `user/message` whose whitespace-normalized text equals `request`; otherwise the service refuses `TEAM_PLAN_REQUEST_UNMATCHED`. A repeat for the same message returns the recorded plan, and a new message with the text of an unfinished plan needs `repeat`. The service validates every step and the complete dependency graph before the append, so a refused plan creates no task. Task views carry `planId`, and the client projection lists plans with their tasks and completed count.
+
+```ts type-equiv
+/** One plan step before the Host assigns its task id. */
+interface TeamPlanStep {
+  /** Step-local key that other steps of the same plan depend on. */
+  readonly key: string
+  readonly subject: string
+  readonly description: string
+  /** Keys of the steps that must complete first. */
+  readonly blockedBy: readonly string[]
+  readonly writeScopes: readonly string[]
+}
+```
+
+```ts type-equiv
+/** One complete plan the Lead publishes for a single human request. */
+interface PublishTeamPlanRequest {
+  /** Verbatim text of the human request this plan answers. */
+  readonly request: string
+  /** Overall goal shown with the plan. */
+  readonly goal: string
+  /** Completion criteria of the whole plan. */
+  readonly criteria: string
+  readonly steps: readonly TeamPlanStep[]
+  /** Resolves a request text that already has an unfinished plan: return that plan or publish another one. */
+  readonly repeat?: 'existing' | 'new'
+}
+```
+
+```ts type-equiv
+/** Durable plan of the Team Lead Session; its tasks are ordinary board tasks. */
+interface TeamPlanRecord {
+  readonly id: TeamPlanId
+  /** Human message whose normalized text equals {@link request}. */
+  readonly sourceMessageId: MessageId
+  readonly request: string
+  readonly goal: string
+  readonly criteria: string
+  /** Plan tasks in publication order. */
+  readonly taskIds: readonly TeamTaskId[]
+}
+```
+
 <a id="result-drafts"></a>
 
 ## Result drafts
@@ -270,6 +317,8 @@ interface TeamTaskView {
   readonly handoff?: TeamHandoff
   readonly worktree?: TeamWorktree
   readonly pull?: TeamPullRecord
+  /** Plan that published this task; absent for tasks created outside a plan. */
+  readonly planId?: TeamPlanId
 }
 ```
 
@@ -288,6 +337,8 @@ interface TeamProjection {
   readonly draftSeq?: number
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  /** Published plans; absent when the board holds none. */
+  readonly plans?: readonly TeamPlanView[]
   readonly stopPhase?: 'stopping' | 'stopped'
   readonly paused?: boolean
   readonly note?: string

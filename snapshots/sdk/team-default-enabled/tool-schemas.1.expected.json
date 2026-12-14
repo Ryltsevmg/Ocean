@@ -838,6 +838,82 @@
       }
     },
     {
+      "name": "team_plan_publish",
+      "description": "Publish the complete plan for one user request as a single change; every step becomes a shared Team task. Pass the user request text verbatim. A repeated request returns its existing plan instead of creating duplicate tasks. Only the Team Lead publishes plans.",
+      "parameters": {
+        "type": "object",
+        "properties": {
+          "request": {
+            "type": "string",
+            "description": "Verbatim text of the user request this plan answers."
+          },
+          "goal": {
+            "type": "string",
+            "description": "Overall goal of the plan."
+          },
+          "criteria": {
+            "type": "string",
+            "description": "Completion criteria of the whole plan."
+          },
+          "steps": {
+            "type": "array",
+            "description": "Plan steps in execution order; each step needs a goal and an acceptance criterion.",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {
+                "key": {
+                  "type": "string",
+                  "description": "Step key that other steps depend on."
+                },
+                "subject": {
+                  "type": "string",
+                  "description": "Step goal: concise task title."
+                },
+                "description": {
+                  "type": "string",
+                  "description": "Step acceptance criterion."
+                },
+                "depends_on": {
+                  "type": "array",
+                  "description": "Keys of the steps that must complete first.",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "write_scopes": {
+                  "type": "array",
+                  "description": "Advisory workspace-relative file or directory prefixes this step expects to modify.",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "subject",
+                "description"
+              ]
+            }
+          },
+          "repeat": {
+            "type": "string",
+            "description": "Only when the request text already has an unfinished plan: return that plan or publish another one.",
+            "enum": [
+              "existing",
+              "new"
+            ]
+          }
+        },
+        "required": [
+          "request",
+          "goal",
+          "criteria",
+          "steps"
+        ]
+      }
+    },
+    {
       "name": "team_task_create",
       "description": "Create one unowned pending task on the shared Team task board.",
       "parameters": {

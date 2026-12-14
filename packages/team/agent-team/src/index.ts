@@ -6,6 +6,7 @@ import z from '@deepseek-ai/schemastery'
 import { Remote, TypertRemoteService } from '@ocean/ocean-typert-protocol'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import type { Agent } from '@ocean/ocean-agent'
+import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-goal'
 import type {} from '@ocean/ocean-session-persistence'
@@ -28,7 +29,7 @@ import type { TeamUsageMember, TeamUsageState } from './team-usage.ts'
 import { TeamTaskBoard } from './task-board.ts'
 import { taskHistory } from './task-history.ts'
 import { TeamId, TeamOperationId, TeamTaskId } from './types.ts'
-import { requiredText } from './validation.ts'
+import { planRequestText, requiredText } from './validation.ts'
 import type {
   AcceptTeamDraftRequest,
   AssignTeamDraftReviewerRequest,
@@ -46,6 +47,7 @@ import type {
   TeamDraftSubmitResult,
   TeamDraftView,
   TeamPauseResult,
+  TeamPlanView,
   TeamPullRecord,
   TeamPullRequest,
   TeamTaskView,
@@ -54,6 +56,7 @@ import type {
   TeamRecovery,
   TeamTaskHistory,
   TeamSpecialistRequest,
+  PublishTeamPlanRequest,
   TeamUsageSummary,
   TeamUserMessageDelivery,
   TeamUserMessageResult,
@@ -478,6 +481,55 @@ export class TeamService extends TypertRemoteService {
     return this.tasks.create(agent, agent, request, signal)
   }
 
+  /**
+   * Publish one complete plan for the Lead's own user request.
+   * @param agent - Live coordinator.
+   * @param request - Verbatim request text, goal, criteria, and steps.
+   * @param signal - Cancellation before the plan event is appended.
+   * @returns The published plan, or the plan a repeat resolves to.
+   */
+  async publishPlan(agent: Agent, request: PublishTeamPlanRequest, signal?: AbortSignal): Promise<TeamPlanView> {
+    if (this.ctx.subagents.rootOf(agent) !== agent) throw new TeamError('open the Lead chat', 'TEAM_LEAD_REQUIRED')
+    return await this.tasks.publishPlan(agent, agent, request, await this.planSource(agent, request.request, signal), signal)
+  }
+
+  /**
+   * Publish a plan on behalf of a protected tool invocation.
+   * @param caller - exact live Lead.
+   * @param request - Verbatim request text, goal, criteria, and steps.
+   * @param signal - Invocation cancellation.
+   * @param receipt - Invocation-owned effect receipt.
+   * @returns The published plan, or the plan a repeat resolves to.
+   */
+  async publishPlanForTool(
+    caller: Agent, request: PublishTeamPlanRequest, signal: AbortSignal, receipt: TeamEffectReceipt,
+  ): Promise<TeamPlanView> {
+    if (this.ctx.subagents.rootOf(caller) !== caller) throw new TeamError('only the Team Lead publishes plans', 'TEAM_LEAD_REQUIRED')
+    return await this.tasks.publishPlan(caller, caller, request, await this.planSource(caller, request.request, signal), signal, receipt)
+  }
+
+  /**
+   * Resolve the human message that a verbatim request quotes.
+   * @param agent - Live coordinator whose Session holds the message.
+   * @param request - Request text as the user wrote it.
+   * @param signal - Cancellation during observation.
+   * @returns Identity of the latest own human message with the same normalized text.
+   * @throws TEAM_PLAN_REQUEST_UNMATCHED when the Session holds no such human message.
+   */
+  private async planSource(agent: Agent, request: string, signal?: AbortSignal): Promise<MessageId> {
+    const query = this.ctx.get('sessionQuery')
+    if (!query) throw new TeamError('plan publication requires Session query', 'TEAM_RECOVERY_UNAVAILABLE')
+    using cut = await query.observeSession(agent.id, signal ? { signal } : {})
+    const text = planRequestText(request)
+    for (let index = cut.events.length - 1; index >= 0; index--) {
+      const event = cut.events[index]
+      if (event === undefined || event.seq < cut.inheritedEventCount) continue
+      if (event.type !== 'user/message' || event.data.source.kind !== 'user') continue
+      const quoted = event.data.content.flatMap(block => block.type === 'text' ? [block.text] : []).join('\n')
+      if (planRequestText(quoted) === text) return event.data.id
+    }
+    throw new TeamError('quote the user request text verbatim to publish its plan', 'TEAM_PLAN_REQUEST_UNMATCHED')
+  }
   /** Create a task on behalf of a protected tool invocation.
    * @param caller - exact live Team member.
    * @param request - task fields.

@@ -251,3 +251,26 @@
   padding: 2px 4px;
   font-size: 12px;
 }
+
+.plan {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  min-height: 22px;
+  padding-left: 8px;
+  border-left: 2px solid var(--dsw-alias-label-tertiary);
+  color: var(--dsw-alias-label-primary);
+  font-size: 12px;
+}
+
+.planRequest {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.planProgress {
+  flex: none;
+  color: var(--dsw-alias-label-tertiary);
+}

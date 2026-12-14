@@ -92,6 +92,10 @@ A member claims a task to start work, completes it, releases it, or reopens it. 
 
 File hints produce warnings when two in-progress tasks plan to touch overlapping paths — they never block anything. Deleted tasks remain in history but disappear from the active list.
 
+### Publish a plan
+
+The Lead publishes the complete plan for one user request with `publishPlan` as a single `team/plan` event. The request text must quote a human message of the Lead Session verbatim; the Host resolves that message and records its id, so a repeat for the same message returns the first plan and appends nothing, including after restart. A new message with the text of an unfinished plan reports `TEAM_PLAN_REPEAT_REQUIRES_CHOICE` until the request names `repeat: 'existing'` or `repeat: 'new'`. The Host requires a goal, criteria, and at least one step with a goal and an acceptance criterion; it rejects duplicate step keys, unknown step dependencies, and any dependency cycle before the append and bounds the plan by `maxTasks`, so a refused plan creates no task. Plan tasks are ordinary shared tasks whose views carry `planId`; the client projection lists each plan with its tasks and completed count.
+
 ### Result drafts
 
 The current task owner submits an immutable snapshot of the exact inputs, result, and evidence with `team_draft_submit`; it binds to the exact task and draft revisions and stays within 16384 characters. Independent review requires a draft from a member other than the Lead. Only the Lead assigns the independent reviewer with `team_draft_assign_reviewer`, and only that reviewer records a preliminary review with `team_draft_review`, optionally listing unresolved blocking findings. Changing the task inputs or assignment invalidates the previous review; the Lead assigns again — possibly the same member — for the new combination. Only the Lead records the version decision with `team_draft_accept`: `accept` requires a review without unresolved blocking findings, `rework` stays available with any findings, and every subsequent review supersedes the decision even on the same assignment. Once a reviewer has been assigned, completion requires a current acceptance and no blocking findings. Completion preserves the accepted result. Reopen the task and claim it before submitting a replacement. The decision never completes the task and never performs external actions. `team_draft_get` reports the current facts with staleness marks and never reports a confirmed chain: each mutation response confirms only its own event through the strict writer checkpoint.
@@ -239,6 +243,8 @@ These limits describe what a team cannot do yet or what needs special operationa
 - **Historical queued messages stay undelivered** — `team/message/queued` records without a matching delivery remain readable in the Lead log, but no member receives them.
 - **Relayed user text is text-only and does not wake an idle Lead** — non-text content is refused with a typed error until an attachment-authorization decision exists, and the reconstruction waits for the Lead's next turn; delivery to the member is unaffected.
 - **No confirmed reads or task completion from acceptance** — `team_draft_accept` records the Lead's version decision, but reads never report a confirmed chain, the decision never completes its task, and it performs no external actions; a superseded decision stays visible only as history.
+
+- **Published plans keep their step count** — append work with `team_task_create`; a plan's own steps cannot be added after publication.
 
 <a id="dev-note"></a>
 ### Dev Note

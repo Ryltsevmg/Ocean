@@ -319,6 +319,21 @@
     },
     {
       "doc": "docs/subsystems/agent-team.md",
+      "symbol": "TeamPlanStep",
+      "source": "packages/team/agent-team/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/agent-team.md",
+      "symbol": "PublishTeamPlanRequest",
+      "source": "packages/team/agent-team/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/agent-team.md",
+      "symbol": "TeamPlanRecord",
+      "source": "packages/team/agent-team/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/agent-team.md",
       "symbol": "TeamProjection",
       "source": "packages/team/agent-team/src/types.ts"
     },

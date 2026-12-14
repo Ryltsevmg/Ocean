@@ -1,0 +1,22 @@
+- dialog "Subagent sessions":
+  - heading "Subagents" [level=3]
+  - paragraph: No subagents
+  - tree "Subagent sessions"
+  - region "Task board":
+    - heading "Shared tasks 2 pending" [level=3]
+    - list:
+      - listitem:
+        - paragraph: Open the task board.
+        - paragraph: "Goal: Keep the shared board current"
+        - paragraph: "Criteria: Every step is reviewed before the board closes"
+        - paragraph: 0 of 2 steps done
+      - listitem:
+        - button "Pending Draft the board note":
+          - img "Pending"
+          - text: Draft the board note
+      - listitem:
+        - button "Blocked by dependencies Review the board note":
+          - img "Blocked by dependencies"
+          - text: Review the board note
+    - group: Team usage
+    - group: Recovery check

@@ -49,6 +49,7 @@ const TASK_VIEW_SCHEMA = {
     subject: { type: 'string', required: true },
     description: { type: 'string', required: true },
     priority: { type: 'string', enum: ['high', 'normal', 'low'] },
+    planId: { type: 'string', description: 'Plan that published this task; absent outside a plan.' },
     status: { type: 'string', required: true, enum: ['pending', 'in_progress', 'completed', 'deleted'] },
     owner: { type: 'string' },
     headSha: { type: 'string' },
@@ -57,6 +58,20 @@ const TASK_VIEW_SCHEMA = {
     writeScopes: { type: 'array', required: true, items: { type: 'string' } },
     ready: { type: 'boolean', required: true },
     writeScopeWarnings: { type: 'array', required: true, items: { type: 'string' } },
+  },
+} as const
+
+/** One published plan as the model sees it: request, goal, criteria, and its tasks. */
+const PLAN_VIEW_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  properties: {
+    id: { type: 'string', required: true },
+    request: { type: 'string', required: true },
+    goal: { type: 'string', required: true },
+    criteria: { type: 'string', required: true },
+    completed: { type: 'integer', required: true },
+    tasks: { type: 'array', required: true, items: TASK_VIEW_SCHEMA },
   },
 } as const
 
@@ -365,6 +380,57 @@ export function apply(ctx: Context, config: Config = {}): void {
         ...args.write_scopes === undefined ? {} : { writeScopes: args.write_scopes },
       }, exec.signal, receipt)
       return withOwnerName(task)
+    },
+  }), { when: ({ agent }) => enabled(agent) })
+
+  ctx.tools.register(defineEffectTool(ctx, {
+    name: 'team_plan_publish',
+    description: 'Publish the complete plan for one user request as a single change; every step becomes a shared Team task. '
+      + 'Pass the user request text verbatim. A repeated request returns its existing plan instead of creating duplicate tasks. '
+      + 'Only the Team Lead publishes plans.',
+    parameters: {
+      request: { type: 'string', required: true, description: 'Verbatim text of the user request this plan answers.' },
+      goal: { type: 'string', required: true, description: 'Overall goal of the plan.' },
+      criteria: { type: 'string', required: true, description: 'Completion criteria of the whole plan.' },
+      steps: {
+        type: 'array', required: true, description: 'Plan steps in execution order; each step needs a goal and an acceptance criterion.',
+        items: {
+          type: 'object', additionalProperties: false,
+          properties: {
+            key: { type: 'string', required: true, description: 'Step key that other steps depend on.' },
+            subject: { type: 'string', required: true, description: 'Step goal: concise task title.' },
+            description: { type: 'string', required: true, description: 'Step acceptance criterion.' },
+            depends_on: { type: 'array', items: { type: 'string' }, description: 'Keys of the steps that must complete first.' },
+            write_scopes: {
+              type: 'array', items: { type: 'string' },
+              description: 'Advisory workspace-relative file or directory prefixes this step expects to modify.',
+            },
+          },
+        },
+      },
+      repeat: {
+        type: 'string', enum: ['existing', 'new'],
+        description: 'Only when the request text already has an unfinished plan: return that plan or publish another one.',
+      },
+    },
+    output: jsonOutput(PLAN_VIEW_SCHEMA),
+    async execute(args, exec, receipt) {
+      const caller = callingAgent(exec.agent, 'team_plan_publish')
+      const plan = await ctx.agentTeams.publishPlanForTool(caller, {
+        request: args.request,
+        goal: args.goal,
+        criteria: args.criteria,
+        steps: args.steps.map(step => ({
+          key: step.key,
+          subject: step.subject,
+          description: step.description,
+          blockedBy: step.depends_on ?? [],
+          writeScopes: step.write_scopes ?? [],
+        })),
+        ...args.repeat === undefined ? {} : { repeat: args.repeat },
+      }, exec.signal, receipt)
+      const { sourceMessageId: _sourceMessageId, ...view } = plan
+      return { ...view, tasks: view.tasks.map(withOwnerName) }
     },
   }), { when: ({ agent }) => enabled(agent) })
 

@@ -32,3 +32,12 @@ export function writeScope(value: string): string {
   }
   return normalized
 }
+
+/**
+ * Collapse whitespace so a quoted request compares equal with its human message.
+ * @param value - raw request text or message text.
+ * @returns whitespace-normalized NFC text.
+ */
+export function planRequestText(value: string): string {
+  return value.normalize('NFC').split(/\s+/u).filter(Boolean).join(' ')
+}

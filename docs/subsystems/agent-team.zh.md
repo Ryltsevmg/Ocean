@@ -87,6 +87,53 @@ interface TeamEffectReceipt {
 }
 ```
 
+<a id="plans"></a>
+## 计划
+
+`publishPlan` 在 Lead 日志中以必需的 `team/plan` v1 事件记录一项完整计划。`sourceMessageId` 指向 Lead 自身最近一条空白归一化后与 `request` 相同的人类 `user/message`；否则服务拒绝并报告 `TEAM_PLAN_REQUEST_UNMATCHED`。同一消息的重复返回已记录的计划；新消息与某个未完成计划的文本相同时需要 `repeat`。服务在追加前校验每个步骤和完整依赖图，因此被拒绝的计划不创建任何任务。任务视图携带 `planId`，客户端投影列出计划及其任务和已完成数量。
+
+```ts type-equiv
+/** One plan step before the Host assigns its task id. */
+interface TeamPlanStep {
+  /** Step-local key that other steps of the same plan depend on. */
+  readonly key: string
+  readonly subject: string
+  readonly description: string
+  /** Keys of the steps that must complete first. */
+  readonly blockedBy: readonly string[]
+  readonly writeScopes: readonly string[]
+}
+```
+
+```ts type-equiv
+/** One complete plan the Lead publishes for a single human request. */
+interface PublishTeamPlanRequest {
+  /** Verbatim text of the human request this plan answers. */
+  readonly request: string
+  /** Overall goal shown with the plan. */
+  readonly goal: string
+  /** Completion criteria of the whole plan. */
+  readonly criteria: string
+  readonly steps: readonly TeamPlanStep[]
+  /** Resolves a request text that already has an unfinished plan: return that plan or publish another one. */
+  readonly repeat?: 'existing' | 'new'
+}
+```
+
+```ts type-equiv
+/** Durable plan of the Team Lead Session; its tasks are ordinary board tasks. */
+interface TeamPlanRecord {
+  readonly id: TeamPlanId
+  /** Human message whose normalized text equals {@link request}. */
+  readonly sourceMessageId: MessageId
+  readonly request: string
+  readonly goal: string
+  readonly criteria: string
+  /** Plan tasks in publication order. */
+  readonly taskIds: readonly TeamTaskId[]
+}
+```
+
 <a id="result-drafts"></a>
 
 ## 结果草稿
@@ -270,6 +317,8 @@ interface TeamTaskView {
   readonly handoff?: TeamHandoff
   readonly worktree?: TeamWorktree
   readonly pull?: TeamPullRecord
+  /** Plan that published this task; absent for tasks created outside a plan. */
+  readonly planId?: TeamPlanId
 }
 ```
 
@@ -288,6 +337,8 @@ interface TeamProjection {
   readonly draftSeq?: number
   readonly enabled: boolean
   readonly tasks: TeamTaskView[]
+  /** Published plans; absent when the board holds none. */
+  readonly plans?: readonly TeamPlanView[]
   readonly stopPhase?: 'stopping' | 'stopped'
   readonly paused?: boolean
   readonly note?: string

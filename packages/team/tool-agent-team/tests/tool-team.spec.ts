@@ -46,6 +46,7 @@ const TEAM_TOOLS = [
   'team_draft_review',
   'team_draft_submit',
   'team_pause',
+  'team_plan_publish',
   'team_task_create',
   'team_task_get',
   'team_task_list',
@@ -593,6 +594,34 @@ describe('ocean-tool-team', () => {
     expect(result.isError).toBe(false)
     expect(JSON.parse(text(result))).toEqual({ timedOut: false })
     expect(lead.inbox.nextStep).toHaveLength(1)
+  })
+
+  it('publishes a plan through the Lead tool and keeps the message identity on the Host', async () => {
+    const { ctx, lead } = await setup(['hang'])
+    const message = createUserMessage({ content: [{ type: 'text', text: 'Prepare the report' }], source: { kind: 'user' } })
+    lead.session.append('user/message', message, { surfaceOp: 'append' })
+    const child = await waitRunning(ctx, (await spawn(ctx, lead, 'plan-worker', 'wait')).childId)
+    const request = {
+      request: 'Prepare the report', goal: 'Ship the report', criteria: 'The owner accepts the report',
+      steps: [
+        { key: 'draft', subject: 'Draft the report', description: 'The draft is reviewed' },
+        { key: 'ship', subject: 'Ship the report', description: 'The owner accepted the report', depends_on: ['draft'], write_scopes: ['src/report'] },
+      ],
+    }
+    expect(await execute(ctx, child, 'team_plan_publish', request)).toMatchObject({
+      isError: true, error: { info: { code: 'TEAM_LEAD_REQUIRED' } },
+    })
+    const published = JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', request)))
+    expect(published).toMatchObject({ id: 'plan-1', request: 'Prepare the report', completed: 0 })
+    expect(published).not.toHaveProperty('sourceMessageId')
+    expect(published.tasks.map((task: { id: string; planId: string; blockedBy: string[]; ready: boolean; writeScopes: string[] }) =>
+      [task.id, task.planId, task.blockedBy, task.ready, task.writeScopes])).toEqual([
+      ['task-1', 'plan-1', [], true, []], ['task-2', 'plan-1', ['task-1'], false, ['src/report']],
+    ])
+    expect(ctx.agentTeams.listTasks(lead).map(task => task.id)).toEqual([published.tasks[0].id, published.tasks[1].id])
+    // The repeat returns the first plan and appends no second event.
+    expect(JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', { ...request, steps: [request.steps[0]] })))).toEqual(published)
+    expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(1)
   })
 
   it('adapts task CAS operations and waits to canonical JSON', async () => {

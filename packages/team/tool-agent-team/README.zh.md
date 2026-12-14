@@ -52,7 +52,7 @@ kind: "package-reference"
 
 任务工具补充普通 subagent 控制工具：
 
-- **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。 待处理任务按优先级排列。缺少优先级表示普通。提交重试标识和写入者停止记录保留在主机上。
+- **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。 待处理任务按优先级排列。缺少优先级表示普通。提交重试标识和写入者停止记录保留在主机上。`team_plan_publish` 以一次变更发布一项用户请求的完整计划；请求文本必须逐字引用一条人类消息。
 - **本地提交分配的更改**——只有持有进行中任务工作树的工程师可以使用 `team_task_commit`。传入任务标识、修订号、完整的 `headSha`（作为 `expected_sha`）、明确的相对文件路径和提交信息。提交推进任务修订号，需要重新评审和验收，不会推送。若结果不确定或出现 `commitPendingSha`，请先将 `team_task_get` 与 Git 核对。
 - **暂停 Team**——`team_pause` 让根以持久事实停止或恢复新的子代理指派；已在运行的子代理与任务板变更继续，恢复需要显式以 `paused: false` 调用。
 - **让结果经过评审**——`team_draft_submit` 记录 owner 的不可变结果快照，`team_draft_assign_reviewer` 让 Lead 指派独立评审人，`team_draft_review` 记录评审人的初步结论与可选阻塞发现，`team_draft_accept` 为一个确切组合记录 Lead 的版本决定，`team_draft_get` 读取当前事实与失效标记。
@@ -65,7 +65,7 @@ kind: "package-reference"
 
 任务与草稿工具返回紧凑的 JSON 视图。过期修订、未授权操作和未就绪任务返回错误。
 
-`team_task_create`、`team_task_update`、`team_task_commit`、`team_pause`、`team_draft_submit`、`team_draft_assign_reviewer`、`team_draft_review` 与 `team_draft_accept` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。`team_pause` 对已追加但持久性未知的暂停报告 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`；暂停此时已经生效，重复写入已存值只会 flush，不产生重复事件。
+`team_task_create`、`team_task_update`、`team_task_commit`、`team_pause`、`team_plan_publish`、`team_draft_submit`、`team_draft_assign_reviewer`、`team_draft_review` 与 `team_draft_accept` 只能经由注册表执行器运行。变更一旦被追加，被取消的调用、由策略、中间件或抛出异常的 post-execute 监听器改写的结果，或隐藏了该调用结果的程序，都会以固定披露 `Outcome unknown. Check the affected state before retrying.`（`TOOL_EFFECT_OUTCOME_UNKNOWN`）结束。重试前先读取任务板。只有真实的持久化未确认失败会保留其可操作的消息，且仅在结果原样携带它时如此。`team_pause` 对已追加但持久性未知的暂停报告 `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED`；暂停此时已经生效，重复写入已存值只会 flush，不产生重复事件。
 
 -----
 

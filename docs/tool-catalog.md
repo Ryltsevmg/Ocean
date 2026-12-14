@@ -38,7 +38,7 @@ This table connects model-visible tool names to the plugin package and service s
 | `@ocean/ocean-tool-subagent` | `list_agent_presets`, `list_subagent_models`, `subagent` | `ctx.tools`, `ctx.subagents`, `ctx.systemPrompt`, `ctx.sessionProjections`, `ctx.llm for model discovery and selected-route validation`, `ctx.agentPresets for preset discovery` | `tool/call`, `tool/result`, `child session events through the chosen provider` | `subagent`, `subagent_fork` | The load-time `toolName` selects the delegation name (default `subagent`); `modelSelection` adds optional route fields. `modelDiscovery` defaults off and registers shared discovery on one instance per scope. `presetDiscovery` defaults off, requires `allowedAgentPresets` and `presetDiscoveryMaxBytes`, and registers `list_agent_presets`, which names its owning tool and lists that allowlist's declared names and descriptions without an activation audit; a result above the byte limit is refused. Its description names the owning instance's `toolName`; the harvest-only name `preset_discovery` below stands for the deployment's delegation tool. Web and Desktop presets enable spawn discovery and route fields and leave `subagent_fork` route fields disabled. The Host settings service records authorization for each new top-level Session; child Sessions inherit it. Without a recorded policy, discovery and explicit selection permit only the current parent route. Every delegation returns the child's name promptly; local children accept follow-ups, while external backends report their single execution automatically. |
 | `@ocean/ocean-tool-subagent-control` | `interrupt_agent`, `list_agents`, `send_message`, `wait_agent` | `ctx.tools`, `ctx.subagents`, `ctx.agents` | `tool/call`, `tool/result`, `child session events through ctx.subagents` | - | The shared control tools discover and contact agents in the subagent tree, interrupt owned descendants, and wait for input in the caller’s inbox. Provider-bound `tool-subagent` instances supply delegation tools. |
 | `@ocean/ocean-tool-jobs` | `job_kill`, `job_list`, `job_output` | `ctx.tools`, `ctx.jobs`, `ctx.systemPrompt` | `tool/call`, `tool/result`, `user/message via agent.inject() for background completion notices` | - | The kind-agnostic background-job controller: background bash commands and PTY sends are read, listed, and killed through the same three tools. Loading the plugin attaches the controller that arms producers' `ctx.jobs.start()`. |
-| `@ocean/ocean-tool-agent-team` | `team_draft_accept`, `team_draft_assign_reviewer`, `team_draft_get`, `team_draft_review`, `team_draft_submit`, `team_pause`, `team_task_commit`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `team/worktree`, `tool/result` | - | The board belongs to the root Session. Only the assigned engineer with a confirmed worktree can commit locally. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
+| `@ocean/ocean-tool-agent-team` | `team_draft_accept`, `team_draft_assign_reviewer`, `team_draft_get`, `team_draft_review`, `team_draft_submit`, `team_pause`, `team_plan_publish`, `team_task_commit`, `team_task_create`, `team_task_get`, `team_task_list`, `team_task_update` | `ctx.tools`, `ctx.systemPrompt`, `ctx.agentTeams`, `ctx.subagents`, `an exact live Team member Agent` | `tool/call`, `team/task`, `team/worktree`, `tool/result` | - | The board belongs to the root Session. Only the assigned engineer with a confirmed worktree can commit locally. Enabling Team mode on the root Session adds task-board guidance alongside standard subagent delegation and control tools. Standard subagent controls provide required identity independently of Team mode. |
 | `@ocean/ocean-tool-todo` | `todo_write` | `ctx.tools`, `owning Agent session` | `tool/call`, `todo/write`, `tool/result` | - | todo_write is session-owned state; UIs render the latest todo/write event as a checklist. `allowParallelInProgress` is required with no default, so the catalog states its choice: `true`, whose description invites several `in_progress` items. A deployment choosing `false` receives the same tool with a description asking for exactly one active task. |
 | `@ocean/ocean-tool-working-directory` | `working_directory` | `ctx.tools`, `ctx.workingDirectory` | `tool/call`, `working-directory/change`, `user context for directory changes`, `tool/result` | - | Reads or changes the calling Session directory. Existing shells and processes retain their own directories; origin metadata and permission roots stay fixed. |
 | `@ocean/ocean-tool-workflow` | `workflow` | `ctx.tools`, `ctx.workflowEngine`, `ctx.systemPrompt`, `a calling Agent (exec.agent parents the script children)` | `tool/call`, `tool/result` | - | - |
@@ -2212,6 +2212,87 @@ Pause or resume the Team as the root agent: while paused, new subagent assignmen
   },
   "required": [
     "paused"
+  ]
+}
+```
+
+Source: [`packages/team/tool-agent-team/src/index.ts`](../packages/team/tool-agent-team/src/index.ts)
+
+### `team_plan_publish`
+
+Publish the complete plan for one user request as a single change; every step becomes a shared Team task. Pass the user request text verbatim. A repeated request returns its existing plan instead of creating duplicate tasks. Only the Team Lead publishes plans.
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "request": {
+      "type": "string",
+      "description": "Verbatim text of the user request this plan answers."
+    },
+    "goal": {
+      "type": "string",
+      "description": "Overall goal of the plan."
+    },
+    "criteria": {
+      "type": "string",
+      "description": "Completion criteria of the whole plan."
+    },
+    "steps": {
+      "type": "array",
+      "description": "Plan steps in execution order; each step needs a goal and an acceptance criterion.",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "Step key that other steps depend on."
+          },
+          "subject": {
+            "type": "string",
+            "description": "Step goal: concise task title."
+          },
+          "description": {
+            "type": "string",
+            "description": "Step acceptance criterion."
+          },
+          "depends_on": {
+            "type": "array",
+            "description": "Keys of the steps that must complete first.",
+            "items": {
+              "type": "string"
+            }
+          },
+          "write_scopes": {
+            "type": "array",
+            "description": "Advisory workspace-relative file or directory prefixes this step expects to modify.",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "key",
+          "subject",
+          "description"
+        ]
+      }
+    },
+    "repeat": {
+      "type": "string",
+      "description": "Only when the request text already has an unfinished plan: return that plan or publish another one.",
+      "enum": [
+        "existing",
+        "new"
+      ]
+    }
+  },
+  "required": [
+    "request",
+    "goal",
+    "criteria",
+    "steps"
   ]
 }
 ```
