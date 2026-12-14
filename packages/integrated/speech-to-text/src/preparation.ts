@@ -4,11 +4,22 @@ import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
 import type { SpeechPreparationState, SpeechPreparationStep } from './types.ts'
 
+/** Shared config field schema entries for Host-owned speech provider timeouts and limits. */
+export interface SpeechProviderLimitsSchema {
+  readonly prepareTimeoutMs: z<number, number, 'defined'>
+  readonly inferenceTimeoutMs: z<number, number, 'defined'>
+  readonly idleTimeoutMs: z<number, number, 'defined'>
+  readonly maxPending: z<number, number, 'defined'>
+  readonly graceMs: z<number, number, 'defined'>
+  readonly maxLogBytes: z<number, number, 'defined'>
+  readonly maxResponseBytes: z<number, number, 'defined'>
+}
+
 /**
  * Shared config fields for Host-owned speech provider timeouts and limits.
  * @returns field schema entries shared by every speech provider config.
  */
-export function speechProviderLimitsSchema() {
+export function speechProviderLimitsSchema(): SpeechProviderLimitsSchema {
   return {
     prepareTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(3_600_000),
     inferenceTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
@@ -45,7 +56,10 @@ export abstract class SpeechPreparationHost<Preparing extends PreparationTask = 
 
   protected constructor(initial: ShownPreparationState) { this.state = initial }
 
-  /** @returns the current Host-owned preparation state. */
+  /**
+   * Read the current Host-owned preparation state.
+   * @returns the current Host-owned preparation state.
+   */
   snapshot(): SpeechPreparationState { return this.state }
 
   /**
