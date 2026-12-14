@@ -28,6 +28,10 @@
     "./wave": {
       "types": "./lib/types/wave.d.ts",
       "default": "./lib/types/wave.js"
+    },
+    "./preparation": {
+      "types": "./lib/types/preparation.d.ts",
+      "default": "./lib/types/preparation.js"
     }
   },
   "files": [
@@ -42,7 +46,8 @@
   "license": "MIT",
   "dependencies": {
     "@ocean/ocean-brand": "workspace:*",
-    "@deepseek-ai/schemastery": "workspace:~"
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@ocean/ocean-timeout": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

@@ -133,6 +133,14 @@ describe('ocean family version coherence', () => {
   })
 })
 
+/** Assert that a manifest is rejected when the named export omits its default target. */
+function expectExportMustExpose(dir: string, manifest: WorkspaceManifest['manifest'], entry: string): void {
+  expect(checkWorkspaceManifest({ dir, manifest: {
+    ...manifest,
+    exports: { ...manifest.exports, [`./${entry}`]: { types: `./lib/types/${entry}.d.ts`, default: './lib/index.js' } },
+  } })).toContainEqual(expect.stringContaining(`exports["./${entry}"] must expose`))
+}
+
 describe('package payload constraints', () => {
   it.each([
     ['./art/icon.svg', ['art/icon.svg']],
@@ -184,13 +192,7 @@ describe('package payload constraints', () => {
         ...manifest, files: manifest.files!.filter(file => file !== omitted),
       } })).toEqual([expect.stringContaining('package.json files must be')])
     }
-    expect(checkWorkspaceManifest({ dir, manifest: {
-      ...manifest,
-      exports: {
-        ...manifest.exports,
-        [`./${entry}`]: { types: `./lib/types/${entry}.d.ts`, default: './lib/index.js' },
-      },
-    } })).toContainEqual(expect.stringContaining(`exports["./${entry}"] must expose`))
+    expectExportMustExpose(dir, manifest, entry)
   })
 
   it.each([
@@ -213,12 +215,7 @@ describe('package payload constraints', () => {
         ...manifest, files: manifest.files!.filter(file => file !== omitted),
       } })).toContainEqual(expect.stringContaining('package.json files must be'))
     }
-    expect(checkWorkspaceManifest({ dir, manifest: {
-      ...manifest, exports: {
-        ...manifest.exports,
-        './run-code': { types: './lib/types/run-code.d.ts', default: './lib/index.js' },
-      },
-    } })).toContainEqual(expect.stringContaining('exports["./run-code"] must expose'))
+    expectExportMustExpose(dir, manifest, 'run-code')
   })
 
   it.each([
@@ -232,11 +229,7 @@ describe('package payload constraints', () => {
     expect(checkWorkspaceManifest({ dir, manifest: {
       ...manifest, files: manifest.files!.filter(file => file !== `lib/${entry}.js`),
     } })).toContainEqual(expect.stringContaining('package.json files must be'))
-    expect(checkWorkspaceManifest({ dir, manifest: {
-      ...manifest, exports: {
-        ...manifest.exports, [`./${entry}`]: { types: `./lib/types/${entry}.d.ts`, default: './lib/index.js' },
-      },
-    } })).toContainEqual(expect.stringContaining(`exports["./${entry}"] must expose`))
+    expectExportMustExpose(dir, manifest, entry)
   })
 
   it('publishes the directory of each locale detail document after the locale resources', () => {

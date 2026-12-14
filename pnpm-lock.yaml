@@ -10827,6 +10827,9 @@ importers:
       '@ocean/ocean-brand':
         specifier: workspace:*
         version: link:../../util/brand
+      '@ocean/ocean-timeout':
+        specifier: workspace:*
+        version: link:../../util/timeout
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

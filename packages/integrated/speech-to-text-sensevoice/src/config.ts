@@ -1,6 +1,7 @@
 /** Deployment configuration for the managed local SenseVoice recognizer. */
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
+import { speechProviderLimitsSchema } from '@ocean/ocean-experimental-speech-to-text/preparation'
 
 /** Local runtime, inference, and retention settings. */
 export interface Config {
@@ -70,12 +71,6 @@ export const Config: z<Partial<Config>, Config> = z.object({
   minSilenceSeconds: z.number().min(0.01).default(0.5),
   vadOnsetPaddingSeconds: z.number().min(0).max(1).default(0.3),
   maxAudioBytes: z.natural().min(46).default(4 * 1024 * 1024),
-  prepareTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(3_600_000),
-  inferenceTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
-  idleTimeoutMs: z.natural().max(MAX_TIMER_DELAY_MS).default(300_000),
-  maxPending: z.natural().min(1).default(4),
-  graceMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1000),
-  maxLogBytes: z.natural().min(1).default(64 * 1024),
-  maxResponseBytes: z.natural().min(1).default(128 * 1024),
+  ...speechProviderLimitsSchema(),
   progressIntervalMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(100),
 })

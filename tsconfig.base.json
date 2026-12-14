@@ -393,6 +393,7 @@
       "@ocean/ocean-experimental-speech-to-text": ["./packages/integrated/speech-to-text/src/index.ts"],
       "@ocean/ocean-experimental-speech-to-text/types": ["./packages/integrated/speech-to-text/src/types.ts"],
       "@ocean/ocean-experimental-speech-to-text/wave": ["./packages/integrated/speech-to-text/src/wave.ts"],
+      "@ocean/ocean-experimental-speech-to-text/preparation": ["./packages/integrated/speech-to-text/src/preparation.ts"],
       "@ocean/ocean-experimental-speech-to-text-hex": ["./packages/integrated/speech-to-text-hex/src/index.ts"],
       "@ocean/ocean-experimental-speech-to-text-sensevoice": ["./packages/integrated/speech-to-text-sensevoice/src/index.ts"],
       "@ocean/ocean-experimental-speech-to-text-sensevoice/worker": ["./packages/integrated/speech-to-text-sensevoice/src/worker.ts"],

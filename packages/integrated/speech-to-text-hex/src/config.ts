@@ -1,6 +1,7 @@
 /** Deployment configuration for the managed HEX local transcription service. */
 import z from '@deepseek-ai/schemastery'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
+import { speechProviderLimitsSchema } from '@ocean/ocean-experimental-speech-to-text/preparation'
 import type { HexModelId } from './catalog.ts'
 
 /** Default executable: the CLI inside the macOS application bundle; `hex` on other platforms. */
@@ -47,13 +48,7 @@ export const Config: z<Partial<Config>, Config> = z.object({
   model: z.union(['whisper_large_v3_turbo', 'parakeet_v3', 'gigaam_v3', 'sense_voice_small']).default('whisper_large_v3_turbo'),
   proxyUrl: z.union([z.string().pattern(/^https?:\/\/[^\s]+$/), z.const(undefined)]),
   startTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(30_000),
-  prepareTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(3_600_000),
-  inferenceTimeoutMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(120_000),
-  idleTimeoutMs: z.natural().max(MAX_TIMER_DELAY_MS).default(300_000),
-  maxPending: z.natural().min(1).default(4),
-  graceMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(1000),
-  maxLogBytes: z.natural().min(1).default(64 * 1024),
-  maxResponseBytes: z.natural().min(1).default(128 * 1024),
+  ...speechProviderLimitsSchema(),
   maxProgressBytes: z.natural().min(1).default(8 * 1024 * 1024),
   maxAudioBytes: z.natural().min(46).max(64 * 1024 * 1024).default(64 * 1024 * 1024),
   progressIntervalMs: z.natural().min(1).max(MAX_TIMER_DELAY_MS).default(100),

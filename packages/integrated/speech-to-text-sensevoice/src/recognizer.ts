@@ -3,7 +3,8 @@ import { randomBytes } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type { SubprocessHandle } from '@ocean/ocean-subprocess'
-import type { SpeechPreparationOptions, SpeechInput, SpeechPreparationState, SpeechPreparationStep, SpeechPreparationStepKind, Transcript } from '@ocean/ocean-experimental-speech-to-text/types'
+import type { SpeechPreparationOptions, SpeechInput, SpeechPreparationStepKind, Transcript } from '@ocean/ocean-experimental-speech-to-text/types'
+import { cancelPreparation, SpeechJobQueue, SpeechPreparationHost } from '@ocean/ocean-experimental-speech-to-text/preparation'
 import { deadline } from '@ocean/ocean-timeout'
 import { z } from 'zod'
 import type { Config } from './config.ts'
@@ -98,73 +99,38 @@ export async function readTranscript(response: Response, limit: number): Promise
   return transcriptSchema.parse(value)
 }
 
+type SenseVoicePreparation = { abort: AbortController; settled: Promise<void>; completed: boolean; downloadSource: string | undefined }
+
 /** Own one worker across recordings, and join every accepted job on disposal. */
-export class SenseVoiceWorker {
+export class SenseVoiceWorker extends SpeechPreparationHost<SenseVoicePreparation> {
   private worker: Worker | undefined
-  private tail: Promise<void> = Promise.resolve()
-  private pending = 0
   private readonly lifetime = new AbortController()
-  private idle: ReturnType<typeof setTimeout> | undefined
+  private readonly queue: SpeechJobQueue
   private runtime: RuntimePaths | undefined
-  private state: SpeechPreparationState & { readonly steps: readonly SpeechPreparationStep[] }
-  private readonly listeners = new Set<() => void>()
-  private lastProgressAt = 0
   /** Configured origins available for explicit downloads; offline deployments expose no choices. */
   readonly downloadSources: readonly string[]
-  private preparing: { abort: AbortController; settled: Promise<void>; completed: boolean; downloadSource: string | undefined } | undefined
 
   private readonly ctx: Context
   private readonly config: Config
   constructor(ctx: Context, config: Config) {
-    this.ctx = ctx
-    this.config = config
-    this.downloadSources = config.modelDirectory !== undefined && config.vadModelPath !== undefined ? []
-      : [...new Set((config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]).map(origin => new URL(origin).origin))]
     const kinds: SpeechPreparationStepKind[] = ['check']
     if (config.modelDirectory === undefined) kinds.push('model')
     if (config.vadModelPath === undefined) kinds.push('vad')
     kinds.push('verify', 'load')
-    this.state = { phase: 'unprepared', steps: kinds.map(kind => ({ kind, status: 'pending' })) }
+    super({ phase: 'unprepared', steps: kinds.map(kind => ({ kind, status: 'pending' })) })
+    this.ctx = ctx
+    this.config = config
+    this.downloadSources = config.modelDirectory !== undefined && config.vadModelPath !== undefined ? []
+      : [...new Set((config.modelOrigin === undefined ? config.modelOrigins : [config.modelOrigin]).map(origin => new URL(origin).origin))]
+    this.queue = new SpeechJobQueue(
+      this.lifetime.signal,
+      config,
+      () => this.stop(),
+      (error) => { this.ctx.logger.warn('Speech worker idle cleanup failed', error) },
+    )
   }
 
-  /**
-   * Read preparation readiness.
-   * @returns the current Host-owned state.
-   */
-  snapshot(): SpeechPreparationState { return this.state }
-
-  /**
-   * Observe readiness.
-   * @param listener - invalidation callback.
-   * @returns subscription disposer.
-   */
-  subscribe(listener: () => void): () => void {
-    this.listeners.add(listener)
-    return () => { this.listeners.delete(listener) }
-  }
-
-  private publish(state: SpeechPreparationState): void {
-    if (this.preparing && ['ready', 'standby', 'unprepared', 'failed', 'cancelled'].includes(state.phase)) {
-      this.preparing.completed = true
-    }
-    const previous = this.state
-    const steps = state.steps ?? previous.steps.map((item): SpeechPreparationStep => {
-      if (state.phase === 'ready') return { ...item, status: 'complete' }
-      if (state.step === 'check' && item.kind !== 'check') return { kind: item.kind, status: 'pending' }
-      if (state.step === item.kind) return item.status === 'running' ? item
-        : { kind: item.kind, status: 'running', startedAt: Date.now() }
-      if (item.status !== 'running') return item
-      if (state.phase === 'standby') return { ...item, status: 'cancelled' }
-      if (state.phase === 'failed' || state.phase === 'cancelled') return { ...item, status: state.phase }
-      return state.step === undefined ? item : { ...item, status: 'complete' }
-    })
-    this.state = { ...state, steps }
-    const now = performance.now()
-    if (state.phase === 'downloading' && previous.phase === 'downloading' && state.resource === previous.resource
-      && state.completedBytes !== state.totalBytes && now - this.lastProgressAt < this.config.progressIntervalMs) return
-    this.lastProgressAt = now
-    for (const listener of this.listeners) listener()
-  }
+  protected get progressIntervalMs(): number { return this.config.progressIntervalMs }
 
   /** Inspect disk caches on activation; valid resources enter standby without starting a worker. */
   inspect(): void {
@@ -198,7 +164,7 @@ export class SenseVoiceWorker {
     const abort = new AbortController()
     const task = { abort, settled: Promise.resolve(), completed: false, downloadSource }
     this.preparing = task
-    task.settled = this.enqueue(run, abort.signal)
+    task.settled = this.queue.enqueue(run, abort.signal)
       .catch((error: unknown) => {
         if (this.lifetime.signal.aborted) return
         this.publish(abort.signal.aborted ? { phase: 'cancelled' }
@@ -208,15 +174,7 @@ export class SenseVoiceWorker {
   }
 
   /** Cancel unfinished preparation; completed readiness is retained. @returns after its queued or active work settles. */
-  async cancel(): Promise<void> {
-    const task = this.preparing
-    if (!task) return
-    if (!task.completed) {
-      this.publish({ phase: 'cancelling', startedAt: Date.now() })
-      task.abort.abort(new Error('Speech preparation cancelled'))
-    }
-    await task.settled
-  }
+  async cancel(): Promise<void> { await cancelPreparation(this.preparing, (state) => { this.publish(state) }) }
 
   /**
    * Queue one bounded recording; cancellation never leaves inference running after settlement.
@@ -226,29 +184,7 @@ export class SenseVoiceWorker {
    * @returns recognized text; cancelled waiting jobs never acquire the worker.
    */
   async transcribe(input: SpeechInput, signal: AbortSignal): Promise<Transcript> {
-    return await this.enqueue(async combined => await this.execute(input, combined), signal)
-  }
-
-  private async enqueue<T>(run: (signal: AbortSignal) => Promise<T>, signal: AbortSignal): Promise<T> {
-    const combined = AbortSignal.any([signal, this.lifetime.signal])
-    combined.throwIfAborted()
-    if (this.pending >= this.config.maxPending) throw new Error('Speech transcription queue is full')
-    clearTimeout(this.idle)
-    this.pending++
-    const job = this.tail.then(async () => {
-      combined.throwIfAborted()
-      return await run(combined)
-    })
-    this.tail = job.then(() => undefined, () => undefined).finally(() => {
-      this.pending--
-      if (this.pending === 0 && !this.lifetime.signal.aborted && this.config.idleTimeoutMs > 0) {
-        this.idle = setTimeout(() => {
-          this.tail = this.tail.then(async () => { await this.stop() })
-          void this.tail.catch((error: unknown) => { this.ctx.logger.warn('Speech worker idle cleanup failed', error) })
-        }, this.config.idleTimeoutMs)
-      }
-    })
-    return await job
+    return await this.queue.enqueue(async combined => await this.execute(input, combined), signal)
   }
 
   private async start(signal: AbortSignal, preparationConfig: Config = this.config): Promise<Worker> {
@@ -324,8 +260,7 @@ export class SenseVoiceWorker {
   async dispose(): Promise<void> {
     this.listeners.clear()
     this.lifetime.abort(new Error('SenseVoice provider disposed'))
-    clearTimeout(this.idle)
-    try { await this.tail } finally { await this.stop() }
+    try { await this.queue.drain() } finally { await this.stop() }
     await this.preparing?.settled
   }
 }
