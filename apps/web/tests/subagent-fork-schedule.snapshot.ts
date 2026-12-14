@@ -32,6 +32,7 @@ it.skipIf(MODE === 'record')('replays inherited schedule tools and refusals in a
   let expected = await Promise.all(expectedPaths.map(path => readFile(path, 'utf8')))
   const scaffold = await launchWebScaffold({
     replayFixture: paths[0]!, replayChildFixtures: [paths[1]!], compareReplaySession: false,
+    extraOverlayPath: fileURLToPath(new URL('./recorded-snapshot.overlay.yml', import.meta.url)),
   })
   try {
     const sessions: Session[] = []

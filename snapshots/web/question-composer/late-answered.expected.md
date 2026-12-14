@@ -5,6 +5,7 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Statistics"
   - button "More conversation views"
 - navigation "Turn navigation":
   - button "Jump to turn 1"

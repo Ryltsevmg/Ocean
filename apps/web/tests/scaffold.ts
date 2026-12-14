@@ -600,6 +600,9 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     ...mode === 'record' || options.deepSeekMissingCredential === true
       ? []
       : [{ id: 'agent-default-model', config: { provider: 'deepseek-official', model: 'deepseek-v4-flash' } }],
+    // Recorded model scripts cover the conversation only; the optional title
+    // generator would consume an unrecorded response.
+    ...options.replayFixture === undefined ? [] : [{ id: 'optional-session-title-all-prompts', disabled: true }],
     ...extraOverlayPatches,
     { id: 'agent-preset-registry', config: { default: 'standard' } },
     { id: 'session-persistence-jsonl', config: { root: persistenceRoot } },

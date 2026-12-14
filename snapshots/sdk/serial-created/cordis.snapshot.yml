@@ -15,6 +15,7 @@
               - id: deepseek-v4-flash
 
 - id: session-log-deepseek
+  disabled: false
   name: '@ocean/ocean-session-log-deepseek'
   config:
     enabled: true

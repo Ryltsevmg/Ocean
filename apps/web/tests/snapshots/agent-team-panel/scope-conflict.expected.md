@@ -1,7 +1,5 @@
 - region "Task board":
   - heading "Shared tasks 1 in progress · 1 pending" [level=3]
-  - group: Team usage
-  - group: Recovery check
   - list:
     - listitem:
       - button "In progress Edit parser":
@@ -17,3 +15,5 @@
       - button "Refresh result"
       - group: Task history
       - button "Refine criterion"
+  - group: Team usage
+  - group: Recovery check

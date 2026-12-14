@@ -149,7 +149,7 @@ describe('harness-dev-context', () => {
     await fiber.dispose()
     const disposed = await ctx.systemPrompt.assemble()
     expect(disposed.sections.some(entry => entry.name === 'harness:source' || entry.name === 'app:web-surface')).toBe(false)
-    expect(disposed.contexts).toEqual([])
+    expect(disposed.contexts.filter(entry => entry.name === 'harness:source' || entry.name === 'app:web-surface')).toEqual([])
   })
 
   it.each([

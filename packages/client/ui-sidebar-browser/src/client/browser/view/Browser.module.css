@@ -426,7 +426,7 @@
   margin: auto;
   padding: 8px 12px;
   border-radius: var(--dsw-radius-xl);
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   background: var(--dsw-alias-bg-layer-1);
   font: var(--dsw-font-xxs-12);
 }
@@ -441,6 +441,6 @@
   font: var(--dsw-font-xs-13);
   color: inherit;
   background: var(--dsw-alias-bg-field);
-  border: 1px solid var(--dsw-alias-border-l2);
+  border: 0.5px solid var(--dsw-alias-border-l2);
   border-radius: var(--dsw-radius-sm);
 }

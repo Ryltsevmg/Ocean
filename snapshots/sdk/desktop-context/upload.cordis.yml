@@ -1,3 +1,4 @@
 - id: session-log-deepseek
+  disabled: false
   config:
     enabled: true

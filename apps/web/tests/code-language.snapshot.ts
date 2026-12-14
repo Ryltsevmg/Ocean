@@ -24,7 +24,10 @@ it('replays highlighted Python stubs, PowerShell and CSV reads with their docume
     ? 'Use the read tool exactly once per file to read sample.pyi, deploy.ps1 and table.csv in the current directory. Use these relative paths. Do not run commands or change files. Then reply exactly: Read all three files.'
     : fixtureUserPrompts(await readFile(FIXTURE, 'utf8'))[0]!
   const scaffold = await launchWebScaffold({
-    ...(MODE === 'record' ? {} : { replayFixture: FIXTURE }),
+    ...(MODE === 'record' ? {} : {
+      replayFixture: FIXTURE,
+      extraOverlayPath: fileURLToPath(new URL('./recorded-snapshot.overlay.yml', import.meta.url)),
+    }),
     compareReplaySession: true,
     replayExpectedSession: join(DIR, 'writer.expected.jsonl'),
   })

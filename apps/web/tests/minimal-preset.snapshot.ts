@@ -33,6 +33,7 @@ const SNAPSHOT_DIR = fileURLToPath(new URL('../../../snapshots/web/minimal-prese
 const FIXTURE = join(SNAPSHOT_DIR, 'session.v3.jsonl')
 const UI_EXPECTED = join(SNAPSHOT_DIR, 'ui.expected.md')
 const MODE = webSnapshotMode()
+const RECORDED_OVERLAY = fileURLToPath(new URL('./recorded-snapshot.overlay.yml', import.meta.url))
 const PROMPT = "Use the bash tool to run exactly: printf 'MINIMAL_BASH_CARD_OK\\n'. Then reply exactly MINIMAL_PRESET_REQUEST_OK and stop."
 
 /** Rendered text of the system prompt surface node, or undefined when the surface carries none. */
@@ -50,7 +51,9 @@ describe('minimal agent preset', () => {
   let tripwire: ReturnType<typeof watchConsole> | undefined
 
   beforeAll(async () => {
-    scaffold = await launchWebScaffold({ replayFixture: FIXTURE, compareReplaySession: true, paceMs: 10 })
+    scaffold = await launchWebScaffold({
+      replayFixture: FIXTURE, compareReplaySession: true, paceMs: 10, extraOverlayPath: RECORDED_OVERLAY,
+    })
     disposeInjectedPrompt = scaffold.ctx.systemPrompt.section({
       name: 'test:injected-prompt',
       order: 999,
@@ -220,7 +223,9 @@ describe('minimal manual compaction', () => {
     expect(prompts).toHaveLength(2)
     const [initial, continuation] = prompts
     if (initial === undefined || continuation === undefined) throw new Error('minimal compaction fixture requires two user prompts')
-    scaffold = await launchWebScaffold({ replayFixture: fixture, compareReplaySession: true, workspacePathLength: 192 })
+    scaffold = await launchWebScaffold({
+      replayFixture: fixture, compareReplaySession: true, workspacePathLength: 192, extraOverlayPath: RECORDED_OVERLAY,
+    })
     scaffold.ctx.on('llm/stream', async function* (options, next) {
       requests.push(options)
       yield* next()
@@ -364,7 +369,7 @@ describe('minimal image reading', () => {
 
   beforeAll(async () => {
     scaffold = await launchWebScaffold({
-      replayFixture: join(snapshotDir, 'session.v4.jsonl'), compareReplaySession: true, paceMs: 10,
+      replayFixture: join(snapshotDir, 'session.v4.jsonl'), compareReplaySession: true, paceMs: 10, extraOverlayPath: RECORDED_OVERLAY,
     })
     await writeFile(join(scaffold.workspaceCwd, 'red.png'), Buffer.from(
       'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC', 'base64',

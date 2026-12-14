@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@ocean/ocean-agent'
+import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
 import AgentDefaultModelConfig from '@ocean/ocean-agent-default-model'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
@@ -94,7 +95,10 @@ describe('headless terminal failures', () => {
       followup(parent)
       return Promise.resolve(true)
     }).mockImplementationOnce((parent: Agent) => {
-      if (recover) followup(parent)
+      if (recover) {
+        const resumed = (parent as Agent & { [resumePendingInbox]?: () => boolean })[resumePendingInbox]?.()
+        if (resumed !== true) throw new Error('expected the returned summary input to be resumable')
+      }
       return Promise.resolve(recover)
     }).mockResolvedValue(false)
     test.ctx.provide('subagents', { waitForTreeWork } as never)

@@ -18,6 +18,7 @@
     compression: !!js "process.env.OCEAN_SNAPSHOT === undefined ? 'zstd' : 'none'"
 
 - id: session-log-deepseek
+  disabled: false
   name: '@ocean/ocean-session-log-deepseek'
   config:
     enabled: true

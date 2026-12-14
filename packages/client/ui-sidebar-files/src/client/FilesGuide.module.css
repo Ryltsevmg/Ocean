@@ -4,15 +4,17 @@
   gap: 8px;
   min-height: 48px;
   padding: 0 10px 0 16px;
-  border-radius: 24px;
+  border-radius: var(--dsw-radius-lg);
   background: var(--dsw-alias-bg-field);
   color: var(--dsw-alias-label-secondary);
 }
-.bar:focus-within { outline: 1px solid currentColor; }
+.bar:focus-within { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); }
 .bar input { min-width: 0; flex: 1; background: transparent; color: var(--dsw-alias-label-primary); font-size: 13px; border: 0; outline: none; }
-.bar button, .results button { color: inherit; background: transparent; border: 0; padding: 8px; border-radius: 8px; cursor: pointer; }
+.bar button, .results button { color: inherit; background: transparent; border: 0; padding: 8px; border-radius: var(--dsw-radius-sm); cursor: pointer; }
 .bar button { display: flex; }
 .results { margin-top: 8px; max-height: 180px; overflow: auto; font-size: 13px; overflow-wrap: anywhere; }
 .results button { display: block; width: 100%; text-align: left; font: inherit; overflow-wrap: anywhere; }
 .results button:disabled { color: var(--dsw-alias-label-tertiary); cursor: default; }
-.results button:enabled:hover, .bar button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+@media (hover: hover) {
+  .results button:enabled:hover, .bar button:hover { background: var(--dsw-alias-interactive-bg-hover); }
+}

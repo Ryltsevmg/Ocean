@@ -260,10 +260,11 @@ describe('Session Controller access', () => {
     }, signal)
     await expect(prompt(GUEST, 'guest-1')).resolves.toEqual({ accepted: true })
     await expect(prompt(OWNER, 'owner-1')).resolves.toEqual({ accepted: true })
-    // The durable Inbox splice records each accepted message with its source.
-    const logged = shared.session.snapshotEvents()
-      .flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted.map(item => item.source) : [])
-    expect(logged).toEqual([
+    // A returned pre-step claim keeps the same message identity and source when reinserted.
+    const logged = new Map(shared.session.snapshotEvents()
+      .flatMap(event => event.type === 'agent/inbox/spliced' ? event.data.inserted : [])
+      .map(message => [message.id, message.source]))
+    expect([...logged.values()]).toEqual([
       { kind: 'user', rpcId: 'guest-1', principal: GUEST },
       { kind: 'user', rpcId: 'owner-1' },
     ])

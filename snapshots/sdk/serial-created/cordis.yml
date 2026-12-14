@@ -27,6 +27,7 @@
     maxDepth: 1
 
 - id: session-log-deepseek
+  disabled: false
   name: '@ocean/ocean-session-log-deepseek'
   config:
     enabled: true
