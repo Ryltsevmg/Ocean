@@ -35,10 +35,16 @@ function packageName(source: string, root: string): string | undefined {
 /**
  * Derive the record namespace an owning package declares under.
  * @param name - complete npm package name of the augmenting package.
- * @returns The name suffix after `@ocean/ocean-`, or undefined for a foreign name.
+ * @returns The persisted namespace, or undefined for a foreign name.
  */
 function packageRecordNamespace(name: string): string | undefined {
-  return name.startsWith(OWNER_PREFIX) ? name.slice(OWNER_PREFIX.length) : undefined
+  // Existing Session logs identify these plugins without the npm experimental prefix.
+  switch (name) {
+    case '@ocean/ocean-experimental-worktree': return 'worktree'
+    case '@ocean/ocean-experimental-forge-session': return 'forge-session'
+    case '@ocean/ocean-experimental-client-ui-forge': return 'client-ui-forge'
+    default: return name.startsWith(OWNER_PREFIX) ? name.slice(OWNER_PREFIX.length) : undefined
+  }
 }
 
 /** Print compact type syntax while preserving whitespace within literal values. */

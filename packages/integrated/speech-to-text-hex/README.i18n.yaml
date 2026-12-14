@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/integrated/speech-to-text-hex/README.md
+/:
+  en: e793576c0ca7f853
+  zh: 13deef94e7c0ef2d
+/ocean-ocean-experimental-speech-to-text-hex:
+  en: ab6aa7be30eddbfc
+  zh: 9ffc9b9a6c4efd82
+/ocean-ocean-experimental-speech-to-text-hex/summary:
+  en: 151df273c5dcc630
+  zh: d069c04ce51616c9
+/ocean-ocean-experimental-speech-to-text-hex/table-of-contents:
+  en: 122f0d41696980b1
+  zh: ca935b5a6ff94dd5
+/ocean-ocean-experimental-speech-to-text-hex/use-this-package:
+  en: 2d6d578c7b932d03
+  zh: 2ee2a37fe5b9bf59
+/ocean-ocean-experimental-speech-to-text-hex/understand-the-implementation:
+  en: c910dbeb911c579a
+  zh: cec5a0d4d5cbdc66
+/ocean-ocean-experimental-speech-to-text-hex/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/ocean-ocean-experimental-speech-to-text-hex/model-experience/dictation-draft:
+  en: b43934b0357fa41a
+  zh: 0987040cdb33b0fa
+/ocean-ocean-experimental-speech-to-text-hex/model-experience/dictation-draft/what-the-model-sees:
+  en: e5d6502b348b90c7
+  zh: 22aca037440532b2
+/ocean-ocean-experimental-speech-to-text-hex/model-experience/dictation-draft/token-effect:
+  en: 6232901feb42abce
+  zh: dfc24b7be9f7e909
+/ocean-ocean-experimental-speech-to-text-hex/model-experience/dictation-draft/kv-cache-effect:
+  en: 0e4263a6ca659df8
+  zh: a15142c427e40675
+/ocean-ocean-experimental-speech-to-text-hex/known-limitations-and-deferred-work:
+  en: 76529514f40432a1
+  zh: cd72c78939c3dcb0
+/ocean-ocean-experimental-speech-to-text-hex/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

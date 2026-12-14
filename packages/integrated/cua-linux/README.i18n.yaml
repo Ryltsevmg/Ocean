@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/cua-linux/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/cua-linux/README.md
 /:
   en: ad0e4c841a19336a
   zh: 85d919cfe9a72ebc
 /ocean-linux-computer-use-experimental:
-  en: d791cff75622a166
-  zh: dc2b3bf64ae18094
+  en: 9d8a1f5034a8e40b
+  zh: 8c5217441e483223
 /ocean-linux-computer-use-experimental/summary:
   en: f5f2977e1a8d711e
   zh: 6c11d9c329149bca

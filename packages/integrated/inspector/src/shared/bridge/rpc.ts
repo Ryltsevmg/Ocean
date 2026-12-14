@@ -43,6 +43,7 @@ interface QueryGeneration {
 
 /** Failure deliberately returned by the Worker query handler. */
 export class InspectorQueryRemoteError extends Error {
+  /** Worker error category preserved across the query bridge. */
   readonly code: InspectorQueryError['code']
   constructor(code: InspectorQueryError['code'], message: string) {
     super(message)

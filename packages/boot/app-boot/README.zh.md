@@ -11,10 +11,6 @@ kind: "package-library"
 
 `ocean-app-boot` 是 `ocean` profile（包括 Python 运行时 wheel 包所含的 CLI（命令行界面））背后的共享 Loader 启动库。它加载环境层、组合 profile 组合包与 patch、启动每个插件，再返回运行中的应用，或指出失败插件与原因。产品应用使用 `ocean` launcher 而不发布单独 bin；直接配置 helper 只保留给低层嵌入方与测试。你还可以在启动前预览生效配置，按 profile 选择实时或仅启动时应用 patch，并让持有终端的应用在致命退出前恢复终端。
 
-当对应的 Ocean 字段不存在时，运行时读取器接受旧的 `dsh` 包元数据和 `engines.dsh`。显式 Ocean 字段优先；无效值仍按正常验证规则报错。继承的 `DSH_*` 启动变量为缺失的 `OCEAN_*` 变量提供值。
-
-包含 Web 应用的配置会忽略先前选择的独立电脑、浏览器、语音、审核、工作树、诊断和标题功能包。依赖记录与用户补丁保留不变。
-
 ## 目录
 
 - [使用本包](#use-this-package)
@@ -29,6 +25,10 @@ kind: "package-library"
 <a id="use-this-package"></a>
 ## 使用本包
 
+包含 Web 应用的配置会忽略先前选择的独立电脑、浏览器、语音、审核、工作树、诊断和标题功能包。依赖记录与用户补丁保留不变。
+
+当对应的 Ocean 字段不存在时，运行时读取器接受旧的 `dsh` 包元数据和 `engines.dsh`。显式 Ocean 字段优先；无效值仍按正常验证规则报错。继承的 `DSH_*` 启动变量为缺失的 `OCEAN_*` 变量提供值。Loader 表达式保留 `dshHomePath`，作为 `oceanHomePath` 的别名。
+
 用此包启动应用是一个小而显式的入口：你给它一个配置文件，它运行整个启动过程。本节说明你能做什么、能得到什么；每个结果背后的 helper 调用记录在下方可折叠的实现章节中。
 
 在启动和重新组合时，profile 加载会从 `ocean.profile.bundles` 移除已退役的组合包选择，保留依赖声明和清单的其他字段。只有 profile 直接依赖该包、组合包解析选中 profile 中的副本，且其清单匹配确切的[替代包名和版本](../../util/official-bundles/README.zh.md#optional-and-retired-bundles)并显式声明 `ocean.bundle.patch` 时，才保留该选择。仅声明 `dsh` 的清单不符合条件。平台不受支持、运行时版本不兼容或 patch 加载出错时，仍会跳过替代包的层并保留其选择。[Team 迁移](../../../docs/upgrade-guide/v0.2.1-rc.2/session-team-mode/guide.zh.md)说明默认组合与保留的行覆盖。
@@ -36,8 +36,6 @@ kind: "package-library"
 当 Web 层提供已启用的 `teamwork-coordinator` 预设时，无论层的顺序如何，启动和重新组合都会跳过指定的[本地试用版本](../../util/official-bundles/README.zh.md#optional-and-retired-bundles)。配置文件保留选择、依赖和用户补丁。缺少该预设的配置文件仍可在通过常规兼容性检查后加载试用版本。
 
 Web 应用包含主题服务时，配置会跳过 `@local/ocean-theme-picker` 1.1.0 并保留安装记录，方便卸载。
-
-Loader 表达式保留 `dshHomePath`，作为 `oceanHomePath` 的别名。
 
 ### 何时使用
 

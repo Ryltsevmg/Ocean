@@ -164,7 +164,7 @@ export interface Config {
 ## `@ocean/ocean-agent-team`
 
 - `inject`: `agents` · `sessions` · `sessionPersistence` · `sessionProjections` · `subagents`
-- `source`: [`packages/team/agent-team/src/types.ts:616`](../packages/team/agent-team/src/types.ts)
+- `source`: [`packages/team/agent-team/src/types.ts:681`](../packages/team/agent-team/src/types.ts)
 
 ```ts config-catalog
 /** Team-service defaults and deployment limits. */
@@ -486,6 +486,37 @@ export interface Config {
 export type Config = LocalConfig
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-bash-sandbox -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-browser-control -->
+<a id="oceanocean-browser-control"></a>
+
+## `@ocean/ocean-browser-control`
+
+- `inject`: `browserUse` · `agents` · `tools` · `systemPrompt` · `browserSetup`
+- `source`: [`packages/integrated/browser-control/src/index.ts:12`](../packages/integrated/browser-control/src/index.ts)
+
+```ts config-catalog
+/** Profile settings validated by the browser relay schema. */
+export interface BrowserControlConfig {
+  /** Enable browser tools for this profile. */
+  enabled?: boolean
+  /** Local relay URL. */
+  endpoint?: string
+  /** Path to the relay authentication token. */
+  tokenFile?: string
+  /** Browser selection for the relay. */
+  browser?: string
+  /** HTTPS origins available to the session. */
+  allowedOrigins?: string[]
+  /** Maximum time to wait for a human handoff, in milliseconds. */
+  handoffTimeoutMs?: number
+  /** Relay request timeout in milliseconds. */
+  timeoutMs?: number
+  /** Maximum relay response size in bytes. */
+  maxResponseBytes?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-browser-control -->
 
 <!-- BEGIN GENERATED config-catalog:@ocean/ocean-client-connection -->
 <a id="oceanocean-client-connection"></a>
@@ -907,6 +938,46 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-credentials-local -->
 
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-cua-linux -->
+<a id="oceanocean-cua-linux"></a>
+
+## `@ocean/ocean-cua-linux`
+
+- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
+- `refs`: [`CuaConfig`](../packages/integrated/cua/src/index.ts)
+- `source`: [`packages/integrated/cua-linux/src/index.ts:15`](../packages/integrated/cua-linux/src/index.ts)
+
+```ts config-catalog
+/** System Python must supply gi.repository.Atspi; no runtime dependency installation. */
+export interface Config extends CuaConfig {
+  /** Absolute path to a system Python interpreter with AT-SPI bindings installed. */
+  pythonPath: string
+  /** Exact logind session identifier used to scope access to the intended desktop. */
+  sessionId?: string
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-cua-linux -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-cua-windows -->
+<a id="oceanocean-cua-windows"></a>
+
+## `@ocean/ocean-cua-windows`
+
+- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
+- `refs`: [`CuaConfig`](../packages/integrated/cua/src/index.ts)
+- `source`: [`packages/integrated/cua-windows/src/index.ts:32`](../packages/integrated/cua-windows/src/index.ts)
+
+```ts config-catalog
+/** Windows native waiting policy, alongside shared CUA resource limits. */
+export interface Config extends CuaConfig {
+  /** Windows PowerShell executable used to query WSL interoperation and the Windows architecture. */
+  windowsPowerShellPath: string
+  /** Milliseconds between application-readiness and clipboard-release observations. */
+  pollIntervalMs: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-cua-windows -->
+
 <!-- BEGIN GENERATED config-catalog:@ocean/ocean-deepseek-account -->
 <a id="oceanocean-deepseek-account"></a>
 
@@ -951,6 +1022,418 @@ export interface Config {
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-deepseek-account -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-api-speech-to-text -->
+<a id="oceanocean-experimental-api-speech-to-text"></a>
+
+## `@ocean/ocean-experimental-api-speech-to-text`
+
+- `inject`: `speechToText` · `typert`
+- `source`: [`packages/integrated/api-speech-to-text/src/index.ts:20`](../packages/integrated/api-speech-to-text/src/index.ts)
+
+```ts config-catalog
+/** Limits applied before decoding or calling a provider. */
+export interface Config {
+  /** Maximum decoded WAV bytes per request. */
+  maxAudioBytes: number
+  /** Maximum PCM recording duration in seconds. */
+  maxDurationSeconds: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-api-speech-to-text -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-client-ui-forge -->
+<a id="oceanocean-experimental-client-ui-forge"></a>
+
+## `@ocean/ocean-experimental-client-ui-forge`
+
+- `inject`: `forge` · `forgeSession` · `sessionProjections` · `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `agents`
+- `source`: [`packages/integrated/client-ui-forge/src/types.ts:381`](../packages/integrated/client-ui-forge/src/types.ts)
+
+```ts config-catalog
+/** Host settings of the forge panel Remote. */
+export interface Config {
+  /** Git executable name or absolute path in the Session's execution world. */
+  gitCommand?: string
+  /** Deadline in milliseconds for one Git command, including confinement. */
+  gitTimeoutMs?: number
+  /** Termination grace period in milliseconds for each Git process. */
+  graceMs?: number
+  /** Maximum captured bytes per Git output stream. */
+  maxOutputBytes?: number
+  /** Deadline in milliseconds for one provider sign-in probe. */
+  readinessTimeoutMs?: number
+  /** Most local branches listed as worktree bases, and most branches in each group of base branches listed for the `branch` scope. */
+  maxBranches?: number
+  /**
+   * Prefix of the branch and checkout directory created for a Session worktree; the first eight
+   * hexadecimal digits of the Session id's UUID, a hyphen, and four random hexadecimal digits follow it.
+   */
+  worktreePrefix?: string
+  /** Largest diff, file read to show unchanged lines, or list of base branch refs, in bytes. */
+  maxDiffBytes?: number
+  /** Most untracked files a local diff or the local changes card includes. */
+  maxUntrackedFiles?: number
+  /** Most UTF-8 bytes of change request diffs kept in memory for later reads at the same head commit and base branch. */
+  maxCachedDiffBytes?: number
+  /** Most commits of the `branch` scope listed; a longer branch lists its newest ones. */
+  maxCommits?: number
+  /**
+   * Globs of files in the `test` layer, which the changes view can hide, beside the built-in rules and checked before
+   * them; matched against repository-relative paths with dot files included. A repository's `.gitattributes` overrides both.
+   */
+  testPaths?: string[]
+  /**
+   * Globs of files in the `interface` layer beside the built-in rules, matched like `testPaths`; checked after
+   * `testPaths` and before the built-in rules.
+   */
+  interfacePaths?: string[]
+  /** Most UTF-8 bytes, as JSON, of change request review threads kept in memory for later reads at the same head commit and update time. */
+  maxCachedReviewBytes?: number
+  /**
+   * Age in milliseconds at which review threads kept in memory are read from the code host again; a GitHub pull
+   * request's update time does not change when a thread is resolved.
+   */
+  reviewRefreshMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-client-ui-forge -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-cua-macos -->
+<a id="oceanocean-experimental-cua-macos"></a>
+
+## `@ocean/ocean-experimental-cua-macos`
+
+- `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
+- `refs`: [`CuaConfig`](../packages/integrated/cua/src/index.ts)
+- `source`: [`packages/integrated/cua-macos/src/index.ts:34`](../packages/integrated/cua-macos/src/index.ts)
+
+```ts config-catalog
+/** Native preparation, source-build signing, operation bounds, and profile-local application grants. */
+export interface Config extends CuaConfig {
+  /** Interval in milliseconds between permission and position checks while the native guide is open. */
+  permissionPollIntervalMs: number
+  /**
+   * Source-build signing: `ad-hoc` (default) binds grants to the code hash;
+   * an object selects an existing certificate in an explicitly configured keychain.
+   * Installed packages and `helperPath` keep their own signature.
+   */
+  sourceSigning: SourceSigning
+}
+
+/** Signature selected for source builds; certificates are created and unlocked by the developer. */
+export type SourceSigning = 'ad-hoc' | {
+  /** Existing codesign certificate name or SHA-1 fingerprint, without a leading dash or whitespace. */
+  identity: string
+  /** Absolute keychain path. */
+  keychain: string
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-cua-macos -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-forge -->
+<a id="oceanocean-experimental-forge"></a>
+
+## `@ocean/ocean-experimental-forge`
+
+- `source`: [`packages/integrated/forge/src/types.ts:588`](../packages/integrated/forge/src/types.ts)
+
+```ts config-catalog
+/** Poll cadence and fetch deadline for watched change requests. */
+export interface Config {
+  /** Poll interval in milliseconds while checks run or mergeability is unknown. */
+  activeIntervalMs?: number
+  /** Poll interval in milliseconds for a closed request or an open request whose checks have settled. */
+  idleIntervalMs?: number
+  /** Largest delay in milliseconds between polls after consecutive failures. */
+  maxBackoffMs?: number
+  /** Deadline in milliseconds for one provider fetch. */
+  fetchTimeoutMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-forge -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-forge-github -->
+<a id="oceanocean-experimental-forge-github"></a>
+
+## `@ocean/ocean-experimental-forge-github`
+
+- `inject`: `forge`
+- `source`: [`packages/integrated/forge-github/src/index.ts:14`](../packages/integrated/forge-github/src/index.ts)
+
+```ts config-catalog
+/** GitHub CLI executable, served hosts, and invocation limits. */
+export interface Config {
+  /** GitHub CLI executable name or absolute host path. */
+  ghCommand?: string
+  /** Host names this provider serves; list GitHub Enterprise hosts explicitly. */
+  hosts?: string[]
+  /** Deadline in milliseconds for one `gh` invocation. */
+  timeoutMs?: number
+  /** Maximum captured bytes per `gh` output stream and combined JSON bytes of one complete check read or review read. */
+  maxOutputBytes?: number
+  /**
+   * Most review threads counted per pull request in one status read, which reports a lower bound past it, and read in
+   * one review read, which reports itself truncated past it.
+   */
+  maxReviewThreads?: number
+  /** Most commits one pull request commit listing returns; GitHub lists at most 250 commits of a pull request. */
+  maxCommits?: number
+  /** Most files whose viewed marks one read lists; GitHub lists at most 3,000 files of a pull request. */
+  maxViewedFiles?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-forge-github -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-forge-session -->
+<a id="oceanocean-experimental-forge-session"></a>
+
+## `@ocean/ocean-experimental-forge-session`
+
+- `inject`: `forge` · `sessions` · `sessionProjections`
+- `source`: [`packages/integrated/forge-session/src/types.ts:91`](../packages/integrated/forge-session/src/types.ts)
+
+```ts config-catalog
+/** Deployment settings of `forgeSession`. */
+export interface Config {
+  /** Deadline in milliseconds for one change request lookup after a push. */
+  discoveryTimeoutMs?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-forge-session -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-inspector -->
+<a id="oceanocean-experimental-inspector"></a>
+
+## `@ocean/ocean-experimental-inspector`
+
+- `inject`: `webServer` · `connection`
+- `source`: [`packages/integrated/inspector/src/index.ts:66`](../packages/integrated/inspector/src/index.ts)
+
+```ts config-catalog
+/** Host plugin configuration. Fetch capture is enabled by default. */
+export interface Config extends Omit<InspectorOptions, 'clientOrigins'> {
+  /** Browser origins allowed to open the Client ingest WebSocket. */
+  clientOrigins?: string[]
+}
+
+/** User-facing Host options; every memory and lifecycle bound is configurable. */
+export interface InspectorOptions {
+  /** Loopback address used by the Worker HTTP and WebSocket endpoint. */
+  readonly host?: '127.0.0.1'
+  /** First port to bind; occupied ports advance until one is available. */
+  readonly port?: number
+  /** Additional exact browser origins admitted to the Client ingest socket. */
+  readonly clientOrigins?: readonly string[]
+  /** Whether to observe calls made through the current global fetch function. */
+  readonly captureFetch?: boolean
+  /** Maximum request-body prefix retained for one fetch. */
+  readonly maxRequestBodyBytes?: number
+  /** Maximum response-body prefix retained for one fetch. */
+  readonly maxResponseBodyBytes?: number
+  /** Maximum raw bytes encoded into one body observation. */
+  readonly maxBodyChunkBytes?: number
+  /** Maximum total request and response body bytes retained by the Worker. */
+  readonly maxJournalBytes?: number
+  /** Maximum active and completed fetch requests retained by the Worker. */
+  readonly maxRetainedRequests?: number
+  /** Maximum encoded bytes accepted in one source transport frame; values below 5121 leave no Cordis snapshot budget and fail. */
+  readonly maxSourceFrameBytes?: number
+  /** Maximum observation records accepted in one source batch. */
+  readonly maxSourceRecordsPerFrame?: number
+  /** Maximum records waiting in one producer queue. */
+  readonly maxQueuedRecords?: number
+  /** Maximum encoded bytes waiting in one producer queue. */
+  readonly maxQueuedBytes?: number
+  /** Maximum time allowed for the Worker to become ready. */
+  readonly startupTimeoutMs?: number
+  /** Grace period before a stopping Worker is terminated. */
+  readonly stopTimeoutMs?: number
+  /** Initial upper bound for randomized Client reconnect delay. */
+  readonly clientReconnectBaseMs?: number
+  /** Maximum upper bound for randomized Client reconnect delay. */
+  readonly clientReconnectMaxMs?: number
+  /** Deadline for one Worker-to-Client Runtime or Sources request. */
+  readonly clientRuntimeTimeoutMs?: number
+  /** Deadline for one non-CDP semantic query. */
+  readonly queryTimeoutMs?: number
+  /** Maximum live object handles retained per Client Runtime session. */
+  readonly maxClientRuntimeObjects?: number
+  /** Maximum descriptors returned by one Client property request. */
+  readonly maxClientRuntimeProperties?: number
+  /** Maximum encoded bytes read for one Client script or source map. */
+  readonly maxClientSourceBytes?: number
+  /** Maximum Context and Fiber nodes retained in one realm snapshot. */
+  readonly maxCordisNodes?: number
+  /** Disconnected Cordis snapshots retained after their live realm closes. */
+  readonly maxDisconnectedCordisTrees?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-inspector -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-speech-to-text -->
+<a id="oceanocean-experimental-speech-to-text"></a>
+
+## `@ocean/ocean-experimental-speech-to-text`
+
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/integrated/speech-to-text/src/index.ts:20`](../packages/integrated/speech-to-text/src/index.ts)
+
+```ts config-catalog
+/** Live selection read before a transcription starts; `configure()` writes it through the profile. */
+export interface Config {
+  /** Registered provider selected when the caller omits an id. */
+  defaultProvider: Volatile<string>
+  /** Provider language hint selected when the caller omits one. */
+  language: Volatile<string>
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-speech-to-text -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-speech-to-text-hex -->
+<a id="oceanocean-experimental-speech-to-text-hex"></a>
+
+## `@ocean/ocean-experimental-speech-to-text-hex`
+
+- `inject`: `speechToText` · `subprocess`
+- `source`: [`packages/integrated/speech-to-text-hex/src/config.ts:11`](../packages/integrated/speech-to-text-hex/src/config.ts)
+
+```ts config-catalog
+/** Local runtime, inference, and download settings. */
+export interface Config {
+  /** Unique registration id; consumers select this exact id. */
+  providerId: string
+  /** HEX executable launched as `service --embedded`; an absolute path is recommended. */
+  executable: string
+  /** Catalog model this provider prepares and transcribes with. */
+  model: HexModelId
+  /** Forward proxy for the helper's model download; omitted keeps the inherited proxy environment. */
+  proxyUrl?: string | undefined
+  /** Deadline for the helper's readiness handshake. */
+  startTimeoutMs: number
+  /** Deadline for model preparation, including the model download. */
+  prepareTimeoutMs: number
+  /** Deadline for one inference after the model is warm. */
+  inferenceTimeoutMs: number
+  /** Idle period before stopping the helper; zero keeps it warm. */
+  idleTimeoutMs: number
+  /** Maximum accepted running and waiting transcriptions. */
+  maxPending: number
+  /** Managed process termination grace period. */
+  graceMs: number
+  /** Maximum retained helper diagnostic bytes and readiness bytes. */
+  maxLogBytes: number
+  /** Maximum transcript response bytes. */
+  maxResponseBytes: number
+  /** Maximum model-progress stream bytes for one preparation. */
+  maxProgressBytes: number
+  /** Maximum accepted WAV request bytes; HEX rejects larger uploads. */
+  maxAudioBytes: number
+  /** Minimum interval between intermediate progress notifications. */
+  progressIntervalMs: number
+}
+
+/** HEX model ids this provider can select; the host verifies the catalog still offers the id. */
+export type HexModelId = 'whisper_large_v3_turbo' | 'parakeet_v3' | 'gigaam_v3' | 'sense_voice_small'
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-speech-to-text-hex -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-speech-to-text-sensevoice -->
+<a id="oceanocean-experimental-speech-to-text-sensevoice"></a>
+
+## `@ocean/ocean-experimental-speech-to-text-sensevoice`
+
+- `inject`: `speechToText` · `subprocess`
+- `source`: [`packages/integrated/speech-to-text-sensevoice/src/config.ts:7`](../packages/integrated/speech-to-text-sensevoice/src/config.ts)
+
+```ts config-catalog
+/** Local runtime, inference, and retention settings. */
+export interface Config {
+  /** Unique registration id; consumers select this exact id. */
+  providerId: string
+  /** Absolute directory for verified ONNX models. */
+  dataRoot: string
+  /** Existing directory containing the selected ONNX model and tokens.txt; omission downloads verified files. */
+  modelDirectory?: string | undefined
+  /** Existing Silero VAD ONNX file; omission downloads the verified model. */
+  vadModelPath?: string | undefined
+  /** Weight precision; INT8 minimizes first-use download and model storage. */
+  precision: 'int8' | 'fp32'
+  /** Explicit Hugging Face-compatible origin; bypasses automatic selection and public fallback. */
+  modelOrigin?: string | undefined
+  /** Hugging Face-compatible origins compared before downloading each missing asset. */
+  modelOrigins: string[]
+  /** Deadline for concurrent HEAD probes, including redirects to the actual asset. */
+  modelProbeTimeoutMs: number
+  /** CPU intra-operation thread count. */
+  threads: number
+  /** Maximum speech segment length passed to the recognizer. */
+  segmentSeconds: number
+  /** Silero speech probability threshold. */
+  vadThreshold: number
+  /** Minimum speech duration retained by VAD. */
+  minSpeechSeconds: number
+  /** Silence separating two speech segments. */
+  minSilenceSeconds: number
+  /** Recording audio restored ahead of the first VAD segment, which cold start reports late; zero disables it. */
+  vadOnsetPaddingSeconds: number
+  /** Maximum decoded WAV bytes accepted by the private worker. */
+  maxAudioBytes: number
+  /** Deadline for runtime preparation and cold model loading. */
+  prepareTimeoutMs: number
+  /** Deadline for one inference after the worker is ready. */
+  inferenceTimeoutMs: number
+  /** Idle period before stopping the worker; zero keeps it warm. */
+  idleTimeoutMs: number
+  /** Maximum accepted running and waiting transcriptions. */
+  maxPending: number
+  /** Managed process termination grace period. */
+  graceMs: number
+  /** Maximum retained worker diagnostic bytes. */
+  maxLogBytes: number
+  /** Maximum transcript response bytes. */
+  maxResponseBytes: number
+  /** Minimum interval between intermediate download progress notifications. */
+  progressIntervalMs: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-speech-to-text-sensevoice -->
+
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-experimental-worktree -->
+<a id="oceanocean-experimental-worktree"></a>
+
+## `@ocean/ocean-experimental-worktree`
+
+- `inject`: `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `sessionProjections`
+- `refs`: `Volatile` (`@deepseek-ai/cordis`)
+- `source`: [`packages/integrated/worktree/src/index.ts:36`](../packages/integrated/worktree/src/index.ts)
+
+```ts config-catalog
+/** Worktree location, generated names, executables, subprocess resource limits, and the archive cleanup switch. */
+export interface Config {
+  /** Keep every checkout when its Session is archived; editable live from the Plugins page. */
+  retainOnArchive: Volatile<boolean>
+  /** Relative checkout pool inside the source repository. */
+  directory?: string
+  /** Prefix for automatically generated branch and checkout names. */
+  namePrefix?: string
+  /** Executable name or absolute execution-world path of a Git release that honors `GIT_NO_LAZY_FETCH`. */
+  gitCommand?: string
+  /** Node executable used for sandboxed directory allocation. */
+  nodeCommand?: string
+  /** Deadline in milliseconds for one command. */
+  timeoutMs?: number
+  /** Subprocess termination grace in milliseconds. */
+  graceMs?: number
+  /**
+   * Maximum captured bytes per subprocess output stream; archive inspection
+   * streams `git status`, and inspection and restoration stream the worktree
+   * listing, so it bounds only their stderr.
+   */
+  maxOutputBytes?: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-experimental-worktree -->
 
 <!-- BEGIN GENERATED config-catalog:@ocean/ocean-file-reference-local -->
 <a id="oceanocean-file-reference-local"></a>
@@ -2648,6 +3131,26 @@ export interface Config {
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-session-title -->
 
+<!-- BEGIN GENERATED config-catalog:@ocean/ocean-session-title-all-prompts-llm -->
+<a id="oceanocean-session-title-all-prompts-llm"></a>
+
+## `@ocean/ocean-session-title-all-prompts-llm`
+
+- `inject`: `sessionTitle` · `llm` · `sessions`
+- `refs`: [`SessionTitleLlmConfig`](../packages/session/session-title-llm/src/index.ts)
+- `source`: [`packages/integrated/session-title-all-prompts-llm/src/index.ts:28`](../packages/integrated/session-title-all-prompts-llm/src/index.ts)
+
+```ts config-catalog
+/** Required execution controls plus this provider's title-length targets; no defaults. */
+export interface Config extends SessionTitleLlmConfig {
+  /** Target word count for non-CJK titles. */
+  readonly targetWords: number
+  /** Target character count for Chinese, Japanese, or Korean titles. */
+  readonly targetCjkCharacters: number
+}
+```
+<!-- END GENERATED config-catalog:@ocean/ocean-session-title-all-prompts-llm -->
+
 <!-- BEGIN GENERATED config-catalog:@ocean/ocean-session-title-first-prompt-llm -->
 <a id="oceanocean-session-title-first-prompt-llm"></a>
 
@@ -4218,6 +4721,7 @@ export interface Config {
 | `@ocean/ocean-api-remote-access` | — | [`packages/api/remote-access/src/index.ts`](../packages/api/remote-access/src/index.ts) |
 | `@ocean/ocean-api-remotes` | `typertGateway` | [`packages/api/remotes/src/index.ts`](../packages/api/remotes/src/index.ts) |
 | `@ocean/ocean-authorization` | `credentials` | [`packages/credentials/authorization/src/index.ts`](../packages/credentials/authorization/src/index.ts) |
+| `@ocean/ocean-auto-review` | `approval` · `llm` · `permissionPresets` · `sessions` · `tools` · `workingDirectory` | [`packages/integrated/auto-review/src/index.ts`](../packages/integrated/auto-review/src/index.ts) |
 | `@ocean/ocean-browser-use` | — | [`packages/browser-use/browser-use/src/index.ts`](../packages/browser-use/browser-use/src/index.ts) |
 | `@ocean/ocean-client-file-upload` | `agents` · `attachments` · `commands` · `connection` | [`packages/client/file-upload/src/index.ts`](../packages/client/file-upload/src/index.ts) |
 | `@ocean/ocean-client-locale` | — | [`packages/client/locale/src/index.ts`](../packages/client/locale/src/index.ts) |
@@ -4283,8 +4787,13 @@ export interface Config {
 | `@ocean/ocean-computer-use` | — | [`packages/computer-use/computer-use/src/index.ts`](../packages/computer-use/computer-use/src/index.ts) |
 | `@ocean/ocean-config-editor` | `loader` · `profileContext` | [`packages/boot/config-editor/src/index.ts`](../packages/boot/config-editor/src/index.ts) |
 | `@ocean/ocean-cordis-client-runner` | — | [`packages/extensions/cordis-client-runner/src/index.ts`](../packages/extensions/cordis-client-runner/src/index.ts) |
+| `@ocean/ocean-cua` | — | [`packages/integrated/cua/src/index.ts`](../packages/integrated/cua/src/index.ts) |
 | `@ocean/ocean-deepseek-llm-api-extensions` | — | [`packages/llm/deepseek-llm-api-extensions/src/index.ts`](../packages/llm/deepseek-llm-api-extensions/src/index.ts) |
 | `@ocean/ocean-deliverable-file-references` | `systemPrompt` | [`packages/deliverables/deliverable-file-references/src/index.ts`](../packages/deliverables/deliverable-file-references/src/index.ts) |
+| `@ocean/ocean-experimental-client-ui-stats` | — | [`packages/integrated/client-ui-stats/src/index.ts`](../packages/integrated/client-ui-stats/src/index.ts) |
+| `@ocean/ocean-experimental-client-ui-voice-input` | — | [`packages/integrated/client-ui-voice-input/src/index.ts`](../packages/integrated/client-ui-voice-input/src/index.ts) |
+| `@ocean/ocean-experimental-session-inspector` | — | [`packages/integrated/session-inspector/src/index.ts`](../packages/integrated/session-inspector/src/index.ts) |
+| `@ocean/ocean-experimental-tool-worktree` | `tools` · `worktrees` | [`packages/integrated/tool-worktree/src/index.ts`](../packages/integrated/tool-worktree/src/index.ts) |
 | `@ocean/ocean-fs-observation-policy` | — | [`packages/fs/fs-observation-policy/src/index.ts`](../packages/fs/fs-observation-policy/src/index.ts) |
 | `@ocean/ocean-fs-ssh` | `ssh` · `sandboxPolicy` | [`packages/ssh/fs-ssh/src/index.ts`](../packages/ssh/fs-ssh/src/index.ts) |
 | `@ocean/ocean-goal-round-driver` | `agents` · `goals` · `sessions` | [`packages/goal/goal-round-driver/src/index.ts`](../packages/goal/goal-round-driver/src/index.ts) |

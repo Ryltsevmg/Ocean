@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-voice-input/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/client-ui-voice-input/README.md
 /:
   en: 03616f946faebe55
   zh: 293309d5ea63305e
 /ocean-ocean-experimental-client-ui-voice-input:
-  en: e04b74dadc319a7e
-  zh: 93f5c54974f5b04c
+  en: 7aef7d4e30e726f2
+  zh: e46a09c4d1317322
 /ocean-ocean-experimental-client-ui-voice-input/summary:
   en: a75bfd33f96a2e7a
   zh: 6866534c6a3e0662
@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
 /ocean-ocean-experimental-client-ui-voice-input/use-this-package:
-  en: b7a99b656839e8a0
-  zh: 5c6e2635eb20fc11
+  en: dd65409851f3041f
+  zh: d193dd902d381730
 /ocean-ocean-experimental-client-ui-voice-input/understand-the-implementation:
-  en: 8fe96eeef9afe7d7
-  zh: 11936f647ded39eb
+  en: dc0205d2b8c9d633
+  zh: d76ad42872604fa5
 /ocean-ocean-experimental-client-ui-voice-input/further-exploration:
-  en: 5c64426add9d79d6
-  zh: 4e06aa2ead8d2ccd
+  en: be5a373062260e04
+  zh: d3ded0603489daea
 /ocean-ocean-experimental-client-ui-voice-input/model-experience:
   en: 3c5a85f8b7129ce8
   zh: d5f491ca88d9a810
@@ -33,5 +33,5 @@
   en: e6d37618956f3ff8
   zh: ebb74dd513ece5e3
 /ocean-ocean-experimental-client-ui-voice-input/known-limitations-and-deferred-work/dev-note:
-  en: 0225ba087c5266f3
-  zh: 4e706f1b2b984e63
+  en: 3c796c5d826d91a8
+  zh: 797c0377355e314a

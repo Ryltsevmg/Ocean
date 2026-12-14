@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/forge-session/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/forge-session/README.md
 /:
   en: 04fd3e698332ce87
   zh: 283b365b1f909e0b
 /ocean-ocean-experimental-forge-session:
-  en: 7dea2ce0a8bcedac
-  zh: 3c3ec4436eb7eeaf
+  en: 993d892dbd2cdc97
+  zh: efe017689bda1d08
 /ocean-ocean-experimental-forge-session/summary:
   en: 6c46b2a70c2f4760
   zh: 9425687e258412b4
@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: 2f8a621b991260a1
 /ocean-ocean-experimental-forge-session/use-this-package:
-  en: f2a1234f9050fe25
-  zh: c2c2e75db06a689f
+  en: 018f39bcb8f6f31e
+  zh: 0234ccf8b1ffd5d2
 /ocean-ocean-experimental-forge-session/understand-the-implementation:
   en: 46d6625f613e9c69
   zh: 688ad6eb25570bc3
 /ocean-ocean-experimental-forge-session/further-exploration:
-  en: afa2d105a582b145
-  zh: 6b5f6b032f24b967
+  en: 3086a16cc01743cb
+  zh: 0f6c3cf48c35a833
 /ocean-ocean-experimental-forge-session/model-experience:
   en: c2866463fc210ca0
   zh: 0e66693bfd75264b

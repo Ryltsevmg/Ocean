@@ -15,8 +15,6 @@ kind: "package-bundle"
 
 运行 `ocean --profile web`，获得浏览器内的聊天、模型与设置管理以及会话历史，并与其他 ocean 表层共用同一套模型访问、工具与安全默认值。启动时会打印带 token 的 URL，通常还会在默认浏览器中打开；SSH 会话和 `--no-open` 需要手动打开。你可以更改端口、允许额外 authority、绑定一个具体的本机 IP，并用自己提供的证书直接提供 HTTPS；通配地址会被拒绝。跨机访问使用剥离前缀代理后公告的 HTTP(S) URL、监听器 TLS，或非 loopback 绑定上的明文 HTTP。一次性的命令行任务应使用 headless 配置。
 
-本地 Web 和桌面版内置浏览器控制、电脑权限、语音输入、自动审核、GitHub 审查与工作树、会话诊断和基于对话的标题。Chrome 配对、系统授权和语音模型准备均需用户单独操作。Host 检查器仅在指定 `--inspect` 时启动。
-
 ## 目录
 
 - [使用本包](#use-this-package)
@@ -30,6 +28,8 @@ kind: "package-bundle"
 
 <a id="use-this-package"></a>
 ## 使用本包
+
+本地 Web 和桌面版内置浏览器控制、电脑权限、语音输入、自动审核、GitHub 审查与工作树、会话诊断和基于对话的标题。Chrome 配对、系统授权和语音模型准备均需用户单独操作。Host 检查器仅在指定 `--inspect` 时启动。
 
 启动 GUI、打开浏览器，然后开始与 agent（智能体）对话。flag 用于微调本次调用。
 

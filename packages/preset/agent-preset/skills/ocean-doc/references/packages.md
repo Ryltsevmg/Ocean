@@ -246,6 +246,32 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@ocean/ocean-host-product-telemetry-otel` | yes | Explicit product usage events exported through OpenTelemetry HTTP logs |
 | `@ocean/ocean-host-webserver` | yes | Web route-registration plugin: HTTP and upgrade routes, per-Peer index transform taps, and static dist fallback |
 
+## integrated
+
+| Package | Config | Description |
+|---|---|---|
+| `@ocean/ocean-auto-review` | no | Per-tool LLM authorization review for the Ocean Auto permission preset |
+| `@ocean/ocean-browser-control` | yes | Ocean Browser Control: install the published Ocean browser extension and connect this profile through a local relay |
+| `@ocean/ocean-cua` | no | Shared Computer Use application objects, authorization, and logged tool execution |
+| `@ocean/ocean-cua-linux` | yes | Experimental Linux AT-SPI semantic Computer Use without global input |
+| `@ocean/ocean-cua-windows` | yes | Windows C# computer use through shared application and window objects |
+| `@ocean/ocean-experimental-api-speech-to-text` | yes | Authenticated experimental speech transcription for browser clients |
+| `@ocean/ocean-experimental-client-ui-forge` | yes | Sidebar panel for a Session's change requests, with a worktree option for new Sessions and its Host Remote |
+| `@ocean/ocean-experimental-client-ui-stats` | no | Per-turn and per-step context, timing, cache, and tool-cost table contributed as an experimental conversation View |
+| `@ocean/ocean-experimental-client-ui-voice-input` | no | Record speech and insert editable text into the conversation draft |
+| `@ocean/ocean-experimental-cua-macos` | yes | macOS native provider for shared Computer Use application and window objects |
+| `@ocean/ocean-experimental-forge` | yes | Provider-neutral change request registry with shared status polling |
+| `@ocean/ocean-experimental-forge-github` | yes | GitHub provider for the experimental forge registry, read through the GitHub CLI on the host |
+| `@ocean/ocean-experimental-forge-session` | yes | Binds change requests to the Session that created, pushed, or tracked them |
+| `@ocean/ocean-experimental-inspector` | yes | Experimental cross-realm CDP hub for Host debugging and Client Runtime inspection |
+| `@ocean/ocean-experimental-session-inspector` | no | Experimental virtualized Session log and live Chat group/node inspectors |
+| `@ocean/ocean-experimental-speech-to-text` | yes | Experimental speech recognition with independently selectable providers |
+| `@ocean/ocean-experimental-speech-to-text-hex` | yes | Local multilingual transcription through a managed HEX service |
+| `@ocean/ocean-experimental-speech-to-text-sensevoice` | yes | Local SenseVoice ONNX transcription with a managed sherpa-onnx process |
+| `@ocean/ocean-experimental-tool-worktree` | no | Model tool that creates and enters a new Git worktree |
+| `@ocean/ocean-experimental-worktree` | yes | Creates a named Git worktree and changes the calling Session working directory |
+| `@ocean/ocean-session-title-all-prompts-llm` | yes | All-user-messages LLM provider plugin for Ocean session titles |
+
 ## interaction
 
 | Package | Config | Description |

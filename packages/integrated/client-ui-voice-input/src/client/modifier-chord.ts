@@ -1,7 +1,10 @@
 /** Physical left-and-right Option/Alt push-to-talk gestures for the Client window. */
 import type { DictationHold } from './dictation.ts'
 
-/** @returns whether to label the physical Alt keys as Option. */
+/**
+ * Choose the shortcut label from the browser platform.
+ * @returns whether to label the physical Alt keys as Option.
+ */
 export function isMacPlatform(): boolean {
   return typeof navigator !== 'undefined' && /mac/iu.test(navigator.platform)
 }
@@ -22,7 +25,11 @@ export interface ModifierChordHandlers<E extends ChordEvent> {
  * @param handlers - admission, destination and platform for this chord.
  * @returns key edges and an explicit cancellation for focus loss or disposal.
  */
-export function createModifierChord<E extends ChordEvent>(handlers: ModifierChordHandlers<E>) {
+export function createModifierChord<E extends ChordEvent>(handlers: ModifierChordHandlers<E>): {
+  down(this: void, event: E): void
+  up(this: void, event: E): void
+  cancel(this: void): void
+} {
   const held = new Set<AltCode>()
   let active: DictationHold | undefined
 

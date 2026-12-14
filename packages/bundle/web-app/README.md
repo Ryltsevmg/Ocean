@@ -15,8 +15,6 @@ Desktop analytics schedules partial batches every 30 seconds, with a 15-second e
 
 Run `ocean --profile web` for browser chat, model and settings management, and session history, with the same model access, tools, and safety defaults as other ocean surfaces. Startup prints a tokenized URL and normally opens the default browser; SSH sessions and `--no-open` require manual opening. You can change the port, allow extra authorities, bind one concrete local IP, and serve HTTPS from a certificate you supply; wildcard addresses are rejected. Remote access uses an advertised HTTP(S) URL behind a prefix-stripping proxy, listener TLS, or plain HTTP on a non-loopback bind. Use the headless profile for one-shot command-line tasks.
 
-Local Web and Desktop include browser control, computer permissions, voice input, Auto review, GitHub reviews and worktrees, session diagnostics, and titles based on the conversation. Chrome pairing, native permissions, and speech model preparation each require a separate user action. The Host inspector starts only with `--inspect`.
-
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -30,6 +28,8 @@ Local Web and Desktop include browser control, computer permissions, voice input
 
 <a id="use-this-package"></a>
 ## Use this package
+
+Local Web and Desktop include browser control, computer permissions, voice input, Auto review, GitHub reviews and worktrees, session diagnostics, and titles based on the conversation. Chrome pairing, native permissions, and speech model preparation each require a separate user action. The Host inspector starts only with `--inspect`.
 
 Start the GUI, open your browser, and start talking to the agent. The flags fine-tune the invocation.
 

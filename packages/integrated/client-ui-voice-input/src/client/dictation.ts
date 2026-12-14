@@ -48,7 +48,10 @@ export function dictationBlocked(document: Document, event?: Event): boolean {
  * Create one registry per Client plugin mount.
  * @returns registration and targeted start operations; registration returns its own disposer.
  */
-export function createDictation() {
+export function createDictation(): {
+  register(target: DictationTarget): () => void
+  start(document: Document): DictationHold | undefined
+} {
   const targets = new Set<DictationTarget>()
   return {
     register(target: DictationTarget): () => void {

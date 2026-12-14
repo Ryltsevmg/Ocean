@@ -1,12 +1,9 @@
 /**
  * Package-face documentation for the CuaAccess Remote service.
- *
- * Source-owned snapshot of the upstream Typert generator's reflection of
- * `src/access.ts` at import revision 4a3e8a9d. Keep it with the decorated methods;
- * `tests/typert.test.ts` checks member names against the mounted contribution.
  */
 import type { TypertContributionShape } from './typert-wire.ts'
 
+/** Typert metadata for the decorated remote methods in `src/access.ts`. */
 export const TYPERT_MODEL: TypertContributionShape['model'] = {
   'services': [
     {

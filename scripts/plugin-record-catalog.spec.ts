@@ -43,6 +43,17 @@ function augmentation(members: string, heritage = ''): string {
 const ENTRY = "    /** Retains a bridge entry. */\n    'plugin:bridge/entry': SavedEntry"
 
 describe('plugin record declarations', () => {
+  it.each(['worktree', 'forge-session', 'client-ui-forge'])('preserves the persisted namespace of %s', (namespace) => {
+    const owner = `@ocean/ocean-experimental-${namespace}`
+    const root = fixture({
+      'packages/core/bridge/package.json': JSON.stringify({ name: owner }),
+      [RECORDS]: augmentation(ENTRY.replace('bridge/', `${namespace}/`)),
+    })
+    expect(collectPluginRecords(root)).toMatchObject([{ owner, name: `plugin:${namespace}/entry` }])
+    put(root, RECORDS, augmentation(ENTRY.replace('bridge/', `experimental-${namespace}/`)))
+    expect(() => collectPluginRecords(root)).toThrow(`must use 'plugin:${namespace}/<name>'`)
+  })
+
   it('derives the record namespace from the owning package name', () => {
     const root = fixture({
       [RECORDS]: augmentation("/** Retains the capability event. */\n'plugin:bridge/entry': SavedEntry"),

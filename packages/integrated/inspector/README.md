@@ -11,7 +11,7 @@ English | [中文](README.zh.md)
 
 Inspect one running dsh Host and its browser Clients in Chrome DevTools: Host and Client Console contexts, Host Sources and debugging, captured Host fetches, and a shared Cordis tree, with all CDP state in a Worker.
 
-The optional [Developer tools bundle](../inspector-profile/README.md) enables both NodeJS inspector and Session log, including Host fetch capture. Web startup does not require or accept `--inspect`.
+The [local Web profile](../../bundle/web-app/README.md) loads the Host inspector only with `--inspect`. Host fetch capture is off by default. Session log inspection works without the flag.
 
 ## Table of Contents
 

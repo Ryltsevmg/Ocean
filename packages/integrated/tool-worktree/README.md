@@ -25,7 +25,7 @@ Let a model create and enter a new Git worktree with one call. Change requests &
 <a id="use-this-package"></a>
 ## Use this package
 
-In the GUI, enable [Change requests & worktrees](../forge-bundle/README.md). For an existing profile that lists `@ocean/ocean-experimental-tool-worktree` as a standalone bundle, select `@ocean/ocean-experimental-forge-bundle` instead, or mount the two entries below in a custom composition. Disabling the tool removes `create_worktree` without deleting existing checkouts or branches. The built-in `working_directory` tool remains available.
+The [local Web profile](../../bundle/web-app/README.md) includes the worktree tool. For a custom profile, mount both entries below. Disabling the tool removes `create_worktree` without deleting existing checkouts or branches. The built-in `working_directory` tool remains available.
 
 For an explicit composition, mount this function plugin after the worktree runtime and tool registry.
 
@@ -44,7 +44,7 @@ Call `create_worktree({ name?: string, from?: string })`. Success returns the ca
 <details>
 <summary>Implementation internals — click to expand</summary>
 
-The [Forge patch](../forge-bundle/cordis.patch.yml) inserts the `worktree` runtime row and the `tool-worktree` consumer row. The component also exports its two-row [patch](cordis.patch.yml) for explicit composition. [`src/index.ts`](src/index.ts) registers one typed tool. Runtime creation owns Git behavior, cancellation, and the working-directory change. The tool returns the runtime record as its canonical value and renders that record as JSON; its Host presentation uses the generic card. Disposal unregisters the tool.
+The [Web patch](../../bundle/web-app/cordis.patch.yml) inserts the `worktree` runtime row and the `tool-worktree` consumer row. The component also exports its two-row [patch](cordis.patch.yml) for explicit composition. [`src/index.ts`](src/index.ts) registers one typed tool. Runtime creation owns Git behavior, cancellation, and the working-directory change. The tool returns the runtime record as its canonical value and renders that record as JSON; its Host presentation uses the generic card. Disposal unregisters the tool.
 
 No runtime invariant companion is published because the tool retains no state independently of the worktree runtime.
 
