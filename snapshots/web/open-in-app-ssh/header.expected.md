@@ -5,4 +5,5 @@
   - tablist:
     - tab "Chat" [selected]
     - tab "Trajectory"
+    - tab "Statistics"
   - button "More conversation views"
