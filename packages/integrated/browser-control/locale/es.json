@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Browser control",
-    "description": "Pestañas propias de la sesión en la extensión de navegador de Ocean a través del relay local. Activar este paquete no conecta un navegador; el panel no instala nada en silencio.",
-    "detail": "docs/plugin/DETAIL.md"
+    "description": "Pestañas propias de la sesión en la extensión de navegador de Ocean a través del relay local. Activar este paquete no conecta un navegador; el panel no instala nada en silencio."
   }
 }

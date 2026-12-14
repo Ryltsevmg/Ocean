@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Browser control",
-    "description": "通过本地中继管理 Ocean 浏览器扩展中的会话标签页。启用此捆绑包不会连接浏览器；面板不会静默安装任何内容。",
-    "detail": "docs/plugin/DETAIL.md"
+    "description": "通过本地中继管理 Ocean 浏览器扩展中的会话标签页。启用此捆绑包不会连接浏览器；面板不会静默安装任何内容。"
   }
 }

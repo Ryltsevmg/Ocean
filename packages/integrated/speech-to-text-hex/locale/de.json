@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "HEX-Spracherkennung",
+    "description": "Transkribieren Sie Aufnahmen mit einem lokalen HEX-Dienst und mehrsprachigen Whisper-Modellen."
+  }
+}
