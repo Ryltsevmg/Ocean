@@ -639,6 +639,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // workspace, keeping the composition untouched.
     { id: 'agent-instructions', disabled: true },
     { id: 'session-title-llm', disabled: true },
+    { id: 'optional-session-title-all-prompts', disabled: true },
     // Fixture sessions must never leave the process: the shipped row defaults
     // to the production OTLP endpoint (or whatever OCEAN_TELEMETRY_OTLP_URL
     // names in the ambient environment) and is disabled. A scenario with a
