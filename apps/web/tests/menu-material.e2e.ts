@@ -71,7 +71,7 @@ it('shares menu transparency and blur across palettes and follows native menu bo
     Object.defineProperty(globalThis, 'oceanDesktop', { value: { protocolVersion: 1 } })
   })
   await page.goto(scaffold.authenticatedUrl, { waitUntil: 'load' })
-  const host = page.getByRole('button', { name: 'Local host', exact: true })
+  const host = page.getByRole('button', { name: 'This computer', exact: true })
   await host.waitFor()
 
   const results: Record<string, Awaited<ReturnType<typeof material>>> = {}
@@ -91,7 +91,7 @@ it('shares menu transparency and blur across palettes and follows native menu bo
       })
       expect(overlayFill).toBe(dark ? 'rgb(11, 17, 28)' : 'rgb(255, 255, 255)')
       await host.click()
-      const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: 'Local host', exact: true }) })
+      const menu = page.getByRole('menu').filter({ has: page.getByRole('menuitem', { name: 'This computer', exact: true }) })
       await menu.waitFor()
       const appearance = await material(menu)
       expect(appearance).toMatchObject({
