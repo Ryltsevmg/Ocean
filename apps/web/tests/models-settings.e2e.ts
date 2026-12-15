@@ -248,11 +248,15 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-picker'))
     const realFetch = globalThis.fetch
     const discovery = Promise.withResolvers<Response>()
+    let held = false
     // The golden records the in-flight "asking the provider" state; hold the
     // live listing so a fast DNS failure cannot replace it before capture.
     const wrapped = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
       const url = input instanceof Request ? input.url : String(input)
-      if (url.startsWith('https://api.minimaxi.com/')) return discovery.promise
+      if (url.startsWith('https://api.minimaxi.com/') || url.startsWith('https://gateway.minimax.example/')) {
+        held = true
+        return discovery.promise
+      }
       return realFetch(input, init)
     })
     try {
@@ -263,6 +267,7 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
 
       const picker = page.getByRole('dialog', { name: '选择模型' })
       await picker.waitFor({ timeout: 10_000 })
+      await expect.poll(() => held, { timeout: 10_000 }).toBe(true)
       const boxes = picker.getByRole('checkbox')
       const count = await boxes.count()
       expect(count).toBeGreaterThan(0)

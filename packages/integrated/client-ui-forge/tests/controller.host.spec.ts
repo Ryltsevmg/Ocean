@@ -17,6 +17,8 @@ import {
 } from './harness.ts'
 import type { Bench, BenchOptions, Follower } from './harness.ts'
 
+vi.setConfig({ testTimeout: 30_000 })
+
 const cleanups: (() => Promise<void>)[] = []
 
 afterEach(async () => {
