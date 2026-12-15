@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-stats/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/client-ui-stats/README.md
 /:
   en: db1b5b42664d338d
   zh: 6985139d86d1b08f
 /ocean-ocean-experimental-client-ui-stats:
-  en: b543302b3322665e
-  zh: 5b38c0d42363ead8
+  en: 619a4fa6d2aa05eb
+  zh: cb402210a80f24a5
 /ocean-ocean-experimental-client-ui-stats/summary:
   en: cd8563fb8d8a9a3f
   zh: a5fd771cabccedd7
@@ -27,8 +27,8 @@
   en: 7e560f4017eed7a8
   zh: ea7d8b4c0f938dab
 /ocean-ocean-experimental-client-ui-stats/further-exploration:
-  en: 8351ff1527f54cca
-  zh: af35d441290d3944
+  en: 829f66324fc38a75
+  zh: 18430277aab65ce4
 /ocean-ocean-experimental-client-ui-stats/model-experience:
   en: 9cc467886fff1f2d
   zh: 4b10d95f64769bad

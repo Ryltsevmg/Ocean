@@ -7,13 +7,21 @@ interface Exception {
   reason: string
 }
 
+const desktopOnly: readonly Exception[] = [
+  { tool: 'list_subagent_models', side: 'desktop',
+    reason: 'Desktop enables subagent model discovery; SDK delegation inherits the caller model by default.' },
+  { tool: 'create_worktree', side: 'desktop', reason: 'Desktop bundles Git worktree creation; the SDK profile omits the worktree runtime.' },
+]
+
 /** Intentional product differences; obsolete entries fail alongside undeclared differences. */
 export const toolParityExceptions: Record<ToolMode, readonly Exception[]> = {
-  standard: [{ tool: 'list_subagent_models', side: 'desktop',
-    reason: 'Desktop enables subagent model discovery; SDK delegation inherits the caller model by default.' }],
+  standard: [
+    ...desktopOnly,
+    { tool: 'cua_run_code', side: 'desktop', reason: 'Desktop exposes computer use through its standalone code runner.' },
+  ],
   ptc: [
-    { tool: 'list_subagent_models', side: 'desktop',
-      reason: 'Desktop enables subagent model discovery; SDK delegation inherits the caller model by default.' },
+    ...desktopOnly,
+    { tool: 'cua', side: 'desktop', reason: 'Desktop exposes computer use through the PTC binding.' },
     { tool: 'plugin_manager', side: 'sdk',
       reason: 'SDK PTC changes are persisted for restart without replacing active bindings because HMR is disabled; Desktop PTC excludes management in its HMR-enabled preset.' },
     { tool: 'workflow', side: 'sdk',

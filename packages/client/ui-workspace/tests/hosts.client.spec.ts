@@ -348,4 +348,21 @@ describe('Host publication', () => {
     expect(failed).not.toHaveBeenCalled()
     expect(succeeded).not.toHaveBeenCalled()
   })
+
+  it('releases prior workspace access subscriptions when the project list changes', async () => {
+    const { bridge } = fixture()
+    const source = sources()
+    const subscription = vi.spyOn(source.canStart(), 'subscribe')
+    const publication = publishHostSessions({ bridge, ...source, succeeded: vi.fn(), failed: vi.fn() })
+    await settle()
+    const first = { workspaceId: 'one' as WorkspaceId, title: 'One', path: '/one', sessionIds: [], createdAt: '', updatedAt: '' }
+    const second = { workspaceId: 'two' as WorkspaceId, title: 'Two', path: '/two', sessionIds: [], createdAt: '', updatedAt: '' }
+    source.workspaces.set({ items: [first], archivedSessionIds: [] })
+    await settle()
+    source.workspaces.set({ items: [second], archivedSessionIds: [] })
+    await settle()
+    expect(subscription).toHaveBeenCalledTimes(2)
+    expect(bridge.publishSessions).toHaveBeenLastCalledWith(expect.objectContaining({ projects: [{ id: 'two', title: 'Two' }] }))
+    publication.dispose()
+  })
 })

@@ -80,6 +80,8 @@ import WorkflowEngine from '@ocean/ocean-workflow'
 import type { WorkflowRun, WorkflowStartRequest } from '@ocean/ocean-workflow'
 import * as ToolWorkflow from '@ocean/ocean-tool-workflow'
 import * as ToolWorkspaceDependencies from '@ocean/ocean-tool-workspace-dependencies'
+import * as ToolWorktree from '@ocean/ocean-experimental-tool-worktree'
+import WorktreeService from '@ocean/ocean-experimental-worktree'
 import { githubSlug } from './verify-md-links.ts'
 
 /** Attachment seam marker that makes the attachments-conditional `read_image` schema harvestable. */
@@ -628,6 +630,20 @@ const TOOL_PACKAGES: ToolPackage[] = [
     async mount(ctx) {
       // Schema harvest never prepares a payload; the directory need not exist.
       await ctx.plugin(ToolWorkspaceDependencies, { source: resolve(root, '.tmp/tool-catalog/primary-runtime') })
+    },
+  },
+  {
+    pkg: '@ocean/ocean-experimental-tool-worktree',
+    dir: 'tool-worktree',
+    source: 'packages/integrated/tool-worktree/src/index.ts',
+    requires: ['ctx.tools', 'ctx.worktrees', 'a calling Agent'],
+    writes: ['tool/call', 'working-directory/change', 'user context for directory changes', 'plugin:worktree/created', 'tool/result'],
+    async mount(ctx) {
+      await ctx.plugin(LocalSubprocessRuntime)
+      await ctx.plugin(LocalSandboxProvider)
+      await ctx.plugin(SandboxPolicy)
+      await ctx.plugin(WorktreeService)
+      await ctx.plugin(ToolWorktree)
     },
   },
   {

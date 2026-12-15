@@ -1,3 +1,3 @@
+- button "This computer"
 - button "Settings"
 - button "Reconnecting, reconnect now": Reconnecting
-- button "Local host"

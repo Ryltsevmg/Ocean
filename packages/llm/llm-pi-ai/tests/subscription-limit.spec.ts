@@ -11,7 +11,10 @@ const signal = new AbortController().signal
 const grant = { type: 'oauth', access: 'fixture', refresh: 'github-fixture', expires: 9e12, accountId: 'workspace' }
 afterEach(() => { vi.unstubAllGlobals() })
 
-async function setup(provider: string, profile: Pi.PiAiProviderProfile = {}, payload = grant) {
+async function setup(
+  provider: string, profile: Pi.PiAiProviderProfile = {},
+  payload: typeof grant | Omit<typeof grant, 'accountId'> = grant,
+) {
   const ctx = new Context()
   await ctx.plugin(MemoryCredentials)
   await ctx.plugin(LlmRuntime)
@@ -119,6 +122,113 @@ it('never infers exhaustion from rounded percentages, review limits or malformed
     await expect(ctx.modelLimitsController.remaining('openai-codex', signal)).rejects.toMatchObject({ code: 'gateway/internal' })
   } finally {
     await ctx.fiber.dispose()
+  }
+})
+
+it('handles second-granularity and unusable Codex windows and non-object replies', async () => {
+  const ctx = await setup('openai-codex')
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({
+      rate_limit: { primary_window: { limit_window_seconds: 45, used_percent: 10 } },
+    }))
+    .mockResolvedValueOnce(Response.json({
+      rate_limit: { primary_window: { limit_window_seconds: 0, used_percent: 10 } },
+    }))
+    .mockResolvedValueOnce(Response.json({ plan_type: 'pro' }))
+    .mockResolvedValueOnce(Response.json([]))
+  vi.stubGlobal('fetch', request)
+  try {
+    expect(await ctx.modelLimitsController.remaining('openai-codex', signal)).toEqual({
+      remaining: null, windows: [{ label: '45s', usedPercent: 10 }],
+    })
+    for (let index = 0; index < 3; index++) {
+      await expect(ctx.modelLimitsController.remaining('openai-codex', signal))
+        .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    }
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it.each([
+  { credits: { has_credits: false, unlimited: false, balance: '0' }, exhausted: true },
+  { credits: { has_credits: false, unlimited: false, balance: '5' }, exhausted: undefined },
+  { credits: { has_credits: false, unlimited: true }, exhausted: undefined },
+  { credits: { has_credits: false }, exhausted: true },
+])('treats Codex credits $credits as exhausted=$exhausted', async ({ credits, exhausted }) => {
+  const ctx = await setup('openai-codex')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    plan_type: 'pro',
+    rate_limit: {
+      allowed: false, limit_reached: true,
+      primary_window: { limit_window_seconds: 18000, used_percent: 100 },
+    },
+    credits,
+  })))
+  try {
+    const limit = await ctx.modelLimitsController.remaining('openai-codex', signal)
+    expect(limit.exhausted).toBe(exhausted)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('reads numeric Copilot entitlements and fallback remaining fields', async () => {
+  const ctx = await setup('github-copilot')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+    copilot_plan: 'business', quota_snapshots: {
+      premium_interactions: { entitlement: 300, quota_reset_at: '2030-01-01', percent_remaining: 25 },
+      chat: { percent_remaining: 50, remaining: 90 },
+      completions: { unlimited: true, percent_remaining: 0 },
+    },
+  })))
+  try {
+    expect(await ctx.modelLimitsController.remaining('github-copilot', signal)).toEqual({
+      plan: 'business', remaining: null, windows: [
+        { label: 'premium_interactions', usedPercent: 75, resetsAt: Date.parse('2030-01-01'), limit: 300 },
+        { label: 'chat', usedPercent: 50, remaining: 90 },
+      ],
+    })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('rejects a Copilot reply without quota snapshots', async () => {
+  const ctx = await setup('github-copilot')
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ quota_snapshots: [] })))
+  try {
+    await expect(ctx.modelLimitsController.remaining('github-copilot', signal))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('reports no subscription when no OAuth grant is stored or the Codex workspace is unavailable', async () => {
+  const missing = new Context()
+  await missing.plugin(MemoryCredentials)
+  await missing.plugin(LlmRuntime)
+  await missing.plugin(Pi, { providers: { 'openai-codex': {} } })
+  const request = vi.fn()
+  vi.stubGlobal('fetch', request)
+  try {
+    await expect(missing.modelLimitsController.remaining('openai-codex', signal))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    expect(request).not.toHaveBeenCalled()
+  } finally {
+    await missing.fiber.dispose()
+  }
+
+  const { accountId: _accountId, ...withoutAccount } = grant
+  const mismatched = await setup('openai-codex', {}, withoutAccount)
+  vi.stubGlobal('fetch', request)
+  try {
+    await expect(mismatched.modelLimitsController.remaining('openai-codex', signal))
+      .rejects.toMatchObject({ code: 'gateway/bad-request' })
+    expect(request).not.toHaveBeenCalled()
+  } finally {
+    await mismatched.fiber.dispose()
   }
 })
 

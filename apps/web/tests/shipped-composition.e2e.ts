@@ -37,6 +37,8 @@ const EXPECTED_TOOLS = [
   'ask_user_question',
   'bash',
   'create_goal',
+  'create_worktree',
+  'cua_run_code',
   'edit',
   'exit_plan_mode',
   'get_goal',
@@ -66,6 +68,8 @@ const EXPECTED_TOOLS = [
   'team_draft_review',
   'team_draft_submit',
   'team_pause',
+  'team_plan_publish',
+  'team_task_commit',
   'team_task_create',
   'team_task_get',
   'team_task_list',
@@ -118,6 +122,7 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
       "mode": "normal",
       "retryableCodes": [
         "EMPTY_RESPONSE",
+        "INVALID_TOOL_ARGUMENTS",
         "RATE_LIMIT",
         "SERVER",
         "TIMEOUT",
@@ -151,6 +156,7 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
       "mode": "normal",
       "retryableCodes": [
         "EMPTY_RESPONSE",
+        "INVALID_TOOL_ARGUMENTS",
         "RATE_LIMIT",
         "SERVER",
         "TIMEOUT",
@@ -168,8 +174,9 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
   `)
   // Directory and conditional Team tools are global; presets supply the remaining registrations.
   expect(ctx.tools.schemas().map(schema => schema.name)).toEqual([
-    'working_directory', 'team_task_create', 'team_task_list', 'team_task_get', 'team_task_update',
-    'team_draft_submit', 'team_draft_assign_reviewer', 'team_draft_review', 'team_draft_accept', 'team_pause', 'team_draft_get',
+    'working_directory', 'create_worktree', 'team_task_create', 'team_plan_publish', 'team_task_list',
+    'team_task_get', 'team_task_update', 'team_task_commit', 'team_draft_submit', 'team_draft_assign_reviewer',
+    'team_draft_review', 'team_draft_accept', 'team_pause', 'team_draft_get',
   ])
   const handle = await ctx.agents.create({
     sessionId: SessionId('shipped-composition'),
@@ -202,6 +209,7 @@ it('assembles the shipped Web transport, catalog, guidance, and defaults', async
     'read-only',
     'workspace-write',
     'danger-full-access',
+    'auto',
   ])
   const commandHandle = await scaffold.ctx.agents.create({
     sessionId: SessionId('shipped-command-catalog'),

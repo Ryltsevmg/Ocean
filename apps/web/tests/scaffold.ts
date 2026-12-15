@@ -199,6 +199,7 @@ export function recordedSessionFixturePath(path: string, version: number): strin
 /** The shipped composition under test: the ocean-base and ocean-web-app bundle patches over the empty profile root. */
 const BASE_PATCH_PATH = join(REPO_ROOT, 'packages/bundle/base/cordis.patch.yml')
 const WEB_BUNDLE_DIR = join(REPO_ROOT, 'packages/bundle/web-app')
+const RECORDED_SNAPSHOT_OVERLAY = join(REPO_ROOT, 'apps/web/tests/recorded-snapshot.overlay.yml')
 const WEB_BUNDLE_PATCH = (JSON.parse(readFileSync(join(WEB_BUNDLE_DIR, 'package.json'), 'utf8')) as { ocean: { bundle: { patch: string[] } } }).ocean.bundle
 /** The installation anchor whose dependency surface the runtime resolution mirrors. */
 const INSTALL_ANCHOR = join(REPO_ROOT, 'apps/cli/package.json')
@@ -580,10 +581,18 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
   // drifting).
   const basePatches = loadOverlayPatches('web e2e scaffold', BASE_PATCH_PATH)
   const surfacePatches = bundlePatchPaths(WEB_BUNDLE_DIR, WEB_BUNDLE_PATCH).flatMap(file => loadOverlayPatches('web e2e scaffold', file))
-  const extraOverlayPatches = options.extraOverlayPath === undefined
-    ? []
-    : (typeof options.extraOverlayPath === 'string' ? [options.extraOverlayPath] : options.extraOverlayPath)
-      .flatMap(path => loadOverlayPatches('web e2e scaffold', path))
+  // Record and replay share one composition so a freshly recorded fixture
+  // carries the same tools, prompts and ledger shapes as its replay comparison.
+  const recordedOverlayPatches = options.replayFixture !== undefined || mode === 'record'
+    ? loadOverlayPatches('web e2e scaffold', RECORDED_SNAPSHOT_OVERLAY)
+    : []
+  const extraOverlayPatches = [
+    ...recordedOverlayPatches,
+    ...(options.extraOverlayPath === undefined
+      ? []
+      : (typeof options.extraOverlayPath === 'string' ? [options.extraOverlayPath] : options.extraOverlayPath)
+        .flatMap(path => loadOverlayPatches('web e2e scaffold', path))),
+  ]
   const composedRows = composeEntries([basePatches, surfacePatches, extraOverlayPatches])
   const webRuntimeConfig = composedRows.find(row => row.id === 'web-runtime')?.config as {
     surfaceContext?: boolean
@@ -632,6 +641,7 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
     // workspace, keeping the composition untouched.
     { id: 'agent-instructions', disabled: true },
     { id: 'session-title-llm', disabled: true },
+    { id: 'optional-session-title-all-prompts', disabled: true },
     // Fixture sessions must never leave the process: the shipped row defaults
     // to the production OTLP endpoint (or whatever OCEAN_TELEMETRY_OTLP_URL
     // names in the ambient environment) and is disabled. A scenario with a
@@ -1602,12 +1612,28 @@ export async function readPersistedEvents(scaffold: WebScaffold, id: SessionId):
 const ARIA_AGE =
   /(?:now|\d+min|\d+h|\d+d|\d+mo|\d+y|刚刚|\d+分钟|\d+小时|\d+天|\d+个月|\d+年)(?=")/g
 
+/**
+ * Tokenize a workspace path that an aria snapshot cut off at its text limit.
+ * @param value - snapshot text after complete-path replacement.
+ * @param cwd - scaffold workspace directory.
+ * @returns the snapshot with any truncated workspace prefix tokenized.
+ */
+function replaceTruncatedWebCwd(value: string, cwd: string): string {
+  let normalized = value
+  for (let length = cwd.length - 1; length >= Math.min(4, cwd.length - 1); length -= 1) {
+    const truncated = `${cwd.slice(0, length)}…`
+    if (normalized.includes(truncated)) normalized = normalized.split(truncated).join('{{cwd}}…')
+  }
+  return normalized
+}
+
 function normalizeAria(snapshot: string, workspaceCwd: string, age: boolean): string {
   // The session heading renders the workspace's basename, not the full
   // path, so both spellings must collapse to the token.
   const base = workspaceCwd.split('/').pop()!
-  return (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
+  const withCwd = (age ? snapshot.replace(ARIA_AGE, '{{age}}') : snapshot)
     .split(workspaceCwd).join('{{cwd}}')
+  return replaceTruncatedWebCwd(withCwd, workspaceCwd)
     .split(base).join('{{workspace}}')
     .replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi, '{{uuid}}')
     .replace(/(?<=-)[0-9a-f]{16}(?![0-9a-f])/gi, '{{uuid}}')

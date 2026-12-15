@@ -30,7 +30,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -78,7 +78,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -126,7 +126,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -211,7 +211,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -294,7 +294,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -342,7 +342,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -390,7 +390,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -438,7 +438,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]
@@ -486,7 +486,7 @@
           "selected": true
         },
         {
-          "title": "Start",
+          "title": "New tab",
           "selected": false
         }
       ]

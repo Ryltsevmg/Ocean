@@ -1,4 +1,5 @@
 /** A local scripted model drives the shipped coordinator and two independent specialist sessions. */
+import { fileURLToPath } from 'node:url'
 import { expect, it } from 'vitest'
 import { LlmAdapter, ToolCallId, createUserMessage, type GenerateOptions, type StreamChunk } from '@ocean/ocean-llm'
 import { SessionId } from '@ocean/ocean-session'
@@ -8,6 +9,7 @@ import { launchWebScaffold } from './scaffold.ts'
 const leadId = SessionId('quote-comparison')
 const taskId = TeamTaskId('task-1')
 const model = { provider: 'teamwork-fixture', model: 'quotes' }
+const NO_CUA = fileURLToPath(new URL('./teamwork-quotes.overlay.yml', import.meta.url))
 
 function* invoke(name: string, input: object, index: number): Generator<StreamChunk, void> {
   const id = ToolCallId('call-' + String(index))
@@ -108,7 +110,7 @@ class Quotes extends LlmAdapter {
 }
 
 it('rechecks the revised price in the existing team before closing the comparison', async () => {
-  const scaffold = await launchWebScaffold()
+  const scaffold = await launchWebScaffold({ extraOverlayPath: NO_CUA })
   const { ctx } = scaffold
   const fixture = new Quotes()
   try {
@@ -144,7 +146,7 @@ it('rechecks the revised price in the existing team before closing the compariso
 })
 
 it.each([1, 2])('isolates two assessments with project parallelism %i', async (maxParallel) => {
-  const scaffold = await launchWebScaffold()
+  const scaffold = await launchWebScaffold({ extraOverlayPath: NO_CUA })
   const { ctx } = scaffold
   const requests: GenerateOptions[] = []
   const release = Promise.withResolvers<boolean>()

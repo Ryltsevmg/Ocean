@@ -11,8 +11,6 @@ kind: "package-reference"
 
 `ocean-client-ui-theme` 让 Web GUI 用户在设置中选择 `light`、`dark` 或 `system`，并分别设置正文、代码与终端的字体和字号。每个已认证浏览器都把这些值存入 `ui-theme` 设置命名空间，本地提供方默认将其持久化到 `$OCEAN_HOME/cordis.patch.yml`。插件通过 `prefers-color-scheme` 解析 `system` 并发布不可变的 `ThemeSnapshot`；ui-layout 把每份快照应用到文档。本包还提供 `--dsw-*` token 样式表，并注入同步引导，使所选调色板、字号与字体在外壳加载前生效。第三方主题可通过 `ctx.theme` 注册别名 token 覆盖。
 
-设置 → 主题提供 Ocean 和 27 套各含明暗两种模式的配色。浏览器继续使用 `ocean-theme-picker.selection`，移除旧插件后仍保留选择。
-
 ## 目录
 
 - [使用本包](#use-this-package)
@@ -26,6 +24,8 @@ kind: "package-reference"
 
 <a id="use-this-package"></a>
 ## 使用本包
+
+设置 → 主题提供 Ocean 和 27 套各含明暗两种模式的配色。浏览器继续使用 `ocean-theme-picker.selection`，移除旧插件后仍保留选择。
 
 用户从设置（「通用」分区）的各行中切换配色方案、字号与字体；在每个已认证浏览器中，这些选择都会跨重启持久化。功能插件通过 `ctx.theme` 消费当前快照，并在 CSS 中读取 `--dsw-*` token；它们不自行管理主题状态。
 

@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/api-speech-to-text/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/api-speech-to-text/README.md
 /:
   en: 492c18403fe67bc0
   zh: 547cb261324c7691
 /ocean-ocean-experimental-api-speech-to-text:
-  en: 7de69bdd721e61fd
-  zh: bb068b8ed563453d
+  en: 4b0b07a0c0d8fad2
+  zh: 1592064d29a490ff
 /ocean-ocean-experimental-api-speech-to-text/summary:
   en: 81978b4b6c035754
   zh: f1a08200eb31c020
@@ -21,8 +21,8 @@
   en: cffe2ab0b7cd0b8b
   zh: 5fd4f71cb083de80
 /ocean-ocean-experimental-api-speech-to-text/further-exploration:
-  en: 5c64426add9d79d6
-  zh: 4e06aa2ead8d2ccd
+  en: be5a373062260e04
+  zh: d3ded0603489daea
 /ocean-ocean-experimental-api-speech-to-text/model-experience:
   en: 3c5a85f8b7129ce8
   zh: d5f491ca88d9a810

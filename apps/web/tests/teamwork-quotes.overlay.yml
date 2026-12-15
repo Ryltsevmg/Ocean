@@ -1,0 +1,8 @@
+# Independent assessments require a fresh specialist with no tools; the shipped
+# platform CUA provider adds cua_run_code to every non-PTC preset, so remove it here.
+- id: cua
+  disabled: true
+- id: cua-windows
+  disabled: true
+- id: cua-linux
+  disabled: true

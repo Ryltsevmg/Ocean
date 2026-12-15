@@ -1,16 +1,16 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/cua-windows/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/cua-windows/README.md
 /:
   en: d66919d08b144c72
   zh: 08566047a1f34c68
 /ocean-ocean-cua-windows:
-  en: ca3bf2640266d06f
-  zh: ee30d807c91899d7
+  en: 0c20e21dbb1fe6bf
+  zh: 8d95cdf44c8d3b38
 /ocean-ocean-cua-windows/summary:
-  en: 3d01094229f39847
-  zh: 6ef07286fab57de1
+  en: 3b78f90035004819
+  zh: 17cebb41883d8752
 /ocean-ocean-cua-windows/table-of-contents:
   en: 8ee204b4021505b9
   zh: 67040b79fcd9643b
@@ -24,8 +24,8 @@
   en: 50a841cef8bc070c
   zh: 3f4bdedd4cb64cd0
 /ocean-ocean-cua-windows/interface-semantics/application-and-window-selection:
-  en: ea1d0bc4fd95bec1
-  zh: 242e07a4d73ac771
+  en: cd7d973cce833b4b
+  zh: 31037da605563b3c
 /ocean-ocean-cua-windows/interaction-rules:
   en: 7c6e48717022a5e7
   zh: c4ca64066538381c
@@ -45,8 +45,8 @@
   en: db3e2957041fafbb
   zh: 34f953887dff37f7
 /ocean-ocean-cua-windows/known-limitations-and-deferred-work:
-  en: 3770ae4e72857d1f
-  zh: 93471f443c5a9284
+  en: abb2bd2552453a17
+  zh: aeda0cb8016f59aa
 /ocean-ocean-cua-windows/known-limitations-and-deferred-work/dev-note:
   en: 0a1253c6f7b5e8b9
   zh: 9f56528562c7c914

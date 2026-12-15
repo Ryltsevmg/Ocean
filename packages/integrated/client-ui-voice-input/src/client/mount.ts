@@ -29,7 +29,7 @@ function registerUi(ctx: Context): void {
   ctx.effect(() => async () => { await Promise.all([...recordings].map(recording => recording.dispose())) })
   const actions: VoiceInputInjected = {
     hooks: { speechReadiness: readiness.state, microphoneDevice: microphone },
-    registerDictation: dictation.register,
+    registerDictation: target => dictation.register(target),
     selectMicrophone: (device) => { microphone.set(device) },
     createRecording: () => {
       const recording = new Recording(() => { recordings.delete(recording) }, microphone.getSnapshot().id)

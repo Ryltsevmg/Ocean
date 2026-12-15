@@ -83,6 +83,7 @@
   width: 28px;
   height: 28px;
   border-radius: 50%;
+  corner-shape: round;
 }
 
 .pauseButton:disabled {
@@ -237,7 +238,7 @@
   padding: 6px 8px;
   color: var(--dsw-alias-label-primary);
   background: transparent;
-  border: 1px solid var(--dsw-alias-border-l1);
+  border: 0.5px solid var(--dsw-alias-border-l1);
   border-radius: var(--dsw-radius-md);
   font: inherit;
 }

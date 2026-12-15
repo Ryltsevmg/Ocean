@@ -1921,6 +1921,12 @@ describe('continuable durability and teardown', () => {
     expect(ctx.agents.get(writer.childId)).toBeUndefined()
   })
 
+  it('refuses to retire a branch member that is not resident under the root', async () => {
+    const { ctx, parent } = await setup(['hang'])
+    await expect(ctx.subagents.retireBranch(parent, SessionId('absent-branch-member')))
+      .rejects.toMatchObject({ code: 'UNAUTHORIZED', message: 'Cannot confirm a live branch owned by this root' })
+  })
+
   it('keeps failed branch cleanup unconfirmed even after the writer leaves the registry', async () => {
     const { ctx, parent } = await setup(['hang'])
     const writer = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
@@ -1934,6 +1940,21 @@ describe('continuable durability and teardown', () => {
       await expect(ctx.subagents.retireBranch(parent, writer.childId)).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
     }
     expect(ctx.agents.get(writer.childId)).toBeUndefined()
+  })
+
+  it('rejects a tree stop when a previous branch release remains unconfirmed and nothing is resident', async () => {
+    const { ctx, parent } = await setup(['hang'])
+    const writer = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    const handle = requireLocalActivation(managerState(ctx).resident.get(writer.childId)!).handle
+    const dispose = handle.dispose.bind(handle)
+    handle.dispose = async () => {
+      await dispose()
+      throw new Error('writer cleanup failed')
+    }
+    await expect(ctx.subagents.retireBranch(parent, writer.childId)).rejects.toMatchObject({ code: 'ACTIVATION_TEARDOWN_FAILED' })
+    await expect(ctx.subagents.stopDescendants(parent)).rejects.toMatchObject({
+      code: 'ACTIVATION_TEARDOWN_FAILED', message: 'A descendant failed to release its resources',
+    })
   })
 
   it.each([false, true])('waits for pending external rollback during branch retirement (failure %s)', async (fail) => {
@@ -2354,6 +2375,20 @@ describe('continuable review regressions', () => {
     await vi.waitFor(() => { expect(ends).toHaveLength(1) })
     // Deriving this from disposal success would report the failure as completed.
     expect(ends[0]!.stopReason).toBe('max-tokens')
+  })
+
+  it('reports a child model failure as an error stop reason', async () => {
+    const { ctx, parent } = await setupWith(new MockAdapter([
+      [{ type: 'finish', reason: { kind: 'error', failure: { message: 'provider failed', code: 'UNKNOWN' } } }],
+    ]))
+    const ends: SubagentRunEndInfo[] = []
+    ctx.on('subagent/end', (info) => { ends.push(info) })
+
+    const started = await ctx.subagents.startActivation({ ...startSpec(parent), delivery: 'parent' })
+    await waitNoActivation(ctx, started.childId)
+    await expect(started.result).resolves.toMatchObject({ stopReason: 'error' })
+    await vi.waitFor(() => { expect(ends).toHaveLength(1) })
+    expect(ends[0]!.stopReason).toBe('error')
   })
 
   it.each(['turn/start', 'turn/end'] as const)('settles a local child whose first %s append fails', async (failedEvent) => {

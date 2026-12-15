@@ -1,15 +1,15 @@
 ---
 description: "Add experimental per-call Auto review to a Web or headless profile, using the current agent's model before tools execute with Full access."
-kind: "package-bundle"
+kind: "package-reference"
 ---
 
-# @ocean/ocean-experimental-auto-review
+# @ocean/ocean-auto-review
 
 English | [中文](README.zh.md)
 
 ## Summary
 
-Add Auto review to a Web or headless profile. Web exposes it through the current-session permission pickers; headless selects it explicitly per invocation. Before each native or PTC inner tool call, the current agent's provider and model assess the pending action; an allowed call executes with Full access, and a denied call asks the user. The dsh installation ships this layer switched off; default Web keeps its three permission modes until it is switched on from the Web sidebar's Plugins page or installed explicitly. Auto review is experimental: it can allow unsafe actions, deny useful work, and spend additional tokens.
+Add Auto review to a Web or headless profile. Web exposes it through the current-session permission pickers; headless selects it explicitly per invocation. Before each native or PTC inner tool call, the current agent's provider and model assess the pending action; an allowed call executes with Full access, and a denied call asks the user. Auto review is experimental: it can allow unsafe actions, deny useful work, and spend additional tokens.
 
 ## Table of Contents
 
@@ -27,33 +27,14 @@ Add Auto review to a Web or headless profile. Web exposes it through the current
 
 The review environment records the Session's current working directory for the pending action.
 
-### Install into a profile
+### Select Auto review in Web
 
-From this source checkout, install the package into the Web profile through the existing CLI:
-
-```sh
-pnpm dsh plugin --profile web add ./packages/experimental/auto-review
-```
-
-The CLI initializes the profile when needed and appends this package's declared patch after the base and Web layers. Reconciliation activates the patch as a profile layer; a package without `dsh.bundle.patch` is only an installed dependency. Select `Auto review` with its `EXP` badge in the composer menu or `/permission` picker and confirm the current-session risk dialog. An explicit `/permission auto` command switches directly. General settings and future-session defaults do not offer Auto.
-
-Remove the layer through the same CLI:
-
-```sh
-pnpm dsh plugin --profile web remove @ocean/ocean-experimental-auto-review
-```
+Local Web includes the plugin. Select Auto review in the current Session’s permission picker and confirm the risk.
 
 <a id="headless-supervision"></a>
 ### Headless supervision
 
-Enable the experimental layer explicitly for the headless profile:
-
-```sh
-dsh plugin --profile headless add @ocean/ocean-experimental-auto-review
-dsh headless --permission-mode auto --approval-policy never --json - < task.txt > run.jsonl
-```
-
-For a one-off run from this checkout, pass `--patch /absolute/path/to/packages/experimental/auto-review/cordis.patch.yml` instead of installing a profile layer. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Auto uses full host access; `--add-dir` is unnecessary in this mode. Native tools keep every tool body on the review path; direct Node effects in PTC remain outside it.
+Mount `@ocean/ocean-auto-review` explicitly in the headless profile. An unavailable Auto integration fails preset selection before reading stdin or starting model work. Auto uses full host access; `--add-dir` is unnecessary in this mode. Native tools keep every tool body on the review path; direct Node effects in PTC remain outside it.
 
 Auto treats text with `source.kind: 'user'` as `user-instruction`, regardless of transport or whether Auto was active when the message arrived. This includes existing user-sourced history, SDK/ACP callers, and plugins that submit as the user. A child's own creation prompt and direct-parent messages retain their subordinate instruction role; inherited and unverified creation prompts remain facts. Give the action, exact target, and scope explicitly. Project files, tool results, and checkpoints cannot authorize actions.
 
@@ -88,8 +69,7 @@ Unloading closes selection and review admission. If the application root remains
 <a id="further-exploration"></a>
 ## Further Exploration
 
-- [Experimental packages](../README.md) — publication policy and dependency isolation.
-- [Web bundle](../../bundle/web-app/README.md) — the stable profile this patch extends.
+- [Web bundle](../../bundle/web-app/README.md) — loads this plugin in the local Web profile.
 - [Tools](../../core/tools/README.md) — execution, cancellation, and PTC result propagation.
 
 -----
@@ -130,7 +110,7 @@ The denial appends an ordinary tool result; it does not rewrite earlier context 
 <a id="known-limitations-and-deferred-work"></a>
 
 - Auto requires this layer explicitly enabled. Default Web and Headless, General settings, and new-session defaults do not select it.
-- Mods can submit user-sourced text. The [Claude Code mods bridge](../claude-code-mods/README.md#model-experience) gives both `$.prompt.submit` and `prompt.submit` hook context user authority, including framed submissions without `asUser: true`; text framing does not reduce that authority.
+- Plugins that submit text as the user give it user authority. Formatting the submission does not reduce that authority.
 - Auto provides no file sandbox. The outer `run_code` transport and direct Node effects inside a PTC program do not pass through inner-tool review.
 - Model classification can be wrong. There are no deterministic tool exemptions, persistent grants, configurable policy, or retry layer.
 - In-process Auto children review their own calls. Out-of-process children retain their native permission systems after the parent delegation call is allowed.

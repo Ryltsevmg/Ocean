@@ -1,0 +1,43 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/integrated/browser-control/README.md
+/:
+  en: 449a748e9118792f
+  zh: e88a09ee822af91a
+/ocean-ocean-browser-control:
+  en: e46e3876bd83e86d
+  zh: 0dfe5172de747ebc
+/ocean-ocean-browser-control/summary:
+  en: b93d9534733913c5
+  zh: e3d01eb222174b22
+/ocean-ocean-browser-control/table-of-contents:
+  en: 122f0d41696980b1
+  zh: ca935b5a6ff94dd5
+/ocean-ocean-browser-control/use-this-package:
+  en: 4cc99859007aaf9a
+  zh: 26c2cfceb77f6f2f
+/ocean-ocean-browser-control/understand-the-implementation:
+  en: f5b7d0b4b7ab0f56
+  zh: 3350309daa9843c6
+/ocean-ocean-browser-control/model-experience:
+  en: 215e7ba838619b7b
+  zh: a311da3843709f90
+/ocean-ocean-browser-control/model-experience/external-browser-tools:
+  en: d8addfdd2b1d67d0
+  zh: 122b13124acecbbb
+/ocean-ocean-browser-control/model-experience/external-browser-tools/what-the-model-sees:
+  en: ee5dfc3af36622fc
+  zh: 45721035e529e91e
+/ocean-ocean-browser-control/model-experience/external-browser-tools/token-effect:
+  en: e8a83370c8420eb2
+  zh: de853cc27d5bef40
+/ocean-ocean-browser-control/model-experience/external-browser-tools/kv-cache-effect:
+  en: f53b059ed0b61644
+  zh: b02b611a3a1ad692
+/ocean-ocean-browser-control/known-limitations-and-deferred-work:
+  en: 97669689189c5e5c
+  zh: 9238f56d8be05418
+/ocean-ocean-browser-control/known-limitations-and-deferred-work/dev-note:
+  en: 0a1253c6f7b5e8b9
+  zh: 9f56528562c7c914

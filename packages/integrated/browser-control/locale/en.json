@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Browser control",
-    "description": "Session-owned tabs in the Ocean browser extension, connected through the local relay. Enabling this bundle does not connect a browser; the setup panel installs nothing silently.",
-    "detail": "docs/plugin/DETAIL.md"
+    "description": "Session-owned tabs in the Ocean browser extension, connected through the local relay. Enabling this bundle does not connect a browser; the setup panel installs nothing silently."
   }
 }

@@ -45,7 +45,7 @@
 
 :global([data-sidebar-drawer]) .phone {
   display: flex;
-  border-top: 1px solid var(--dsw-alias-border-l3);
+  border-top: 0.5px solid var(--dsw-alias-border-l3);
   padding-bottom: env(safe-area-inset-bottom);
 }
 

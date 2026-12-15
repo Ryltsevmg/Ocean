@@ -37,3 +37,32 @@ it('retries refusals and never caches connection checks or drafts', async () => 
   }
   expect(read).toHaveBeenCalledTimes(6)
 })
+
+it('drops a rejected read so the next attempt retries', async () => {
+  const read = vi.fn<ModelsOperations['discoverModels']>()
+    .mockRejectedValueOnce(new Error('offline'))
+    .mockResolvedValue({ kind: 'found', models: [] })
+  const cache = catalogCache(read)
+  cache.warm(['zai'])
+  await expect(cache.discover(ns, request)).rejects.toThrow('offline')
+  await Promise.resolve()
+  await expect(cache.discover(ns, request)).resolves.toEqual({ kind: 'found', models: [] })
+  expect(read).toHaveBeenCalledTimes(2)
+})
+
+it('skips a refresh while a warm read for the same provider is still pending', async () => {
+  const pending = Promise.withResolvers<ModelDiscoveryOutcome>()
+  const read = vi.fn<ModelsOperations['discoverModels']>()
+    .mockReturnValueOnce(pending.promise)
+    .mockResolvedValue({ kind: 'found', models: [] })
+  const cache = catalogCache(read)
+  cache.warm(['zai'])
+  expect(read).toHaveBeenCalledTimes(1)
+  cache.warm(['zai'], true)
+  expect(read).toHaveBeenCalledTimes(1)
+  pending.resolve({ kind: 'found', models: [] })
+  await Promise.resolve()
+  await Promise.resolve()
+  cache.warm(['zai'], true)
+  expect(read).toHaveBeenCalledTimes(2)
+})

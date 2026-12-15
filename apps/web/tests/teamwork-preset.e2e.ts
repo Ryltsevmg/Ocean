@@ -58,7 +58,7 @@ it('offers one coordinator, initializes a blank board once and isolates speciali
           expect(ctx.tools.schemas(agent).map(tool => tool.name)).toContain('teamwork_spawn')
         } else {
           await ctx.agentTeams.setEnabled(agent, true)
-          const allowed = ['team_task_list', 'team_task_get', 'team_draft_get', 'team_draft_submit', 'team_draft_review']
+          const allowed = ['cua_run_code', 'team_task_list', 'team_task_get', 'team_draft_get', 'team_draft_submit', 'team_draft_review']
           if (id !== 'teamwork-analyst') allowed.push(process.platform === 'win32' ? 'pwsh' : 'bash')
           expect(await available()).toEqual(allowed.sort())
           const task = await ctx.agentTeams.createTask(agent, { subject: 'Edit', description: 'Fix', writeScopes: ['src'] })

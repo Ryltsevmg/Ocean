@@ -3,8 +3,12 @@
   - navigation:
     - button "通用设置"
     - button "模型"
+    - button "浏览器"
+    - button "电脑"
+    - button "语音输入"
     - button "内置插件"
     - button "Agent 预设"
+    - button "主题"
     - button "意见反馈"
   - button "打开配置文件"
   - button "关闭"

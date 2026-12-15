@@ -50,7 +50,7 @@ export async function signMacOSRuntime(
   const inventory = kind === 'primary' ? await primaryRuntimeFiles(root) : inventoryDesktopRuntime(root).map(file => file.path)
   // Signing individual files invalidates the helper's existing app seal and its permission identity.
   const helpers = new Set<string>()
-  const files = inventory.filter(path => {
+  const files = inventory.filter((path) => {
     const helper = /^(node_modules\/@ocean\/ocean-experimental-cua-macos\/native\/bin\/darwin-[^/]+\/[^/]+\/[^/]+\.app)\//u.exec(path)
     if (helper?.[1] === undefined) return MACH_O_MAGICS.has(magic(join(root, path)))
     helpers.add(helper[1])

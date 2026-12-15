@@ -527,24 +527,19 @@ export class WorkspaceRegistry extends Service {
     expectedRevision: WorkspaceTeamRevision | null,
     policy: WorkspaceTeamPolicy | null,
   ): Promise<WorkspaceTeamSettings | null> {
-    this.requirePresetId(id)
-    return this.enqueueOperation(async () => {
-      if (!this.entities.has(id)) throw new WorkspacePresetTargetError(id)
-      const domain = this.requireTeamDomain()
-      return domain.withWriterLock(async () => {
-        const table = domain.table('teams')
-        if ((table.get(id)?.revision ?? null) !== expectedRevision) {
-          throw new WorkspaceTeamConflictError('team settings changed; reload the project before saving')
-        }
-        if (policy === null) {
-          await table.delete(id)
-          return null
-        }
-        const parsed = workspaceTeamRecord.safeParse({ ...policy, revision: randomUUID() })
-        if (!parsed.success) throw new WorkspaceTeamValidationError('invalid project team settings', { cause: parsed.error })
-        await table.put(id, parsed.data)
-        return parsed.data
-      })
+    return this.withTeamWriter(id, async (domain) => {
+      const table = domain.table('teams')
+      if ((table.get(id)?.revision ?? null) !== expectedRevision) {
+        throw new WorkspaceTeamConflictError('team settings changed; reload the project before saving')
+      }
+      if (policy === null) {
+        await table.delete(id)
+        return null
+      }
+      const parsed = workspaceTeamRecord.safeParse({ ...policy, revision: randomUUID() })
+      if (!parsed.success) throw new WorkspaceTeamValidationError('invalid project team settings', { cause: parsed.error })
+      await table.put(id, parsed.data)
+      return parsed.data
     })
   }
 
@@ -588,27 +583,22 @@ export class WorkspaceRegistry extends Service {
     index: number,
     input: WorkspaceKnowledgeInput | null,
   ): Promise<WorkspaceKnowledge> {
-    this.requirePresetId(id)
-    return this.enqueueOperation(async () => {
-      if (!this.entities.has(id)) throw new WorkspacePresetTargetError(id)
-      const domain = this.requireTeamDomain()
-      return domain.withWriterLock(async () => {
-        const table = domain.table('knowledge')
-        const current = table.get(id)
-        if ((current?.revision ?? null) !== expectedRevision) {
-          throw new WorkspaceTeamConflictError('project knowledge changed; reload before saving')
-        }
-        const entries = [...(current?.entries ?? [])]
-        if (!Number.isInteger(index) || index < 0 || index > entries.length || (input === null && index === entries.length)) {
-          throw new WorkspaceTeamValidationError('invalid project knowledge')
-        }
-        if (input === null) entries.splice(index, 1)
-        else entries[index] = { ...input, confirmedAt: new Date().toISOString() }
-        const result = knowledgeRecord.safeParse({ revision: randomUUID(), entries })
-        if (!result.success) throw new WorkspaceTeamValidationError('invalid project knowledge')
-        await table.put(id, result.data)
-        return result.data
-      })
+    return this.withTeamWriter(id, async (domain) => {
+      const table = domain.table('knowledge')
+      const current = table.get(id)
+      if ((current?.revision ?? null) !== expectedRevision) {
+        throw new WorkspaceTeamConflictError('project knowledge changed; reload before saving')
+      }
+      const entries = [...(current?.entries ?? [])]
+      if (!Number.isInteger(index) || index < 0 || index > entries.length || (input === null && index === entries.length)) {
+        throw new WorkspaceTeamValidationError('invalid project knowledge')
+      }
+      if (input === null) entries.splice(index, 1)
+      else entries[index] = { ...input, confirmedAt: new Date().toISOString() }
+      const result = knowledgeRecord.safeParse({ revision: randomUUID(), entries })
+      if (!result.success) throw new WorkspaceTeamValidationError('invalid project knowledge')
+      await table.put(id, result.data)
+      return result.data
     })
   }
 
@@ -630,18 +620,23 @@ export class WorkspaceRegistry extends Service {
    * @returns The project's only reserved Team chat id.
    */
   reserveTeamChat(id: WorkspaceId): Promise<SessionId> {
+    return this.withTeamWriter(id, async (domain) => {
+      const chats = domain.table('chats')
+      const existing = chats.get(id)
+      if (existing) return existing
+      const sessionId = SessionId(`session-team-${randomUUID()}`)
+      await chats.put(id, sessionId)
+      return sessionId
+    })
+  }
+
+  /** Run one team-domain writer operation for an existing, validated project. */
+  private withTeamWriter<T>(id: WorkspaceId, operation: (domain: Domain<typeof workspaceTeamDomainSpec>) => Promise<T>): Promise<T> {
     this.requirePresetId(id)
     return this.enqueueOperation(async () => {
       if (!this.entities.has(id)) throw new WorkspacePresetTargetError(id)
       const domain = this.requireTeamDomain()
-      return domain.withWriterLock(async () => {
-        const chats = domain.table('chats')
-        const existing = chats.get(id)
-        if (existing) return existing
-        const sessionId = SessionId(`session-team-${randomUUID()}`)
-        await chats.put(id, sessionId)
-        return sessionId
-      })
+      return domain.withWriterLock(() => operation(domain))
     })
   }
 

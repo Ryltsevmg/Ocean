@@ -597,8 +597,12 @@ export function apply(ctx: Context, config: Config = Config({})): void {
     yield registerConversationSession()
     yield registerHeader()
     yield registerSessionHeader()
-    yield registerComposerBar()
   })
+  // The composer bar's inject factory reads the conversation service. Wait for
+  // the controller below so HMR slot replacement cannot render it before the service exists.
+  ctx.inject(['conversation'], () => slots.inject('main', function* () {
+    yield registerComposerBar()
+  }))
 
   ctx.plugin(ConversationController, {
     input: inputHub,

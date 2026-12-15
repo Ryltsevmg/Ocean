@@ -514,7 +514,7 @@ export const InputBar = memo(function InputBar({
           <Button
             size="sm"
             aria-busy={retryingClaim}
-            disabled={disabled || running || submissionPending || retryingClaim || input.phase !== 'plain'}
+            disabled={disabled || running || retryingClaim || input.phase !== 'plain'}
             onClick={() => {
               setRetryingClaim(true)
               void retryClaim(failedClaim).finally(() => { setRetryingClaim(false) })

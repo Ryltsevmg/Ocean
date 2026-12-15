@@ -1,28 +1,28 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/session-title-all-prompts-llm/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/session-title-all-prompts-llm/README.md
 /:
   en: 0718b02e4cdd4cc6
   zh: 2b5b4a729ce4d97e
 /ocean-ocean-session-title-all-prompts-llm:
-  en: a3935c85dcb4ba9d
-  zh: d48aed5dd08ef97f
+  en: d4c65a8bed48976f
+  zh: 93753c2ecf498af1
 /ocean-ocean-session-title-all-prompts-llm/summary:
-  en: d73aa4194164b606
-  zh: d543791ecb2ef8b4
+  en: 2b9ba47117348222
+  zh: c67c6bb4bb9436f3
 /ocean-ocean-session-title-all-prompts-llm/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /ocean-ocean-session-title-all-prompts-llm/use-this-package:
-  en: d978021948802932
-  zh: 4af8f21a4f3529e7
+  en: 628f7053c37342a8
+  zh: 102a80e9cd62c0a2
 /ocean-ocean-session-title-all-prompts-llm/use-this-package/when-titles-are-generated:
   en: 5750c08ae93b2c07
   zh: 130724e56a833217
 /ocean-ocean-session-title-all-prompts-llm/use-this-package/configuration:
-  en: a09de0f576ff086d
-  zh: 912361e88058cbd1
+  en: dff95428a4268c3f
+  zh: ed8da90afd40f65a
 /ocean-ocean-session-title-all-prompts-llm/use-this-package/failures-and-recovery:
   en: 6077a4665a4edb87
   zh: 539c4e5969f9bb9b
@@ -30,8 +30,8 @@
   en: 506933ffa7745b7d
   zh: a9bb6f06a32b7c18
 /ocean-ocean-session-title-all-prompts-llm/understand-the-implementation/design-concept:
-  en: 3982890468a53b95
-  zh: c400f2cd0913055f
+  en: d8cc056e6e5a47ff
+  zh: 0224879cb8893eac
 /ocean-ocean-session-title-all-prompts-llm/understand-the-implementation/source-map:
   en: 18bfd548b52deec1
   zh: 85115c952ee14dec
@@ -39,8 +39,8 @@
   en: ca23821924af2b14
   zh: a384479d5e69b0f8
 /ocean-ocean-session-title-all-prompts-llm/further-exploration:
-  en: a13a6457ffbcccef
-  zh: c951dc9dc86d4f58
+  en: f51df5675835803a
+  zh: 3b1f6c2be4b28edc
 /ocean-ocean-session-title-all-prompts-llm/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90

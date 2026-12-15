@@ -611,16 +611,24 @@ describe('ocean-tool-team', () => {
     expect(await execute(ctx, child, 'team_plan_publish', request)).toMatchObject({
       isError: true, error: { info: { code: 'TEAM_LEAD_REQUIRED' } },
     })
-    const published = JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', request)))
+    const published = JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', request))) as {
+      id: string
+      request: string
+      completed: number
+      tasks: Array<{ id: string; planId: string; blockedBy: string[]; ready: boolean; writeScopes: string[] }>
+    }
     expect(published).toMatchObject({ id: 'plan-1', request: 'Prepare the report', completed: 0 })
     expect(published).not.toHaveProperty('sourceMessageId')
     expect(published.tasks.map((task: { id: string; planId: string; blockedBy: string[]; ready: boolean; writeScopes: string[] }) =>
       [task.id, task.planId, task.blockedBy, task.ready, task.writeScopes])).toEqual([
       ['task-1', 'plan-1', [], true, []], ['task-2', 'plan-1', ['task-1'], false, ['src/report']],
     ])
-    expect(ctx.agentTeams.listTasks(lead).map(task => task.id)).toEqual([published.tasks[0].id, published.tasks[1].id])
+    expect(ctx.agentTeams.listTasks(lead).map(task => task.id)).toEqual(published.tasks.map(task => task.id))
     // The repeat returns the first plan and appends no second event.
     expect(JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', { ...request, steps: [request.steps[0]] })))).toEqual(published)
+    expect(JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', {
+      ...request, repeat: 'existing', steps: [request.steps[0]],
+    })))).toEqual(published)
     expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(1)
   })
 

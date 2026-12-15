@@ -62,4 +62,15 @@ it('keeps running work visible during pauses and flags unresolved publication be
     const pull = { taskId: task.id, taskRevision: 2, headSha: 'a'.repeat(40), repository: 'org/repo', base: 'main', phase }
     expect(recoveryTask({ ...completed, pull }, member, false, 'clean')).toMatchObject({ phase: 'attention', reason: 'pull' })
   }
+  const worktree = {
+    taskId: task.id, taskRevision: 2, ownerId, repository: '/repo', baseSha: 'a'.repeat(40),
+    branch: 'team/task-1', path: '/repo/worktree', headSha: 'b'.repeat(40), commitPendingSha: 'c'.repeat(40),
+  }
+  expect(recoveryTask({ ...task, worktree }, member, false, 'clean')).toMatchObject({ phase: 'attention', reason: 'commit' })
+  expect(recoveryTask(task, member, false, 'clean')).toMatchObject({ phase: 'attention', reason: 'inactive' })
+  expect(recoveryTask(task, member, true, 'clean')).toMatchObject({ phase: 'paused' })
+  expect(recoveryTask(task, undefined, false, 'clean')).toMatchObject({ phase: 'attention', reason: 'owner' })
+  expect(recoveryTask(task, { ...member, phase: 'unknown' }, false, 'clean')).toMatchObject({ phase: 'attention', reason: 'owner' })
+  expect(recoveryTask(task, { ...member, uncertainJobs: 1 }, false, 'clean')).toMatchObject({ phase: 'attention', reason: 'owner' })
+  expect(recoveryTask({ ...task, status: 'pending' }, member, false, 'none')).toMatchObject({ phase: 'waiting' })
 })

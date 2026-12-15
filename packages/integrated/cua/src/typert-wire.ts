@@ -31,7 +31,13 @@ export interface TypertContributionShape {
       readonly key: string
       readonly exportName: string
       readonly jsDoc?: string
-      readonly members: readonly { readonly kind: string; readonly name: string; readonly signature: string; readonly summary?: string; readonly jsDoc?: string }[]
+      readonly members: readonly {
+        readonly kind: string
+        readonly name: string
+        readonly signature: string
+        readonly summary?: string
+        readonly jsDoc?: string
+      }[]
       readonly types: readonly { readonly name: string; readonly declaration: string }[]
     }[]
     readonly events: readonly unknown[]

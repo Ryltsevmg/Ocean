@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "Reconocimiento de voz HEX",
+    "description": "Transcribe grabaciones con un servicio local HEX y modelos Whisper multilingües."
+  }
+}

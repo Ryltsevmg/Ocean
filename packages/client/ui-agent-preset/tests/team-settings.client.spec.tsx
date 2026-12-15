@@ -92,12 +92,15 @@ it('keeps project memory failures distinct from policy changes', async () => {
   expect(h.write).toHaveBeenCalledWith(change)
 })
 
-function show(data: ProjectTeam, readable = true, writable = true) {
+function show(data: ProjectTeam, readable = true, writable = true,
+  extra: { openTeamChat?: (id: typeof workspaceId) => Promise<boolean>; canOpen?: boolean; closeSettings?: () => void } = {}) {
   const loadTeam = vi.fn(async () => data)
   const saveTeam = vi.fn(async () => {})
   const translations = new Map<string, string>(Object.entries(en))
   render(<ProjectTeamEditor {...{ workspaceId, loadTeam, saveTeam }} title="Project" t={key => translations.get(key) ?? key}
-    useWorkspaceAccess={(_id, action) => action === 'workspace/getTeamSettings' ? readable : writable} />)
+    {...extra}
+    useWorkspaceAccess={(_id, action) => action === 'workspace/getTeamSettings' ? readable
+      : action === 'session/openTeamChat' ? extra.canOpen ?? true : writable} />)
   return { loadTeam, saveTeam }
 }
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole('button', { name }))
@@ -171,4 +174,27 @@ it('respects read and write permissions independently', async () => {
   expect((await screen.findByRole<HTMLInputElement>('spinbutton')).disabled).toBe(true)
   click(en.close)
   expect(screen.queryByRole('dialog')).toBeNull()
+})
+
+it('starts the team chat from the editor and keeps failures visible', async () => {
+  const closeSettings = vi.fn()
+  const openTeamChat = vi.fn(async () => false)
+  show(data, true, true, { openTeamChat, closeSettings })
+  click(en.teamChat)
+  await screen.findByText(en.teamChatPending)
+  expect(closeSettings).not.toHaveBeenCalled()
+  openTeamChat.mockResolvedValueOnce(true)
+  click(en.teamChat)
+  await waitFor(() => { expect(closeSettings).toHaveBeenCalledOnce() })
+  openTeamChat.mockRejectedValueOnce(new Error('offline'))
+  click(en.teamChat)
+  await screen.findByText('offline')
+})
+
+it('hides the team chat entry without permission and works without a settings closer', async () => {
+  show(data, true, true, { openTeamChat: vi.fn(async () => true), canOpen: false })
+  expect(screen.queryByRole('button', { name: en.teamChat })).toBeNull()
+  show(data, true, true, { openTeamChat: vi.fn(async () => true) })
+  click(en.teamChat)
+  await waitFor(() => { expect(screen.queryByRole('button', { name: en.teamChat })).not.toBeNull() })
 })

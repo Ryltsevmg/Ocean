@@ -74,6 +74,18 @@ describe('tierExternalDeps', () => {
     expect(isPermissive('MPL-2.0')).toBe(false)
   })
 
+  it('limits the web-push exception to its reviewed package identity and MPL terms', () => {
+    expect(() => { assertRuntimeLicenses([{ name: 'web-push', license: 'MPL-2.0' }]) }).not.toThrow()
+    for (const dependency of [
+      { name: 'other-web-push', license: 'MPL-2.0' },
+      { name: 'web-push', license: 'GPL-3.0-only' },
+      { name: 'web-push', license: 'UNKNOWN' },
+    ]) {
+      expect(() => { assertRuntimeLicenses([dependency]) }).toThrow(`${dependency.name} (${dependency.license})`)
+    }
+    expect(isPermissive('MPL-2.0')).toBe(false)
+  })
+
   it('keeps license rejection active when a browser library is declared for development', () => {
     const { manifests, names } = workspace({
       'packages/client/ui/package.json': { devDependencies: { 'browser-lib': '^1', 'test-tool': '^1' } },

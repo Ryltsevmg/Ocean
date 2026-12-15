@@ -41,6 +41,9 @@ One page per subsystem of the Ocean: what it is, the data structures it moves, a
 | [ptc-runtime.md](ptc-runtime.md) | the PTC execution seam: `PtcRunRequest`/`Result`, binding namespaces, captured logs, the `PtcRunFailure` taxonomy |
 | [computer-use.md](computer-use.md) | exclusive named computer-use provider registration and desktop-sharing limits |
 | [browser-use.md](browser-use.md) | exclusive named browser-use provider registration and provider-owned browser isolation |
+| [forge.md](forge.md) | change requests, providers and Session bindings |
+| [worktrees.md](worktrees.md) | Git worktree creation and cleanup |
+| [voice-input.md](voice-input.md) | speech recognition providers and dictation |
 | [extensions.md](extensions.md) | versioned dynamic Cordis Plugins and Packages, Host/Client activation, approval, runtime inspection, and lifecycle teardown |
 | [filesystem.md](filesystem.md) | the filesystem seam: `FsTarget`, read/write/edit outcomes, observed-file state, `FsErrorCode` |
 | [lsp.md](lsp.md) | the LSP navigation seam: `LspQueryRequest`/`Result`, `LspProvider`/`Service`, four operations, `LspError` |

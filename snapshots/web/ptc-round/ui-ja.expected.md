@@ -6,6 +6,7 @@
   - tablist:
     - tab "チャット" [selected]
     - tab "軌跡"
+    - tab "統計"
   - button "その他の会話ビュー"
 - text: "Using ONE run_code program: run bash `echo CODE_ROUND_OK`, then read the file missing.txt catching its error in the program. Use `inspect(...)` to display an object with both outcomes. Then reply DONE and stop. {{clock}}"
 - button "コピー"
@@ -36,6 +37,7 @@
 - button "ファイルの追加やコマンドの実行"
 - 'button "アクセスモード（現在: ワークスペースへの書き込み）"': ワークスペースへの書き込み
 - button "モデルを選択、現在はDeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "音声入力のセットアップを開く"
 - button "メッセージを送信" [disabled]
 - button "1ターン・2ステップ · {{throughput}}トークン/秒": 1ターン・2ステップ{{throughput}}トークン/秒
 - button "17.5千トークン · キャッシュヒット率 52%": 17.5千トークンキャッシュヒット率 52%

@@ -485,3 +485,48 @@ it('reviews the selected element, strips URL parameters and attaches a screensho
   expect(view.queryByRole('button', { name: zh['note.pick'] })).toBeNull()
   expect(appendNote).toHaveBeenCalledTimes(2)
 })
+
+it('toggles the phone preview menu and offers to save an entered login', async () => {
+  const target = { kind: 'https' as const, url: 'https://login.example/account', title: 'Example' }
+  const frame = createSnapshotStore<BrowserFrameState>({ ...emptyBrowserFrame(), agentEnabled: false, target, address: 'observed' })
+  const runProfile = vi.fn(async (request: { action: string }) => request.action === 'detect-login'
+    ? { status: 'ok' as const, formVisible: true }
+    : { status: 'ok' as const })
+  const { view } = mountBrowser(undefined, { createPage: () => ({
+    presentation: { mount: () => () => {} },
+    frame: { getSnapshot: () => frame.getSnapshot(), subscribe: listener => frame.subscribe(listener), runProfile,
+      loadUrl: vi.fn(), goBack: vi.fn(), goForward: vi.fn(), reload: vi.fn(), dispose: async () => {} },
+  }) })
+  // Phone preview changes the content class and closes the menu.
+  fireEvent.click(view.getByRole('button', { name: zh['menu.label'] }))
+  fireEvent.click(view.getByRole('menuitem', { name: zh['menu.preview'] }))
+  expect(view.container.querySelector('[class*="mobile"]')).not.toBeNull()
+  fireEvent.click(view.getByRole('button', { name: zh['menu.label'] }))
+  fireEvent.click(view.getByRole('menuitem', { name: zh['menu.full'] }))
+  expect(view.container.querySelector('[class*="mobile"]')).toBeNull()
+
+  // The offer appears only for an agent-off HTTPS page with a visible login form.
+  const save = await view.findByRole('button', { name: zh['passwords.save'] })
+  fireEvent.click(save)
+  await view.findByRole('region', { name: zh['menu.passwords'] })
+  expect(save.isConnected).toBe(false)
+
+  // While a panel is open, a refreshed offer stays hidden; dismissing the panel reveals it.
+  act(() => { frame.set({ ...frame.getSnapshot(), target: { ...target, url: 'https://login.example/account2' } }) })
+  await waitFor(() => {
+    expect(runProfile.mock.calls.filter(([request]) => request.action === 'detect-login')).toHaveLength(2)
+  })
+  expect(view.getAllByRole('button', { name: zh['passwords.save'] })).toHaveLength(1)
+  const panelClose = [...view.getByRole('region', { name: zh['menu.passwords'] }).querySelectorAll('button')]
+    .find(button => button.getAttribute('aria-label') === 'close')!
+  fireEvent.click(panelClose)
+  const offer = await view.findByRole('button', { name: zh['passwords.save'] })
+  const offerClose = view.container.querySelector<HTMLButtonElement>('button[aria-label="close"]')!
+  fireEvent.click(offerClose)
+  expect(offer.isConnected).toBe(false)
+  // Showing the offer again and then turning agent sharing on removes password access.
+  act(() => { frame.set({ ...frame.getSnapshot(), target: { ...target, url: 'https://login.example/account3' } }) })
+  const nextOffer = await view.findByRole('button', { name: zh['passwords.save'] })
+  act(() => { frame.set({ ...frame.getSnapshot(), agentEnabled: true }) })
+  await waitFor(() => { expect(nextOffer.isConnected).toBe(false) })
+})

@@ -70,10 +70,12 @@ describe('task-board browser plugin', () => {
     const getRecovery = vi.fn<Context['remote']['agentTeams']['getRecovery']>()
     const getUsage = vi.fn<Context['remote']['agentTeams']['getUsage']>()
     const getDraft = vi.fn<Context['remote']['agentTeams']['getDraft']>()
+    const enqueueTask = vi.fn()
+    const getGoalReport = vi.fn()
     new TestRemote(b.ctx, {
       agentTeams: {
         setEnabled, stopTeam, setPaused, updateTask, getDraft, getTaskHistory, getRecovery, getUsage,
-        reconcileCommit, launchSpecialist, stopWriter, pullRequest,
+        reconcileCommit, launchSpecialist, stopWriter, pullRequest, enqueueTask, getGoalReport,
       },
     })
     await vi.waitFor(() => { expect(entry()).toBeDefined() })
@@ -87,6 +89,8 @@ describe('task-board browser plugin', () => {
     stopTeam.mockResolvedValueOnce({ ok: true, value: undefined })
     await expect((stripValue as { stopTeam: () => Promise<string | null> }).stopTeam()).resolves.toBeNull()
     expect(stopTeam).toHaveBeenCalledWith('chosen-session')
+    stopTeam.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'stop failed', {}) })
+    await expect((stripValue as { stopTeam: () => Promise<string | null> }).stopTeam()).resolves.toBe('stop failed')
     setPaused.mockResolvedValueOnce({ ok: true, value: { paused: true } })
     await expect((stripValue as { pauseTeam: (paused: boolean) => Promise<string | null> }).pauseTeam(true)).resolves.toBeNull()
     expect(setPaused).toHaveBeenLastCalledWith('chosen-session', { paused: true })
@@ -98,6 +102,23 @@ describe('task-board browser plugin', () => {
       'dsh-resource://subagentchat/session/child-1?parent=chosen-session&mode=continuable',
       { kind: 'subagentchat', preferNewPane: true },
     )
+    const strip = stripValue as {
+      enqueue: (request: Record<string, unknown>) => Promise<string | null>
+      prioritize: (task: { id: string; revision: number }, priority: string) => Promise<string | null>
+    }
+    const enqueueRequest = { subject: 'Goal', description: 'Details', priority: 'normal', operationId: 'op-1' }
+    enqueueTask.mockResolvedValueOnce({ ok: true, value: { id: 'task-1' } })
+    await expect(strip.enqueue(enqueueRequest)).resolves.toBeNull()
+    expect(enqueueTask).toHaveBeenLastCalledWith('chosen-session', enqueueRequest)
+    enqueueTask.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'enqueue failed', {}) })
+    await expect(strip.enqueue(enqueueRequest)).resolves.toBe('enqueue failed')
+    updateTask.mockResolvedValueOnce({ ok: true, value: { id: 'task-1' } as never })
+    await expect(strip.prioritize({ id: 'task-1', revision: 2 }, 'high')).resolves.toBeNull()
+    expect(updateTask).toHaveBeenLastCalledWith('chosen-session', {
+      taskId: 'task-1', action: 'edit', priority: 'high', expectedRevision: 2,
+    })
+    updateTask.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'priority failed', {}) })
+    await expect(strip.prioritize({ id: 'task-1', revision: 2 }, 'low')).resolves.toBe('priority failed')
     const boardInjected = boardEntry.inject as (sessionId: SessionId) => Record<string, unknown>
     const boardValue: object = boardInjected(SessionId('chosen-session'))
     const actions = boardValue as {
@@ -111,6 +132,7 @@ describe('task-board browser plugin', () => {
       readRecovery: () => Promise<unknown>
       readUsage: () => Promise<unknown>
       readTaskDraft: (taskId: string) => Promise<unknown>
+      readGoalReport: () => Promise<unknown>
     }
     const target = { repository: 'org/repo', base: 'main', taskId: 'task-1' as TeamTaskId }
     reconcileCommit.mockResolvedValueOnce({ ok: true, value: undefined })
@@ -167,6 +189,14 @@ describe('task-board browser plugin', () => {
     await expect(actions.readTaskDraft('task-1')).resolves.toEqual({ taskId: 'task-1', taskRevision: 4, confirmed: false })
     getDraft.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'read failed', {}) })
     await expect(actions.readTaskDraft('task-1')).resolves.toBeNull()
+    getGoalReport.mockResolvedValueOnce({ ok: true, value: { seq: 4 } })
+    await expect(actions.readGoalReport()).resolves.toEqual({ seq: 4 })
+    getGoalReport.mockResolvedValueOnce({ ok: true, value: null })
+    await expect(actions.readGoalReport()).resolves.toBeNull()
+    getGoalReport.mockResolvedValueOnce({ ok: true, value: undefined })
+    await expect(actions.readGoalReport()).resolves.toBeNull()
+    getGoalReport.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'read failed', {}) })
+    await expect(actions.readGoalReport()).resolves.toBeNull()
     const overlayEntry = () => b.ctx.slots.entries('shell.overlay').find(candidate => candidate.component === TeamDisableConfirmation)
     const overlayValue: object = overlayEntry()!.inject!()
     const overlay = overlayValue as TeamDisableConfirmationInjected

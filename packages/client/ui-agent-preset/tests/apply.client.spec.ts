@@ -77,6 +77,7 @@ async function bench(options: {
   describeGate?: Promise<undefined>
   presets?: AgentPresetRow[]
   developerToolsEnabled?: boolean
+  session?: Record<string, unknown>
 } = {}) {
   const ctx = new Context()
   // The host's answer, mutable so a spec can move the default the way the
@@ -180,8 +181,9 @@ async function bench(options: {
     setDefaultAgentPreset: async () => ({ ok: true }),
   }
   ctx.provide('remote.workspace', workspace as never)
-  ctx.provide('remote.session', {} as never)
-  Object.assign(remote, { agentPresets, workspace })
+  const sessionRemote = options.session ?? {}
+  ctx.provide('remote.session', sessionRemote as never)
+  Object.assign(remote, { agentPresets, workspace, session: sessionRemote })
   await ctx.plugin({ inject: [...settingsInject], apply: settingsApply }).await()
   if (options.describeGate === undefined) {
     await vi.waitFor(() => {
@@ -1653,4 +1655,36 @@ describe('AgentPresetSeatController apply outcomes', () => {
       current: 'standard', busy: false, error: { preset: { id: 'minimal' }, reason },
     })
   })
+})
+
+it('opens a team chat session through the section action and reports missing or refused sessions', async () => {
+  const openTeamChat = vi.fn()
+  const b = await bench({ session: { openTeamChat } })
+  const ws = 'workspace-one' as WorkspaceId
+  const team = SessionId('team-session')
+  const state: { byId: Record<string, { id: string; blank: boolean }> } = { byId: {} }
+  const base = sessionsDouble(b.ctx, state)
+  const sessions = { ...base, refresh: vi.fn(async () => { state.byId = { [team]: { id: team, blank: false } } }) }
+  const uiWorkspace = { ...uiWorkspaceDouble(), openSession: vi.fn() }
+  b.ctx.provide('sessions', sessions as never)
+  b.ctx.provide('conversation', {} as never)
+  b.ctx.provide('uiWorkspace', uiWorkspace as never)
+  declareRoot(b.slots)
+  declareConversation(b.slots)
+  await b.ctx.plugin({ inject: [...inject, 'conversation', 'sessions', 'uiWorkspace'], apply }).await()
+  const section = (b.slots.entries('settings.section')[0]!.inject as () => AgentPresetSectionInjected & Record<string, unknown>)()
+  const open = section.openTeamChat as ((workspaceId: WorkspaceId) => Promise<boolean>)
+
+  openTeamChat.mockResolvedValueOnce({ ok: true, value: team })
+  expect(await open(ws)).toBe(true)
+  expect(sessions.refresh).toHaveBeenCalledOnce()
+  expect(uiWorkspace.openSession).toHaveBeenCalledExactlyOnceWith(team)
+
+  openTeamChat.mockResolvedValueOnce({ ok: true, value: SessionId('missing') })
+  expect(await open(ws)).toBe(false)
+  expect(uiWorkspace.openSession).toHaveBeenCalledTimes(1)
+
+  openTeamChat.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'team unavailable', {}) })
+  await expect(open(ws)).rejects.toThrow('team unavailable')
+  await b.ctx.fiber.dispose()
 })

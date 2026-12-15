@@ -1,0 +1,28 @@
+# Bilingual-pair consistency record for BASELINE-GOVERNANCE.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/aegis/BASELINE-GOVERNANCE.md
+/baseline-governance:
+  en: 95641d1ca2eeba07
+  zh: 77523db9250b2dc3
+/baseline-governance/1-baseline-roles:
+  en: 5a6a326e5f31493a
+  zh: 8a176c831e83b464
+/baseline-governance/2-design-defect:
+  en: 47e085b32ef85be4
+  zh: 312255f0d8371942
+/baseline-governance/3-implementation-drift:
+  en: e0b5fad5a7c7f616
+  zh: 2149339a78ccb2bb
+/baseline-governance/4-compatibility-aliases:
+  en: 8670af66eecd3141
+  zh: f2e46a247631f978
+/baseline-governance/5-baseline-check-protocol:
+  en: 820d241924e8315d
+  zh: 70471dd441e91be5
+/baseline-governance/6-architecture-review-7-dimensions:
+  en: b37e3d5089aaf139
+  zh: 83e7a8daf09d5d3a
+/baseline-governance/7-hard-boundaries:
+  en: e4bc9dc1851d3990
+  zh: 9027929096126154

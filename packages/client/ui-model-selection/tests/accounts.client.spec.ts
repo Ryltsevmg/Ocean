@@ -59,3 +59,47 @@ it('refuses to switch while a fallback is pinned in the base profile', () => {
   ns.base = { providers: { zai: { fallbackAccount: 'demo' } } }
   expect(accountMenu('zai', mirror, settings)).toBeUndefined()
 })
+
+it('returns no menu when the settings view has no model namespace', () => {
+  const { settings } = setup()
+  const missing = {
+    getSnapshot: () => ({ status: 'ready' as const, view: { namespaces: [], writable: true, hasDocument: true }, error: null }),
+    acceptView: vi.fn(),
+  }
+  expect(accountMenu('zai', missing, settings)).toBeUndefined()
+})
+
+it('skips blank labels, falls back to primary when active is unset, and writes without clearing a fallback', async () => {
+  const ns: SettingsNamespaceView = {
+    ns: 'llm-pi-ai', applies: 'live', autoGenerate: false, schema: {}, secrets: [], revision: 7,
+    value: { providers: { zai: {
+      accounts: { work: { displayName: 'Work' }, blank: { displayName: '  ' }, missing: {} },
+    } } },
+  }
+  const mirror = {
+    getSnapshot: () => ({ status: 'ready' as const, view: { namespaces: [ns], writable: true, hasDocument: true }, error: null }),
+    acceptView: vi.fn(),
+  }
+  const settings = { mutate: vi.fn(async () => ({ ok: true as const, value: { ...ns, revision: 8 } })) }
+  const menu = accountMenu('zai', mirror, settings)
+  expect(menu?.active).toBe('')
+  expect(menu?.clearsFallback).toBe(false)
+  expect(menu?.options).toEqual([{ id: '', label: '' }, { id: 'work', label: 'Work' }])
+  expect(await menu?.choose('work')).toBe(true)
+  expect(settings.mutate).toHaveBeenCalledExactlyOnceWith('llm-pi-ai', [
+    { op: 'set', path: ['providers', 'zai', 'activeAccount'], value: 'work' },
+  ], 7)
+})
+
+it('hides the menu when fewer than two accounts are listed', () => {
+  const ns: SettingsNamespaceView = {
+    ns: 'llm-pi-ai', applies: 'live', autoGenerate: false, schema: {}, secrets: [], revision: 7,
+    base: { providers: { zai: { activeAccount: 'work' } } },
+    value: { providers: { zai: { accounts: { work: { displayName: 'Work' } }, activeAccount: 'work' } } },
+  }
+  const mirror = {
+    getSnapshot: () => ({ status: 'ready' as const, view: { namespaces: [ns], writable: true, hasDocument: true }, error: null }),
+    acceptView: vi.fn(),
+  }
+  expect(accountMenu('zai', mirror, { mutate: vi.fn() })).toBeUndefined()
+})

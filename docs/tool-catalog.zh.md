@@ -46,6 +46,7 @@
 | `@ocean/ocean-tool-working-directory` | `working_directory` | `ctx.tools`, `ctx.workingDirectory` | `tool/call`, `working-directory/change`, `user context for directory changes`, `tool/result` | - | 读取或改变调用方 Session 的目录。已有 shell 和进程保留自己的目录；原始元数据和权限根目录保持不变。 |
 | `@ocean/ocean-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@ocean/ocean-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
+| `@ocean/ocean-experimental-tool-worktree` | `create_worktree` | `ctx.tools`, `ctx.worktrees`, `调用方 Agent` | `tool/call`, `working-directory/change`, `目录变更的用户上下文`, `plugin:worktree/created`, `tool/result` | - | - |
 | `@ocean/ocean-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
 
 <a id="oceanocean-plugin-manager"></a>
@@ -2714,6 +2715,32 @@ todo_write 是会话所有的状态；UI 将最新的 todo/write 事件渲染为
 ```
 
 来源：[`packages/skill/tool-workspace-dependencies/src/index.ts`](../packages/skill/tool-workspace-dependencies/src/index.ts)
+
+<a id="oceanocean-experimental-tool-worktree"></a>
+
+## `@ocean/ocean-experimental-tool-worktree`
+
+### `create_worktree`
+
+从本地提交、分支或标签创建新的 Git 分支和工作树，并将当前会话的工作目录切换到该工作树。未提交的文件留在原检出目录中。名称已存在时操作失败。使用 working_directory 的 cd 参数离开后，检出目录和分支仍会保留。
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "name": {
+      "type": "string",
+      "description": "New branch name, also used as the checkout directory: a few lowercase words joined by hyphens that describe the task, such as fix-login-retry. Omit to generate a unique name."
+    },
+    "from": {
+      "type": "string",
+      "description": "Local commit, branch, or tag to start from. Defaults to HEAD; no fetch is performed."
+    }
+  }
+}
+```
+
+来源：[`packages/integrated/tool-worktree/src/index.ts`](../packages/integrated/tool-worktree/src/index.ts)
 
 <a id="oceanocean-tool-web"></a>
 

@@ -6,7 +6,7 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@ocean/ocean-agent'
 import type { Agent } from '@ocean/ocean-agent'
 import { agentPresetProjectionDefinition } from '@ocean/ocean-agent-preset-registry'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId } from '@ocean/ocean-session'
+import SessionStore, { Session, SESSION_FORMAT_VERSION, SessionId } from '@ocean/ocean-session'
 import type { SessionHeader } from '@ocean/ocean-session'
 import { SessionAlreadyOwnedError } from '@ocean/ocean-session-persistence'
 import type { SessionObservation } from '@ocean/ocean-session-query'
@@ -15,6 +15,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   ApiSessionAgentController,
   ApiSessionCwdConflict,
+  ApiSessionSubagentOwnership,
 } from '../src/agent.ts'
 import { installSessionReadTestServices, testSessionPersistence } from './test-remote.ts'
 
@@ -260,6 +261,42 @@ describe('ApiSession creation', () => {
     })
     await expect(agents.ensureTeamChat(id, { path: '/workspace', sessionIds: [] })).rejects.toThrow('no agent preset roster')
     expect(create).not.toHaveBeenCalled()
+  })
+
+  it('rejects a stored team chat owned by subagent routing', async () => {
+    const { ctx, agents } = await harness()
+    const meta: SessionHeader = { ...header('subagent-team-chat'), origin: 'subagent', agentPreset: 'teamwork-coordinator' }
+    providePersistence(ctx, {
+      list: () => Promise.resolve([meta]),
+      inspect: () => Promise.resolve({ meta, events: [] }),
+    })
+
+    await expect(agents.ensureTeamChat(meta.id, { path: '/workspace', sessionIds: [meta.id] }))
+      .rejects.toBeInstanceOf(ApiSessionSubagentOwnership)
+  })
+
+  it('creates a missing coordinator chat under the coordinator preset and flushes it', async () => {
+    const { ctx, agents } = await harness()
+    const cwd = mkdtempSync(join(tmpdir(), 'ocean-team-chat-'))
+    tempDirs.push(cwd)
+    ctx.provide('agentPresets', {
+      resolve: () => Promise.resolve({ id: 'teamwork-coordinator' }),
+      mount: () => Promise.resolve(),
+    } as never)
+    providePersistence(ctx, { list: () => Promise.resolve([]), inspect: vi.fn() })
+    const id = SessionId('team-coordinator-created')
+    const session = Session.create(id)
+    const agent = { id, session, status: 'idle', ctx } as Agent
+    const create = vi.spyOn(ctx.agents, 'create').mockResolvedValue({ agent, dispose: () => Promise.resolve() })
+    const flush = vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(true)
+
+    await agents.ensureTeamChat(id, { path: cwd, sessionIds: [] })
+
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId: id,
+      meta: { cwd, agentPreset: 'teamwork-coordinator' },
+    }))
+    expect(flush).toHaveBeenCalledWith(session)
   })
 
   it('rejects a resume that subagent routing adopts before publication', async () => {

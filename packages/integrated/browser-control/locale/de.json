@@ -1,7 +1,6 @@
 {
   "meta": {
     "title": "Browser control",
-    "description": "Sitzungseigene Tabs in der Ocean-Browsererweiterung über den lokalen Relay. Das Aktivieren dieses Bundles verbindet keinen Browser; das Panel installiert nichts still.",
-    "detail": "docs/plugin/DETAIL.md"
+    "description": "Sitzungseigene Tabs in der Ocean-Browsererweiterung über den lokalen Relay. Das Aktivieren dieses Bundles verbindet keinen Browser; das Panel installiert nichts still."
   }
 }

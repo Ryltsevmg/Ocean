@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "HEX speech recognition",
+    "description": "Transcribe recordings with a local HEX service and multilingual Whisper models."
+  }
+}

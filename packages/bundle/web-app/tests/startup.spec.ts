@@ -25,6 +25,7 @@ vi.mock('@ocean/ocean-client-connection/device', async importOriginal => ({
 interface Observed {
   exits: number[]
   out: string
+  errors: string[]
   readerConfig?: unknown
 }
 
@@ -54,7 +55,7 @@ async function bootProvider(args: string[], profile?: string, listener?: { host:
 }> {
   const dir = mkdtempSync(join(tmpdir(), 'ocean-web-startup-'))
   tempDirs.push(dir)
-  const observed: Observed = { exits: [], out: '' }
+  const observed: Observed = { exits: [], out: '', errors: [] }
   writeFileSync(join(dir, 'reader.mjs'), `
 export function apply(_ctx, config) { globalThis.__webStartupObserved.readerConfig = config }
 `)
@@ -93,6 +94,12 @@ export const apply = ctx => globalThis.__webStartupApply(ctx)
   globals.__webStartupObserved = observed
 
   const ctx = new Context()
+  ctx.logger.exporter({
+    levels: { default: 0 },
+    export: (message) => {
+      observed.errors.push(message.args.map(arg => arg instanceof Error ? arg.message : String(arg)).join(' '))
+    },
+  })
   if (listener) {
     ctx.provide('webServer', listener as Context['webServer'])
     ctx.provide('connection', {} as Context['connection'])
@@ -128,6 +135,16 @@ describe('web command-line provider', () => {
     expect(lan.start).toHaveBeenCalledWith(listener.host, listener.port)
     await disposers.pop()!()
     expect(lan.stop).toHaveBeenCalledOnce()
+  })
+
+  it('refuses to advertise a listener different from the requested HTTPS endpoint', async () => {
+    const flags = ['--host', '192.168.10.8', '--tls-cert', 'c.pem', '--tls-key', 'k.pem', '--advertise-lan']
+    const startedBefore = lan.start.mock.calls.length
+    const { observed } = await bootProvider(flags, 'serve', { host: '192.168.10.9', protocol: 'https:', port: 3080 })
+    await vi.waitFor(() => {
+      expect(observed.errors.join('\n')).toContain('refusing to advertise a listener different from the requested HTTPS endpoint')
+    })
+    expect(lan.start).toHaveBeenCalledTimes(startedBefore)
   })
 
   it.each([

@@ -49,3 +49,41 @@ it('separates plan usage and balances from uncapped keys', async () => {
   expect(status.querySelector('time')?.dateTime).toBe(new Date(2000000000000).toISOString())
   expect(screen.queryByText(en.keyLimitNone)).toBeNull()
 })
+
+it('checks balance for the official provider and reports a quota failure', async () => {
+  const read = vi.fn(async () => undefined)
+  render(<KeyLimit provider="deepseek-official" read={read} disabled={false} t={key => en[key]} />)
+  const check = screen.getByRole('button')
+  expect(check.textContent).toBe(en.checkBalance)
+  fireEvent.click(check)
+  expect(await screen.findByRole('alert')).toBeTruthy()
+  expect(screen.getByRole('alert').textContent).toBe(en.quotaError)
+  expect(read).toHaveBeenCalledWith('deepseek-official')
+})
+
+it('renders optional quota window bounds and daily free-tier labels', async () => {
+  const read = async () => ({
+    remaining: 4, limit: 10, reset: 'daily' as const, isFreeTier: true,
+    windows: [
+      { label: 'both', usedPercent: 40, remaining: 6, limit: 10 },
+      { label: 'remaining only', usedPercent: 50, remaining: 5 },
+      { label: 'neither', usedPercent: 60 },
+    ],
+  })
+  render(<KeyLimit provider="openrouter" read={read} disabled={false} t={key => en[key]} />)
+  fireEvent.click(screen.getByRole('button'))
+  const status = await screen.findByRole('status')
+  expect(status.textContent).toContain('6/10')
+  expect(status.textContent).toContain(en.quotaReset)
+  expect(status.textContent).toContain(en.keyDaily)
+  expect(status.textContent).toContain(en.keyFree)
+  expect(screen.getByRole('progressbar', { name: 'both' }).getAttribute('value')).toBe('40')
+  expect(screen.getByRole('progressbar', { name: 'neither' }).getAttribute('value')).toBe('60')
+})
+
+it('names weekly reset periods', async () => {
+  const read = async () => ({ remaining: 2, limit: 5, reset: 'weekly' as const, isFreeTier: false })
+  render(<KeyLimit provider="openrouter" read={read} disabled={false} t={key => en[key]} />)
+  fireEvent.click(screen.getByRole('button'))
+  expect((await screen.findByRole('status')).textContent).toContain(en.keyWeekly)
+})

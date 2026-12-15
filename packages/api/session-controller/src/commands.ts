@@ -499,6 +499,14 @@ export class SessionCommandController {
     if (message === undefined) {
       throw new RemoteError('gateway/internal', 'The original input could not be verified for this submission.', {})
     }
+    if (agent.inbox.nextTurn.some(entry => entry.id === message.id)
+      || agent.inbox.nextStep.some(entry => entry.id === message.id)) {
+      // A failed pre-step returns its claim to the queue. Resume that saved
+      // message instead of inserting a second copy under the same identity.
+      const driver = agent as Agent & { [resumePendingInbox]?: (options?: { readonly duringMaintenance?: boolean }) => boolean }
+      driver[resumePendingInbox]?.({ duringMaintenance: true })
+      return
+    }
     if (claim.target === 'next-turn') agent.followup(message)
     else agent.steer(message)
   }

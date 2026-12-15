@@ -6,6 +6,7 @@ import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SlotRegistry } from '@ocean/ocean-client-ui-renderer/client'
 import { LocaleRuntime } from '@ocean/ocean-client-locale/client'
 import { TestRemote, stubConfigForm } from '@ocean/ocean-client-test-runtime'
+import { resolveSlotLabel } from '@ocean/ocean-client-ui-slots'
 import { apply as settingsApply, inject as settingsInject } from '@ocean/ocean-client-ui-settings/client'
 import { apply, inject, SETTINGS_NS, ThemeRuntime } from '@ocean/ocean-client-ui-theme/client'
 import type { AppearanceRowInjected, FontSettingsInjected, ThemeSnapshot } from '@ocean/ocean-client-ui-theme/client'
@@ -484,5 +485,9 @@ it('restores the picker palette without the bundle and exposes Themes after pres
   await b.ctx.plugin({ inject: [...inject], apply }).await()
   const active = (b.ctx.get('theme') as ThemeRuntime).getTheme().active
   expect(active.tokens['--dsw-alias-bg-base']).toBe(active.colorScheme === 'dark' ? '#091013' : '#F2F7F8')
+  const themes = b.slots.entries('settings.section').find(entry => entry.options.id === 'themes')!
+  expect(resolveSlotLabel(themes.options.label)).toBe('主题')
+  const injected = (themes.inject as unknown as () => { picker: { get: () => unknown } })()
+  expect(injected.picker.get()).toBeDefined()
   expect(b.slots.entries('settings.section').map(entry => entry.options.id)).toContain('themes')
 })

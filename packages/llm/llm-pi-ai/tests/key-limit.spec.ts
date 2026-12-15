@@ -104,6 +104,52 @@ it.each([0, 3, null, 'offline'])('uses only the selected backup on confirmed exh
   }
 })
 
+it('refuses malformed Z.ai quota replies and leaves unknown plan labels generic', async () => {
+  vi.stubEnv('ZAI_API_KEY', 'fixture-key')
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json({ success: false }))
+    .mockResolvedValueOnce(Response.json({
+      success: true, data: { level: 'Pro', limits: [{ type: 'CREDIT_LIMIT', unit: 1, number: 1, percentage: 10 }] },
+    }))
+    .mockResolvedValueOnce(Response.json({
+      success: true, data: { level: 'custom', limits: [{ type: 'CREDIT_LIMIT', unit: 3, number: 5, percentage: 10 }] },
+    }))
+  vi.stubGlobal('fetch', request)
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: { zai: { apiKeyEnv: 'ZAI_API_KEY' } } })
+    for (let index = 0; index < 2; index++) {
+      await expect(ctx.modelLimitsController.remaining('zai', new AbortController().signal))
+        .rejects.toMatchObject({ code: 'gateway/internal' })
+    }
+    expect(await ctx.modelLimitsController.remaining('zai', new AbortController().signal)).toEqual({
+      remaining: null, plan: 'GLM Coding Plan', windows: [{ label: '5h', usedPercent: 10 }],
+    })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('rejects malformed OpenRouter bodies and ignores unknown reset windows', async () => {
+  const request = vi.fn()
+    .mockResolvedValueOnce(Response.json([]))
+    .mockResolvedValueOnce(Response.json({ data: {} }))
+    .mockResolvedValueOnce(Response.json({ data: { limit_remaining: 5, limit_reset: 'yearly' } }))
+  vi.stubGlobal('fetch', request)
+  const ctx = await setup({ apiKeyEnv: 'FIXTURE_LIMIT_KEY' })
+  try {
+    for (let index = 0; index < 2; index++) {
+      await expect(ctx.modelLimitsController.remaining('openrouter', new AbortController().signal))
+        .rejects.toMatchObject({ code: 'gateway/internal' })
+    }
+    expect(await ctx.modelLimitsController.remaining('openrouter', new AbortController().signal))
+      .toEqual({ remaining: 5 })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('reports Z.ai rolling credit windows without assuming exhausted credits block generation', async () => {
   vi.stubEnv('ZAI_API_KEY', 'fixture-key')
   const request = vi.fn(async () => Response.json({

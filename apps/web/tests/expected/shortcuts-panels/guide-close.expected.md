@@ -8,6 +8,8 @@
 - text: Open
 - button "More tools"
 - button "Side chat"
-- button "Terminal Run commands in the Session workspace"
+- button "Changes"
+- button "Terminal"
 - button "Choose shell"
-- button "Browser Browse web pages"
+- button "Browser"
+- button "Session log"

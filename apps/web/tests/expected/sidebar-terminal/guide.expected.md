@@ -1,2 +1,2 @@
-- button "Terminal Run commands in the Session workspace"
+- button "Terminal"
 - button "Choose shell" [expanded]

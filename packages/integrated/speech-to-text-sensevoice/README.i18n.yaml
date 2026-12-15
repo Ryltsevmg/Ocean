@@ -1,13 +1,13 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/speech-to-text-sensevoice/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/speech-to-text-sensevoice/README.md
 /:
   en: 2c603fb20d2332f0
   zh: 2efd7f2811fe18bb
 /ocean-ocean-experimental-speech-to-text-sensevoice:
-  en: 28782981f8a43615
-  zh: 07d68784acccac47
+  en: 2e21833f30620652
+  zh: 1217d4cb732595e7
 /ocean-ocean-experimental-speech-to-text-sensevoice/summary:
   en: 3d96e31f42eec217
   zh: 9738184df0d5c781
@@ -15,14 +15,14 @@
   en: d152484eb41ac6b4
   zh: 364c80ee00a374ff
 /ocean-ocean-experimental-speech-to-text-sensevoice/use-this-package:
-  en: 5205fc2456b2c2c2
-  zh: ed9dbcb71d48eb98
+  en: 5951b1c0a5ce76b6
+  zh: ac859c8fb7e3b8bc
 /ocean-ocean-experimental-speech-to-text-sensevoice/understand-the-implementation:
-  en: d014ffd7d400cb04
-  zh: bc1a23e8bb3bdcca
+  en: 5f0caf299107090f
+  zh: 6c43563274e40434
 /ocean-ocean-experimental-speech-to-text-sensevoice/further-exploration:
-  en: 5c64426add9d79d6
-  zh: 4e06aa2ead8d2ccd
+  en: be5a373062260e04
+  zh: d3ded0603489daea
 /ocean-ocean-experimental-speech-to-text-sensevoice/model-experience:
   en: 3c5a85f8b7129ce8
   zh: d5f491ca88d9a810

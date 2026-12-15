@@ -1,5 +1,5 @@
 import * as NativeToolExecutor from '@ocean/ocean-tool-executor-native'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createUserMessage, ToolCallId, LlmError, StreamChunk, errorChain  } from '@ocean/ocean-llm'
 import type { ContextFormed } from '@ocean/ocean-llm'
@@ -493,6 +493,35 @@ describe('driver bookkeeping edges', () => {
     expect(agent.status).toBe('idle')
   })
 
+  it('contains a claim-return failure while closing a failed turn', async () => {
+    const adapter = new MockAdapter([textResponse('never reached')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('claim-return-failure'), { provider: 'mock', model: 'mock' })
+    let rejectReturn = false
+    ctx.on('agent/pre-step', () => {
+      rejectReturn = true
+      throw new Error('pre-step failed')
+    })
+    ctx.on('internal/dispatch', (_mode, name, args) => {
+      if (name !== 'session/event' || !rejectReturn) return
+      const event = args[1] as SessionEvent
+      if (event.type !== 'agent/inbox/spliced') return
+      rejectReturn = false
+      throw new Error('reject claim return')
+    })
+    const errors: unknown[] = []
+    ctx.on('agent/error', ({ error }) => void errors.push(error))
+
+    send(agent, 'go')
+    await agent.whenIdle()
+
+    const messages = errors.map(error => (error as Error).message)
+    expect(messages).toEqual(['reject claim return', 'pre-step failed'])
+    const end = agent.session.snapshotEvents().findLast(event => event.type === 'turn/end')
+    expect(end?.type === 'turn/end' && end.data.reason).toMatchObject({ kind: 'error' })
+    expect(adapter.requests).toHaveLength(0)
+  })
+
   it('closes an entered turn as blocked when its next step is rejected', async () => {
     const adapter = new MockAdapter([textResponse('first step')])
     const ctx = await harness(adapter)
@@ -556,5 +585,50 @@ describe('resumePendingInbox', () => {
     await waitForIdle(ctx, agent)
     // The completed turn left nothing pending.
     expect(resume()).toBe(false)
+  })
+
+  it('wakes an idle driver that still has pending input', async () => {
+    const adapter = new MockAdapter([textResponse('done')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('resume-idle-pending'), { provider: 'mock', model: 'mock' })
+    const resume = (): boolean => (agent as ReactLoopAgent)[resumePendingInbox]()
+    agent.inject(createUserMessage({ content: [{ type: 'text', text: 'pending' }], source: { kind: 'user' } }))
+    const idle = waitForIdle(ctx, agent)
+    expect(resume()).toBe(true)
+    await idle
+    expect(adapter.requests).toHaveLength(1)
+    await ctx.fiber.dispose()
+  })
+
+  it('declines to wake a running driver that already has pending input', async () => {
+    const adapter = new MockAdapter(['hang'])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('resume-running'), { provider: 'mock', model: 'mock' })
+    const resume = (): boolean => (agent as ReactLoopAgent)[resumePendingInbox]()
+    send(agent, 'first')
+    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+    agent.inject(createUserMessage({ content: [{ type: 'text', text: 'pending' }], source: { kind: 'user' } }))
+    expect(resume()).toBe(false)
+    agent.cancel({ kind: 'user' })
+    await agent.whenIdle()
+  })
+
+  it('latches a wake during maintenance for a pending message', async () => {
+    const adapter = new MockAdapter([textResponse('done')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('resume-maintenance'), { provider: 'mock', model: 'mock' })
+    const resume = (options?: { readonly duringMaintenance?: boolean }): boolean =>
+      (agent as ReactLoopAgent)[resumePendingInbox](options)
+    const release = Promise.withResolvers<undefined>()
+    const maintenance = agent.runMaintenance(() => release.promise)
+    agent.inject(createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } }))
+    const idle = waitForIdle(ctx, agent)
+    expect(resume()).toBe(false)
+    expect(resume({ duringMaintenance: true })).toBe(true)
+    release.resolve(undefined)
+    await maintenance
+    await idle
+    expect(adapter.requests).toHaveLength(1)
+    expect(agent.session.snapshotEvents().some(event => event.type === 'user/message')).toBe(true)
   })
 })

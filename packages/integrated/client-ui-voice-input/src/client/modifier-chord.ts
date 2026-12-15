@@ -1,7 +1,10 @@
 /** Physical left-and-right Option/Alt push-to-talk gestures for the Client window. */
 import type { DictationHold } from './dictation.ts'
 
-/** @returns whether to label the physical Alt keys as Option. */
+/**
+ * Choose the shortcut label from the browser platform.
+ * @returns whether to label the physical Alt keys as Option.
+ */
 export function isMacPlatform(): boolean {
   return typeof navigator !== 'undefined' && /mac/iu.test(navigator.platform)
 }
@@ -22,7 +25,11 @@ export interface ModifierChordHandlers<E extends ChordEvent> {
  * @param handlers - admission, destination and platform for this chord.
  * @returns key edges and an explicit cancellation for focus loss or disposal.
  */
-export function createModifierChord<E extends ChordEvent>(handlers: ModifierChordHandlers<E>) {
+export function createModifierChord<E extends ChordEvent>(handlers: ModifierChordHandlers<E>): {
+  down(this: void, event: E): void
+  up(this: void, event: E): void
+  cancel(this: void): void
+} {
   const held = new Set<AltCode>()
   let active: DictationHold | undefined
 
@@ -81,14 +88,16 @@ export function installModifierChord(handlers: {
   const hidden = (): void => { if (document.hidden) chord.cancel() }
   // A modal or terminal can consume keyup before it reaches the window.
   const focus = (event: FocusEvent): void => { if (handlers.blocked(event)) chord.cancel() }
-  window.addEventListener('keydown', chord.down)
-  window.addEventListener('keyup', chord.up)
+  const onKeyDown = (event: KeyboardEvent): void => { chord.down(event) }
+  const onKeyUp = (event: KeyboardEvent): void => { chord.up(event) }
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
   window.addEventListener('blur', chord.cancel)
   document.addEventListener('focusin', focus, true)
   document.addEventListener('visibilitychange', hidden)
   return () => {
-    window.removeEventListener('keydown', chord.down)
-    window.removeEventListener('keyup', chord.up)
+    window.removeEventListener('keydown', onKeyDown)
+    window.removeEventListener('keyup', onKeyUp)
     window.removeEventListener('blur', chord.cancel)
     document.removeEventListener('focusin', focus, true)
     document.removeEventListener('visibilitychange', hidden)

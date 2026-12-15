@@ -19,7 +19,8 @@ import clsx from 'clsx'
 import {
   ConnectionIndicator, Tooltip, useModalLayer,
   IconAgentPresetOutlineMedium, IconArchiveOutlineMedium, IconCloseOutlineRegular, IconDataOutlineMedium,
-  IconGlobeOutlineMedium, IconMicrophoneOutlineMedium, IconMonitorOutlineMedium, IconLightOutlineMedium, IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
+  IconGlobeOutlineMedium, IconMicrophoneOutlineMedium, IconMonitorOutlineMedium, IconLightOutlineMedium,
+  IconPersonalizationOutlineMedium, IconSettingsOutlineMedium, IconUserOutlineMedium,
 } from '@ocean/ocean-client-ui-primitives'
 import type { ConnectionIndicatorState } from '@ocean/ocean-client-ui-primitives'
 import type { SettingsRootComponentProps, SettingsSectionRow } from './shell-contract.ts'

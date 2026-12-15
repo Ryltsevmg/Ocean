@@ -2,3 +2,14 @@
 - id: session-controller
   config:
     nativeOpen: false
+# The recorded SVG turn predates the optional title generator, worktree and computer tools.
+- id: optional-session-title-all-prompts
+  disabled: true
+- id: tool-worktree
+  disabled: true
+- id: cua
+  disabled: true
+- id: cua-windows
+  disabled: true
+- id: cua-linux
+  disabled: true

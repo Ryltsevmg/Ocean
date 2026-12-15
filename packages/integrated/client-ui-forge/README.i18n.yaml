@@ -1,28 +1,28 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/client-ui-forge/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/client-ui-forge/README.md
 /:
   en: 27cf01b13f177106
   zh: c4b56ad7dfe7b1c7
 /ocean-ocean-experimental-client-ui-forge:
-  en: cdc01f62abd0e209
-  zh: ad160ba7c061d3c3
+  en: 1edb3f202c1dc8dc
+  zh: c782c90386dbcb30
 /ocean-ocean-experimental-client-ui-forge/summary:
-  en: ba5e34b6896e03e6
-  zh: 516d4ae6aa123804
+  en: 6a167a92f2c3dcef
+  zh: b109e6786fb01556
 /ocean-ocean-experimental-client-ui-forge/table-of-contents:
   en: d152484eb41ac6b4
   zh: 2f8a621b991260a1
 /ocean-ocean-experimental-client-ui-forge/use-this-package:
-  en: fadf82b67c66ea2c
-  zh: 0aa961390f70c699
+  en: 5043fb33eb4fb92b
+  zh: 92c684cea6a4fbfa
 /ocean-ocean-experimental-client-ui-forge/understand-the-implementation:
   en: c9541603ea971f46
   zh: 15c41326e3fb29e4
 /ocean-ocean-experimental-client-ui-forge/further-exploration:
-  en: fa4d8c579ffc49ff
-  zh: 5856ed7469e4585b
+  en: 03c097ff7894e0d4
+  zh: cafe9d53faef2b0c
 /ocean-ocean-experimental-client-ui-forge/model-experience:
   en: 795766e162ebf4df
   zh: 893de3302798330a
@@ -30,8 +30,8 @@
   en: 2bc25a99e17789c4
   zh: 4bec723fbf249d28
 /ocean-ocean-experimental-client-ui-forge/known-limitations-and-deferred-work:
-  en: e2996b76f9ce013a
-  zh: 3fc34da10d2b4a97
+  en: ce07477f4c4458eb
+  zh: dea5053efa038e1e
 /ocean-ocean-experimental-client-ui-forge/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

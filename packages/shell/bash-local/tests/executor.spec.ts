@@ -562,6 +562,74 @@ describe('execute() projections under none policy', () => {
   })
 })
 
+it('runs prepared argv through executeArgv and bounds preparation by the execution deadline', async () => {
+  class PreparingBashExecutor extends LocalBashExecutor {
+    runPrepared(
+      spec: ShellExecSpec,
+      prepare: (signal: AbortSignal) => Promise<readonly string[]>,
+      onStarted?: (process: ShellExecution) => void,
+    ): Promise<ShellExecution> {
+      return this.executeArgv(spec, prepare, onStarted)
+    }
+  }
+  const ctx = new Context()
+  try {
+    await ctx.plugin(LocalSubprocessRuntime)
+    ;(ctx.subprocess as LocalSubprocessRuntime).internals = { spillDir }
+    await ctx.plugin(PreparingBashExecutor, { graceMs: 200 })
+    const bash = ctx.shell as PreparingBashExecutor
+    const started: ShellExecution[] = []
+    const prepared = await bash.runPrepared(
+      bash.resolve({ command: 'prepared' }),
+      async () => ['bash', '-c', 'echo prepared'],
+      process => void started.push(process),
+    )
+    await expect(prepared.result()).resolves.toMatchObject({
+      exitCode: 0, timeoutMs: 120_000, stdout: { text: 'prepared\n' },
+    })
+    expect(started).toEqual([prepared])
+
+    const unbounded = await bash.runPrepared(
+      { ...bash.resolve({ command: 'prepared' }), onExpiry: 'none' },
+      async () => ['bash', '-c', 'echo unbounded'],
+    )
+    await expect(unbounded.result()).resolves.toMatchObject({
+      exitCode: 0, timedOut: false, stdout: { text: 'unbounded\n' },
+    })
+
+    const timedOut = await bash.runPrepared(
+      bash.resolve({ command: 'prepared', timeoutMs: 25 }),
+      () => new Promise<readonly string[]>(() => {}),
+    )
+    await expect(timedOut.result()).resolves.toMatchObject({ timedOut: true, exitCode: null, stdout: { text: '' } })
+
+    const controller = new AbortController()
+    const reason = new Error('caller cancelled preparation')
+    const cancelled = bash.runPrepared(
+      bash.resolve({ command: 'prepared', signal: controller.signal }),
+      () => new Promise<readonly string[]>(() => {}),
+    )
+    controller.abort(reason)
+    await expect(cancelled).rejects.toBe(reason)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('rejects executions it does not own and treats an unstarted range as already terminated', async () => {
+  const { ctx, bash } = await setup()
+  try {
+    await expect(bash.terminateAndWait({} as ShellExecution, new AbortController().signal))
+      .rejects.toThrow('Bash execution belongs to another executor')
+    vi.spyOn(ctx.subprocess, 'spawn').mockImplementation(() => { throw new Error('spawn refused') })
+    const failed = await bash.execute(bash.resolve({ command: 'true' }))
+    await expect(failed.result()).rejects.toThrow('spawn refused')
+    await expect(bash.terminateAndWait(failed, new AbortController().signal)).resolves.toBe(true)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('waits for the managed range even after the direct command has completed', async () => {
   const { ctx, bash } = await setup()
   const exit = Promise.withResolvers<boolean>()

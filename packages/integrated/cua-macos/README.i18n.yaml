@@ -1,31 +1,31 @@
 # Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
 # section, a hash of its English and Chinese blocks outside code blocks and generated regions.
 # After editing either side, bring the other along and re-record with:
-#   pnpm run verify-translation-pairing --write packages/experimental/cua-macos/README.md
+#   pnpm run verify-translation-pairing --write packages/integrated/cua-macos/README.md
 /:
   en: a1503331d3f35516
   zh: fcb8e5220ff732e1
 /ocean-ocean-experimental-cua-macos:
-  en: 1a45cc57335e5caf
-  zh: 2bd4a12a110a56f0
+  en: 8c42d18de6e50d40
+  zh: 86b43d72768676e0
 /ocean-ocean-experimental-cua-macos/summary:
-  en: 02bf160f22823a31
-  zh: 48ba17cc62debce2
+  en: 3a9fe237fb08ab26
+  zh: e2722297b0254350
 /ocean-ocean-experimental-cua-macos/table-of-contents:
-  en: 1777e7bf6785f986
-  zh: e3daac1074ebb74d
+  en: f6b969a0b963eb4a
+  zh: 6bef5dc5b6d5a4e7
 /ocean-ocean-experimental-cua-macos/use-this-package:
-  en: d47fb2dc9592b127
-  zh: 2a74bcb48c6da105
+  en: 4abdca6f30496579
+  zh: 6f8a8cda8ad09a28
 /ocean-ocean-experimental-cua-macos/use-this-package/connect-an-external-execution-environment:
-  en: 7058be5d1b778643
-  zh: 821de6b0ad7aba27
+  en: 199bc635bf594cba
+  zh: 67312f6eb6b902df
 /ocean-ocean-experimental-cua-macos/understand-the-implementation:
-  en: 4e82b85a5aa72eee
-  zh: 4e004b7a205d8688
+  en: f7756367a6a546ef
+  zh: 3b1b3f4ab47b9141
 /ocean-ocean-experimental-cua-macos/further-exploration:
-  en: ff9fac614001a98f
-  zh: 329678941154aaea
+  en: b33bf475df5b32d1
+  zh: c8711a010defee9e
 /ocean-ocean-experimental-cua-macos/model-experience:
   en: 215e7ba838619b7b
   zh: a311da3843709f90
@@ -33,8 +33,8 @@
   en: ab7cba4a42334ab9
   zh: f77cd9d84624b6c2
 /ocean-ocean-experimental-cua-macos/model-experience/native-application-operations/what-the-model-sees:
-  en: 0acecc785a72c0c2
-  zh: db46d8eb88f9620c
+  en: 087a670f551f41f7
+  zh: bc83521e1d5d039f
 /ocean-ocean-experimental-cua-macos/model-experience/native-application-operations/what-the-model-sees/ptc-operation-guidance-verbatim:
   en: 9142df90fd94ef91
   zh: cad17384c7f7452b
@@ -45,8 +45,8 @@
   en: a2c9acb5a4320dda
   zh: e8d1586af60215c4
 /ocean-ocean-experimental-cua-macos/known-limitations-and-deferred-work:
-  en: 9c938b8f14034044
-  zh: b42ed23116f825fc
+  en: 89cac4f9e58709c6
+  zh: 864ae827901bd40e
 /ocean-ocean-experimental-cua-macos/known-limitations-and-deferred-work/dev-note:
   en: b836f01bd0bceb4a
   zh: 8122fa08b2aa95fa

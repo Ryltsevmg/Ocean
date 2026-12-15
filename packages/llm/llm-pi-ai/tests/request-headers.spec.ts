@@ -80,6 +80,18 @@ it('composes request-local headers, enforces attribution, and removes disposed l
   expect(server.headers[2]).not.toHaveProperty('x-second-listener')
 })
 
+it('forwards a request purpose to header contributors', async () => {
+  const server = await mockServer([{ events: textEvents }])
+  const ctx = await harness(server.url)
+  const seen: unknown[] = []
+  ctx.on('llm-pi-ai/request-headers', (request, _headers, next) => {
+    seen.push(request.purpose)
+    return next()
+  })
+  await assemble(ctx, { model: 'deepseek-flash', messages: [], purpose: 'session-title' })
+  expect(seen).toEqual(['session-title'])
+})
+
 it('uses the prepared endpoint and isolates overlapping requests', async () => {
   const first = await mockServer([{ events: textEvents, holdOpen: true }])
   const second = await mockServer([{ events: textEvents }])

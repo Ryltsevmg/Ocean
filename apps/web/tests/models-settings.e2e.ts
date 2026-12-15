@@ -246,47 +246,66 @@ describe('web e2e: Models settings page configures a dormant provider', () => {
 
   it('filters the discovered model catalog and deselects only visible candidates', async () => {
     onTestFailed(() => saveFailureShot(page, 'web-e2e-models-picker'))
-    const settingsDialog = page.getByRole('dialog', { name: '设置' })
-    await settingsDialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
-    await settingsDialog.getByText('自定义设置').click()
-    await settingsDialog.getByRole('button', { name: '获取可用模型' }).click()
+    const realFetch = globalThis.fetch
+    const discovery = Promise.withResolvers<Response>()
+    let held = false
+    // The golden records the in-flight "asking the provider" state; hold the
+    // live listing so a fast DNS failure cannot replace it before capture.
+    const wrapped = vi.spyOn(globalThis, 'fetch').mockImplementation((input, init) => {
+      const url = input instanceof Request ? input.url : String(input)
+      if (url.startsWith('https://api.minimaxi.com/') || url.startsWith('https://gateway.minimax.example/')) {
+        held = true
+        return discovery.promise
+      }
+      return realFetch(input, init)
+    })
+    try {
+      const settingsDialog = page.getByRole('dialog', { name: '设置' })
+      await settingsDialog.getByRole('button', { name: '编辑 minimax-cn' }).click()
+      await settingsDialog.getByText('自定义设置').click()
+      await settingsDialog.getByRole('button', { name: '获取可用模型' }).click()
 
-    const picker = page.getByRole('dialog', { name: '选择模型' })
-    await picker.waitFor({ timeout: 10_000 })
-    const boxes = picker.getByRole('checkbox')
-    const count = await boxes.count()
-    expect(count).toBeGreaterThan(0)
-    expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
-      Array.from({ length: count }, () => true),
-    )
+      const picker = page.getByRole('dialog', { name: '选择模型' })
+      await picker.waitFor({ timeout: 10_000 })
+      await expect.poll(() => held, { timeout: 10_000 }).toBe(true)
+      const boxes = picker.getByRole('checkbox')
+      const count = await boxes.count()
+      expect(count).toBeGreaterThan(0)
+      expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
+        Array.from({ length: count }, () => true),
+      )
 
-    const search = picker.getByRole('searchbox', { name: '搜索模型' })
-    await search.fill('highspeed')
-    await expect.poll(async () => boxes.count()).toBe(1)
-    await picker.getByRole('button', { name: '取消全选' }).click()
-    expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
-      [false],
-    )
+      const search = picker.getByRole('searchbox', { name: '搜索模型' })
+      await search.fill('highspeed')
+      await expect.poll(async () => boxes.count()).toBe(1)
+      await picker.getByRole('button', { name: '取消全选' }).click()
+      expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
+        [false],
+      )
 
-    await search.fill('')
-    await expect.poll(async () => boxes.count()).toBe(count)
-    const restored = await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))
-    expect(restored.filter(checked => !checked)).toHaveLength(1)
-    expect(await picker.getByRole('checkbox', { name: 'MiniMax-M2.7-highspeed', exact: true }).isChecked()).toBe(false)
-    await picker.getByRole('button', { name: '全选' }).waitFor()
-    await picker.getByRole('button', { name: '全选' }).click()
-    const snapshot = await captureStableAria(
-      page,
-      '[role="dialog"][aria-label="选择模型"]',
-      scaffold.workspaceCwd,
-    )
-    await compareOrRefreshGolden(MODEL_PICKER_EXPECTED, snapshot, MODE)
+      await search.fill('')
+      await expect.poll(async () => boxes.count()).toBe(count)
+      const restored = await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))
+      expect(restored.filter(checked => !checked)).toHaveLength(1)
+      expect(await picker.getByRole('checkbox', { name: 'MiniMax-M2.7-highspeed', exact: true }).isChecked()).toBe(false)
+      await picker.getByRole('button', { name: '全选' }).waitFor()
+      await picker.getByRole('button', { name: '全选' }).click()
+      const snapshot = await captureStableAria(
+        page,
+        '[role="dialog"][aria-label="选择模型"]',
+        scaffold.workspaceCwd,
+      )
+      await compareOrRefreshGolden(MODEL_PICKER_EXPECTED, snapshot, MODE)
 
-    expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
-      Array.from({ length: count }, () => true),
-    )
-    await picker.getByRole('button', { name: '取消', exact: true }).click()
-    await settingsDialog.getByRole('button', { name: '取消', exact: true }).click()
+      expect(await boxes.evaluateAll(nodes => nodes.map(node => (node as HTMLInputElement).checked))).toEqual(
+        Array.from({ length: count }, () => true),
+      )
+      await picker.getByRole('button', { name: '取消', exact: true }).click()
+      await settingsDialog.getByRole('button', { name: '取消', exact: true }).click()
+    } finally {
+      discovery.resolve(new Response('unavailable', { status: 503 }))
+      wrapped.mockRestore()
+    }
   }, 60_000)
 
   it('declares a route the adapter does not ship', async () => {

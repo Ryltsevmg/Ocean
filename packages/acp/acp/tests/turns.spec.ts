@@ -437,11 +437,15 @@ describe('ACP prompt lifecycle', () => {
     })
     await validationStarted.promise
 
-    agent.followup(createUserMessage({
+    const unrelated = createUserMessage({
       content: [{ type: 'text', text: 'unrelated work' }],
       source: { kind: 'test' },
-    }))
+    })
+    agent.followup(unrelated)
     await agent.whenIdle()
+    // A failing pre-step returns its claim; discard that retry before admitting the pending prompt.
+    expect(agent.inbox.nextTurn).toEqual([unrelated])
+    agent.inbox.clear()
     releaseValidation.resolve(undefined)
 
     await expect(prompt).resolves.toEqual({ stopReason: 'end_turn' })

@@ -9,8 +9,8 @@
   en: 54defb17781cb25b
   zh: 750693b8cdec5fa0
 /tool-schema-catalog/tool-package-map:
-  en: 01128032ef4a8d81
-  zh: b1172aa1775a6725
+  en: 78adca5d92d8fac6
+  zh: 4050df81bffa9ca9
 /tool-schema-catalog/ocean-ocean-plugin-manager:
   en: a512df99f80ea0d3
   zh: a512df99f80ea0d3
@@ -336,8 +336,14 @@
   en: b43971c3f09cbc13
   zh: b43971c3f09cbc13
 /tool-schema-catalog/ocean-ocean-tool-workspace-dependencies/load-workspace-dependencies:
-  en: 981c3344909197f3
-  zh: 4b72f94b351b663b
+  en: dfb1d25fe0607c72
+  zh: e014a6052625a6f2
+/tool-schema-catalog/ocean-ocean-experimental-tool-worktree:
+  en: b7911ef3da82deb3
+  zh: b7911ef3da82deb3
+/tool-schema-catalog/ocean-ocean-experimental-tool-worktree/create-worktree:
+  en: df25db175fde79f9
+  zh: a0fd8c106f1c1e78
 /tool-schema-catalog/ocean-ocean-tool-web:
   en: 49257d039ea1bbee
   zh: 49257d039ea1bbee

@@ -40,6 +40,7 @@ export function classifyDownloadFailure(failure: unknown): FailureKind {
 
 /** A preparation error whose public details exclude raw causes, credentials, signed URLs and local paths. */
 export class SpeechDownloadError extends Error {
+  /** Sanitized failure details for the preparation status shown to the user. */
   readonly download: SpeechDownloadFailure
   constructor(download: SpeechDownloadFailure, options?: ErrorOptions) {
     super(`Unable to prepare ${download.resource} from ${download.source}: ${download.reason}${download.code ? ` (${download.code})` : ''}${download.status === undefined ? '' : ` (HTTP ${download.status})`}`, options)

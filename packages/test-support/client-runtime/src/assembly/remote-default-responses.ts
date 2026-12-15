@@ -36,6 +36,9 @@ export const remoteDefaultResponses: RemoteTable = {
     'dynamicCordisRunner/inventory': ok([]),
     // ui-settings-web-search page `readCredential()` when the settings mirror first publishes.
     'credentials/describe': ok({}),
+    // ui-settings-models selects its provider directory when a client connects.
+    'llm/listProviders': ok([]),
+    'llm/listConfigurableProviders': ok([]),
     // ui-settings-web-search page provider options at apply and on `connection/reset`.
     'web/listProviders': ok({ search: [], fetch: [] }),
     // ui-permission-presets `PermissionCatalogDirectory` on its first read for a connection generation.
@@ -47,6 +50,14 @@ export const remoteDefaultResponses: RemoteTable = {
     'account/getNotifications': ok(null),
     'account/getNotificationContent': ok(null),
     'account/reportNotificationEvent': ok(true),
+    // ui-cua permission controller refresh on connection/reset.
+    'cuaAccess/ptcConfiguration': ok({ persistent: false, writable: false }),
+    'cuaAccess/systemStatus': ok({
+      platform: 'linux', sessionLocked: false, accessibility: false, captureAvailable: false,
+      helper: { name: 'cua-helper' },
+    }),
+    'cuaAccess/applications': ok({ allowedApps: [], blockedApps: [], persistentAvailable: false }),
+    'cuaAccess/applicationIcons': ok({}),
   },
   // Stream endpoints the roster opens later than boot; declared so a spec that forgets the script gets a stream miss.
   streams: [
@@ -60,6 +71,9 @@ export const remoteDefaultResponses: RemoteTable = {
     'session/control': openStream([{ type: 'baseline', value: { projections: {} } }]),
     // ui-settings-account shares the account snapshot across settings and the sidebar menu.
     'account/watch': openStream([{ type: 'snapshot', state: { status: 'signed-out', attempt: null, links: { usageUrl: 'https://platform.deepseek.com/usage', topUpUrl: 'https://platform.deepseek.com/top_up' } } }]),
+    // The forge panel observes Session worktrees and Session-row change request states.
+    'forgePanel/follow': openStream([]),
+    'forgePanel/changeRequestStates': openStream([]),
     // api-workspace-controller client `apply`: the follow stream's opening baseline, then open.
     'workspace/follow': openStream([{ type: 'baseline', value: { items: [], archivedSessionIds: [], pinnedSessionIds: [] } }]),
     // api-remote-access client `mountAccess`: the owner's access snapshot, then open.

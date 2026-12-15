@@ -158,7 +158,7 @@ it.each(['plain', 'signature'])('shows completed paragraph first lines with a ri
       expect(await reasoning.textContent()).not.toContain('metadata.payload')
       fourth.proceed.resolve(undefined)
       await settled
-      await page.getByText('Done', { exact: true }).waitFor()
+      await page.getByRole('paragraph').filter({ hasText: /^Done$/ }).waitFor()
       await whale.waitFor({ state: 'detached' })
       expect(console.pageErrors).toEqual([])
       expect(console.warnings).toEqual([])

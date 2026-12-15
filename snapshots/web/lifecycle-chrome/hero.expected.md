@@ -12,8 +12,8 @@
 - tree "Sessions":
   - treeitem "workspace" [expanded]
   - treeitem "New Session" [selected]
+- button "This computer"
 - button "Settings"
-- button "Local host"
 - banner:
   - navigation "Session hierarchy": workspace
   - button "Open right sidebar"
@@ -25,4 +25,5 @@
 - button "Add files or run commands"
 - 'button "Access mode, current: Workspace Write"': Workspace Write
 - button "Select model, current DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "Open voice input setup"
 - button "Send message" [disabled]

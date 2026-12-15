@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "HEX 语音识别",
+    "description": "使用本地 HEX 服务与多语言 Whisper 模型转写录音。"
+  }
+}

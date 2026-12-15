@@ -63,7 +63,7 @@ function parseHandshake(value: unknown): HexHandshake {
 function readReady(handle: SubprocessHandle, limit: number, signal: AbortSignal): Promise<HexHandshake> {
   const stdout = handle.stdout
   if (!stdout) return Promise.reject(new Error('HEX service stdout is unavailable'))
-  if (signal.aborted) return Promise.reject(signal.reason)
+  if (signal.aborted) return Promise.reject(signal.reason instanceof Error ? signal.reason : new Error('HEX service start cancelled'))
   return new Promise((resolve, reject) => {
     let text = ''
     const cleanup = (): void => {
@@ -78,7 +78,7 @@ function readReady(handle: SubprocessHandle, limit: number, signal: AbortSignal)
       const line = text.slice(0, end).trim()
       if (line === '') return
       try { settle(() => { resolve(parseHandshake(JSON.parse(line))) }) }
-      catch (error) { settle(() => { reject(error) }) }
+      catch (error) { settle(() => { reject(error instanceof Error ? error : new Error(String(error))) }) }
     }
     const ended = (): void => { settle(() => { reject(new Error('HEX service exited before readiness')) }) }
     const failed = (error: Error): void => { settle(() => { reject(error) }) }
@@ -120,6 +120,7 @@ async function consumeProgress(response: Response, limit: number, signal: AbortS
   let buffer = ''
   let bytes = 0
   let completed = false
+  const isCompleted = (): boolean => completed
   const dispatch = (frame: string): void => {
     const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trim()).join('')
     if (data === '') return
@@ -144,11 +145,11 @@ async function consumeProgress(response: Response, limit: number, signal: AbortS
       if (bytes > limit) throw new Error('HEX model progress exceeded its byte limit')
       buffer = frames(buffer + decoder.decode(value, { stream: true }).replaceAll('\r\n', '\n'))
     }
-    if (!completed && buffer.trim() !== '') dispatch(buffer)
+    if (!isCompleted() && buffer.trim() !== '') dispatch(buffer)
   } finally {
     await reader.cancel().catch(() => { /* cancellation only releases the response body */ })
   }
-  if (!completed) throw new Error('HEX model preparation ended without a result')
+  if (!isCompleted()) throw new Error('HEX model preparation ended without a result')
 }
 /** One managed helper process with its own warm model and authenticated API. */
 export class HexService {
@@ -187,7 +188,9 @@ export class HexService {
       handle = this.ctx.subprocess.spawn({
         argv: [this.config.executable, 'service', '--embedded'], cwd: homedir(), graceMs: this.config.graceMs,
         stdio: { stdin: 'pipe', stdout: 'pipe', stderr: { maxBytes: this.config.maxLogBytes } },
-        env: this.config.proxyUrl === undefined ? {} : { HTTPS_PROXY: this.config.proxyUrl, HTTP_PROXY: this.config.proxyUrl, ALL_PROXY: this.config.proxyUrl },
+        env: this.config.proxyUrl === undefined ? {} : {
+          HTTPS_PROXY: this.config.proxyUrl, HTTP_PROXY: this.config.proxyUrl, ALL_PROXY: this.config.proxyUrl,
+        },
       })
     } catch (error) {
       throw new Error(`HEX executable could not be started: ${this.config.executable}`, { cause: error })
@@ -226,9 +229,9 @@ export class HexService {
   private async request(path: string, init: RequestInit, signal: AbortSignal): Promise<Response> {
     const handshake = this.handshake
     if (handshake === undefined) throw new Error('HEX service is not running')
-    const response = await fetch(new URL(path, handshake.url), {
-      ...init, signal, headers: { ...init.headers, authorization: `Bearer ${handshake.token}` },
-    })
+    const headers = new Headers(init.headers)
+    headers.set('authorization', `Bearer ${handshake.token}`)
+    const response = await fetch(new URL(path, handshake.url), { ...init, signal, headers })
     if (!response.ok) {
       const detail = await response.text().catch(() => '')
       throw new Error(`HEX service rejected ${path}: HTTP ${String(response.status)}${detail === '' ? '' : ` (${detail.slice(0, 200)})`}`)

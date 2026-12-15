@@ -48,7 +48,10 @@ export function dictationBlocked(document: Document, event?: Event): boolean {
  * Create one registry per Client plugin mount.
  * @returns registration and targeted start operations; registration returns its own disposer.
  */
-export function createDictation() {
+export function createDictation(): {
+  register(target: DictationTarget): () => void
+  start(document: Document): DictationHold | undefined
+} {
   const targets = new Set<DictationTarget>()
   return {
     register(target: DictationTarget): () => void {
@@ -56,7 +59,7 @@ export function createDictation() {
       return () => { targets.delete(target) }
     },
     start(document: Document): DictationHold | undefined {
-      const candidates = [...targets].flatMap(target => {
+      const candidates = [...targets].flatMap((target) => {
         const anchor = target.anchor()
         return anchor?.ownerDocument === document && visible(anchor) ? [{ target, anchor }] : []
       })
@@ -65,7 +68,10 @@ export function createDictation() {
       if (!focused && focus?.closest(INTERACTIVE)) return
       const eligible = focused ? candidates.filter(({ anchor }) => anchor.closest(COMPOSER) === focused) : candidates
       if (eligible.length !== 1) return
-      const target = eligible[0]!.target
+      const only = eligible[0]
+      /* v8 ignore next -- the length check guarantees an element at index 0; this guard is defensive. */
+      if (!only) return
+      const target = only.target
       const hold = target.start()
       if (!hold) return
       return {

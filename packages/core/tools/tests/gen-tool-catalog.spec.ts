@@ -33,7 +33,7 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'browser_navigate', 'browser_network', 'browser_press_key', 'browser_reload', 'browser_screenshot', 'browser_scroll',
       'browser_select', 'browser_snapshot', 'browser_tab_select', 'browser_tabs', 'browser_upload',
       'cordis_inspect_list',
-      'cordis_inspect_query', 'create_goal', 'edit', 'exit_plan_mode', 'get_goal', 'glob', 'grep',
+      'cordis_inspect_query', 'create_goal', 'create_worktree', 'edit', 'exit_plan_mode', 'get_goal', 'glob', 'grep',
       'interrupt_agent', 'job_kill', 'job_list', 'job_output', 'list_agent_presets', 'list_agents',
       'list_mcp_resource_templates', 'list_mcp_resources', 'list_subagent_models',
       'load_workspace_dependencies', 'lsp', 'office_convert', 'office_recalculate',
@@ -41,8 +41,8 @@ describe('gen-tool-catalog collectToolCatalog', () => {
       'read_mcp_resource', 'run_code', 'schedule_create', 'schedule_edit', 'schedule_list',
       'schedule_view', 'send_message', 'skill', 'str_replace_editor', 'subagent',
       'team_draft_accept', 'team_draft_assign_reviewer', 'team_draft_get', 'team_draft_review', 'team_draft_submit',
-      'team_pause', 'team_task_commit', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update', 'todo_write',
-      'update_goal', 'wait_agent', 'web_fetch', 'web_search', 'workflow', 'working_directory',
+      'team_pause', 'team_plan_publish', 'team_task_commit', 'team_task_create', 'team_task_get', 'team_task_list', 'team_task_update',
+      'todo_write', 'update_goal', 'wait_agent', 'web_fetch', 'web_search', 'workflow', 'working_directory',
       'write',
     ])
     // Every tool carries a JSON-Schema `parameters` object (what the model sees).

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "HEX 音声認識",
+    "description": "ローカルの HEX サービスと多言語 Whisper モデルで録音を文字起こしします。"
+  }
+}

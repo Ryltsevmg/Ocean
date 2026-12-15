@@ -2114,3 +2114,137 @@ it('requires explicit selection of a backup account', async () => {
   await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
   expect(firstMutate(mutate).ops).toContainEqual({ op: 'set', path: ['providers', 'openrouter', 'fallbackAccount'], value: id })
 })
+
+describe('provider editor account and backing branches', () => {
+  const account = '0123456789abcdef0123456789abcdef'
+
+  it('reads accounts declared on the composition base layer', async () => {
+    const { } = await mountSection({
+      nativeAuth: { env: ['OPENAI_API_KEY'], oauth: false },
+      providers: { openai: { accounts: { [account]: { displayName: 'Base', method: 'api-key' } }, activeAccount: account } },
+      baseProviders: { openai: { accounts: { [account]: { displayName: 'Base', method: 'api-key' } }, activeAccount: account } },
+    })
+    openEditor('openai')
+    const picker = screen.getByLabelText<HTMLSelectElement>(en.providerAccount)
+    expect(picker.value).toBe(account)
+    expect([...picker.options].map(option => option.textContent)).toContain('Base')
+  })
+
+  it('keeps the account when credential removal fails', async () => {
+    const { face, mutate } = await mountSection({
+      nativeAuth: { env: ['OPENAI_API_KEY'], oauth: false },
+      providers: { openai: { apiKeyEnv: 'PRIMARY_KEY', activeAccount: account, accounts: { [account]: { displayName: 'Work', method: 'api-key' } } } },
+    })
+    face.credentials.unset.mockResolvedValueOnce(remoteFail('remove refused') as never)
+    openEditor('openai')
+    fireEvent.click(buttonNamed(en.accountRemove))
+    fireEvent.click(buttonNamed(en.apply))
+    await screen.findByText('remove refused')
+    expect(mutate).not.toHaveBeenCalled()
+  })
+
+  it.each([
+    ['signed-out', remoteOk('signed-out'), true],
+    ['unavailable', remoteOk('unavailable'), false],
+    ['status failure', { ok: false, error: new RemoteError('gateway/internal', 'status failed', {}) }, false],
+  ] as const)('handles OAuth account removal with %s status', async (_label, statusResult, succeeds) => {
+    const { face, mutate } = await mountSection({
+      nativeAuth: { env: [], oauth: true },
+      providers: { openai: { activeAccount: account, accounts: { [account]: { displayName: 'Work', method: 'oauth' } } } },
+    })
+    const oauth = (face as unknown as { modelOAuth: { status: ReturnType<typeof vi.fn> } }).modelOAuth
+    oauth.status.mockResolvedValue(statusResult)
+    openEditor('openai')
+    fireEvent.click(buttonNamed(en.accountRemove))
+    fireEvent.click(buttonNamed(en.apply))
+    if (succeeds) {
+      await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    } else {
+      await screen.findByText(en.oauthFailure)
+      expect(mutate).not.toHaveBeenCalled()
+    }
+  })
+
+  it.each([
+    ['signs out', remoteOk(undefined), true],
+    ['fails sign-out', remoteFail('sign-out failed'), false],
+  ] as const)('handles a signed-in OAuth account removal that %s', async (_label, signOutResult, succeeds) => {
+    const { face, mutate } = await mountSection({
+      nativeAuth: { env: [], oauth: true },
+      providers: { openai: { activeAccount: account, accounts: { [account]: { displayName: 'Work', method: 'oauth' } } } },
+    })
+    const oauth = face.modelOAuth as unknown as {
+      status: ReturnType<typeof vi.fn>
+      signOut: ReturnType<typeof vi.fn>
+    }
+    oauth.status.mockResolvedValue(remoteOk('signed-in'))
+    oauth.signOut = vi.fn(async () => signOutResult)
+    openEditor('openai')
+    fireEvent.click(buttonNamed(en.accountRemove))
+    fireEvent.click(buttonNamed(en.apply))
+    if (succeeds) {
+      await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+      expect(oauth.signOut).toHaveBeenCalledWith({ provider: 'openai', account })
+    } else {
+      await screen.findByText(en.oauthFailure)
+      expect(mutate).not.toHaveBeenCalled()
+    }
+  })
+
+  it('keeps the editor open after saving a new OAuth account', async () => {
+    const { face, mutate } = await mountSection({
+      nativeAuth: { env: [], oauth: true },
+      providers: { 'openai-codex': {} },
+    })
+    ;(face.modelOAuth as unknown as { status: ReturnType<typeof vi.fn> }).status.mockResolvedValue(remoteOk('signed-out'))
+    openEditor('openai-codex')
+    await screen.findByText(en.chatgptLogin)
+    fireEvent.change(screen.getByLabelText(en.providerAccount), { target: { value: 'oauth' } })
+    fireEvent.change(screen.getByLabelText(en.accountName), { target: { value: 'Work' } })
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(screen.getByText(en.accountOAuthPending)).toBeTruthy()
+  })
+
+  it('offers an inactive OAuth account as the backup for openai-codex', async () => {
+    const backup = 'abcdef0123456789abcdef0123456789'
+    await mountSection({
+      nativeAuth: { env: [], oauth: true },
+      providers: {
+        'openai-codex': {
+          activeAccount: account,
+          accounts: {
+            [account]: { displayName: 'Primary', method: 'oauth' },
+            [backup]: { displayName: 'Backup', method: 'oauth' },
+          },
+        },
+      },
+    })
+    openEditor('openai-codex')
+    const control = screen.getByLabelText<HTMLSelectElement>(en.backupAccount)
+    expect([...control.options].map(option => option.value)).toContain(backup)
+  })
+
+  it('removes a host account without touching credentials', async () => {
+    const { face, mutate } = await mountSection({
+      nativeAuth: { env: ['AWS_ACCESS_KEY_ID'], oauth: false },
+      providers: { 'amazon-bedrock': { activeAccount: account, accounts: { [account]: { displayName: 'Host', method: 'host' } } } },
+    })
+    openEditor('amazon-bedrock')
+    fireEvent.click(buttonNamed(en.accountRemove))
+    fireEvent.click(buttonNamed(en.apply))
+    await waitFor(() => { expect(mutate).toHaveBeenCalledOnce() })
+    expect(face.credentials.unset).not.toHaveBeenCalled()
+    expect(firstMutate(mutate).ops).toContainEqual({ op: 'unset', path: ['providers', 'amazon-bedrock', 'accounts', account] })
+  })
+
+  it('shows a saved custom Z.ai endpoint in the endpoint selector', async () => {
+    await mountSection({
+      nativeAuth: { env: ['ZAI_API_KEY'], oauth: false },
+      providers: { zai: { apiKeyEnv: 'ZAI_API_KEY', baseURL: 'https://custom.example/v1' } },
+    })
+    openEditor('zai')
+    const select = screen.getByLabelText<HTMLSelectElement>('Z.ai endpoint')
+    expect([...select.options].map(option => option.value)).toContain('https://custom.example/v1')
+  })
+})

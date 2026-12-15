@@ -1,5 +1,7 @@
 /** Prompt assembly must not omit plan guidance during activation. */
 import { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@ocean/ocean-agent'
+import { resumePendingInbox } from '@ocean/ocean-agent/resume-pending-inbox'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import { mountAgentLoopTestDependencies } from '@ocean/ocean-agent-loop-testkit'
 import { createUserMessage } from '@ocean/ocean-llm'
@@ -50,7 +52,8 @@ describe('plan-mode activation', () => {
 
     release.resolve(undefined)
     await fiber
-    agent.followup(prompt)
+    expect(agent.inbox.nextTurn).toEqual([prompt])
+    expect((agent as Agent & { [resumePendingInbox]?: () => boolean })[resumePendingInbox]?.()).toBe(true)
     await agent.whenIdle()
     expect(adapter.requests).toHaveLength(1)
     expect((adapter.requests[0]?.tools ?? []).some(tool => tool.name === 'exit_plan_mode')).toBe(active)

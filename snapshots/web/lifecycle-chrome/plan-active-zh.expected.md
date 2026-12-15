@@ -12,8 +12,8 @@
 - tree "会话":
   - treeitem "workspace" [expanded]
   - treeitem "新会话" [selected]
+- button "这台电脑"
 - button "设置"
-- button "本地主机"
 - banner:
   - navigation "会话层级": workspace
   - button "打开右侧边栏"
@@ -25,4 +25,5 @@
 - button "访问模式，当前：工作区内修改": 工作区内修改
 - button "计划模式已开启，按下关闭": 计划
 - button "选择模型，当前 DeepSeek-V4-Flash": DeepSeek-V4-Flash
+- button "打开语音输入引导"
 - button "发送消息" [disabled]

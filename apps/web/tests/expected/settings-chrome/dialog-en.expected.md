@@ -3,8 +3,12 @@
   - navigation:
     - button "General"
     - button "Models"
+    - button "Browser"
+    - button "Computer"
+    - button "Voice input"
     - button "Built-in plugins"
     - button "Agent presets"
+    - button "Themes"
     - button "Feedback"
   - button "Open configuration file"
   - button "Close"
@@ -36,6 +40,4 @@
   - button "Queue"
   - text: Performance & usage Choose how much performance and usage information to show
   - button "Detailed"
-  - text: Send session logs with DeepSeek API requests Adds logged messages and tool results to requests sent by the DeepSeek adapter to its configured API address. Re-enabling can also send previously recorded logs.
-  - switch "Send session logs with DeepSeek API requests"
   - text: "Current version: {{version}}"

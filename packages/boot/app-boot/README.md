@@ -11,8 +11,6 @@ English | [中文](README.zh.md)
 
 `ocean-app-boot` is the shared Loader boot library behind `ocean` profiles, including the CLI packaged by the Python runtime wheel. It loads environment layers, composes profile bundles and patches, boots every plugin, and returns the running app or identifies the failed plugin and cause. Product applications use the `ocean` launcher instead of publishing separate bins; direct-config helpers remain only for lower-level embedders and tests. You can preview the effective configuration before booting, configure HMR through profile YAML, and let a terminal-owning app restore its terminal before a fatal exit.
 
-Profiles containing the Web app ignore previously selected standalone bundles for the integrated computer, browser, voice, review, worktree, diagnostics, and title features. Their dependency records and user patches stay in place.
-
 ## Table of Contents
 
 - [Use this package](#use-this-package)
@@ -26,6 +24,8 @@ Profiles containing the Web app ignore previously selected standalone bundles fo
 
 <a id="use-this-package"></a>
 ## Use this package
+
+Profiles containing the Web app ignore previously selected standalone bundles for the integrated computer, browser, voice, review, worktree, diagnostics, and title features. Their dependency records and user patches stay in place.
 
 Runtime readers accept legacy `dsh` package metadata and `engines.dsh` when the corresponding Ocean field is absent. Explicit Ocean fields take precedence, including invalid values, which retain normal validation failures. Inherited `DSH_*` launcher variables supply absent `OCEAN_*` variables. Loader expressions also retain `dshHomePath` as an alias for `oceanHomePath`.
 

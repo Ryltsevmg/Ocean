@@ -40,7 +40,7 @@ interface Recorded {
 const SESSION = 'files-session' as SessionId
 const PANE = 'pane-1' as PaneId
 
-async function boot() {
+async function boot(options: { search?: ReturnType<typeof vi.fn> } = {}) {
   const ctx = new Context()
   ctx.provide('contextMenus', { open: vi.fn() } as never)
   const tabs = new SidebarRightTabRegistry(ctx)
@@ -67,7 +67,7 @@ async function boot() {
       return () => { dictionaries.delete(ns) }
     }),
   }
-  const workspaceFiles = { list: vi.fn() }
+  const workspaceFiles = { list: vi.fn(), search: options.search ?? vi.fn() }
   const navigation = createSnapshotStore({ address: 'sidebar://files', params: undefined, revision: 0 })
   const source = {
     getSnapshot: () => navigation.getSnapshot(),
@@ -232,6 +232,34 @@ describe('ui-sidebar-files apply', () => {
     expect(unsubscribers[1]).toHaveBeenCalledOnce()
     second.abort()
     expect(unsubscribers[1]).toHaveBeenCalledOnce()
+  })
+
+  it('binds the guide entry to browser availability, preferences, and workspace search', async () => {
+    const search = vi.fn(async () => ({ ok: true, value: { matches: [], truncated: false, incomplete: false } }))
+    const h = await boot({ search })
+    try {
+      const entry = h.registered.find(candidate => candidate.name === 'sidebar.right.tab.guide.entry' && candidate.key === FILES_ID)!
+      const guide = (entry.inject as (sessionId: SessionId) => import('../src/client/FilesGuide.tsx').GuideSearch)(SESSION)
+      expect(guide.hooks.browser.getSnapshot()).toBe(false)
+      const listener = vi.fn()
+      const stop = guide.hooks.browser.subscribe(listener)
+      const unregisterBrowser = h.tabs.register({
+        id: 'browser', kind: 'browser', patterns: ['dsh-resource://browser/**'], title: () => 'Browser',
+      })
+      expect(guide.hooks.browser.getSnapshot()).toBe(true)
+      expect(listener).toHaveBeenCalled()
+      const canOpen = guide.hooks.canOpen.getSnapshot()
+      expect(canOpen('dsh-resource://browser/session/x')).toBe(true)
+      expect(canOpen('dsh-resource://other/session/x')).toBe(false)
+      const controller = new AbortController()
+      const answer = await guide.find('/repo', 'query', controller.signal)
+      expect(answer).toEqual({ ok: true, value: { matches: [], truncated: false, incomplete: false } })
+      expect(search).toHaveBeenCalledExactlyOnceWith(SESSION, {
+        query: 'query', excludedPaths: expect.any(Array) as string[], includeHidden: false, respectGitignore: true,
+      }, controller.signal)
+      stop()
+      unregisterBrowser()
+    } finally { await h.fiber.dispose() }
   })
 
   it('keeps the host Loader entry inert', () => {

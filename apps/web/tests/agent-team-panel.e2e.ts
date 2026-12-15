@@ -319,6 +319,7 @@ describe('web e2e: agent teamwork panel', () => {
     })).toEqual({ display: 'flex', gap: '10px', presetOpacity: '1', presetParentOpacity: '1', sameColor: true })
     const countTrigger = countAction.getByRole('button', { name: /subagents?$/u })
     await countTrigger.click()
+    await page.locator('[data-subagent-panel]').waitFor()
     await countTrigger.click()
     await page.locator('[data-subagent-panel]').waitFor({ state: 'detached' })
     expect(await countTrigger.evaluate(element => element === document.activeElement)).toBe(true)
@@ -348,7 +349,7 @@ describe('web e2e: agent teamwork panel', () => {
     expect(await action.locator('[data-team-panel]').evaluate((element) => {
       const style = getComputedStyle(element)
       return { border: style.borderTopWidth, margin: style.marginTop }
-    })).toEqual({ border: '0px', margin: '4px' })
+    })).toEqual({ border: '1px', margin: '6px' })
     expect(await action.evaluate((element) => {
       const tree = element.querySelector('[role="tree"]')!
       const board = element.querySelector('[data-team-panel]')!
@@ -1271,6 +1272,6 @@ it('groups the steps of one published plan under their request in the board and 
         pageOverflow: document.documentElement.scrollWidth > document.documentElement.clientWidth,
       }
     })
-    expect(layout).toEqual({ headingHeight: 22, rows: 2, listHeight: expect.any(Number), pageOverflow: false })
+    expect(layout).toEqual({ headingHeight: 22, rows: 2, listHeight: expect.any(Number) as number, pageOverflow: false })
   })
 }, 120_000)

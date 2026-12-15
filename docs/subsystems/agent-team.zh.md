@@ -476,6 +476,25 @@ async createTask(caller: Agent, request: CreateTeamTaskRequest, signal?: AbortSi
  */
 @Remote async enqueueTask(agent: Agent, request: EnqueueTeamTaskRequest, signal?: AbortSignal): Promise<TeamTaskView>
 
+/**
+ * Publish one complete plan for the Lead's own user request.
+ * @param agent - Live coordinator.
+ * @param request - Verbatim request text, goal, criteria, and steps.
+ * @param signal - Cancellation before the plan event is appended.
+ * @returns The published plan, or the plan a repeat resolves to.
+ */
+async publishPlan(agent: Agent, request: PublishTeamPlanRequest, signal?: AbortSignal): Promise<TeamPlanView>
+
+/**
+ * Publish a plan on behalf of a protected tool invocation.
+ * @param caller - exact live Lead.
+ * @param request - Verbatim request text, goal, criteria, and steps.
+ * @param signal - Invocation cancellation.
+ * @param receipt - Invocation-owned effect receipt.
+ * @returns The published plan, or the plan a repeat resolves to.
+ */
+async publishPlanForTool( caller: Agent, request: PublishTeamPlanRequest, signal: AbortSignal, receipt: TeamEffectReceipt, ): Promise<TeamPlanView>
+
 /** Create a task on behalf of a protected tool invocation.
  * @param caller - exact live Team member.
  * @param request - task fields.

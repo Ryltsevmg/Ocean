@@ -53,10 +53,11 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       },
     }
     ctx.effect(() => () => controller.dispose())
+    ctx.on('connection/reset', face.refresh)
     ctx.slots.inject('settings.section', () => ctx.slots.register({
-    name: 'settings.section', id: 'computer', order: 15, locale: NS,
-    label: () => ctx.locale.bind(NS)('nav'), inject: () => settings,
-  }, PermissionPanel))
+      name: 'settings.section', id: 'computer', order: 15, locale: NS,
+      label: () => ctx.locale.bind(NS)('nav'), inject: () => settings,
+    }, PermissionPanel))
     ctx.slots.inject('shell.overlay', () => ctx.slots.register({
       name: 'shell.overlay', id: 'cua-permission-outcome', locale: NS, inject: () => face,
     }, PermissionToast))

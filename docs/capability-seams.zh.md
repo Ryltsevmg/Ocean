@@ -41,6 +41,26 @@ flowchart LR
   svc_browserUse["ctx.browserUse<br/>Browser-use provider registration"]
   pkg_computer_use["computer-use"]
   svc_computerUse["ctx.computerUse<br/>Computer-use provider registration"]
+  pkg_experimental_forge["experimental-forge"]
+  svc_forge["ctx.forge<br/>Code host change requests"]
+  pkg_experimental_forge_github["experimental-forge-github"]
+  pkg_experimental_forge_session["experimental-forge-session"]
+  pkg_experimental_client_ui_forge["experimental-client-ui-forge"]
+  svc_forgeSession["ctx.forgeSession<br/>Session change request bindings"]
+  svc_forgePanel["ctx.forgePanel<br/>Forge panel Remote"]
+  pkg_experimental_worktree["experimental-worktree"]
+  svc_worktrees["ctx.worktrees<br/>Git worktree creation"]
+  pkg_experimental_tool_worktree["experimental-tool-worktree"]
+  pkg_cua["cua"]
+  svc_cuaAccess["ctx.cuaAccess<br/>Computer Use permission controls"]
+  pkg_experimental_api_speech_to_text["experimental-api-speech-to-text"]
+  svc_speechController["ctx.speechController<br/>Experimental transcription Remote"]
+  pkg_experimental_speech_to_text["experimental-speech-to-text"]
+  svc_speechToText["ctx.speechToText<br/>Experimental speech recognition providers"]
+  pkg_experimental_speech_to_text_hex["experimental-speech-to-text-hex"]
+  pkg_experimental_speech_to_text_sensevoice["experimental-speech-to-text-sensevoice"]
+  pkg_experimental_inspector["experimental-inspector"]
+  svc_inspector["ctx.inspector<br/>Cross-realm runtime inspection"]
   pkg_office_kit["office-kit"]
   svc_officeKit["ctx.officeKit<br/>Office rendering, conversion, and recalculation"]
   pkg_client_ui_sidebar_documentpreview["client-ui-sidebar-documentpreview"]
@@ -318,8 +338,19 @@ flowchart LR
   pkg_cordis_host_runner --> svc_dynamicCordisRunner
   pkg_credentials --> svc_credentials
   pkg_credentials_local --> svc_credentials
+  pkg_cua --> svc_cuaAccess
   pkg_deepseek_account --> svc_deepseekAccount
   pkg_deepseek_llm_api_extensions --> svc_deepseekLlmApiExtensions
+  pkg_experimental_api_speech_to_text --> svc_speechController
+  pkg_experimental_client_ui_forge --> svc_forgePanel
+  pkg_experimental_forge --> svc_forge
+  pkg_experimental_forge_github --> svc_forge
+  pkg_experimental_forge_session --> svc_forgeSession
+  pkg_experimental_inspector --> svc_inspector
+  pkg_experimental_speech_to_text --> svc_speechToText
+  pkg_experimental_speech_to_text_hex --> svc_speechToText
+  pkg_experimental_speech_to_text_sensevoice --> svc_speechToText
+  pkg_experimental_worktree --> svc_worktrees
   pkg_file_reference --> svc_fileReferences
   pkg_file_reference_local --> svc_fileReferences
   pkg_fs --> svc_fs
@@ -445,6 +476,7 @@ flowchart LR
   svc_credentials --> pkg_api_settings_controller
   svc_credentials --> pkg_llm_deepseek
   svc_credentials --> pkg_llm_pi_ai
+  svc_cuaAccess --> pkg_cua
   svc_deepseekAccount --> pkg_llm_deepseek
   svc_deepseekLlmApiExtensions --> pkg_llm_deepseek
   svc_deviceBootstrap --> pkg_web_app
@@ -452,6 +484,9 @@ flowchart LR
   svc_dynamicCordisRunner --> pkg_tool_cordis
   svc_fileReferences --> pkg_api_session_controller
   svc_fileUploads --> pkg_api_session_controller
+  svc_forge --> pkg_experimental_client_ui_forge
+  svc_forge --> pkg_experimental_forge_session
+  svc_forgeSession --> pkg_experimental_client_ui_forge
   svc_fs --> pkg_tool_fs
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
@@ -507,6 +542,7 @@ flowchart LR
   svc_shellEnv --> pkg_tool_bash
   svc_shellEnv --> pkg_tool_pwsh
   svc_skills --> pkg_tool_skill
+  svc_speechToText --> pkg_experimental_api_speech_to_text
   svc_spillStore --> pkg_spill_policy
   svc_ssh --> pkg_fs_ssh
   svc_ssh --> pkg_sandbox_ssh
@@ -557,6 +593,7 @@ flowchart LR
   svc_workingDirectory --> pkg_tool_working_directory
   svc_workspaceRegistry --> pkg_api_session_controller
   svc_workspaceRegistry --> pkg_api_workspace_controller
+  svc_worktrees --> pkg_experimental_tool_worktree
   svc_fs -. event gate .-> pkg_fs_observation_policy
 ```
 
@@ -573,6 +610,14 @@ flowchart LR
 | `ctx.mcpResources` | `seam` | [`mcp-resources`](../packages/mcp/mcp-resources) | [`mcp-client`](../packages/mcp/mcp-client) | [`mcp-resources`](../packages/mcp/mcp-resources) | - | 连接所有者提供的操作在调用 agent 的作用域内服务于共享资源工具。 |
 | `ctx.browserUse` | `seam` | [`browser-use`](../packages/browser-use/browser-use) | - | - | - | 每个服务实例注册一个提供方拥有的名称。提供方按实时 Session 拥有自己的工具与浏览器资源；共享服务不提供浏览器操作 API。 |
 | `ctx.computerUse` | `seam` | [`computer-use`](../packages/computer-use/computer-use) | - | - | - | 每个服务实例只注册一个提供方自定的名称。各提供方也拥有自己的模型工具；服务不提供通用操作 API、运行时选择或 Session 流程锁。 |
+| `ctx.forge` | `seam` | [`experimental-forge`](../packages/integrated/forge) | [`experimental-forge-github`](../packages/integrated/forge-github) | [`experimental-forge-session`](../packages/integrated/forge-session), [`experimental-client-ui-forge`](../packages/integrated/client-ui-forge) | - | 提供方解析远程仓库和变更请求网址，按源分支查找变更请求并批量读取状态。同一变更请求的观察者共用一个轮询循环。 |
+| `ctx.forgeSession` | `service` | [`experimental-forge-session`](../packages/integrated/forge-session) | - | [`experimental-client-ui-forge`](../packages/integrated/client-ui-forge) | - | Session 投影从 shell 结果和绑定记录推导绑定关系，向客户端发布网址而不附带状态。推送结果触发源分支查找，Session 观察者通过 forge 注册表轮询已绑定的变更请求。 |
+| `ctx.forgePanel` | `service` | [`experimental-client-ui-forge`](../packages/integrated/client-ui-forge) | - | - | - | 为每个关注的 Session 推送面板状态，包括按会话权限检查的 Git 信息、识别出的代码托管平台及登录状态，以及已绑定的变更请求与轮询状态。 |
+| `ctx.worktrees` | `seam` | [`experimental-worktree`](../packages/integrated/worktree) | [`experimental-worktree`](../packages/integrated/worktree) | [`experimental-tool-worktree`](../packages/integrated/tool-worktree) | - | 按明确请求从指定本地提交创建工作树（实验功能）。现有写权限约束检出目录和共享 Git 元数据，工作目录服务管理新的 Session 目录。 |
+| `ctx.cuaAccess` | `core` | [`cua`](../packages/integrated/cua) | - | [`cua`](../packages/integrated/cua) | - | 原生提供方管理应用授权和取消操作。可选的客户端页面通过 Remote 查询和修改授权决定。 |
+| `ctx.speechController` | `core` | [`experimental-api-speech-to-text`](../packages/integrated/api-speech-to-text) | - | - | - | 向提供方分发前验证来自浏览器的音频及其大小限制。 |
+| `ctx.speechToText` | `seam` | [`experimental-speech-to-text`](../packages/integrated/speech-to-text) | [`experimental-speech-to-text-hex`](../packages/integrated/speech-to-text-hex), [`experimental-speech-to-text-sensevoice`](../packages/integrated/speech-to-text-sensevoice) | [`experimental-api-speech-to-text`](../packages/integrated/api-speech-to-text) | - | 将请求交给指定的识别器。浏览器通过已认证的 Remote 调用，转录文字在提交前保留在草稿中。 |
+| `ctx.inspector` | `core` | [`experimental-inspector`](../packages/integrated/inspector) | - | - | - | 管理 Worker 中的 CDP 目标，并提供与传输方式无关的 Host 和 Client 观测及 Cordis 树查询 API。 |
 | `ctx.officeKit` | `core` | [`office-kit`](../packages/document/office-kit) | - | [`client-ui-sidebar-documentpreview`](../packages/client/ui-sidebar-documentpreview), [`tool-office`](../packages/document/tool-office) | - | 已授权的 Office 字节在宿主上使用已声明的原生目标引擎渲染为 PDF 或图片、转换或重算；未声明原生目标时使用 Node WASM。 |
 | `ctx.attachments` | `seam` | [`attachment`](../packages/attachment/attachment) | [`attachment-local`](../packages/attachment/attachment-local) | [`api-session-controller`](../packages/api/session-controller), [`tool-fs`](../packages/fs/tool-fs), [`llm-pi-ai`](../packages/llm/llm-pi-ai), [`llm-deepseek`](../packages/llm/llm-deepseek) | - | 宿主会在会话事件之前提交已接受的图片；提供方适配器将已授权的持久引用解析为提供方原生内容。 |
 | `ctx.fileUploads` | `core` | [`client-file-upload`](../packages/client/file-upload) | - | [`api-session-controller`](../packages/api/session-controller) | - | 负责流式接收、持久存储和暂存回执生命周期；Session Controller 将回执绑定到已接受的提交。 |

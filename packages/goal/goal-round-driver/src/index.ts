@@ -262,6 +262,11 @@ export function apply(ctx: Context): void {
     ctx.on('agent/error', ({ agent }) => {
       const state = stateFor(agent)
       disarm(state)
+      const attempt = state.attempt
+      if (attempt?.phase === 'claimed') {
+        agent.inbox.remove(attempt.messageId)
+        state.attempt = undefined
+      }
     })
 
     ctx.on('agent/disposed', ({ agent }) => { states.delete(agent) })
@@ -412,10 +417,8 @@ export function apply(ctx: Context): void {
         decision = await next()
       } catch (error: unknown) {
         if (signal.aborted) throw error
-        // A throwing downstream hook drops the whole step proposal. Clear the
-        // reservation before the balanced no-step turn returns to idle so the
-        // next drive pass can reschedule the round.
-        state.attempt = undefined
+        // The agent loop returns the claimed goal message. The agent/error
+        // listener drops it with the reservation when the turn fails.
         requestDrive(state)
         throw error
       }

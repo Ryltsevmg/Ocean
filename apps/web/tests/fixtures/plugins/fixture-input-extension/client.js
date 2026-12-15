@@ -14,7 +14,7 @@ window.__ModuleLoader__.load({
         }
         ctx.effect(() => ctx.locale.register('fixtureInput', { en: labels, zh: labels }))
         ctx.slots.inject('conversation.input.activity', () => ctx.slots.register({
-          name: 'conversation.input.activity', locale: 'fixtureInput',
+          name: 'conversation.input.activity', locale: 'fixtureInput', priority: -1,
         }, ({ inputActions, onActiveChange, locked, t }) => {
           const [span, setSpan] = React.useState(null)
           const [stale, setStale] = React.useState(false)

@@ -25,7 +25,7 @@ kind: "package-reference"
 <a id="use-this-package"></a>
 ## 使用本包
 
-在 GUI 中启用[变更请求与工作树](../forge-bundle/README.zh.md)。如果已有配置将 `@ocean/ocean-experimental-tool-worktree` 列为独立组合包，请改用 `@ocean/ocean-experimental-forge-bundle`，或在自定义组合中挂载下文的两个条目。关闭后会移除 `create_worktree`，已有检出目录与分支会保留。内置 `working_directory` 工具仍然可用。
+[本地 Web 配置](../../bundle/web-app/README.zh.md)内置工作树工具。自定义配置需挂载下文的两个条目。关闭后会移除 `create_worktree`，已有检出目录与分支会保留。内置 `working_directory` 工具仍然可用。
 
 在显式组合中，将此函数插件挂载到工作树运行时和工具注册表之后。
 
@@ -44,7 +44,7 @@ kind: "package-reference"
 <details>
 <summary>实现细节——点击展开</summary>
 
-[Forge 补丁](../forge-bundle/cordis.patch.yml) 插入 `worktree` 运行时行与 `tool-worktree` 消费方行。此组件继续导出包含这两个条目的[补丁](cordis.patch.yml)，供显式组合使用。[`src/index.ts`](src/index.ts) 注册一个带类型的工具。运行时创建操作拥有 Git 行为、取消处理与工作目录切换。工具将运行时记录作为规范返回值，并渲染为 JSON；Host 展示使用通用卡片。销毁插件会注销工具。
+[Web 补丁](../../bundle/web-app/cordis.patch.yml) 插入 `worktree` 运行时行与 `tool-worktree` 消费方行。此组件继续导出包含这两个条目的[补丁](cordis.patch.yml)，供显式组合使用。[`src/index.ts`](src/index.ts) 注册一个带类型的工具。运行时创建操作拥有 Git 行为、取消处理与工作目录切换。工具将运行时记录作为规范返回值，并渲染为 JSON；Host 展示使用通用卡片。销毁插件会注销工具。
 
 本包不发布运行时不变量伴随入口，因为工具不保留独立于工作树运行时的状态。
 

@@ -3,8 +3,12 @@
   - navigation:
     - button "通用设置"
     - button "模型"
+    - button "浏览器"
+    - button "电脑"
+    - button "语音输入"
     - button "内置插件"
     - button "Agent 预设"
+    - button "主题"
     - button "意见反馈"
   - button "打开配置文件"
   - button "关闭"
@@ -44,5 +48,11 @@
       - 'button "模式说明: 创造模式"': 模式说明
       - 'button "如何使用: 创造模式"': 如何使用
       - 'button "查看配置: 创造模式"': 查看配置
+    - listitem:
+      - 'button "设为新任务默认: 团队协作"':
+        - text: 团队协作 内置
+        - code: teamwork-coordinator
+        - text: 协调员将任务分配给专家并安排独立评审。
+      - 'button "查看配置: 团队协作"': 查看配置
   - heading "自定义" [level=3]
   - button "让 Agent 帮我创建预设模式"

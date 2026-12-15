@@ -81,12 +81,12 @@ export function BrowserSettings({ t, desktop, active, projects, renderSlot }: Pr
             setName('')
           }}>{creating ? t('profile.cancel') : t('profile.create')}</Button>
         </div>
-        {creating && <form className={css.row} onSubmit={event => {
+        {creating && <form className={css.row} onSubmit={(event) => {
           event.preventDefault()
           if (!invalid) select('profile:user:' + trimmed, [...profiles.names, trimmed])
         }}>
-          <Input className={css.field!} maxLength={64} value={name} aria-label={t('profile.new')} placeholder={t('profile.new')}
-            onChange={event => { setName(event.currentTarget.value) }} />
+          <Input className={css.field ?? ''} maxLength={64} value={name} aria-label={t('profile.new')} placeholder={t('profile.new')}
+            onChange={(event) => { setName(event.currentTarget.value) }} />
           <Button type="submit" size="sm" variant="primary" disabled={invalid}>{t('profile.add')}</Button>
         </form>}
         {choices.length > 2 && <div className={css.row}>{choices.slice(2).map(choice)}</div>}
@@ -151,8 +151,8 @@ function ProfileData({ desktop, scope, t }: Props & { desktop: DesktopBrowserBri
   const sites = data.sites?.filter(domain => domain.toLowerCase().includes(domainFilter.trim().toLowerCase()))
   const accounts = data.logins?.filter(item => matches(item.origin + ' ' + item.username))
   const activity = data.activity?.filter(item => matches(item.origin))
-  const search = <Input className={css.field!} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('profile.search')} placeholder={t('profile.search')}
-    value={filter} onChange={event => { setFilter(event.currentTarget.value); setConfirm(undefined) }} />
+  const search = <Input className={css.field ?? ''} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('profile.search')} placeholder={t('profile.search')}
+    value={filter} onChange={(event) => { setFilter(event.currentTarget.value); setConfirm(undefined) }} />
   return <>
     {error && <p role="alert">{t(`passwords.${error}`)}</p>}
     {data.blocked !== undefined && <section>
@@ -160,7 +160,7 @@ function ProfileData({ desktop, scope, t }: Props & { desktop: DesktopBrowserBri
       <div className={css.card}><div className={css.row}>
         <div className={css.name}>{t('profile.access')}<p>{t('profile.hint')}</p></div>
         <Switch label={t('profile.access')} checked={!data.blocked} disabled={busy}
-          onChange={enabled => { void run({ action: 'manage', operation: enabled ? 'allow' : 'block' }) }} />
+          onChange={(enabled) => { void run({ action: 'manage', operation: enabled ? 'allow' : 'block' }) }} />
       </div></div>
     </section>}
     <section>
@@ -170,7 +170,7 @@ function ProfileData({ desktop, scope, t }: Props & { desktop: DesktopBrowserBri
         {expanded === 'accounts' && <>
           {search}
           {!accounts?.length && <p>{t(data.logins?.length ? 'profile.noResults' : 'passwords.empty')}</p>}
-          {accounts?.map(item => {
+          {accounts?.map((item) => {
             const id = JSON.stringify([item.origin, item.username])
             return <div className={css.row} key={id}><span className={css.name}>{item.origin} · {item.username || t('passwords.unnamed')}</span>
               {remove(id, { action: 'forget-account', ...item })}</div>
@@ -189,7 +189,7 @@ function ProfileData({ desktop, scope, t }: Props & { desktop: DesktopBrowserBri
         </>}
         <div className={css.row}><div className={css.name}>{t('profile.csv')}
           {data.imported !== undefined && <p role="status">{t('profile.added')} {data.imported}</p>}</div>
-          <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void run({ action: 'manage', operation: 'import' }) }}>{t('profile.chooseFile')}</Button>
+        <Button size="sm" variant="ghost" disabled={busy} onClick={() => { void run({ action: 'manage', operation: 'import' }) }}>{t('profile.chooseFile')}</Button>
         </div>
       </div>
     </section>
@@ -197,8 +197,8 @@ function ProfileData({ desktop, scope, t }: Props & { desktop: DesktopBrowserBri
       <h3>{t('profile.sites')} <span>{data.sites?.length}</span></h3>
       <div className={css.card}>
         {!data.sites?.length ? <p className={css.empty}><IconGlobeOutlineRegular size={20} />{t('profile.empty')}</p> : <>
-          <Input className={css.field!} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('profile.searchSites')} placeholder={t('profile.searchSites')}
-            value={domainFilter} onChange={event => { setDomainFilter(event.currentTarget.value); setConfirm(undefined) }} />
+          <Input className={css.field ?? ''} icon={<IconSearchOutlineRegular size={16} />} type="search" aria-label={t('profile.searchSites')} placeholder={t('profile.searchSites')}
+            value={domainFilter} onChange={(event) => { setDomainFilter(event.currentTarget.value); setConfirm(undefined) }} />
           <p>{t('profile.warning')}</p>
           {!sites.length && <p className={css.empty}>{t('profile.noResults')}</p>}
           {sites.map(domain => <div key={domain} className={css.row}><span className={css.name}>{domain}</span>

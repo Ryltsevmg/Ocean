@@ -188,9 +188,21 @@ export class ReactLoopAgent implements Agent {
     if (wakeup) this.wakeDriver(wakingAfterAbort)
   }
 
-  /** Wake an idle driver without admitting input or changing its FIFO. */
-  [resumePendingInbox](): boolean {
-    if (this.phase.kind !== 'idle' || this.lifetimeSignal.aborted || !this.inbox.hasPending) return false
+  /**
+   * Wake an idle driver without admitting input or changing its FIFO. An
+   * explicit failed-claim retry may also latch the wake while maintenance owns
+   * the agent, so the queued message starts once compaction finishes.
+   * @param options - whether a maintenance phase may convert the wake into a latch.
+   * @returns whether the pending inbox was woken or latched.
+   */
+  [resumePendingInbox](options?: { readonly duringMaintenance?: boolean }): boolean {
+    if (this.lifetimeSignal.aborted || !this.inbox.hasPending) return false
+    if (this.phase.kind === 'maintenance') {
+      if (options?.duringMaintenance !== true) return false
+      this.phase.wakeRequested = true
+      return true
+    }
+    if (this.phase.kind !== 'idle') return false
     this.wakeDriver()
     return true
   }
