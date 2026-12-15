@@ -57,7 +57,7 @@
     "@ocean/ocean-system-prompt": "workspace:*",
     "@ocean/ocean-tools": "workspace:*",
     "@ocean/ocean-util-values": "workspace:*",
-    "tsdown": "0.22.2",
+    "tsdown": "0.23.7",
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "jsdom": "29.1.1",
