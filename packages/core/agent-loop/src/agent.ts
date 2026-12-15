@@ -188,9 +188,17 @@ export class ReactLoopAgent implements Agent {
     if (wakeup) this.wakeDriver(wakingAfterAbort)
   }
 
-  /** Wake an idle driver without admitting input or changing its FIFO. */
+  /**
+   * Wake an idle driver without admitting input or changing its FIFO, or latch
+   * the wake when maintenance currently owns the agent.
+   */
   [resumePendingInbox](): boolean {
-    if (this.phase.kind !== 'idle' || this.lifetimeSignal.aborted || !this.inbox.hasPending) return false
+    if (this.lifetimeSignal.aborted || !this.inbox.hasPending) return false
+    if (this.phase.kind === 'maintenance') {
+      this.phase.wakeRequested = true
+      return true
+    }
+    if (this.phase.kind !== 'idle') return false
     this.wakeDriver()
     return true
   }

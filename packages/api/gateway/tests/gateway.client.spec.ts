@@ -1319,6 +1319,75 @@ describe('Client Typert API', () => {
     expect(ctx.get('remote.nested')).toBeUndefined()
   })
 
+  it('waits for a retiring namespace before mounting its replacement', async () => {
+    const ctx = await bench(vi.fn<ConnectionHandle['rpc']['call']>())
+    const { scope: _scope, ...base } = directDescriptor()
+    const disposeProbe = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [base] })
+    const cleanupStarted = Promise.withResolvers<undefined>()
+    const releaseCleanup = Promise.withResolvers<undefined>()
+    const dependent = ctx.inject(['remote.probe'], (probeCtx) => {
+      probeCtx.effect(() => async () => {
+        cleanupStarted.resolve(undefined)
+        await releaseCleanup.promise
+      })
+    })
+    await dependent
+
+    const disposing = disposeProbe()
+    await cleanupStarted.promise
+    const replacement = ctx.remote.$mount({ package: '@fixture/probe-replacement', descriptors: [base] })
+    releaseCleanup.resolve(undefined)
+    await disposing
+    const disposeReplacement = await replacement
+    expect(ctx.get('remote.probe')).toBeDefined()
+    await disposeReplacement()
+    expect(ctx.get('remote.probe')).toBeUndefined()
+  })
+
+  it('retries a replacement mount when another of its namespaces starts retiring while it waits', async () => {
+    const ctx = await bench(vi.fn<ConnectionHandle['rpc']['call']>())
+    const { scope: _scope, ...base } = directDescriptor()
+    const nested: InvocationDescriptor = {
+      ...base,
+      id: '@fixture/nested#nested/create',
+      namespace: 'nested',
+      method: 'create',
+    }
+    const disposeProbe = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [base] })
+    const disposeNested = await ctx.remote.$mount({ package: '@fixture/nested', descriptors: [nested] })
+    const probeCleanup = Promise.withResolvers<undefined>()
+    const releaseProbe = Promise.withResolvers<undefined>()
+    const nestedCleanup = Promise.withResolvers<undefined>()
+    const releaseNested = Promise.withResolvers<undefined>()
+    const probeDependent = ctx.inject(['remote.probe'], (probeCtx) => {
+      probeCtx.effect(() => async () => {
+        probeCleanup.resolve(undefined)
+        await releaseProbe.promise
+      })
+    })
+    const nestedDependent = ctx.inject(['remote.nested'], (nestedCtx) => {
+      nestedCtx.effect(() => async () => {
+        nestedCleanup.resolve(undefined)
+        await releaseNested.promise
+      })
+    })
+    await Promise.all([probeDependent, nestedDependent])
+
+    const disposingProbe = disposeProbe()
+    await probeCleanup.promise
+    const replacement = ctx.remote.$mount({ package: '@fixture/both-replacement', descriptors: [base, nested] })
+    const disposingNested = disposeNested()
+    await nestedCleanup.promise
+    releaseProbe.resolve(undefined)
+    await disposingProbe
+    releaseNested.resolve(undefined)
+    await disposingNested
+    const disposeReplacement = await replacement
+    expect(ctx.get('remote.probe')).toBeDefined()
+    expect(ctx.get('remote.nested')).toBeDefined()
+    await disposeReplacement()
+  })
+
   it('fails a method obtained from a withdrawn namespace getter', async () => {
     const ctx = await bench(vi.fn<ConnectionHandle['rpc']['call']>())
     const dispose = await ctx.remote.$mount({ package: '@fixture/probe', descriptors: [directDescriptor()] })

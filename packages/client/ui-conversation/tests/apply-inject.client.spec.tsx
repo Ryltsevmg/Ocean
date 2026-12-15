@@ -17,7 +17,7 @@ import {
 } from '@ocean/ocean-client-test-runtime'
 import type { SessionBehaviorOverrides } from '@ocean/ocean-client-test-runtime'
 import {
-  apply, inject, type ComposerBarInjected, type ConversationInjected,
+  apply, inject, ConversationController, type ComposerBarInjected, type ConversationInjected,
   type ConversationSessionHeaderInjected, type ConversationSessionInjected, type ViewTab,
 } from '@ocean/ocean-client-ui-conversation/client'
 import type { SessionId } from '@ocean/ocean-session/types'
@@ -700,6 +700,19 @@ describe('Conversation inject API', () => {
     await b.feature.dispose()
     expect(() => { stop() }).toThrow(/unavailable through the session scope/)
     await b.runtime.dispose()
+  })
+
+  it('removes and restores the composer bar when the conversation service restarts', async () => {
+    const b = await bench()
+    onTestFinished(() => b.runtime.dispose())
+    expect(b.runtime.slots.entries('conversation.composer.bar')).toHaveLength(1)
+    const fiber = [...(b.runtime.ctx.registry.get(ConversationController)?.fibers ?? [])][0]
+    expect(fiber).toBeDefined()
+    const config = fiber!.config as ConstructorParameters<typeof ConversationController>[1]
+    await fiber!.dispose()
+    expect(b.runtime.slots.entries('conversation.composer.bar')).toHaveLength(0)
+    await b.runtime.ctx.plugin(ConversationController, config)
+    expect(b.runtime.slots.entries('conversation.composer.bar')).toHaveLength(1)
   })
 
   it('moves a draft only when Workspace navigation changes Session', async () => {

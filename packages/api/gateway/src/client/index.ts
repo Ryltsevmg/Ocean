@@ -146,6 +146,7 @@ class ClientRemoteService extends Service implements ClientRemote {
   private readonly ownerCtx: Context
   private readonly connection: ConnectionHandle
   private readonly namespaces = new Map<string, RemoteNamespaceHandle>()
+  private readonly retiring = new Map<string, Promise<void>>()
   private hostFacts: RemoteHostFacts | undefined
   private readonly streams: RemoteStreamMuxClient
   private readonly events: ClientRemoteEvents | undefined
@@ -213,10 +214,22 @@ class ClientRemoteService extends Service implements ClientRemote {
 
   async $mount(contribution: TypertRemoteContribution): ReturnType<TypertClientRemote['$mount']> {
     const callerCtx = this.ctx
-    const owned = callerCtx.effect(
-      () => this.enqueue(() => this.mountContribution(callerCtx, contribution)),
-      `api-gateway.client.$mount(${JSON.stringify(contribution.package)})`,
-    )
+    const namespaces = new Set(contribution.descriptors.map(descriptor => descriptor.namespace))
+    const owned = callerCtx.effect(async () => {
+      for (;;) {
+        const retiring = [...namespaces]
+          .map(name => this.retiring.get(name))
+          .filter((pending): pending is Promise<void> => pending !== undefined)
+        if (retiring.length > 0) await Promise.allSettled(retiring)
+        const mounted = await this.enqueue(() => {
+          // A disposal may start while this mount waits for an unrelated
+          // retirement; retry outside the queue once the same namespace settles.
+          if ([...namespaces].some(name => this.retiring.has(name))) return undefined
+          return this.mountContribution(callerCtx, contribution)
+        })
+        if (mounted !== undefined) return mounted
+      }
+    }, `api-gateway.client.$mount(${JSON.stringify(contribution.package)})`)
     await owned
     return async () => { await owned() }
   }
@@ -403,7 +416,11 @@ class ClientRemoteService extends Service implements ClientRemote {
   private disposeNamespace(name: string, namespace: RemoteNamespaceHandle): Promise<void> | undefined {
     if (!namespace.service.empty || this.namespaces.get(name) !== namespace) return
     this.namespaces.delete(name)
-    return namespace.dispose()
+    const disposing = namespace.dispose()
+    this.retiring.set(name, disposing)
+    const retire = (): void => { this.retiring.delete(name) }
+    void disposing.then(retire, retire)
+    return disposing
   }
 
   private invokeMethod(

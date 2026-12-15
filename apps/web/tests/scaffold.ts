@@ -581,9 +581,11 @@ export async function launchWebScaffold(options: LaunchOptions = {}): Promise<We
   // drifting).
   const basePatches = loadOverlayPatches('web e2e scaffold', BASE_PATCH_PATH)
   const surfacePatches = bundlePatchPaths(WEB_BUNDLE_DIR, WEB_BUNDLE_PATCH).flatMap(file => loadOverlayPatches('web e2e scaffold', file))
-  const recordedOverlayPatches = options.replayFixture === undefined
-    ? []
-    : loadOverlayPatches('web e2e scaffold', RECORDED_SNAPSHOT_OVERLAY)
+  // Record and replay share one composition so a freshly recorded fixture
+  // carries the same tools, prompts and ledger shapes as its replay comparison.
+  const recordedOverlayPatches = options.replayFixture !== undefined || mode === 'record'
+    ? loadOverlayPatches('web e2e scaffold', RECORDED_SNAPSHOT_OVERLAY)
+    : []
   const extraOverlayPatches = [
     ...recordedOverlayPatches,
     ...(options.extraOverlayPath === undefined

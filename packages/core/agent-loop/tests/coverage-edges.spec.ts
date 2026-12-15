@@ -557,4 +557,21 @@ describe('resumePendingInbox', () => {
     // The completed turn left nothing pending.
     expect(resume()).toBe(false)
   })
+
+  it('latches a wake during maintenance for a pending message', async () => {
+    const adapter = new MockAdapter([textResponse('done')])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('resume-maintenance'), { provider: 'mock', model: 'mock' })
+    const resume = (): boolean => (agent as ReactLoopAgent)[resumePendingInbox]()
+    const release = Promise.withResolvers<undefined>()
+    const maintenance = agent.runMaintenance(() => release.promise)
+    agent.inject(createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } }))
+    const idle = waitForIdle(ctx, agent)
+    expect(resume()).toBe(true)
+    release.resolve(undefined)
+    await maintenance
+    await idle
+    expect(adapter.requests).toHaveLength(1)
+    expect(agent.session.snapshotEvents().some(event => event.type === 'user/message')).toBe(true)
+  })
 })
