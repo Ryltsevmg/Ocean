@@ -287,15 +287,15 @@ class ClientRemoteService extends Service implements ClientRemote {
       throw error
     }
     return async () => {
-      for (const withdraw of installed.reverse()) {
-        let disposal: Promise<void> | undefined
-        // A namespace fiber settles after its dependents unload, and their
-        // teardown may mount or dispose other contributions: wait outside the
-        // mutation queue so a nested $mount does not deadlock behind this one.
-        await this.enqueue(() => { disposal = withdraw() })
-        await disposal
-      }
-      await this.enqueue(disposeRemote)
+      const disposals: Array<Promise<void> | undefined> = []
+      await this.enqueue(async () => {
+        for (const withdraw of installed.reverse()) disposals.push(withdraw())
+        await disposeRemote()
+      })
+      // A namespace fiber settles after its dependents unload, and their
+      // teardown may mount or dispose other contributions: await those fibers
+      // outside the mutation queue so a nested $mount does not deadlock.
+      for (const disposal of disposals) await disposal
     }
   }
 
