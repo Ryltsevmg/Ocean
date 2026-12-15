@@ -2332,7 +2332,7 @@ describe('User relay', () => {
   })
 })
 
-describe('Team writer checkout', () => {
+describe('Team writer checkout', { timeout: 90_000 }, () => {
   class RecordingSandbox extends SandboxProvider {
     readonly policies: SandboxPolicy[] = []
     enforcement: ConfinedArgv['enforcement'] = 'full'

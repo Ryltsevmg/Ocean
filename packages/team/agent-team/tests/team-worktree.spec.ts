@@ -33,6 +33,8 @@ function git(cwd: string, ...args: string[]) {
 }
 
 const limits = { timeoutMs: 30_000, graceMs: 3_000 }
+// Real Git processes can exceed Vitest's 5 s default under v8 coverage.
+const testTimeout = { timeout: 90_000 }
 
 async function fixture() {
   const root = realpathSync(mkdtempSync(join(outsideTempWorkspaceParent(), 'ocean review-')))
@@ -70,7 +72,7 @@ async function fixture() {
   return { ctx, root, spec, checkout, commit }
 }
 
-it('creates two detached copies of the reviewed commit and leaves both original checkouts unchanged', async () => {
+it('creates two detached copies of the reviewed commit and leaves both original checkouts unchanged', testTimeout, async () => {
   const { ctx, root, spec, checkout } = await fixture()
   writeFileSync(join(root, 'result'), 'local edits')
   writeFileSync(join(checkout.path, 'result'), 'unsubmitted change')
@@ -88,7 +90,7 @@ it('creates two detached copies of the reviewed commit and leaves both original 
   expect(readFileSync(join(root, 'result'), 'utf8')).toBe('local edits')
 })
 
-it('refuses aliases, a different repository, another checkout and a moved branch before allocation', async () => {
+it('refuses aliases, a different repository, another checkout and a moved branch before allocation', testTimeout, async () => {
   const { ctx, root, spec, checkout } = await fixture()
   const before = git(root, 'worktree', 'list', '--porcelain')
   for (const sha of ['HEAD', checkout.baseSha, checkout.headSha.slice(0, 8), '--detach']) {
@@ -104,7 +106,7 @@ it('refuses aliases, a different repository, another checkout and a moved branch
   expect(git(root, 'worktree', 'list', '--porcelain')).not.toContain('ocean-review-')
 })
 
-it('refuses delivery when the author advances HEAD during detached checkout creation', async () => {
+it('refuses delivery when the author advances HEAD during detached checkout creation', testTimeout, async () => {
   const { ctx, spec, checkout } = await fixture()
   const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
   const raced = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((request) => {
@@ -116,7 +118,7 @@ it('refuses delivery when the author advances HEAD during detached checkout crea
   } finally { raced.mockRestore() }
 })
 
-it('journals the exact candidate before publishing only selected changes and preserves unrelated edits', async () => {
+it('journals the exact candidate before publishing only selected changes and preserves unrelated edits', testTimeout, async () => {
   const { root, checkout, commit } = await fixture()
   writeFileSync(join(root, 'result'), 'local edit')
   writeFileSync(join(checkout.path, 'result'), 'new')
@@ -132,7 +134,7 @@ it('journals the exact candidate before publishing only selected changes and pre
   expect(readFileSync(join(root, 'result'), 'utf8')).toBe('local edit')
 })
 
-it('rejects invalid paths, directories, symlinks, unchanged files, staged work and executable filters', async () => {
+it('rejects invalid paths, directories, symlinks, unchanged files, staged work and executable filters', testTimeout, async () => {
   const { root, checkout, commit } = await fixture()
   for (const file of ['../result', '/result', ':(glob)*', 'result/.git/config', 'outside']) {
     await expect(commit([file])).rejects.toMatchObject({ code: 'TEAM_COMMIT_INVALID' })
@@ -151,7 +153,7 @@ it('rejects invalid paths, directories, symlinks, unchanged files, staged work a
   expect(git(checkout.path, 'rev-parse', 'HEAD')).toBe(checkout.headSha)
 })
 
-it('leaves the branch alone on failed journaling or a competing commit during journaling', async () => {
+it('leaves the branch alone on failed journaling or a competing commit during journaling', testTimeout, async () => {
   const { checkout, commit } = await fixture()
   writeFileSync(join(checkout.path, 'result'), 'new')
   await expect(commit(undefined, vi.fn(async () => { throw new Error('disk full') }))).rejects.toMatchObject({
@@ -165,7 +167,7 @@ it('leaves the branch alone on failed journaling or a competing commit during jo
   expect(git(checkout.path, 'diff', '--cached')).toBe('')
 })
 
-it('uses a branch compare-and-swap even if HEAD advances at publication', async () => {
+it('uses a branch compare-and-swap even if HEAD advances at publication', testTimeout, async () => {
   const { checkout, ctx, commit } = await fixture()
   rmSync(join(checkout.path, 'result'))
   const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
@@ -180,7 +182,7 @@ it('uses a branch compare-and-swap even if HEAD advances at publication', async 
   } finally { race.mockRestore() }
 })
 
-it('checks provider availability, recorded identity and resolved index path before staging', async () => {
+it('checks provider availability, recorded identity and resolved index path before staging', testTimeout, async () => {
   const { ctx, checkout, spec, root, commit } = await fixture()
   const bare = new Context()
   onTestFinished(() => bare.fiber.dispose())
@@ -200,7 +202,7 @@ it('checks provider availability, recorded identity and resolved index path befo
   await expect(commit()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_FILTER' })
 })
 
-it('stops on unexpected Git responses and a writer checkout whose HEAD changed during allocation', async () => {
+it('stops on unexpected Git responses and a writer checkout whose HEAD changed during allocation', testTimeout, async () => {
   const { ctx, spec, checkout, commit } = await fixture()
   writeFileSync(join(checkout.path, 'result'), 'new')
   const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
@@ -222,7 +224,7 @@ it('stops on unexpected Git responses and a writer checkout whose HEAD changed d
   expect(git(checkout.path, 'rev-parse', 'HEAD')).toBe(checkout.headSha)
 })
 
-it('rejects a directory substituted after filesystem checks when Git reports unrequested children', async () => {
+it('rejects a directory substituted after filesystem checks when Git reports unrequested children', testTimeout, async () => {
   const { ctx, checkout, commit } = await fixture()
   const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
   const race = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((request) => {
@@ -238,7 +240,7 @@ it('rejects a directory substituted after filesystem checks when Git reports unr
   expect(git(checkout.path, 'rev-parse', 'HEAD')).toBe(checkout.headSha)
 })
 
-it('only acknowledges the journaled direct child with a synchronized index and preserves later edits', async () => {
+it('only acknowledges the journaled direct child with a synchronized index and preserves later edits', testTimeout, async () => {
   const { ctx, spec, checkout, commit } = await fixture()
   const file = join(checkout.path, 'result')
   writeFileSync(file, 'new version')

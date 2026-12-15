@@ -503,8 +503,8 @@ export class SessionCommandController {
       || agent.inbox.nextStep.some(entry => entry.id === message.id)) {
       // A failed pre-step returns its claim to the queue. Resume that saved
       // message instead of inserting a second copy under the same identity.
-      const driver = agent as Agent & { [resumePendingInbox]?: () => boolean }
-      driver[resumePendingInbox]?.()
+      const driver = agent as Agent & { [resumePendingInbox]?: (options?: { readonly duringMaintenance?: boolean }) => boolean }
+      driver[resumePendingInbox]?.({ duringMaintenance: true })
       return
     }
     if (claim.target === 'next-turn') agent.followup(message)

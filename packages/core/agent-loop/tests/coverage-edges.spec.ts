@@ -1,5 +1,5 @@
 import * as NativeToolExecutor from '@ocean/ocean-tool-executor-native'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import LlmRuntime, { createUserMessage, ToolCallId, LlmError, StreamChunk, errorChain  } from '@ocean/ocean-llm'
 import type { ContextFormed } from '@ocean/ocean-llm'
@@ -558,16 +558,31 @@ describe('resumePendingInbox', () => {
     expect(resume()).toBe(false)
   })
 
+  it('declines to wake a running driver that already has pending input', async () => {
+    const adapter = new MockAdapter(['hang'])
+    const ctx = await harness(adapter)
+    const agent = await ctx.agentLoop.create(SessionId('resume-running'), { provider: 'mock', model: 'mock' })
+    const resume = (): boolean => (agent as ReactLoopAgent)[resumePendingInbox]()
+    send(agent, 'first')
+    await vi.waitFor(() => { expect(adapter.requests).toHaveLength(1) })
+    agent.inject(createUserMessage({ content: [{ type: 'text', text: 'pending' }], source: { kind: 'user' } }))
+    expect(resume()).toBe(false)
+    agent.cancel({ kind: 'user' })
+    await agent.whenIdle()
+  })
+
   it('latches a wake during maintenance for a pending message', async () => {
     const adapter = new MockAdapter([textResponse('done')])
     const ctx = await harness(adapter)
     const agent = await ctx.agentLoop.create(SessionId('resume-maintenance'), { provider: 'mock', model: 'mock' })
-    const resume = (): boolean => (agent as ReactLoopAgent)[resumePendingInbox]()
+    const resume = (options?: { readonly duringMaintenance?: boolean }): boolean =>
+      (agent as ReactLoopAgent)[resumePendingInbox](options)
     const release = Promise.withResolvers<undefined>()
     const maintenance = agent.runMaintenance(() => release.promise)
     agent.inject(createUserMessage({ content: [{ type: 'text', text: 'queued' }], source: { kind: 'user' } }))
     const idle = waitForIdle(ctx, agent)
-    expect(resume()).toBe(true)
+    expect(resume()).toBe(false)
+    expect(resume({ duringMaintenance: true })).toBe(true)
     release.resolve(undefined)
     await maintenance
     await idle
