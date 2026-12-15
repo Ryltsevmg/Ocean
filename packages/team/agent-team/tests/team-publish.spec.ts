@@ -62,7 +62,8 @@ async function fixture(url = 'git@github.com:example/demo.git') {
   ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
   const lead = await ctx.agentLoop.create(SessionId('lead'), { provider: 'mock', model: 'mock' }, { cwd })
   const runtime = ctx.subprocess
-  const executable = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : '/usr/bin/false'
+  // A real executable inside /usr/bin; some hosts symlink /usr/bin/false to a cargo path outside the trusted root.
+  const executable = process.platform === 'win32' ? 'C:\\Windows\\System32\\where.exe' : '/usr/bin/true'
   const resolve = vi.spyOn(runtime, 'resolveExecutable').mockResolvedValue(executable)
   const transport: SubprocessSpawnSpec[] = []
   const remote = { text: '', fail: false, lossy: false, throw: false }

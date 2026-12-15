@@ -50,6 +50,14 @@ export const remoteDefaultResponses: RemoteTable = {
     'account/getNotifications': ok(null),
     'account/getNotificationContent': ok(null),
     'account/reportNotificationEvent': ok(true),
+    // ui-cua permission controller refresh on connection/reset.
+    'cuaAccess/ptcConfiguration': ok({ persistent: false, writable: false }),
+    'cuaAccess/systemStatus': ok({
+      platform: 'linux', sessionLocked: false, accessibility: false, captureAvailable: false,
+      helper: { name: 'cua-helper' },
+    }),
+    'cuaAccess/applications': ok({ allowedApps: [], blockedApps: [], persistentAvailable: false }),
+    'cuaAccess/applicationIcons': ok({}),
   },
   // Stream endpoints the roster opens later than boot; declared so a spec that forgets the script gets a stream miss.
   streams: [

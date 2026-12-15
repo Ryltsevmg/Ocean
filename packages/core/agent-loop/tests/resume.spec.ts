@@ -143,6 +143,25 @@ describe('AgentLoop factory create/resume', () => {
     await ctx.fiber.dispose()
   })
 
+  it('resumes without a checkpoint provider for a legacy persistence backend', async () => {
+    const sessionId = SessionId('legacy-provider-resume')
+    const root = await persistSession(sessionId)
+    const ctx = await mountPersistentHarness(root, new MockAdapter([textResponse('next')]))
+    const raw = ctx.get('sessionPersistence')
+    if (raw === undefined) throw new Error('the persistence service is not mounted')
+    const proto = Object.getPrototypeOf(raw) as { prepareResumedWriter?: (() => void) | undefined }
+    const descriptor = Object.getOwnPropertyDescriptor(proto, 'prepareResumedWriter')
+    if (descriptor === undefined) throw new Error('prepareResumedWriter was not found to simulate a legacy provider')
+    proto.prepareResumedWriter = undefined
+    try {
+      const resumed = await ctx.agents.resume({ resumeSessionId: sessionId })
+      expect(resumed.agent.session.id).toBe(sessionId)
+      await resumed.dispose()
+    } finally { Object.defineProperty(proto, 'prepareResumedWriter', descriptor) }
+    expect(typeof proto.prepareResumedWriter).toBe('function')
+    await ctx.fiber.dispose()
+  })
+
   it('creates without a checkpoint session for a provider without strict binding', async () => {
     const { ctx } = await persistentHarness(new MockAdapter([]))
     // ctx.get is the strict store accessor: the same instance the loop resolves during create.

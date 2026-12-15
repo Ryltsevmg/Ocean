@@ -2012,6 +2012,9 @@ describe('Draft acceptance', () => {
     expect(ctx.agentTeams.getDraft(worker, owned.id).review).toMatchObject({ blocking: ['empty evidence section'] })
     await expect(decide(ctx, lead, owned, 'accept'))
       .rejects.toMatchObject({ code: 'TEAM_DRAFT_BLOCKING_FINDINGS' })
+    await expect(ctx.agentTeams.updateTask(lead, {
+      taskId: owned.id, expectedRevision: owned.revision, action: 'complete',
+    })).rejects.toMatchObject({ code: 'TEAM_DRAFT_BLOCKING_FINDINGS' })
     // Rework stays available with any findings.
     const decided = await decide(ctx, lead, owned, 'rework')
     expect(decided.confirmed).toBe(true)

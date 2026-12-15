@@ -2709,3 +2709,50 @@ it.each([es, fr, de, ru, pt])('keeps capacity examples in translated validation 
     }
   }
 })
+
+it('ignores a connection check that settles after a newer check started', async () => {
+  const first = Promise.withResolvers<Awaited<ReturnType<typeof remoteOk>>>()
+  const second = Promise.withResolvers<Awaited<ReturnType<typeof remoteOk>>>()
+  const { face, controller } = await mountSection()
+  face.llm.discoverModels.mockReturnValueOnce(first.promise as never).mockReturnValueOnce(second.promise as never)
+  const check = () => screen.getByRole('button', { name: openaiCopy(en.checkProvider) })
+  fireEvent.click(check())
+  expect(check().hasAttribute('disabled')).toBe(true)
+  await act(async () => { await controller.load() })
+  expect(check().hasAttribute('disabled')).toBe(false)
+  fireEvent.click(check())
+  expect(face.llm.discoverModels).toHaveBeenCalledTimes(2)
+  await act(async () => { first.resolve(remoteOk([])); await first.promise })
+  expect(check().hasAttribute('disabled')).toBe(true)
+  await act(async () => { second.resolve(remoteOk([])); await second.promise })
+  expect(await screen.findByText(en.listAccessible)).toBeTruthy()
+})
+
+describe('ProviderEditor key limit visibility', () => {
+  const configured = (ref: string) => ({ credentialChecks: { [ref]: { configured: true, writable: true } } })
+  it('renders the OpenRouter credit lookup for its default endpoint', () => {
+    renderPiAiEditor('openrouter', piAiNamespaceWith('openrouter', { apiKeyEnv: 'OPENROUTER_API_KEY' }), {
+      defaultBaseURL: 'https://openrouter.ai/api/v1',
+      nativeAuth: { env: ['OPENROUTER_API_KEY'], oauth: false },
+      ...configured('OPENROUTER_API_KEY'),
+    })
+    expect(screen.getByRole('button', { name: en.keyLimitCheck })).toBeTruthy()
+  })
+
+  it('renders the Z.ai quota lookup for the coding endpoint', () => {
+    renderPiAiEditor('zai', piAiNamespaceWith('zai', { apiKeyEnv: 'ZAI_API_KEY' }), {
+      nativeAuth: { env: ['ZAI_API_KEY'], oauth: false },
+      ...configured('ZAI_API_KEY'),
+    })
+    expect(screen.getByRole('button', { name: en.checkQuota })).toBeTruthy()
+  })
+
+  it.each([undefined, 'https://api.deepseek.com/anthropic'])('renders the DeepSeek balance lookup for endpoint %s', (baseURL) => {
+    renderPiAiEditor('deepseek-official', piAiNamespaceWith('deepseek-official', { apiKeyEnv: 'DEEPSEEK_API_KEY' }), {
+      ...baseURL === undefined ? {} : { defaultBaseURL: baseURL },
+      nativeAuth: { env: ['DEEPSEEK_API_KEY'], oauth: false },
+      ...configured('DEEPSEEK_API_KEY'),
+    })
+    expect(screen.getByRole('button', { name: en.checkBalance })).toBeTruthy()
+  })
+})

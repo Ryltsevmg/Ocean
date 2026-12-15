@@ -16,7 +16,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { MockAdapter } from '../../../core/agent-loop/tests/mock-adapter.ts'
 import { mountWorkingDirectoryFixture } from '../../../subagent/subagent/tests/working-directory-fixture.ts'
-import { commitTeamWorktree, prepareTeamReviewWorktree, prepareTeamWorktree, verifyPendingCommit } from '../src/team-worktree.ts'
+import { commitTeamWorktree, prepareTeamReviewWorktree, prepareTeamWorktree, verifyPendingCommit, verifyTeamHandoffWorktree } from '../src/team-worktree.ts'
 import { TeamTaskId } from '../src/types.ts'
 
 class GitFixtureSandbox extends SandboxProvider {
@@ -116,6 +116,11 @@ it('refuses delivery when the author advances HEAD during detached checkout crea
   try {
     await expect(prepareTeamReviewWorktree(ctx, spec, checkout, checkout.headSha, limits)).rejects.toMatchObject({ code: 'TEAM_REVIEW_STALE_SHA' })
   } finally { raced.mockRestore() }
+})
+
+it('verifies a retired handoff checkout without changing it', testTimeout, async () => {
+  const { ctx, spec, checkout } = await fixture()
+  await expect(verifyTeamHandoffWorktree(ctx, spec, checkout, limits)).resolves.toEqual(checkout)
 })
 
 it('journals the exact candidate before publishing only selected changes and preserves unrelated edits', testTimeout, async () => {

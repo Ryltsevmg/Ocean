@@ -334,11 +334,15 @@ describe('pushed invalidations', () => {
     const namespace = { ns: 'llm-pi-ai', schema: {}, value: { providers }, autoGenerate: true, applies: 'live' as const, secrets: [], revision: 1 }
     mock.remote.settings.describe.mockResolvedValue(ok({ writable: true, hasDocument: true, namespaces: [namespace] }))
     const discoverModels = vi.fn(async () => ok([]))
-    const b = await bench(mock, {
-      listProviders: async () => ok(Object.keys(providers).map(id => ({ id, name: id }))),
-      listConfigurableProviders: async () => ok(Object.keys(providers).map(provider => ({
+    const directory = [
+      ...Object.keys(providers).map(provider => ({
         provider, displayName: provider, settingsNs: namespace.ns, settingsPath: ['providers', provider], declared: false,
-      }))),
+      })),
+      { provider: 'dormant', displayName: 'dormant', settingsNs: namespace.ns, settingsPath: ['providers', 'dormant'], declared: false },
+    ]
+    const b = await bench(mock, {
+      listProviders: async () => ok([...Object.keys(providers), 'dormant'].map(id => ({ id, name: id }))),
+      listConfigurableProviders: async () => ok(directory),
       discoverModels,
     })
     declare(b.slots)

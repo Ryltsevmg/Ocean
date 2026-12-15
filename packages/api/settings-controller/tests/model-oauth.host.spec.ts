@@ -1,10 +1,12 @@
 import { Context } from '@deepseek-ai/cordis'
 import AuthorizationService, { type AuthorizationFlow } from '@ocean/ocean-authorization'
 import { credentialKey } from '@ocean/ocean-credentials'
-import { expect, it } from 'vitest'
+import type { PeerId, RemoteInvocation } from '@ocean/ocean-typert-protocol'
+import { expect, it, vi } from 'vitest'
 import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
 import SettingsController from '../src/index.ts'
 import { signIn } from '../src/model-oauth.ts'
+import type { ModelOAuthAnswer } from '../src/types.ts'
 
 const key = credentialKey('llm-pi-ai', 'example')
 
@@ -12,6 +14,30 @@ async function collect<T>(stream: AsyncIterable<T>): Promise<T[]> {
   const values: T[] = []
   for await (const value of stream) values.push(value)
   return values
+}
+
+function withInvocation(
+  ctx: Context,
+  answers: readonly ModelOAuthAnswer[],
+  signal: AbortSignal,
+): Context {
+  const input: AsyncIterable<ModelOAuthAnswer> = (async function* () { yield* answers })()
+  return ctx.extend({
+    invocation: {
+      request: { namespace: 'modelOAuth', method: 'login', args: {} },
+      service: 'modelOAuthController',
+      peer: {
+        id: 'settings-peer' as PeerId,
+        ctx,
+        principal: { kind: 'owner' },
+        interactions: 'answer',
+        signal,
+        dispose: () => Promise.resolve(),
+      },
+      signal,
+      uplink: <In>() => input as AsyncIterable<In>,
+    } satisfies RemoteInvocation,
+  })
 }
 
 async function harness(run: AuthorizationFlow['run']): Promise<Context> {
@@ -31,6 +57,7 @@ it('keeps prompts on one stream and exposes only the resulting sign-in status', 
   })
   const api = ctx.modelOAuthController
   expect(await api.status('missing')).toBe('unavailable')
+  expect(await api.status('Bad/Provider')).toBe('unavailable')
   expect(await api.status('example')).toBe('signed-out')
   async function* input() { yield { id: 1, value: 'sample' } }
   const stream = signIn(ctx.authorization, key, input(), new AbortController().signal)
@@ -85,6 +112,81 @@ it('addresses only registered named grants and leaves the primary grant intact',
     await api.signOut(target)
     expect(await api.status(target)).toBe('signed-out')
     expect(await api.status('example')).toBe('signed-in')
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('streams a login conversation through the Remote invocation uplink', async () => {
+  const ctx = await harness(async (session) => {
+    session.notify({ message: 'Continue' })
+    const answer = await session.prompt({
+      kind: 'text', message: 'Paste code', placeholder: 'ABC', signal: new AbortController().signal,
+    })
+    await session.commit({ kind: 'grant', payload: { answer } })
+  })
+  try {
+    const signal = new AbortController().signal
+    const stream = withInvocation(ctx, [{ id: 1, value: 'ABC' }], signal).modelOAuthController.login('example', signal)
+    expect(await collect(stream)).toEqual([
+      { kind: 'notice', message: 'Continue' },
+      { kind: 'text', id: 1, message: 'Paste code', placeholder: 'ABC' },
+      { kind: 'authorized' },
+    ])
+    expect(await ctx.modelOAuthController.status('example')).toBe('signed-in')
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('fails a login whose uplink ends or answers another prompt', async () => {
+  const ctx = await harness(async (session) => {
+    await session.prompt({ kind: 'text', message: 'Paste code', placeholder: 'ABC', signal: new AbortController().signal })
+  })
+  try {
+    const signal = new AbortController().signal
+    const expected = [
+      { kind: 'text', id: 1, message: 'Paste code', placeholder: 'ABC' },
+      { kind: 'failed' },
+    ] as const
+    expect(await collect(withInvocation(ctx, [], signal).modelOAuthController.login('example', signal)))
+      .toEqual(expected)
+    expect(await collect(withInvocation(ctx, [{ id: 2, value: 'wrong' }], signal)
+      .modelOAuthController.login('example', signal))).toEqual(expected)
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('refuses login without a gateway invocation or once a grant is already stored', async () => {
+  const ctx = await harness(async (session) => { session.notify({ message: 'Continue' }) })
+  try {
+    const signal = new AbortController().signal
+    expect(() => ctx.modelOAuthController.login('example', signal)).toThrow('Provider login is unavailable')
+    await ctx.credentials.modifyRecord(key, async () => ({ kind: 'grant', payload: {} }))
+    await expect(collect(withInvocation(ctx, [], signal).modelOAuthController.login('example', signal)))
+      .rejects.toMatchObject({ code: 'gateway/bad-request', message: 'Provider login is unavailable' })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('ignores notices emitted after the login stream is closed', async () => {
+  const release = Promise.withResolvers<undefined>()
+  let lateNotice: (() => void) | undefined
+  const ctx = await harness(async (session) => {
+    lateNotice = () => { session.notify({ message: 'late notice' }) }
+    session.notify({ message: 'ready' })
+    await release.promise
+  })
+  try {
+    const signal = new AbortController().signal
+    const stream = signIn(ctx.authorization, key, (async function* () {})(), signal)
+    expect((await stream.next()).value).toEqual({ kind: 'notice', message: 'ready' })
+    await stream.return(undefined)
+    lateNotice!()
+    release.resolve(undefined)
+    await vi.waitFor(() => { expect(ctx.authorization.describe(key)?.inFlight).toBe(false) })
   } finally {
     await ctx.fiber.dispose()
   }

@@ -140,7 +140,17 @@ describe('named account validation', () => {
 it('rejects unknown, self-referential and custom endpoint fallback accounts', () => {
   const id = 'a'.repeat(32)
   const profile = { fallbackAccount: id, accounts: { [id]: { method: 'api-key' as const, displayName: 'Backup' } } }
-  for (const extra of [{ accounts: {} }, { activeAccount: id }, { baseURL: 'https://proxy.example' }]) {
+  for (const extra of [
+    { accounts: {} }, { activeAccount: id }, { baseURL: 'https://proxy.example' },
+    { api: 'openai-completions' }, { headers: { 'x-extra': '1' } },
+  ]) {
     expect(() => resolveProfiles({ openrouter: { ...profile, ...extra } })).toThrow(/fallback/i)
   }
+  expect(() => resolveProfiles({
+    zai: { fallbackAccount: id, accounts: { [id]: { method: 'api-key' as const, displayName: 'Backup' } } },
+  })).toThrow(/fallback/i)
+  const codex = resolveProfiles({
+    'openai-codex': { fallbackAccount: id, accounts: { [id]: { method: 'oauth' as const, displayName: 'Backup' } } },
+  }).get('openai-codex')
+  expect(codex?.fallbackAccount).toBe(id)
 })

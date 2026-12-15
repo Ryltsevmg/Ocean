@@ -1991,3 +1991,20 @@ it.each([false, true])('closes a pinned wide catalog on its next click (hover fi
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
   expect(document.activeElement).toBe(trigger)
 })
+
+it('opens the owner chat from a shared footer and dismisses the catalog', () => {
+  let openOwnerChat: ((address: SubagentAddress) => void) | undefined
+  const input = props(catalog({ team: sharedTeam }))
+  render(<HeaderCatalog {...input} renderSlot={(name, owner) => {
+    if (name !== 'conversation.session.header.actions.subagent.footer') return null
+    openOwnerChat = (owner as { openOwnerChat?: (address: SubagentAddress) => void }).openOwnerChat
+    return <button type="button">Open owner</button>
+  }} />)
+  fireEvent.click(screen.getByRole('button', { name: /\d+ 个子智能体$/ }))
+  expect(screen.getByRole('button', { name: 'Open owner' })).toBeTruthy()
+  act(() => { openOwnerChat!({ parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable' }) })
+  expect(input.openChildAside).toHaveBeenCalledExactlyOnceWith({
+    parentSessionId: PARENT, childSessionId: CHILD, mode: 'continuable',
+  })
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, act, within } from '@testing-library/react'
 import { useMemo, useSyncExternalStore } from 'react'
-import { afterEach, expect, it, onTestFinished, vi } from 'vitest'
+import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest'
 import type { GlobalStandardProps } from '@ocean/ocean-client-ui-slots'
 import type { AccountDetails, AccountView, SignInAttemptId } from '@ocean/ocean-deepseek-account/types'
 import type { ThemeSnapshot } from '@ocean/ocean-client-ui-theme/client'
@@ -807,4 +807,128 @@ it('asks for notification permission only on tap and removes the phone subscript
   await screen.findByRole('button', { name: en.pushEnable })
   expect(unsubscribe).toHaveBeenCalledOnce()
   expect(post).toHaveBeenLastCalledWith('/connect/phone-push', expect.objectContaining({ body: 'null' }))
+})
+
+describe('Phone push notification control', () => {
+  async function mountPush(fetchMock: ReturnType<typeof vi.fn>, options: {
+    requestPermission?: ReturnType<typeof vi.fn>
+    register?: ReturnType<typeof vi.fn>
+  } = {}) {
+    const { DeviceDisconnectButton } = await import('../src/client/AccountMenu.tsx')
+    vi.stubGlobal('fetch', fetchMock)
+    vi.stubGlobal('PushManager', {})
+    vi.stubGlobal('Notification', { requestPermission: options.requestPermission ?? vi.fn().mockResolvedValue('granted') })
+    vi.stubGlobal('navigator', { serviceWorker: { register: options.register ?? vi.fn() } })
+    render(<DeviceDisconnectButton {...({} as GlobalStandardProps)} wide endDeviceSession={vi.fn()}
+      t={key => en[key as AccountKey]} />)
+  }
+
+  it('ignores failed and malformed push status responses', async () => {
+    const cases: Array<() => Promise<unknown>> = [
+      () => Promise.resolve({ ok: false }),
+      () => Promise.resolve({ ok: true, json: async () => null }),
+      () => Promise.resolve({ ok: true, json: async () => ({ key: 'test' }) }),
+      () => Promise.resolve({ ok: true, json: async () => ({ key: 'test', enabled: 'yes' }) }),
+      () => Promise.reject(new Error('offline')),
+    ]
+    for (const response of cases) {
+      const fetchMock = vi.fn(response)
+      await mountPush(fetchMock)
+      await act(async () => { for (let index = 0; index < 8; index += 1) await Promise.resolve() })
+      expect(fetchMock).toHaveBeenCalledWith('/connect/phone-push', expect.objectContaining({ body: '"status"' }))
+      expect(screen.queryByRole('button', { name: en.pushEnable })).toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      cleanup()
+    }
+  })
+
+  it('shows and auto-dismisses a push failure toast when permission is denied', async () => {
+    vi.useFakeTimers()
+    onTestFinished(() => { vi.useRealTimers() })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ key: 'test', enabled: false }) })
+    const requestPermission = vi.fn().mockResolvedValue('denied')
+    const register = vi.fn()
+    await mountPush(fetchMock, { requestPermission, register })
+    await act(async () => { for (let index = 0; index < 8; index += 1) await Promise.resolve() })
+    fireEvent.click(screen.getByRole('button', { name: en.pushEnable }))
+    await act(async () => { for (let index = 0; index < 8; index += 1) await Promise.resolve() })
+    expect(screen.getByRole('alert').textContent).toBe(en.pushFailed)
+    expect(register).not.toHaveBeenCalled()
+    await act(async () => { await vi.advanceTimersByTimeAsync(4000) })
+    expect(screen.queryByRole('alert')).toBeNull()
+  })
+
+  it('keeps push enabled when disabling it fails on the Host', async () => {
+    const unsubscribe = vi.fn().mockResolvedValue(true)
+    const register = vi.fn().mockResolvedValue({ pushManager: { getSubscription: vi.fn().mockResolvedValue({ unsubscribe }) } })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ key: 'test', enabled: true }) })
+      .mockResolvedValueOnce({ ok: false })
+    await mountPush(fetchMock, { register })
+    const disable = await screen.findByRole('button', { name: en.pushDisable })
+    fireEvent.click(disable)
+    expect((await screen.findByRole('alert')).textContent).toBe(en.pushFailed)
+    expect(screen.getByRole('button', { name: en.pushDisable })).toBeTruthy()
+    expect(unsubscribe).not.toHaveBeenCalled()
+  })
+
+  it('waits for an activating worker and unsubscribes a previous registration before enabling', async () => {
+    let state = 'installing'
+    let change: (() => void) | undefined
+    const worker = {
+      get state() { return state },
+      addEventListener: vi.fn((_event: string, listener: () => void) => { change = listener }),
+      removeEventListener: vi.fn(),
+    }
+    const previous = { unsubscribe: vi.fn().mockResolvedValue(true) }
+    const target = { unsubscribe: vi.fn().mockResolvedValue(true) }
+    const subscribe = vi.fn().mockResolvedValue(target)
+    const register = vi.fn().mockResolvedValue({
+      installing: worker,
+      pushManager: { getSubscription: vi.fn().mockResolvedValue(previous), subscribe },
+    })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ key: 'test', enabled: false }) })
+      .mockResolvedValueOnce({ ok: true })
+    await mountPush(fetchMock, { register })
+    fireEvent.click(await screen.findByRole('button', { name: en.pushEnable }))
+    await vi.waitFor(() => { expect(worker.addEventListener).toHaveBeenCalledOnce() })
+    expect(worker.removeEventListener).not.toHaveBeenCalled()
+    state = 'activated'
+    act(() => { change?.() })
+    expect(await screen.findByRole('button', { name: en.pushDisable })).toBeTruthy()
+    expect(worker.removeEventListener).toHaveBeenCalledOnce()
+    expect(previous.unsubscribe).toHaveBeenCalledOnce()
+    expect(subscribe).toHaveBeenCalledWith({ userVisibleOnly: true, applicationServerKey: 'test' })
+  })
+
+  it('unsubscribes the new push target when the Host refuses it', async () => {
+    const target = { unsubscribe: vi.fn().mockResolvedValue(true) }
+    const register = vi.fn().mockResolvedValue({
+      installing: { state: 'activated', addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      pushManager: { getSubscription: vi.fn().mockResolvedValue(null), subscribe: vi.fn().mockResolvedValue(target) },
+    })
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce({ ok: true, json: async () => ({ key: 'test', enabled: false }) })
+      .mockResolvedValueOnce({ ok: false })
+    await mountPush(fetchMock, { register })
+    fireEvent.click(await screen.findByRole('button', { name: en.pushEnable }))
+    expect((await screen.findByRole('alert')).textContent).toBe(en.pushFailed)
+    expect(target.unsubscribe).toHaveBeenCalledOnce()
+    expect(screen.getByRole('button', { name: en.pushEnable })).toBeTruthy()
+  })
+
+  it('reports a failed worker activation without subscribing', async () => {
+    const subscribe = vi.fn()
+    const register = vi.fn().mockResolvedValue({
+      installing: { state: 'redundant', addEventListener: vi.fn(), removeEventListener: vi.fn() },
+      pushManager: { getSubscription: vi.fn().mockResolvedValue(null), subscribe },
+    })
+    const fetchMock = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ key: 'test', enabled: false }) })
+    await mountPush(fetchMock, { register })
+    fireEvent.click(await screen.findByRole('button', { name: en.pushEnable }))
+    expect((await screen.findByRole('alert')).textContent).toBe(en.pushFailed)
+    expect(subscribe).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: en.pushEnable })).toBeTruthy()
+  })
 })

@@ -96,6 +96,32 @@ it('does not open a socket for disabled discovery, non-local addresses or unsupp
   expect(network.socket).not.toHaveBeenCalled()
 })
 
+it('ignores bind readiness after disposal and stops a browse socket only once', async () => {
+  const listener = new Transport()
+  let listenerReady: (() => void) | undefined
+  listener.bind.mockImplementation((_port, address, ready) => {
+    listenerReady = typeof address === 'function' ? address : ready
+  })
+  const browser = new Transport()
+  let browserReady: (() => void) | undefined
+  browser.bind.mockImplementation((_port, _address, ready) => { browserReady = ready })
+  network.socket.mockReturnValueOnce(listener).mockReturnValueOnce(browser)
+  const dispose = advertiseLanHost(host, 3080)
+  dispose()
+  listenerReady?.()
+  expect(listener.addMembership).not.toHaveBeenCalled()
+  expect(listener.close).toHaveBeenCalledOnce()
+
+  const controller = new AbortController()
+  const result = browseLanHosts(controller.signal)
+  controller.abort()
+  browserReady?.()
+  browser.emit('error', new Error('late socket failure'))
+  expect(browser.setMulticastInterface).not.toHaveBeenCalled()
+  expect(browser.close).toHaveBeenCalledOnce()
+  await expect(result).resolves.toEqual([])
+})
+
 it('closes failed sockets while keeping other connection methods available', async () => {
   const listener = new Transport()
   const browser = new Transport()

@@ -647,6 +647,7 @@ export class LlmRuntime extends TypertRemoteService {
       ? await discover(request)
       : await discover(request, signal)
     // A provider can echo credentials into arbitrary listing fields.
+    /* v8 ignore next -- v8-to-istanbul reports the implicit else of this post-await guard with a negative count; both paths are tested. */
     if (request.checkConnection) return []
     const seen = new Set<string>()
     const models: LlmDiscoveredModel[] = []

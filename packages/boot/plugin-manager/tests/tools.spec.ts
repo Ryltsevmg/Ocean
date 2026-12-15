@@ -342,8 +342,50 @@ it('shows only profile package names and selection to a full-access agent with m
   setSandboxMode(agent.session, 'workspace-write')
   expect(read()).toBe('')
   setSandboxMode(agent.session, 'danger-full-access')
+  writeFileSync(join(dir, 'package.json'), '{}')
+  expect(read()).toContain('Selected bundles: none')
+  expect(read()).toContain('Unselected profile dependencies: none')
   writeFileSync(join(dir, 'package.json'), '{')
   expect(read()).toBe('Plugin inventory unavailable.')
   toolSet.dispose()
   expect(read()).toBe('')
+})
+
+it('omits profile inventory without a profile context or admitted management schema', async () => {
+  const { ctx } = await fixture()
+  const agent = activeAgent()
+  const modelSelection = { provider: 'mock', model: 'mock' }
+  const toolSet = await ctx.tools.resolve({ agent, modelSelection, signal: new AbortController().signal })
+  const context = { agent, scope: agent, toolSet }
+
+  const withoutProfile = await ctx.systemPrompt.assemble(context)
+  expect(withoutProfile.contexts.find(row => row.name === 'profile-plugins')?.text).toBe('')
+
+  const managed = await ctx.systemPrompt.assemble(context)
+  toolSet.dispose()
+  const withoutManagement = await ctx.systemPrompt.assemble(context)
+  expect(withoutManagement.contexts.find(row => row.name === 'profile-plugins')?.text).toBe('')
+  expect(managed.contexts.find(row => row.name === 'profile-plugins')?.text).toBe('')
+})
+
+it('omits profile inventory when only run_code is admitted without plugin_manager', async () => {
+  const { ctx } = await fixture()
+  const agent = activeAgent()
+  const dir = mkdtempSync(join(tmpdir(), 'ocean-plugin-run-code-'))
+  onTestFinished(() => { rmSync(dir, { recursive: true, force: true }) })
+  ctx.provide('profileContext', {
+    name: 'test', dir, patchPath: '', installAnchor: '', cwd: dir, home: dir,
+    startedBundles: [], overlays: [], telemetryDisabledEnv: undefined,
+  })
+  writeFileSync(join(dir, 'package.json'), JSON.stringify({ ocean: { profile: { bundles: [] } } }))
+  const toolSet = await ctx.tools.resolve({
+    agent, modelSelection: { provider: 'mock', model: 'mock' }, signal: new AbortController().signal,
+  })
+  toolSet.dispose()
+  const dispose = ctx.systemPrompt.tools(() => ({
+    schemas: [{ name: 'run_code', description: 'Code transport', parameters: {} }],
+  }))
+  const assembly = await ctx.systemPrompt.assemble({ agent, scope: agent, toolSet })
+  expect(assembly.contexts.find(row => row.name === 'profile-plugins')?.text).toBe('')
+  dispose()
 })

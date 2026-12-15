@@ -22,9 +22,11 @@ vi.mock('../src/models.ts', async importOriginal => ({
 const { credentialStoreFrom, authContextFrom, recordKeyFor } = await import('../src/auth.ts')
 const { catalogProvider } = await import('../src/catalog.ts')
 const { registerPiAiFlows } = await import('../src/login.ts')
+const { resolveProfiles } = await import('../src/config.ts')
 
 const CODEX = recordKeyFor('openai-codex')
 const dirs: string[] = []
+const syncers = new WeakMap<Context, ReturnType<typeof registerPiAiFlows>>()
 
 /** A context with the record store, the seam, and every pi-ai login flow. */
 async function harness(): Promise<Context> {
@@ -33,7 +35,8 @@ async function harness(): Promise<Context> {
   const ctx = new Context()
   await ctx.plugin(LocalCredentialProvider, { path: join(dir, '.credentials.yaml'), watch: false })
   await ctx.plugin(AuthorizationService)
-  registerPiAiFlows(ctx, { credentials: credentialStoreFrom(ctx), authContext: authContextFrom(ctx) })
+  const sync = registerPiAiFlows(ctx, { credentials: credentialStoreFrom(ctx), authContext: authContextFrom(ctx) })
+  syncers.set(ctx, sync)
   return ctx
 }
 
@@ -184,6 +187,38 @@ describe('pi-ai login flows', () => {
       { kind: 'select', message: 'Which account?', options: [{ id: 'a', label: 'Work' }] },
       { kind: 'text', message: 'Paste the code', signal: withdraw.signal },
     ])
+  })
+
+  it('synchronizes named account flows while ignoring unsupported slots', async () => {
+    const ctx = await harness()
+    const sync = syncers.get(ctx)!
+    const account = '0123456789abcdef0123456789abcdef'
+    try {
+      sync(resolveProfiles({ openai: { apiKeyEnv: 'PI_TEST_KEY' } }))
+      sync(resolveProfiles({
+        'openai-codex': { accounts: { [account]: { displayName: 'Key', method: 'api-key' } } },
+        anthropic: { accounts: { [account]: { displayName: 'Claude', method: 'oauth' } } },
+      }))
+      const codexKey = recordKeyFor('openai-codex', account)
+      expect(ctx.authorization.describe(codexKey)).toBeUndefined()
+      expect(ctx.authorization.describe(recordKeyFor('anthropic', account))).toBeUndefined()
+
+      const named = resolveProfiles({
+        'openai-codex': { accounts: { [account]: { displayName: 'Work', method: 'oauth' } } },
+      })
+      sync(named)
+      expect(ctx.authorization.describe(codexKey)?.methods.map(method => method.id)).toEqual(['oauth'])
+      sync(named)
+      expect(ctx.authorization.describe(codexKey)?.methods.map(method => method.id)).toEqual(['oauth'])
+      sync(new Map())
+      expect(ctx.authorization.describe(codexKey)).toBeUndefined()
+
+      const codexProfile = named.get('openai-codex')
+      if (codexProfile === undefined) throw new Error('missing codex profile')
+      expect(() => { sync(new Map([['missing-provider', codexProfile]])) }).toThrow('Named sign-in requires OAuth')
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 
   it('hands the flow the attempt-wide cancellation signal', async () => {

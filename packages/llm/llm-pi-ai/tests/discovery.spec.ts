@@ -7,6 +7,8 @@ import LlmRuntime, { userAgent } from '@ocean/ocean-llm'
 import * as LlmPiAi from '@ocean/ocean-llm-pi-ai'
 import { getBuiltinModels } from '@earendil-works/pi-ai/providers/all'
 import { discoverModels } from '../src/discovery.ts'
+import { recordKeyFor } from '../src/auth.ts'
+import { MemoryCredentials } from '../../../credentials/credentials/tests/memory.ts'
 
 const servers: Server[] = []
 /** Credential variables a test set, cleared so the next one starts unset. */
@@ -669,6 +671,59 @@ describe('saved provider connection checks', () => {
       await ctx.fiber.dispose()
     }
   })
+})
+
+it('rejects a direct discovery callback without a provider', async () => {
+  const ctx = new Context()
+  let discovery: ((request: unknown, signal?: AbortSignal) => Promise<unknown>) | undefined
+  ctx.provide('llm', {
+    registerConfigurableProviders: () => ({ replace: () => {} }),
+    registerModelDiscovery: (_namespace: string, callback: (request: unknown, signal?: AbortSignal) => Promise<unknown>) => {
+      discovery = callback
+      return () => {}
+    },
+    registerAdapter: () => ({ replace: () => {} }),
+  } as never)
+  await ctx.plugin(LlmPiAi, {})
+  try {
+    if (discovery === undefined) throw new Error('model discovery was not registered')
+    let failure: unknown
+    try { await discovery({ checkConnection: true }) } catch (error: unknown) { failure = error }
+    expect(failure).toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('filters refreshed models even when a stored profile carries no deployment headers', async () => {
+  const server = await listingServer({ body: JSON.stringify({ data: [
+    { id: 'private-value-model' }, { id: 'public-model' },
+  ] }) })
+  const models = await discoverModels(
+    { baseURL: server.url, api: 'openai-completions', apiKey: 'private-value', refreshCatalog: true },
+    () => ({ headers: undefined, resolveApiKey: () => Promise.resolve(undefined) }),
+  )
+  expect(models.map(model => model.id)).toEqual(['public-model'])
+})
+
+it('rejects Anthropic OAuth connection checks that need provider-specific discovery', async () => {
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  const ctx = new Context()
+  try {
+    await ctx.plugin(MemoryCredentials)
+    await ctx.plugin(LlmRuntime)
+    await ctx.plugin(LlmPiAi, { providers: { anthropic: {} } })
+    await ctx.credentials.modifyRecord(recordKeyFor('anthropic'), async () => ({
+      kind: 'grant',
+      payload: { type: 'oauth', access: 'access', refresh: 'refresh', expires: 9e12, accountId: 'workspace' },
+    }))
+    await expect(ctx.llm.discoverModels('llm-pi-ai', { provider: 'anthropic', checkConnection: true }))
+      .rejects.toMatchObject({ code: 'DISCOVERY_UNSUPPORTED' })
+    expect(fetch).not.toHaveBeenCalled()
+  } finally {
+    await ctx.fiber.dispose()
+  }
 })
 
 it('resolves native Z.ai credentials only on their catalog endpoint and blocks redirects', async () => {

@@ -4,7 +4,7 @@ import type { RpcResponse } from '@ocean/ocean-api-remotes/client'
 import { RemoteError } from '@ocean/ocean-client-test-runtime'
 import { SettingsDescribeMirror } from '@ocean/ocean-client-ui-settings/src/client/settings-mirror.ts'
 import { settingsSchema } from './settings-schema.client.ts'
-import { deriveKeyRef, joinProviderDirectory, ModelsSettingsStore, providerUsable } from '../src/client/store.ts'
+import { accountKeyRef, deriveKeyRef, joinProviderDirectory, ModelsSettingsStore, providerAccounts, providerUsable } from '../src/client/store.ts'
 
 it.each([
   ['anthropic', 'ANTHROPIC_API_KEY'],
@@ -570,4 +570,71 @@ it('removes the account row after sign-out and restores it after sign-in', async
   overrides.accountAvailable = true
   await store.load()
   expect(store.store.getSnapshot().rows[0]?.entry.provider).toBe('deepseek-account')
+})
+
+describe('provider accounts', () => {
+  const accountA = 'a'.repeat(32)
+  const accountB = 'b'.repeat(32)
+  const accountC = 'c'.repeat(32)
+  const accountD = 'd'.repeat(32)
+  const accountE = 'e'.repeat(32)
+
+  it('keeps only well-formed account records with a known method', () => {
+    expect(providerAccounts({
+      short: { displayName: 'Short', method: 'api-key' },
+      [accountA]: null,
+      [accountB]: 'text',
+      [accountC]: { method: 'api-key' },
+      [accountD]: { displayName: 'Missing method' },
+      [accountE]: { displayName: 'Known', method: 'host' },
+    })).toEqual([{ id: accountE, displayName: 'Known', method: 'host' }])
+    expect(providerAccounts(null)).toEqual([])
+    expect(providerAccounts({
+      [accountE]: { displayName: 'Invalid method', method: 'magic' },
+    })).toEqual([])
+  })
+
+  it('lists account references with and without a primary key or native environment', async () => {
+    const account = 'f'.repeat(32)
+    const other = '0'.repeat(32)
+    const providers = [
+      { provider: 'deepseek-official', displayName: 'DeepSeek', settingsNs: 'llm-deepseek', settingsPath: [], active: true },
+      { provider: 'openai', displayName: 'openai', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'openai'], active: true,
+        nativeAuth: { env: ['OPENAI_NATIVE'], oauth: false } },
+      { provider: 'anthropic', displayName: 'anthropic', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'anthropic'], active: false,
+        nativeAuth: { env: ['ANTHROPIC_AUTH_TOKEN'], oauth: true } },
+      { provider: 'custom', displayName: 'custom', settingsNs: 'llm-pi-ai', settingsPath: ['providers', 'custom'], active: false },
+    ]
+    const namespace = {
+      ns: 'llm-pi-ai', schema: {}, autoGenerate: true, applies: 'live' as const, secrets: [], revision: 0,
+      value: { providers: {
+        openai: { apiKeyEnv: 'OPENAI_PRIMARY', activeAccount: account, accounts: {
+          [account]: { displayName: 'Work', method: 'api-key' },
+          [other]: { displayName: 'OAuth', method: 'oauth' },
+        } },
+        anthropic: { activeAccount: account, accounts: { [account]: { displayName: 'Claude', method: 'oauth' } } },
+        custom: { accounts: { [account]: { displayName: 'Custom', method: 'host' } } },
+      } },
+      user: { providers: {} },
+    }
+    const { ctx, mirror } = api({
+      providers: () => Promise.resolve(ok({ providers })),
+      describeSettings: (() => Promise.resolve(remoteOk({
+        writable: true, hasDocument: true,
+        namespaces: [
+          ...NAMESPACES.filter(view => view.ns !== 'llm-pi-ai'),
+          namespace,
+        ],
+      }))) as never,
+    })
+    const store = new ModelsSettingsStore(ctx, settingsSchema, mirror)
+    await store.load()
+    const rows = new Map(store.store.getSnapshot().rows.map(row => [row.entry.provider, row]))
+    expect(rows.get('openai')).toMatchObject({
+      activeAccount: 'Work',
+      accountRefs: ['OPENAI_PRIMARY', accountKeyRef('openai', account)],
+    })
+    expect(rows.get('anthropic')).toMatchObject({ accountRefs: ['ANTHROPIC_AUTH_TOKEN'] })
+    expect(rows.get('custom')?.accountRefs).toEqual([])
+  })
 })

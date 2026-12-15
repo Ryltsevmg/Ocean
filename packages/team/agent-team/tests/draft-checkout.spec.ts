@@ -95,7 +95,7 @@ async function fixture(headSha = initial) {
     taskId, reviewer, expectedTaskRevision: task, expectedDraftRevision: draft, expectedAssignmentRevision: assignment,
   }, signal, receipt)
   const accept = () => ctx.agentTeams.acceptDraftForTool(lead, { ...binding, decision: 'accept', summary: 'verified' }, signal, receipt)
-  return { ctx, root, lead, taskId, teamId, spec, commit, submit, binding, assign, accept, writer }
+  return { ctx, root, lead, taskId, teamId, spec, commit, submit, binding, assign, accept, writer, owner }
 }
 
 it('rejects inherited approval authority when the assigned Session never inspected the commit', async () => {
@@ -136,6 +136,79 @@ async function reviewed() {
   await ctx.agentTeams.reviewDraftForTool(reviewer, { ...binding, verdict: 'ok' }, signal, receipt)
   return { ...setup, activation, reviewer }
 }
+
+it('rejects unchanged evidence after rework and accepts a fresh draft after prior acceptance', async () => {
+  const reworked = await reviewed()
+  await reworked.ctx.agentTeams.acceptDraftForTool(reworked.lead, {
+    ...reworked.binding, decision: 'rework', summary: 'needs tests',
+  }, signal, receipt)
+  await expect(reworked.ctx.agentTeams.submitDraftForTool(reworked.owner, {
+    taskId: reworked.taskId, expectedTaskRevision: 1, expectedDraftRevision: 1, snapshot: 'fix',
+  }, signal, receipt)).rejects.toMatchObject({ code: 'TEAM_DRAFT_NO_PROGRESS' })
+
+  const accepted = await reviewed()
+  await accepted.accept()
+  await expect(accepted.ctx.agentTeams.submitDraftForTool(accepted.owner, {
+    taskId: accepted.taskId, expectedTaskRevision: 1, expectedDraftRevision: 1, snapshot: 'fix',
+  }, signal, receipt)).resolves.toMatchObject({ confirmed: true, draft: { revision: 2 } })
+})
+
+it('omits the author name when discovery returns the caller id', async () => {
+  const { ctx, taskId, owner } = await fixture()
+  vi.spyOn(ctx.subagents, 'namesOf').mockReturnValue({ self: owner.id })
+  const submitted = await ctx.agentTeams.submitDraftForTool(owner, {
+    taskId, expectedTaskRevision: 1, expectedDraftRevision: 1, snapshot: 'second version',
+  }, signal, receipt)
+  expect(submitted.draft).toMatchObject({ revision: 2 })
+  expect(submitted.draft).not.toHaveProperty('authorName')
+})
+
+it('blocks commits and edits while a writer handoff is pending and reports raw commit failures', async () => {
+  const { ctx, lead, taskId, teamId, owner, writer } = await fixture()
+  const request = { taskId, expectedRevision: 1, expectedSha: initial, files: ['src'], message: 'fix' }
+  vi.spyOn(git, 'commitTeamWorktree').mockRejectedValueOnce(new Error('git failed'))
+  await expect(ctx.agentTeams.commitTask(owner, request, signal)).rejects.toThrow('git failed')
+  lead.session.append('team/handoff', {
+    version: 1, teamId, handoff: { taskId, taskRevision: 1, ownerId: writer.childId, phase: 'stopping' },
+  })
+  await expect(ctx.agentTeams.commitTask(owner, request, signal)).rejects.toMatchObject({ code: 'TEAM_HANDOFF_PENDING' })
+  await expect(ctx.agentTeams.updateTask(lead, { taskId, expectedRevision: 1, action: 'edit', description: 'edited' }))
+    .rejects.toMatchObject({ code: 'TEAM_HANDOFF_PENDING' })
+})
+
+it('blocks a writer commit when task dependencies are not ready', async () => {
+  const { ctx, lead, taskId, teamId, owner } = await fixture()
+  lead.session.append('team/task', {
+    version: 2, teamId, task: {
+      id: TeamTaskId('task-2'), revision: 1, subject: 'blocker', description: 'blocker', status: 'pending', blockedBy: [], writeScopes: [],
+    },
+  })
+  lead.session.append('team/task', {
+    version: 2, teamId, task: {
+      id: taskId, revision: 2, subject: 'fix', description: 'fix', status: 'in_progress', ownerId: owner.id,
+      writeScopes: ['src'], blockedBy: [TeamTaskId('task-2')],
+    },
+  })
+  await expect(ctx.agentTeams.commitTask(owner, {
+    taskId, expectedRevision: 2, expectedSha: initial, files: ['src'], message: 'fix',
+  }, signal)).rejects.toMatchObject({ code: 'TEAM_TASK_BLOCKED' })
+})
+
+it('continues a replacement writer in the retained checkout with handoff guidance', async () => {
+  const { ctx, lead, taskId, spec, writer } = await fixture()
+  vi.spyOn(ctx.subagents, 'retireBranch').mockResolvedValue(undefined)
+  const prior = ctx.agentTeams.getTask(lead, taskId).worktree!
+  vi.spyOn(git, 'verifyTeamHandoffWorktree').mockResolvedValue(prior)
+  const start = vi.spyOn(ctx.subagents, 'startActivation').mockResolvedValue({
+    name: 'replacement', childId: SessionId('replacement'),
+    result: Promise.resolve({ output: [], stopReason: 'completed' }),
+    dispose: () => Promise.resolve(),
+  } as never)
+  await ctx.agentTeams.startTask(spec, taskId, 1, true, true)
+  expect(writer).toBeDefined()
+  const command = start.mock.calls[0]?.[0] as { prompt?: Array<{ type: string; text?: string }> }
+  expect(command.prompt?.[0]?.text).toContain('Continue the existing checkout')
+})
 
 it('requires a new submission and a new review launch when a commit supersedes the inspected version', async () => {
   const { commit, submit, assign, accept, reviewer } = await reviewed()

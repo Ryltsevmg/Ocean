@@ -1611,6 +1611,30 @@ describe('launch failures without a job registry', () => {
   })
 })
 
+it('rejects managedExitTimeoutMs when the mounted shell cannot observe processes', async () => {
+  const ctx = new Context()
+  await ctx.plugin(CountingStartExecutor)
+  try {
+    expect(() => { ToolBash.apply(ctx, { managedExitTimeoutMs: 2000 }) })
+      .toThrow('managedExitTimeoutMs requires managed process observation')
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
+it('requires an agent for managed foreground bash calls', async () => {
+  const ctx = await setup({ managedExitTimeoutMs: 2000 })
+  try {
+    const result = await call(ctx, 'bash', { command: 'true', description: 'check' })
+    expect(result).toMatchObject({
+      isError: true,
+      error: { info: { name: 'ToolContextUnavailableError', code: 'TOOL_CONTEXT_UNAVAILABLE' } },
+    })
+  } finally {
+    await ctx.fiber.dispose()
+  }
+})
+
 it('blocks later commands and reports unconfirmed process exit to the exact agent', async () => {
   const ctx = await setup({ managedExitTimeoutMs: 2000 })
   const agent = await registerFakeAgent(ctx, 'writer')

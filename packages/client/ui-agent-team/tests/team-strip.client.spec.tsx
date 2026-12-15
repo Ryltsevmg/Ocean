@@ -434,3 +434,76 @@ describe('TeamDelegationStrip plans', () => {
       .toEqual(['task-1', 'task-4', 'task-2', 'task-3', 'task-5'])
   })
 })
+
+describe('TeamDelegationStrip actions', () => {
+  it('reports enqueue failures, retries with the same request, and guards closing while busy', async () => {
+    const b = bench({ coordinator: true, value: { enabled: true, tasks: [] } })
+    const enqueue = vi.mocked(b.actions.enqueue)
+    enqueue.mockResolvedValueOnce('goal refused')
+    render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(screen.getByRole('button', { name: zh['queue.add'] }))
+    fireEvent.change(screen.getByLabelText(zh['queue.goal']), { target: { value: 'Compare' } })
+    fireEvent.change(screen.getByLabelText(zh['queue.criteria']), { target: { value: 'Include delivery' } })
+    const save = () => { fireEvent.click(screen.getByRole('button', { name: zh['queue.save'] })) }
+    save()
+    expect((await screen.findByRole('alert')).textContent).toBe('goal refused')
+    enqueue.mockRejectedValueOnce('plain refusal')
+    save()
+    await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('plain refusal') })
+
+    const gate = Promise.withResolvers<string | null>()
+    enqueue.mockReturnValueOnce(gate.promise)
+    save()
+    await vi.waitFor(() => { expect(screen.getByRole('button', { name: zh['queue.save'] }).hasAttribute('disabled')).toBe(true) })
+    fireEvent.click(screen.getByRole('button', { name: zh['disable.close'] }))
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    gate.resolve(null)
+    await vi.waitFor(() => { expect(screen.queryByRole('dialog')).toBeNull() })
+    expect(enqueue.mock.calls[0]).toEqual(enqueue.mock.calls[1])
+    expect(enqueue.mock.calls[1]).toEqual(enqueue.mock.calls[2])
+  })
+
+  it('edits waiting priorities from the strip and reports both failure forms', async () => {
+    const pending = { ...task, id: 'task-2' as TeamTaskId, subject: 'Waiting task', status: 'pending' as const, ready: true }
+    const withPriority = { ...unownedTask, id: 'task-3' as TeamTaskId, subject: 'Priority task', status: 'pending' as const, ready: true, priority: 'high' as const }
+    const b = bench({
+      coordinator: true,
+      value: { enabled: true, tasks: [task, pending, withPriority] },
+    })
+    const prioritize = vi.mocked(b.actions.prioritize)
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
+    const selects = screen.getAllByRole('combobox', { name: new RegExp(zh['queue.priority'], 'u') })
+    expect(selects).toHaveLength(2)
+    fireEvent.change(selects[0]!, { target: { value: 'high' } })
+    await vi.waitFor(() => { expect(prioritize).toHaveBeenNthCalledWith(1, pending, 'high') })
+    await vi.waitFor(() => { expect(selects[0]!.hasAttribute('disabled')).toBe(false) })
+
+    prioritize.mockRejectedValueOnce(new Error('refused'))
+    fireEvent.change(selects[0]!, { target: { value: 'low' } })
+    await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('refused') })
+
+    prioritize.mockRejectedValueOnce('plain refusal')
+    fireEvent.change(selects[0]!, { target: { value: 'normal' } })
+    await vi.waitFor(() => { expect(screen.getByRole('alert').textContent).toBe('plain refusal') })
+    expect(prioritize).toHaveBeenNthCalledWith(2, pending, 'low')
+    expect(prioritize).toHaveBeenNthCalledWith(3, pending, 'normal')
+  })
+
+  it('keeps the priority selector absent for a non-coordinator projection', () => {
+    const pending = { ...task, id: 'task-2' as TeamTaskId, subject: 'Waiting task', status: 'pending' as const, ready: true }
+    const b = bench({ value: { enabled: true, tasks: [pending] } })
+    const view = render(<TeamDelegationStrip {...b.props} />)
+    fireEvent.click(view.container.querySelector('[aria-expanded]')!)
+    expect(screen.queryByRole('combobox', { name: new RegExp(zh['queue.priority'], 'u') })).toBeNull()
+  })
+})
+
+it('closes the add-goal dialog on request while idle', () => {
+  const b = bench({ coordinator: true, value: { enabled: true, tasks: [] } })
+  render(<TeamDelegationStrip {...b.props} />)
+  fireEvent.click(screen.getByRole('button', { name: zh['queue.add'] }))
+  expect(screen.getByRole('dialog')).toBeTruthy()
+  fireEvent.click(screen.getByRole('button', { name: zh['disable.close'] }))
+  expect(screen.queryByRole('dialog')).toBeNull()
+})

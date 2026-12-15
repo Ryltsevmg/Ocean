@@ -115,6 +115,16 @@ describe('declarative preset revisions', () => {
     await expect(ctx.agentPresets.select(agent, 'standard')).rejects.toThrow('already started')
   })
 
+  it('rejects selecting a preset other than the one required by the session owner', async () => {
+    const ctx = await setup()
+    await declare(ctx, contribution('standard'))
+    await declare(ctx, contribution('minimal'))
+    const agent = await agentOn(ctx, 'required-selection')
+    ctx.on('agent-preset/required', () => 'minimal')
+    await expect(ctx.agentPresets.select(agent, 'standard')).rejects.toThrow('This session requires its assigned preset')
+    expect(await ctx.agentPresets.select(agent, 'minimal')).toBe('minimal')
+  })
+
   it('inventories active and disabled child entries and declared display metadata', async () => {
     const ctx = await setup()
     await declare(ctx, { ...contribution('standard'), name: 'Standard', description: 'General', order: 2 })

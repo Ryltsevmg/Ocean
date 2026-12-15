@@ -33,7 +33,7 @@ interface Recorded {
   component: unknown
 }
 
-async function boot(platform: ShortcutPlatform = 'macos', runtime: 'desktop' | 'web' = 'desktop') {
+async function boot(platform: ShortcutPlatform = 'macos', runtime: 'desktop' | 'web' = 'desktop', workspaces: readonly { path: string }[] = []) {
   const ctx = new Context()
   contexts.push(ctx)
   const tabs = new SidebarRightTabRegistry(ctx)
@@ -69,7 +69,7 @@ async function boot(platform: ShortcutPlatform = 'macos', runtime: 'desktop' | '
   ctx.provide('sidebarRight', sidebar as never)
   ctx.provide('shortcuts', { register: (command: ShortcutCommand) => registry.register(command) } as never)
   ctx.provide('sidebarRightTabs', tabs as never)
-  ctx.provide('workspaces', { list: createSnapshotStore({ phase: 'ready', items: [] }) } as never)
+  ctx.provide('workspaces', { list: createSnapshotStore({ phase: 'ready', items: workspaces }) } as never)
   ctx.provide('slots', slots as never)
   ctx.provide('locale', locale as never)
   ctx.provide('commandUi', commandUi as never)
@@ -224,6 +224,27 @@ describe('ui-sidebar-browser apply', () => {
     try {
       expect(h.commands.find(entry => entry.name === 'ports')!.available(null as never)).toBe(false)
     } finally { await h.fiber.dispose() }
+  })
+
+  it('registers the desktop browser settings section with its label and workspace projects', async () => {
+    const bridge: DesktopBrowserBridge = {
+      acquire: vi.fn(async () => ({ lease: 'test-lease' as DesktopBrowserLeaseId, partition: 'test-partition' })),
+      release: vi.fn(async () => {}), onOpenRequested: vi.fn(() => () => {}),
+      runProfile: vi.fn<DesktopBrowserBridge['runProfile']>(),
+      bindAgent: vi.fn(async () => {}), unbindAgent: vi.fn(async () => {}),
+      onHandoff: vi.fn(() => () => {}), resumeAgent: vi.fn(async () => {}),
+    }
+    vi.stubGlobal('oceanDesktop', { protocolVersion: 1, browser: bridge })
+    const h = await boot('macos', 'desktop', [{ path: '/repo' }, { path: '/work' }])
+    const section = h.registered.find(entry => entry.name === 'settings.section') as
+      (Recorded & { label: () => string }) | undefined
+    expect(section).toBeDefined()
+    expect(section!.label()).toBe('type.label')
+    const injected = (section!.inject as () => { desktop: DesktopBrowserBridge; active: string; projects: string[] })()
+    expect(injected.desktop).toBe(bridge)
+    expect(injected.active).toBe('profile:default')
+    expect(injected.projects).toEqual(['/repo', '/work'])
+    await h.fiber.dispose()
   })
 
   it('removes every registration when the plugin is disposed', async () => {

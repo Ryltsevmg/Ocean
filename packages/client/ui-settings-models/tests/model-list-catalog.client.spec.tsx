@@ -143,3 +143,38 @@ it('keeps local candidates available when a live catalog is unavailable', async 
   expect(await picker.findByText(en.catalogFallback)).toBeTruthy()
   expect(picker.getByRole('checkbox', { name: /stored/ })).toBeTruthy()
 })
+
+it('ignores a refreshed saved catalog that settles after unmount', async () => {
+  const gate = Promise.withResolvers<ModelDiscoveryOutcome>()
+  const discover = vi.fn<ModelsOperations['discoverModels']>()
+    .mockResolvedValueOnce({ kind: 'found', models: [{ id: 'stored' }] })
+    .mockReturnValueOnce(gate.promise)
+  const view = render(<ModelListEditor
+    models={[{ id: 'stored' }]} onChange={vi.fn()} catalogProvider="zai" refreshSaved
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'zai' }} disabled={false} t={key => en[key]} onBusyChange={() => {}}
+    operations={operations(discover)}
+  />)
+  await waitFor(() => { expect(discover).toHaveBeenCalledTimes(2) })
+  view.unmount()
+  await act(async () => { gate.resolve({ kind: 'found', models: [{ id: 'stored', name: 'Late' }] }); await gate.promise })
+})
+
+it('merges live prices onto inherited candidates without dropping the local row', async () => {
+  const discover = vi.fn<ModelsOperations['discoverModels']>(async (_ns, request) => ({
+    kind: 'found',
+    models: request.refreshCatalog
+      ? [{ id: 'stored', name: 'Live stored', cost: { input: 3, output: 4 } }]
+      : [{ id: 'stored', name: 'Installed' }],
+  }))
+  render(<ModelListEditor
+    models={[{ id: 'stored', contextWindow: 42 }]} onChange={vi.fn()} catalogProvider="zai" refreshSaved
+    probe={{ settingsNs: 'llm-pi-ai', provider: 'zai' }} disabled={false} t={key => en[key]} onBusyChange={() => {}}
+    operations={operations(discover)}
+  />)
+  await waitFor(() => { expect(discover).toHaveBeenCalledWith('llm-pi-ai', { provider: 'zai', refreshCatalog: true }) })
+  fireEvent.click(screen.getByRole('button', { name: en.fetchModels }))
+  const picker = within(await screen.findByRole('dialog', { name: en.fetchTitle }))
+  expect(picker.getByRole('checkbox', {
+    name: 'stored', description: `${en.pricePerMillion} 3 / 4`.replace(/^/, ''),
+  })).toBeTruthy()
+})

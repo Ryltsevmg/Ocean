@@ -747,3 +747,193 @@ describe('TeamBoard card actions', () => {
     expect(readTaskDraft.mock.calls.map(([taskId]) => taskId)).toEqual([TASK_1, 'task-2' as TeamTaskId])
   })
 })
+
+describe('TeamBoard reports and secondary actions', () => {
+  it('shows unavailable, outdated, and complete goal reports with head and absent fields', async () => {
+    let b = bench({ value: { enabled: false, tasks: [], reportSeq: 42 } })
+    b.actions.readGoalReport.mockResolvedValueOnce(null)
+    render(<TeamBoard {...b.props} />)
+    fireEvent.click(screen.getByText(zh['report.title']))
+    await screen.findByText(zh.unavailable)
+    cleanup()
+
+    b = bench({ value: { enabled: false, tasks: [], reportSeq: 42 } })
+    b.actions.readGoalReport.mockResolvedValueOnce({ original: 'a', objective: 'b', seq: 41, results: [] })
+    render(<TeamBoard {...b.props} />)
+    fireEvent.click(screen.getByText(zh['report.title']))
+    await screen.findByText(zh['draft.outdated'])
+    cleanup()
+
+    b = bench({ value: { enabled: false, tasks: [], reportSeq: 42 } })
+    b.actions.readGoalReport.mockResolvedValueOnce({
+      original: 'start', objective: 'revised', seq: 42,
+      results: [
+        {
+          id: TASK_1, subject: 'With head', originalCriteria: 'first', criteria: 'second', taskRevision: 5, draftRevision: 3,
+          headSha: 'abc123', evidence: 'both pass', reviewer: 'QA', verdict: 'verified', summary: 'accepted',
+          limitations: 'local only', userDecisions: 'defer publication',
+        },
+        {
+          id: 'task-2' as TeamTaskId, subject: 'Without extras', originalCriteria: 'same', criteria: 'same',
+          taskRevision: 5, draftRevision: 3, evidence: 'evidence', reviewer: 'QA', verdict: 'ok', summary: 'done',
+        },
+      ],
+    })
+    render(<TeamBoard {...b.props} />)
+    fireEvent.click(screen.getByText(zh['report.title']))
+    fireEvent.click(await screen.findByText(/With head/u))
+    expect(screen.getByText(/abc123/u)).toBeTruthy()
+    fireEvent.click(screen.getByText(/Without extras/u))
+    expect(screen.getAllByText(zh['report.absent'])).toHaveLength(2)
+    expect(screen.queryByText('local only')).toBeTruthy()
+  })
+
+  it('renders over-budget, remaining, and uncertain usage summaries', async () => {
+    const totals = { knownTokens: 50, requests: 1, unknownRequests: 0, activeMs: 100, wallMs: 200, incomplete: false }
+    const budget = (used = 50, tokenLimit = 100, uncertain = false) => ({
+      phase: 'running' as const, used, tokenLimit, deadline: 1000, inFlight: 0, uncertain,
+    })
+    const b = bench()
+    b.actions.readUsage
+      .mockResolvedValueOnce({ ...totals, budget: budget(150), members: [] })
+      .mockResolvedValueOnce({ ...totals, budget: budget(), members: [] })
+      .mockResolvedValueOnce({ ...totals, budget: budget(50, 100, true), members: [] })
+    render(<TeamBoard {...b.props} />)
+    fireEvent.click(screen.getByText(zh['usage.title']))
+    expect(await screen.findByText(b.props.t('budget.over', { n: 50 }))).toBeTruthy()
+    fireEvent.click(screen.getByText(zh['draft.refresh']))
+    expect(await screen.findByText(b.props.t('budget.remaining', { n: 50 }))).toBeTruthy()
+    fireEvent.click(screen.getByText(zh['draft.refresh']))
+    expect(await screen.findByText(zh['budget.uncertain'])).toBeTruthy()
+    expect(screen.queryByText(b.props.t('budget.remaining', { n: 50 }))).toBeNull()
+  })
+
+  it('labels recovery members and runs cleanup only when the task and pull state allow it', async () => {
+    type RecoveryMember = {
+      readonly id: SessionId
+      readonly phase: 'unknown' | 'idle' | 'offline' | 'running'
+      readonly activeJobs: number
+      readonly uncertainJobs: number
+    }
+    const members: RecoveryMember[] = [
+      { id: SESSION, phase: 'idle', activeJobs: 0, uncertainJobs: 0 },
+      { id: WORKER, phase: 'offline', activeJobs: 0, uncertainJobs: 0 },
+      { id: OTHER, phase: 'offline', activeJobs: 0, uncertainJobs: 0 },
+    ]
+    const show = async (candidate: TeamTask, expectedCleanup: boolean, snapshotMembers: RecoveryMember[] = members) => {
+      cleanup()
+      const b = bench({
+        catalog: [{ id: WORKER, createdAt: 1, mode: 'continuable', label: 'Engineer' }],
+        value: { enabled: true, tasks: [candidate] },
+      })
+      b.actions.readRecovery.mockResolvedValueOnce({
+        paused: false, stopping: false, members: snapshotMembers,
+        tasks: [{ id: TASK_1, revision: 3, phase: 'completed' as const, checkout: 'clean' as const }],
+      })
+      render(<TeamBoard {...b.props} />)
+      const title = screen.getByText(zh['recovery.title'])
+      fireEvent.click(title)
+      const report = within(title.parentElement!)
+      await report.findByText('Engineer')
+      expect(report.getByText(zh['usage.lead'])).toBeTruthy()
+      expect(report.getByText(OTHER)).toBeTruthy()
+      expect(Boolean(report.queryByText(zh['recovery.cleanup']))).toBe(expectedCleanup)
+    }
+    await show(complete, true)
+    await show({ ...complete, pull: { ...pull, phase: 'merged' } }, true)
+    await show({ ...complete, pull: { ...pull, phase: 'closed' } }, true)
+    await show({ ...complete, pull: { ...pull, phase: 'tracking' } }, false)
+    await show(complete, false, [
+      { id: SESSION, phase: 'idle', activeJobs: 0, uncertainJobs: 0 },
+      { id: WORKER, phase: 'offline', activeJobs: 0, uncertainJobs: 0 },
+      { id: OTHER, phase: 'running', activeJobs: 0, uncertainJobs: 0 },
+    ])
+  })
+
+  it('shows history actor and detail when present', async () => {
+    const b = bench()
+    b.actions.readHistory.mockResolvedValueOnce({
+      confirmed: true,
+      rows: [{ seq: 1, time: 1000, kind: 'tracking', revision: 2, actor: 'worker', detail: 'pushed branch' }],
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(screen.getByText(zh['history.title']))
+    await vi.waitFor(() => {
+      const text = document.querySelector('[data-team-history]')?.textContent ?? ''
+      expect(text).toContain('pushed branch')
+      expect(text).toContain('worker')
+    })
+  })
+
+  it('builds writer hints from the owner id and unowned fallback', async () => {
+    const { ownerName: _ownerName, ...noName } = task
+    let b = bench({
+      coordinator: true,
+      value: { enabled: true, tasks: [{ ...noName, worktree: checkout }] },
+      readTaskDraft: async () => ({ taskId: TASK_1, taskRevision: 3, confirmed: false }),
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(await screen.findByText(zh['launch.handoff']))
+    expect(screen.getByText(b.props.t('launch.writer', { task: task.subject, owner: WORKER }))).toBeTruthy()
+    cleanup()
+
+    const { ownerId: _ownerId, ...unowned } = noName
+    b = bench({
+      coordinator: true,
+      value: { enabled: true, tasks: [{ ...unowned, worktree: checkout }] },
+      readTaskDraft: async () => ({ taskId: TASK_1, taskRevision: 3, confirmed: false }),
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(await screen.findByText(zh['launch.handoff']))
+    expect(screen.getByText(b.props.t('launch.writer', { task: task.subject, owner: b.props.t('unowned') }))).toBeTruthy()
+  })
+
+  it('launches with zero draft and assignment revisions when none are reported', async () => {
+    const b = bench({
+      coordinator: true,
+      value: { enabled: true, tasks: [{ ...task, worktree: checkout }] },
+      readTaskDraft: async () => ({ taskId: TASK_1, taskRevision: 3, confirmed: false }),
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    fireEvent.click(await screen.findByText(zh['launch.handoff']))
+    fireEvent.click(screen.getByText(zh['launch.confirm']))
+    expect(b.actions.launchSpecialist).toHaveBeenCalledExactlyOnceWith({
+      action: 'handoff', taskId: TASK_1, expectedRevision: 3, expectedSha: headSha, draftRevision: 0, assignmentRevision: 0,
+    })
+  })
+
+  it('hides specialist launches for ineligible tasks', async () => {
+    const b = bench({
+      coordinator: true,
+      value: { enabled: true, tasks: [{ ...task, worktree: checkout, status: 'completed' }] },
+      readTaskDraft: async () => ({ taskId: TASK_1, taskRevision: 3, confirmed: false }),
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    expect(await screen.findByText(zh['draft.refresh'])).toBeTruthy()
+    expect(screen.queryByText(zh['launch.handoff'])).toBeNull()
+  })
+
+  it.each(['stopping', 'stopped'] as const)('shows the handoff status for %s', (phase) => {
+    const b = bench({
+      value: { enabled: true, tasks: [{ ...task, handoff: { taskId: TASK_1, taskRevision: 3, ownerId: WORKER, phase } }] },
+    })
+    render(<TeamBoard {...b.props} />)
+    expand()
+    expect(screen.getByRole('status').textContent).toBe(b.props.t(phase === 'stopping' ? 'checkout.stopping' : 'checkout.stopped'))
+  })
+
+  it('shows usage beside a report for an empty board with members', async () => {
+    const b = bench({
+      catalog: [{ id: WORKER, createdAt: 1, mode: 'continuable', label: 'Engineer' }],
+      value: { enabled: false, tasks: [], reportSeq: 42 },
+    })
+    render(<TeamBoard {...b.props} />)
+    expect(screen.getByText(zh['usage.title'])).toBeTruthy()
+    expect(screen.getByText(zh['report.title'])).toBeTruthy()
+  })
+})

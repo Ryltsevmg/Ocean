@@ -195,6 +195,19 @@ it('guides plugin selection by intent using only the tools admitted to this agen
   expect(read()).toBe('')
 })
 
+it('omits tool names that are neither MCP server tools nor plain identifiers from discovery guidance', async () => {
+  const h = await setup()
+  h.ctx.tools.register({ ...h.tool, name: 'custom.tool' })
+  h.ctx.tools.register({ ...h.tool, name: 'plugin_manager' })
+  const set = await h.resolve()
+  const context = { scope: h.agent, agent: h.agent, toolSet: set }
+  const assembly = await h.ctx.systemPrompt.assemble(context)
+  const text = assembly.contexts.find(entry => entry.name === 'tool-discovery')?.text
+  expect(text).toContain('Other available tools: plugin_manager')
+  expect(text).not.toContain('custom.tool')
+  set.dispose()
+})
+
 it('keeps MCP server namespaces distinct when server and tool names contain delimiters', async () => {
   const h = await setup()
   for (const mcpServerName of ['work', 'work_', 'work__team']) {

@@ -307,6 +307,20 @@ export default defineConfig({
         'packages/client/ui-settings-models/src/client/welcome-store.ts',
         'packages/extensions/*/src/**/*.ts',
         'packages/extensions/*/src/**/*.tsx',
+        // Integrated plugins inherit the coverage policy of their former
+        // experimental group: execution adapters run in a Worker, a native
+        // session, or a browser realm, and these entries import generated
+        // Remote definitions that exist only in built bundles.
+        'packages/integrated/inspector/src/client/**',
+        'packages/integrated/inspector/src/host/bridge/**',
+        'packages/integrated/inspector/src/host/cdp/**',
+        'packages/integrated/inspector/src/worker/bridge/**',
+        'packages/integrated/inspector/src/worker/cdp/**',
+        'packages/integrated/inspector/src/worker/realms/**',
+        'packages/integrated/inspector/src/worker/{entry,server}.ts',
+        'packages/integrated/client-ui-voice-input/src/client/index.ts',
+        'packages/integrated/cua/src/client/index.ts',
+        'packages/integrated/client-ui-forge/src/client/index.ts',
         // Typert correctness is checked by its uninstrumented suites,
         // including compiler fixtures and byte-for-byte catalog reproduction.
         'packages/typert/*/src/**/*.{ts,tsx}',

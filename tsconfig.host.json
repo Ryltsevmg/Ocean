@@ -239,6 +239,9 @@
     "benchmarks/**/*.ts",
     "packages/*/*/tests/**/*.ts",
     "packages/llm/llm-pi-ai/scripts/**/*.ts",
+    "packages/integrated/cua-macos/native/generate-protocol.ts",
+    "packages/integrated/cua-windows/native/generate-protocol.ts",
+    "packages/integrated/inspector/scripts/**/*.ts",
     "scripts/**/*.ts",
     "website/**/*.ts",
     "website/.vitepress/**/*.ts"

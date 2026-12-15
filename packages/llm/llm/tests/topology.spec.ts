@@ -299,6 +299,27 @@ describe('model discovery registry', () => {
     })
   })
 
+  it('distinguishes connection-check and listing failures in Remote discovery', async () => {
+    const ctx = await setup()
+    ctx.llm.registerModelDiscovery('llm-example', () => Promise.reject(new Error('endpoint offline')))
+    const signal = new AbortController().signal
+    await expect(ctx.llm.remoteDiscoverModels(
+      'llm-example', { provider: 'known-route', checkConnection: true }, signal,
+    )).rejects.toMatchObject({
+      code: 'llm/model-discovery-rejected',
+      message: 'Provider connection check failed',
+      details: { settingsNs: 'llm-example' },
+    })
+    await expect(ctx.llm.remoteDiscoverModels(
+      'llm-example', { provider: 'known-route', refreshCatalog: true }, signal,
+    )).rejects.toMatchObject({
+      code: 'llm/model-discovery-rejected',
+      message: 'Provider listing request failed',
+      details: { settingsNs: 'llm-example' },
+    })
+    await ctx.fiber.dispose()
+  })
+
   it('refuses a namespace nothing serves and a draft with no endpoint', async () => {
     const ctx = await setup()
     ctx.llm.registerModelDiscovery('llm-example', () => Promise.resolve([]))

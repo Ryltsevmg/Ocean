@@ -75,6 +75,7 @@ export function VoiceInput(props: VoiceInputProps) {
   const current = useRef<ActiveRecording>(), generation = useRef(0)
   const anchor = useRef<HTMLElement | null>(null)
   const setAnchor = (element: HTMLElement | null): void => { anchor.current = element }
+  /* v8 ignore next -- the placeholder is replaced during the first render before the layout effect can register a target. */
   const beginDictation = useRef<() => DictationHold | undefined>(() => undefined)
   useLayoutEffect(() => registerDictation({ anchor: () => anchor.current, start: () => beginDictation.current() }),
     [registerDictation, sessionId])
@@ -167,6 +168,7 @@ export function VoiceInput(props: VoiceInputProps) {
     if (locked || phase !== 'idle' || current.current) return
     if (!usable) { setSetupOpen(true); return }
     const active = start('chord')
+    /* v8 ignore next -- the preceding state checks guarantee that start creates a recording; this guard is defensive. */
     if (!active) return
     const cancelOwned = (): void => {
       if (current.current === active && active.phase !== 'transcribing') cancel()

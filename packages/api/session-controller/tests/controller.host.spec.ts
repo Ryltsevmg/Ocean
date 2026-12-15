@@ -1,11 +1,17 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import type {} from '@ocean/ocean-agent-preset-registry'
+import type { WorkspaceId } from '@ocean/ocean-workspace'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import { Context } from '@deepseek-ai/cordis'
+import { scopeTarget } from '@ocean/ocean-scope'
 import AgentRegistry from '@ocean/ocean-agent'
 import type { Agent } from '@ocean/ocean-agent'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@ocean/ocean-agent-loop-testkit'
 import { LlmAttemptId, createUserMessage } from '@ocean/ocean-llm'
 import type TypertGatewayService from '@ocean/ocean-api-gateway'
-import SessionStore, { SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@ocean/ocean-session'
+import SessionStore, { Session, SESSION_FORMAT_VERSION, SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import type { SessionEvent, SessionHeader } from '@ocean/ocean-session'
 import { RemoteError } from '@ocean/ocean-typert-protocol'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
@@ -62,6 +68,49 @@ describe('SessionController facade', () => {
       value: { type: 'snapshot', assistantStream: { revision: 1 } },
     })
     await frames.return?.(undefined)
+  })
+
+  it('opens a reserved team chat and reports the coordinator requirement for team chat agents', async () => {
+    const ctx = new Context()
+    onTestFinished(() => ctx.fiber.dispose())
+    await mountAgentLoopTestDependencies(ctx)
+    await mountAgentLoopTestHarness(ctx)
+    const cwd = mkdtempSync(join(tmpdir(), 'ocean-team-chat-controller-'))
+    onTestFinished(() => { rmSync(cwd, { recursive: true, force: true }) })
+    const workspaceId = 'team-workspace' as WorkspaceId
+    const sessionId = SessionId('session-team-controller')
+    const attachSession = vi.fn<() => Promise<void>>().mockResolvedValue(undefined)
+    const workspace = { id: workspaceId, path: cwd, sessionIds: [] as SessionId[], attachSession }
+    ctx.provide('workspaceRegistry', {
+      get: (id: WorkspaceId) => id === workspaceId ? workspace : undefined,
+      list: () => [workspace],
+      reserveTeamChat: () => Promise.resolve(sessionId),
+      archivedSessionIds: [],
+      isTeamChat: (id: SessionId) => id === sessionId,
+    } as never)
+    ctx.provide('sessionPersistence', testSessionPersistence(ctx, {
+      list: () => Promise.resolve([]),
+      inspect: () => Promise.resolve(undefined),
+    }) as never)
+    ctx.provide('agentPresets', {
+      resolve: () => Promise.resolve({ id: 'teamwork-coordinator' }),
+      mount: () => Promise.resolve(),
+    } as never)
+    const session = Session.create(sessionId)
+    const agent = { id: sessionId, session, status: 'idle', ctx } as Agent
+    const create = vi.spyOn(ctx.agents, 'create').mockResolvedValue({ agent, dispose: () => Promise.resolve() })
+    vi.spyOn(ctx.sessions, 'flush').mockResolvedValue(true)
+    const controller = await createSessionTestController(ctx, defaults)
+
+    await expect(controller.openTeamChat(workspaceId)).resolves.toBe(sessionId)
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({
+      sessionId,
+      meta: { cwd, agentPreset: 'teamwork-coordinator' },
+    }))
+    expect(attachSession).toHaveBeenCalledWith(sessionId)
+    expect(ctx.bail(scopeTarget(agent, agent), 'agent-preset/required', agent)).toBe('teamwork-coordinator')
+    const ordinary = { id: SessionId('ordinary-session') } as Agent
+    expect(ctx.bail(scopeTarget(ordinary, ordinary), 'agent-preset/required', ordinary)).toBeUndefined()
   })
 
   it('serves passive reads, subscriptions and waits through its plain controllers', async () => {

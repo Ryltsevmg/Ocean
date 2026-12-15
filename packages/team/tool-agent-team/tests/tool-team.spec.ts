@@ -626,6 +626,9 @@ describe('ocean-tool-team', () => {
     expect(ctx.agentTeams.listTasks(lead).map(task => task.id)).toEqual(published.tasks.map(task => task.id))
     // The repeat returns the first plan and appends no second event.
     expect(JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', { ...request, steps: [request.steps[0]] })))).toEqual(published)
+    expect(JSON.parse(text(await execute(ctx, lead, 'team_plan_publish', {
+      ...request, repeat: 'existing', steps: [request.steps[0]],
+    })))).toEqual(published)
     expect(lead.session.ownEvents().filter(event => event.type === 'team/plan')).toHaveLength(1)
   })
 

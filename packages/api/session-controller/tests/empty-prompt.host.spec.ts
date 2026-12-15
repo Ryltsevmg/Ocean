@@ -289,6 +289,48 @@ it('requeues a failed steering claim into the next step', async () => {
   expect(agent.session.snapshotEvents().flatMap(event => event.type === 'user/message' ? [event.data.id] : [])).toEqual([message.id])
 })
 
+it('resumes a failed steering claim whose message is already pending in the next-step inbox', async () => {
+  const { remote, agent, adapter, request } = await setup(true)
+  const input = request('pending-steer')
+  const message = createUserMessage({ content: [{ type: 'text', text: 'steer' }], source: { kind: 'user', rpcId: input.requestId } })
+  agent.session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [message] })
+  agent.session.append('turn/start', { turn: 1 })
+  agent.session.append('agent/inbox/spliced', { target: 'next-step', start: 0, removedCount: 1, inserted: [] })
+  agent.session.append('agent/inbox/spliced', { target: 'next-step', start: 0, inserted: [message] })
+  agent.session.append('turn/end', { turn: 1, reason: { kind: 'error', error: { message: 'prep failed', code: 'UNKNOWN' } } })
+  expect(agent.inbox.nextStep.map(entry => entry.id)).toEqual([message.id])
+
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+
+  expect(adapter.requests).toHaveLength(1)
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'user/message').map(event => event.data.id))
+    .toEqual([message.id])
+})
+
+it('drops a retry whose failed claim was admitted while its original insertion was read', async () => {
+  const { ctx, remote, agent, request } = await setup()
+  const stop = ctx.on('agent/pre-step', async () => { throw new Error('pre-step failed') })
+  const input = { ...request('retired-while-reading'), content: [{ type: 'text' as const, text: 'original' }] }
+  expect((await remote.prompt(input)).ok).toBe(true)
+  await agent.whenIdle()
+  stop()
+  let admittedMessage: ReturnType<typeof createUserMessage> | undefined
+  const read = ctx.sessionQuery.readEvent.bind(ctx.sessionQuery)
+  vi.spyOn(ctx.sessionQuery, 'readEvent').mockImplementationOnce(async (address) => {
+    const window = await read(address)
+    if (window.target.type !== 'agent/inbox/spliced') throw new Error('Expected the original insertion')
+    admittedMessage = window.target.data.inserted[0]!
+    agent.session.append('user/message', admittedMessage, { surfaceOp: 'append' })
+    return window
+  })
+
+  expect((await remote.prompt({ ...input, content: [] })).ok).toBe(true)
+  expect(agent.session.snapshotEvents().filter(event => event.type === 'user/message').map(event => event.data.id))
+    .toEqual([admittedMessage!.id])
+  expect(agent.inbox.nextTurn.filter(entry => entry.id === admittedMessage!.id)).toHaveLength(1)
+})
+
 it('reports a Session disposed while its failed claim was recovered', async () => {
   const { ctx, remote, agent, request } = await setup()
   const input = { ...request('disposed'), content: [{ type: 'text' as const, text: 'original' }] }

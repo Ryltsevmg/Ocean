@@ -69,6 +69,7 @@ export function createDictation(): {
       const eligible = focused ? candidates.filter(({ anchor }) => anchor.closest(COMPOSER) === focused) : candidates
       if (eligible.length !== 1) return
       const only = eligible[0]
+      /* v8 ignore next -- the length check guarantees an element at index 0; this guard is defensive. */
       if (!only) return
       const target = only.target
       const hold = target.start()
