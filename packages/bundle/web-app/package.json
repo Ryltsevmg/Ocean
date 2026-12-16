@@ -106,6 +106,7 @@
     "@ocean/ocean-client-ui-goal": "workspace:*",
     "@ocean/ocean-client-ui-input-trigger": "workspace:*",
     "@ocean/ocean-client-ui-jobs": "workspace:*",
+    "@ocean/ocean-client-ui-inbox": "workspace:*",
     "@ocean/ocean-client-ui-layout": "workspace:*",
     "@ocean/ocean-client-ui-message-feedback": "workspace:*",
     "@ocean/ocean-client-ui-model-selection": "workspace:*",

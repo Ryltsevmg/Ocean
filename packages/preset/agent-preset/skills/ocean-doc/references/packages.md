@@ -84,6 +84,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 | `@ocean/ocean-client-ui-file-actions` | no | Original-file saving and image clipboard actions for Web and Desktop |
 | `@ocean/ocean-client-ui-file-drag` | no | Application-owned file drag transfers and localized failure feedback |
 | `@ocean/ocean-client-ui-goal` | no | Session goal surface: GoalBar docked above the composer, read from the goal session projection |
+| `@ocean/ocean-client-ui-inbox` | no | Cross-session attention inbox with per-device settled and snoozed state |
 | `@ocean/ocean-client-ui-input-trigger` | no | Input trigger pipeline: '/' and '@' detection, candidate menu, pick routing to registered sources |
 | `@ocean/ocean-client-ui-jobs` | no | Session-header background-job list with on-demand streaming record panels |
 | `@ocean/ocean-client-ui-layout` | no | Shell plugin: three-column AppFrame with drag handles, ctx.layout viewing-state service (navigation + panels) |

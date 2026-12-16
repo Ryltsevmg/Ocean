@@ -1,0 +1,26 @@
+.root { display: flex; flex: 1; flex-direction: column; min-height: 0; padding: 24px; color: var(--dsw-alias-label-primary); background: var(--dsw-alias-bg-base); }
+.header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.title { margin: 0; font-size: 18px; font-weight: 600; }
+.summary { margin: 0; color: var(--dsw-alias-label-secondary); font-size: 12px; }
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 16px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); }
+.tab { display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: var(--dsw-alias-label-secondary); font: inherit; cursor: pointer; }
+.tab[aria-pressed='true'] { border-bottom-color: var(--dsw-alias-label-primary); color: var(--dsw-alias-label-primary); }
+.count { min-width: 18px; padding: 0 5px; border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-layer-2); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 18px; text-align: center; }
+.list {
+  display: flex; flex-direction: column; gap: 2px; margin: 12px 0 0; padding: 0; overflow: auto; list-style: none;
+  --ocean-scrollbar-thumb: var(--dsw-alias-scrollbar-bg-l2);
+  --ocean-scrollbar-thumb-hover: var(--dsw-alias-scrollbar-hover-l2);
+}
+.row { display: flex; align-items: center; gap: 8px; min-width: 0; border-radius: var(--dsw-radius-sm); }
+@media (hover: hover) {
+  .row:hover { background: var(--dsw-alias-bg-layer-2); }
+}
+.rowMain { display: flex; flex: 1; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; padding: 9px 10px; border: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.rowTitle { max-width: 100%; overflow: hidden; font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.meta { color: var(--dsw-alias-label-secondary); font-size: 11px; }
+.actions { display: flex; flex: none; gap: 2px; padding-right: 6px; }
+@media (hover: hover) {
+  .actions { opacity: 0; }
+  .row:hover .actions, .row:focus-within .actions { opacity: 1; }
+}
+.empty { margin: 24px 0; color: var(--dsw-alias-label-secondary); font-size: 13px; }

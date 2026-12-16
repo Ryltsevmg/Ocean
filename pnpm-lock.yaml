@@ -2961,6 +2961,9 @@ importers:
       '@ocean/ocean-client-ui-goal':
         specifier: workspace:*
         version: link:../../client/ui-goal
+      '@ocean/ocean-client-ui-inbox':
+        specifier: workspace:*
+        version: link:../../client/ui-inbox
       '@ocean/ocean-client-ui-input-trigger':
         specifier: workspace:*
         version: link:../../client/ui-input-trigger
@@ -4805,6 +4808,54 @@ importers:
       '@testing-library/react':
         specifier: ^16.3.3
         version: 16.3.3(@testing-library/dom@10.4.2)(@types/react-dom@18.3.7(@types/react@18.3.31))(@types/react@18.3.31)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      react:
+        specifier: ^18.2.0
+        version: 18.3.1
+      react-dom:
+        specifier: ^18.2.0
+        version: 18.3.1(react@18.3.1)
+
+  packages/client/ui-inbox:
+    devDependencies:
+      '@deepseek-ai/cordis':
+        specifier: workspace:~
+        version: link:../../../vendor/cordis
+      '@ocean/ocean-api-session-controller':
+        specifier: workspace:*
+        version: link:../../api/session-controller
+      '@ocean/ocean-client-locale':
+        specifier: workspace:*
+        version: link:../locale
+      '@ocean/ocean-client-store':
+        specifier: workspace:*
+        version: link:../store
+      '@ocean/ocean-client-test-runtime':
+        specifier: workspace:*
+        version: link:../../test-support/client-runtime
+      '@ocean/ocean-client-ui-layout':
+        specifier: workspace:*
+        version: link:../ui-layout
+      '@ocean/ocean-client-ui-primitives':
+        specifier: workspace:*
+        version: link:../ui-primitives
+      '@ocean/ocean-client-ui-renderer':
+        specifier: workspace:*
+        version: link:../ui-renderer
+      '@ocean/ocean-client-ui-session':
+        specifier: workspace:*
+        version: link:../ui-session
+      '@ocean/ocean-client-ui-sidebar':
+        specifier: workspace:*
+        version: link:../ui-sidebar
+      '@ocean/ocean-client-ui-slots':
+        specifier: workspace:*
+        version: link:../ui-slots
+      '@ocean/ocean-client-ui-workspace':
+        specifier: workspace:*
+        version: link:../ui-workspace
+      '@ocean/ocean-session':
+        specifier: workspace:*
+        version: link:../../core/session
       react:
         specifier: ^18.2.0
         version: 18.3.1

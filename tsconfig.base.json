@@ -285,6 +285,8 @@
       "@ocean/ocean-client-ui-settings-web-search": ["./packages/client/ui-settings-web-search/src"],
       "@ocean/ocean-client-ui-jobs": ["./packages/client/ui-jobs/src"],
       "@ocean/ocean-client-ui-jobs/client": ["./packages/client/ui-jobs/src/client/index.ts"],
+      "@ocean/ocean-client-ui-inbox": ["./packages/client/ui-inbox/src"],
+      "@ocean/ocean-client-ui-inbox/client": ["./packages/client/ui-inbox/src/client/index.ts"],
       "@ocean/ocean-client-ui-schedule": ["./packages/client/ui-schedule/src"],
       "@ocean/ocean-client-ui-schedule/client": ["./packages/client/ui-schedule/src/client/index.ts"],
       "@ocean/ocean-client-ui-plan": ["./packages/client/ui-plan/src"],

@@ -291,7 +291,7 @@ it('quotes selected terminal output into the retained Session input', async () =
     )
     h.quoteInsert.mockReturnValueOnce(false)
     expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
-    h.scope.mockReturnValueOnce(undefined)
+    h.scope.mockReturnValueOnce(undefined as never)
     expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
   } finally {
     await h.dispose()
