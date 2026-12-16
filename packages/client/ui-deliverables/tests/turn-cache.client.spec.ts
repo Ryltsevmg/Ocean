@@ -3,7 +3,7 @@ import { SessionId } from '@ocean/ocean-session/types'
 import { changesSummaryUrl } from '../src/changes.ts'
 import { ChangesSummaryStore } from '../src/client/changes-summary.ts'
 import {
-  cacheDiff, cacheSummary, cachedDiff, cachedSummary, diffCacheKey, readTurnCache, summaryCacheKey,
+  cacheDiff, cacheSummary, cachedDiff, cachedSummary, clearTurnCache, diffCacheKey, readTurnCache, summaryCacheKey,
 } from '../src/client/turn-cache.ts'
 
 function storage() {
@@ -11,6 +11,7 @@ function storage() {
   return {
     getItem: (key: string) => backing.get(key) ?? null,
     setItem: (key: string, value: string) => { backing.set(key, value) },
+    removeItem: (key: string) => { backing.delete(key) },
   }
 }
 
@@ -49,6 +50,13 @@ describe('turn cache', () => {
     await summaries.load(session, 5)
     expect(summaries.state.getSnapshot()[url]).toEqual(summary)
     vi.unstubAllGlobals()
+  })
+
+  it('clears every cached record', () => {
+    const store = storage()
+    cacheSummary(store, 's', summary, 1_000)
+    clearTurnCache(store)
+    expect(readTurnCache(store)).toEqual({})
   })
 
   it('keys summaries and comparisons by Session, sequence, and file', () => {

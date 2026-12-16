@@ -47,6 +47,10 @@ export function readTurnCache(storage: Pick<Storage, 'getItem'> | undefined, now
   }
 }
 
+export function clearTurnCache(storage: Pick<Storage, 'removeItem'> | undefined): void {
+  storage?.removeItem(KEY)
+}
+
 function write(storage: Pick<Storage, 'setItem'> | undefined, entries: TurnCache): void {
   const ordered = Object.entries(entries).sort((left, right) => right[1].at - left[1].at).slice(0, MAX_ENTRIES)
   storage?.setItem(KEY, JSON.stringify(Object.fromEntries(ordered)))

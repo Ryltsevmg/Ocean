@@ -26,6 +26,8 @@ import { PresentedOpenController } from './present-open.ts'
 import { PresentRow } from './PresentRow.tsx'
 import { DeliverablesTail, type DeliverablesInjected } from './Deliverables.tsx'
 import { ReviewTab, type ReviewInjected } from './ReviewTab.tsx'
+import { ClearCacheRow } from './ClearCacheRow.tsx'
+import { clearTurnCache } from './turn-cache.ts'
 import { CHANGES_REVIEW_ID, changesReviewDefinition } from './review-definition.ts'
 import { createReviewStore } from './review-store.ts'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type DeliverablesKey } from './locales.ts'
@@ -86,6 +88,12 @@ export function apply(ctx: ClientContext): void {
     { name: 'tool.call.toolview', key: 'present', locale: NS }, PresentRow,
   ))
   const t = ctx.locale.bind(NS)
+  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+    name: 'settings.general.item', id: 'clear-cached-reviews', order: 40, locale: NS,
+    inject: () => ({
+      clear: () => { clearTurnCache(typeof localStorage === 'undefined' ? undefined : localStorage) },
+    }),
+  }, ClearCacheRow))
   const addToInput: ReviewInjected['addToInput'] = (sessionId, quote, summary) => {
     const sessions = ctx.get('sessions')
     if (sessions === undefined) return false
