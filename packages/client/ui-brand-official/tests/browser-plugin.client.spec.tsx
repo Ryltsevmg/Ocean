@@ -7,6 +7,7 @@ import { en } from '@ocean/ocean-client-locale/src/locales/en.ts'
 import { SlotRegistry } from '@ocean/ocean-client-ui-renderer/client'
 import { apply, inject } from '../src/client/index.ts'
 import { OfficialBrandMark, OfficialBrandName } from '../src/client/Brand.tsx'
+import { PixelLogo } from '../src/client/home-logo/PixelLogo.tsx'
 import { apply as hostApply } from '../src/index.ts'
 
 afterEach(() => {
@@ -22,6 +23,8 @@ const HOLES = [
 ] as const
 
 const HERO_HOLE = 'conversation.hero.brand.mark'
+const FRAME_HOLE = 'conversation.hero.frame'
+const FILLED = [...HOLES, FRAME_HOLE] as const
 
 async function bench(declare = true) {
   const ctx = new Context()
@@ -29,8 +32,8 @@ async function bench(declare = true) {
   const slots = ctx.get('slots') as SlotRegistry
   const declareHoles = () => slots.register({
     name: 'root',
-    children: Object.fromEntries([...HOLES, HERO_HOLE].map(name => [name, {
-      kind: name === 'conversation.hero.frame' ? 'hoc' : 'single',
+    children: Object.fromEntries([...HOLES, HERO_HOLE, FRAME_HOLE].map(name => [name, {
+      kind: name === FRAME_HOLE ? 'hoc' : 'single',
       scope: 'root',
     }])),
   } as never, () => null)
@@ -53,7 +56,7 @@ describe('official browser-brand plugin', () => {
     await subject.ctx.plugin({ inject: [...inject], apply }).await()
     expect(subject.slots.entries('sidebar.brand.mark')).toHaveLength(1)
     expect(subject.slots.entries('sidebar.brand.name')).toHaveLength(1)
-    expect(subject.slots.entries('conversation.hero.frame')).toHaveLength(0)
+    expect(subject.slots.entries(FRAME_HOLE)).toHaveLength(1)
   })
 
   it('fills declarations before or after apply and removes every occupant on teardown', async () => {
@@ -61,23 +64,23 @@ describe('official browser-brand plugin', () => {
     const before = await bench()
     const fiber = before.ctx.plugin({ inject: [...inject], apply })
     await fiber.await()
-    for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(1)
+    for (const hole of FILLED) expect(before.slots.entries(hole)).toHaveLength(1)
 
     before.disposeHoles?.()
-    for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(0)
+    for (const hole of FILLED) expect(before.slots.entries(hole)).toHaveLength(0)
     before.declareHoles()
     await Promise.resolve()
-    for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(1)
+    for (const hole of FILLED) expect(before.slots.entries(hole)).toHaveLength(1)
 
     await fiber.dispose()
-    for (const hole of HOLES) expect(before.slots.entries(hole)).toHaveLength(0)
+    for (const hole of FILLED) expect(before.slots.entries(hole)).toHaveLength(0)
 
     const after = await bench(false)
     await after.ctx.plugin({ inject: [...inject], apply }).await()
-    for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(0)
+    for (const hole of FILLED) expect(after.slots.entries(hole)).toHaveLength(0)
     after.declareHoles()
     await Promise.resolve()
-    for (const hole of HOLES) expect(after.slots.entries(hole)).toHaveLength(1)
+    for (const hole of FILLED) expect(after.slots.entries(hole)).toHaveLength(1)
   })
 
   it('leaves the conversation hero on its declaring fallback even in official builds', async () => {
@@ -87,11 +90,13 @@ describe('official browser-brand plugin', () => {
     expect(subject.slots.entries(HERO_HOLE)).toHaveLength(0)
   })
 
-  it('does not mount the upstream whale decoration', async () => {
-    vi.stubEnv('OCEAN_CLIENT_BUILD_PROFILE', 'official')
+  it('mounts the Ocean logo frame layer as the home animation', async () => {
     const subject = await bench()
     await subject.ctx.plugin({ inject: [...inject], apply }).await()
-    expect(subject.slots.entries('conversation.hero.frame')).toHaveLength(0)
+    const entries = subject.slots.entries(FRAME_HOLE)
+    expect(entries).toHaveLength(1)
+    expect(entries[0]!.options.id).toBe('pixel-logo')
+    expect(entries[0]!.component).toBe(PixelLogo)
   })
 
   it('renders the official name independently from both requested mark sizes', () => {

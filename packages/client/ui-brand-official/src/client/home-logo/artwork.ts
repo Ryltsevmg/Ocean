@@ -1,8 +1,8 @@
-/** Fixed artwork choices for the official home whale. */
+/** Fixed artwork choices for the official home logo. */
 
 /** Visual parameters shared by the dot and code fills. */
-export interface WhaleArtwork {
-  /** Maximum fill opacity, multiplied by each frame's water and highlight attenuation. */
+export interface LogoArtwork {
+  /** Maximum fill opacity, multiplied by each frame's coverage. */
   activeOpacity: number
   /** Word size in CSS pixels. */
   fontSize: number
@@ -15,7 +15,7 @@ export interface WhaleArtwork {
 }
 
 /** The official artwork; these values are part of the design, not deployment settings. */
-export const WHALE_ARTWORK: WhaleArtwork = {
+export const LOGO_ARTWORK: LogoArtwork = {
   activeOpacity: 0.65,
   fontSize: 7,
   phrases: [
