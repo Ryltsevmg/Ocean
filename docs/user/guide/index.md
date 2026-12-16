@@ -24,6 +24,10 @@ Start a session and send:
 
 The agent can read and edit workspace files, run commands, delegate work, and maintain a plan. The Web UI asks before operations that require approval under the active permission policy.
 
+## Change appearance, work in teams, and connect devices
+
+Open **Settings → Themes** to choose a color theme, and **Settings → General** to switch between light, dark, and system appearance and set the text, code, and terminal fonts and sizes. The **Agent presets** settings section chooses the default preset for new chats and, per project, a project default preset, **Team setup**, and confirmed project notes. In a chat, the model and reasoning menu's **Enable agent teamwork** switch turns on the shared task board. On Desktop, **Devices** in the sidebar and **Connect to remote Host** in the application menu manage saved Hosts, **Connect phone**, and **Start Relay**; the [remote Host cookbook](../../cookbook/deploying-remote-host.md) covers running and administering a Host.
+
 ## Continue
 
 - [Configure models](./providers.md)

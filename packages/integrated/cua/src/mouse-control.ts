@@ -11,10 +11,12 @@ export class MouseControl {
   private readonly decisions = new WeakMap<Agent, boolean | 'asking'>()
   private readonly ctx: Context
   private readonly requireApproval: boolean
+  private readonly approvalTimeoutMs: number | undefined
 
-  constructor(ctx: Context, requireApproval: boolean) {
+  constructor(ctx: Context, requireApproval: boolean, approvalTimeoutMs?: number) {
     this.ctx = ctx
     this.requireApproval = requireApproval
+    this.approvalTimeoutMs = approvalTimeoutMs
   }
 
   /**
@@ -46,10 +48,13 @@ export class MouseControl {
       const reject = 'Deny'
       this.decisions.set(agent, 'asking')
       try {
-        const result = await questions.ask({ agent, signal, questions: [{
-          id, question: display.question.en, detail: display.detail.en, options: [{ label: approve }, { label: reject }],
-          intent: { kind: 'approval', approve, reject, display },
-        }] })
+        const timeoutMs = this.approvalTimeoutMs
+        const result = await questions.ask({ agent, signal,
+          ...(timeoutMs === undefined ? {} : { timeoutMs }),
+          questions: [{
+            id, question: display.question.en, detail: display.detail.en, options: [{ label: approve }, { label: reject }],
+            intent: { kind: 'approval', approve, reject, display },
+          }] })
         signal.throwIfAborted()
         const [answer] = result.answers
         granted = result.answers.length === 1 && answer?.id === id && !answer.custom?.trim()
@@ -59,6 +64,9 @@ export class MouseControl {
         this.decisions.delete(agent)
         if (error instanceof UserQuestionError && error.code === 'ASK_CANCELLED') {
           throw new NativeError('MOUSE_APPROVAL_CANCELLED', 'The mouse control request was dismissed. Continue without mouse control unless the user asks to reconsider', { cause: error })
+        }
+        if (error instanceof UserQuestionError && error.code === 'ASK_TIMED_OUT') {
+          throw new NativeError('MOUSE_APPROVAL_TIMED_OUT', 'The mouse control approval request timed out without a user response. No input was sent. Continue without moving the pointer; do not re-request mouse control unless the user asks.', { cause: error })
         }
         throw error
       }

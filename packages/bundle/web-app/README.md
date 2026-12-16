@@ -29,7 +29,7 @@ Run `ocean --profile web` for browser chat, model and settings management, and s
 <a id="use-this-package"></a>
 ## Use this package
 
-Local Web and Desktop include browser control, computer permissions, voice input, Auto review, GitHub reviews and worktrees, session diagnostics, and titles based on the conversation. Chrome pairing, native permissions, and speech model preparation each require a separate user action. The Host inspector starts only with `--inspect`.
+Local Web and Desktop include Computer Use (always enabled, with a permissions page), browser control, voice input, Auto review, GitHub reviews and worktrees, session diagnostics, and titles based on the conversation. Chrome pairing, native permissions, and speech model preparation each require a separate user action. The Host inspector starts only with `--inspect`.
 
 Start the GUI, open your browser, and start talking to the agent. The flags fine-tune the invocation.
 
@@ -109,6 +109,8 @@ When you launch `ocean --profile web` over SSH, the URL line still prints but th
 Each browser session selects a shipped preset (`standard` by default). The Agent presets settings page changes the default and edits preset child plugins; saves persist in `$OCEAN_HOME/profiles/web/cordis.patch.yml`. Standard and Creator enable the plugin-management tool only when the Host provides an editable profile.
 
 Standard and Creator include the `ocean-doc` skill for questions about OCEAN and requested plugin or preset work. It guides the agent to the installed version's documentation and source. See [Model Experience](#model-experience) for loading and context effects.
+
+The Standard preset mounts [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints.
 
 The packaged skill uses the custom skill root: a same-named project skill overrides it, and it overrides same-named user skills. One catalog entry wins without an error; see [skill-root priority](../../skill/skill-filesystem/README.md).
 

@@ -56,7 +56,8 @@
     "@ocean/ocean-tool-ask-user": "workspace:*",
     "@ocean/ocean-tool-present": "workspace:*",
     "@ocean/ocean-file-reference-local": "workspace:*",
-    "@ocean/ocean-deliverable-file-references": "workspace:*"
+    "@ocean/ocean-deliverable-file-references": "workspace:*",
+    "@ocean/ocean-progress-updates": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"

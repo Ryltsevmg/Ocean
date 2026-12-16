@@ -4752,7 +4752,19 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'One Host-computed remaining duration, or no frames once the wait ended.',
       },
       {
-        signature: 'async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
+        signature: '@Remote({ mode: \'stream\' }) async *watchTimeout(agent: Agent, id: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>',
+        description: 'Observe a blocking timeout without suspending it.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the request.' }, { name: 'id', description: 'Timeout handle from the forwarded question.' }, { name: 'signal', description: 'Client stream cancellation.' }],
+        returns: 'Remaining duration and any subsequent hold, or no frames for an inactive request.',
+      },
+      {
+        signature: '@Remote holdTimeout(agent: Agent, id: QuestionTimeoutId): boolean',
+        description: 'Permanently disable a blocking timeout while keeping the question answerable.',
+        parameters: [{ name: 'agent', description: 'Live root agent owning the request.' }, { name: 'id', description: 'Timeout handle from the forwarded question.' }],
+        returns: 'Whether the deadline belongs to this agent and the question is still open.',
+      },
+      {
+        signature: 'async askTimed( request: Omit<AskUserQuestionRequest, \'wait\' | \'timeoutMs\'> & { agent: Agent; timeoutMs?: never }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>',
         description: 'Foreground wait whose first settlement the Client decides: the Client rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps that code to the pending result.',
         parameters: [{ name: 'request', description: 'Questions, live owner agent, and abort signal.' }, { name: 'callId', description: 'Tool call identity the Client card is keyed by.' }, { name: 'timeoutMs', description: 'Positive foreground wait in milliseconds.' }],
         returns: 'The answer when it arrives inside the window, otherwise a pending result, also when no connected Client claimed the request by the deadline.',
@@ -4761,9 +4773,9 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       {
         signature: 'async ask(request: AskUserQuestionRequest): Promise<AskUserQuestionAnswer>',
         description: 'Ask the scoped answerer waterfall and wait for the user\'s answer.\n\nWhen a caller supplies an agent, human interaction is valid only for the exact live instance of an ordinary Session. Explicit subagent origin rejects delegated callers; historical ordinary forks may retain parent metadata and still ask normally.',
-        parameters: [{ name: 'request', description: 'Questions, owner agent, and abort signal.' }],
+        parameters: [{ name: 'request', description: 'Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.' }],
         returns: 'The answer chosen or typed by the human.',
-        throws: ['{UserQuestionError} code `ASK_ABORTED` when the supplied signal is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent is not the registry\'s exact live instance, or `DELEGATED_CALLER` when that live agent has subagent origin.'],
+        throws: ['{UserQuestionError} code `ASK_ABORTED` when the supplied signal is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires, `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent is not the registry\'s exact live instance, or `DELEGATED_CALLER` when that live agent has subagent origin.'],
       },
     ],
   },
@@ -6300,11 +6312,11 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'AskUserQuestionRequest',
-    declaration: 'export interface AskUserQuestionRequest extends AskUserQuestionRequestEvent {\n}',
+    declaration: 'export type AskUserQuestionRequest = Omit<AskUserQuestionRequestEvent, \'wait\' | \'timeout\'> & ({\n    wait?: NonNullable<AskUserQuestionRequestEvent[\'wait\']>;\n    timeoutMs?: never;\n} | {\n    wait?: never;\n    timeoutMs: number;\n});',
   },
   {
     name: 'AskUserQuestionRequestEvent',
-    declaration: 'export interface AskUserQuestionRequestEvent {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n    wait?: {\n        callId: ToolCallId;\n        timed?: boolean;\n    };\n}',
+    declaration: 'export type AskUserQuestionRequestEvent = {\n    questions: AskUserQuestionItem[];\n    agent?: Agent;\n    signal?: AbortSignal;\n} & ({\n    wait?: {\n        callId: ToolCallId;\n        timed?: boolean;\n    };\n    timeout?: never;\n} | {\n    wait?: never;\n    timeout: {\n        readonly id: QuestionTimeoutId;\n    };\n});',
   },
   {
     name: 'AssembleContext',
@@ -8523,6 +8535,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface PublishTeamPlanRequest {\n    readonly request: string;\n    readonly goal: string;\n    readonly criteria: string;\n    readonly steps: readonly TeamPlanStep[];\n    readonly repeat?: \'existing\' | \'new\';\n}',
   },
   {
+    name: 'QuestionTimeoutEvent',
+    declaration: 'export type QuestionTimeoutEvent = {\n    remainingMs: number;\n} | {\n    held: true;\n};',
+  },
+  {
+    name: 'QuestionTimeoutId',
+    declaration: 'export type QuestionTimeoutId = Branded<\'QuestionTimeoutId\'>;',
+  },
+  {
     name: 'QueueAction',
     declaration: 'export type QueueAction = {\n    readonly kind: \'edit\';\n    readonly content: readonly TextBlock[];\n} | {\n    readonly kind: \'remove\';\n} | {\n    readonly kind: \'steer\';\n} | {\n    readonly kind: \'resume\';\n};',
   },
@@ -9248,7 +9268,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'SessionObservation',
-    declaration: 'export interface SessionObservation extends Disposable {\n    readonly source: \'live\' | \'prepared\';\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffsetType;\n    readonly events: readonly SessionEvent[];\n    readonly cursor: SessionSeqCursor;\n    readonly revision?: SessionPersistenceRevision;\n    readonly projections?: ProjectionSnapshot;\n    retain(): SessionObservation;\n}',
+    declaration: 'export interface SessionObservation extends Disposable {\n    readonly source: \'live\' | \'prepared\';\n    readonly header: SessionHeader;\n    readonly inheritedEventCount: SessionLogOffsetType;\n    readonly persistedEventCount?: SessionLogOffsetType;\n    readonly events: readonly SessionEvent[];\n    readonly cursor: SessionSeqCursor;\n    readonly revision?: SessionPersistenceRevision;\n    readonly projections?: ProjectionSnapshot;\n    retain(): SessionObservation;\n}',
   },
   {
     name: 'SessionObservationOptions',

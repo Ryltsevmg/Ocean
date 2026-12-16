@@ -465,6 +465,9 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
       <section
         className={clsx(css.card, minimized && css.cardMinimized)}
         aria-labelledby={`question-${pending.key}-${String(index)}`}
+        onMouseMove={card.autoReject?.hold}
+        onFocusCapture={card.autoReject?.hold}
+        onKeyDownCapture={card.autoReject?.hold}
       >
         <header className={css.header}>
           {(question.header !== undefined || minimized) && (
@@ -478,6 +481,11 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
             </div>
           )}
           <div className={css.headerActions}>
+            {card.autoReject !== undefined && (
+              <span className={css.waitStatus}>
+                {t('wait.rejectCountdown', { seconds: Math.max(0, Math.ceil(card.autoReject.remainingMs / 1000)) })}
+              </span>
+            )}
             {countdown !== undefined && card.waitState !== 'waiting' && card.waitState !== 'editing' && card.waitState !== 'continued' && (
               <span className={css.waitStatus}>
                 {t(countdown.running ? 'wait.countdown' : 'wait.paused', {
@@ -669,7 +677,8 @@ function QuestionFlow({ pending, t, useStore, useQuestionCard, actions }: Questi
                     <AnswerField
                       // A missing countdown does not imply an indefinite request:
                       // a timed request can still be awaiting its claim's first frame.
-                      autoFocus={canSubmit && countdown === undefined && !locked && !focusedQuestions.current.has(index)}
+                      autoFocus={canSubmit && countdown === undefined && card.autoReject === undefined
+                        && !locked && !focusedQuestions.current.has(index)}
                       variant="block"
                       value={draft.custom}
                       disabled={locked}

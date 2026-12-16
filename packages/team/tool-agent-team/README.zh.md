@@ -52,9 +52,9 @@ kind: "package-reference"
 
 任务工具补充普通 subagent 控制工具：
 
-- **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。 待处理任务按优先级排列。缺少优先级表示普通。提交重试标识和写入者停止记录保留在主机上。`team_plan_publish` 以一次变更发布一项用户请求的完整计划；请求文本必须逐字引用一条人类消息。
+- **管理任务板**——`team_task_create`、`team_task_list`、`team_task_get` 与 `team_task_update` 添加、浏览、读取与更新共享任务。 待处理任务按优先级排列。缺少优先级表示普通。提交重试标识和写入者停止记录保留在主机上。`team_plan_publish` 以一次变更发布一项用户请求的完整计划；请求文本必须在 NFC 与空白归一化后匹配一条人类消息。
 - **本地提交分配的更改**——只有持有进行中任务工作树的工程师可以使用 `team_task_commit`。传入任务标识、修订号、完整的 `headSha`（作为 `expected_sha`）、明确的相对文件路径和提交信息。提交推进任务修订号，需要重新评审和验收，不会推送。若结果不确定或出现 `commitPendingSha`，请先将 `team_task_get` 与 Git 核对。
-- **暂停 Team**——`team_pause` 让根以持久事实停止或恢复新的子代理指派；已在运行的子代理与任务板变更继续，恢复需要显式以 `paused: false` 调用。
+- **暂停 Team**——`team_pause` 让根以持久事实停止或恢复新的子代理指派；已在运行的子代理、看板读取与普通看板变更继续（替换写入者、启动 owner 与重新打开写入者任务会以 `TEAM_PAUSED` 拒绝），恢复需要显式以 `paused: false` 调用。确认 `stopTeam` 后，只有用户可通过非工具的 `setPaused` 恢复；`team_pause` 会以 `TEAM_USER_REQUIRED` 拒绝。
 - **让结果经过评审**——`team_draft_submit` 记录 owner 的不可变结果快照，`team_draft_assign_reviewer` 让 Lead 指派独立评审人，`team_draft_review` 记录评审人的初步结论与可选阻塞发现，`team_draft_accept` 为一个确切组合记录 Lead 的版本决定，`team_draft_get` 读取当前事实与失效标记。
 - **等待收件箱输入** — `wait_agent` 属于 `@ocean/ocean-tool-subagent-control`，无需此包即可使用。
 - **创建和联系队友**——`subagent`、`subagent_fork`、`send_message`、`list_agents` 和 `interrupt_agent` 来自子代理工具包，本包不修改它们。

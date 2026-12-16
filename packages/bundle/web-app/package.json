@@ -235,7 +235,8 @@
     "@ocean/ocean-workspace-changes": "workspace:*",
     "commander": "^15.0.0",
     "open": "^11.0.2",
-    "uqr": "^0.1.3"
+    "uqr": "^0.1.3",
+    "@ocean/ocean-progress-updates": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",

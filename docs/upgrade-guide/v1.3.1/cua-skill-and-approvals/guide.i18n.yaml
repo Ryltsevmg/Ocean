@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.3.1/cua-skill-and-approvals/guide.md
+/:
+  en: 5ba71833e65778ff
+  zh: 6a7c43fd2e1cc1e4
+/computer-use-skill-first-use-notice-and-approval-timeout:
+  en: 597ce05d6de83f27
+  zh: f48e8972f18ad5a8
+/computer-use-skill-first-use-notice-and-approval-timeout/change:
+  en: 79a89638d4ba7abb
+  zh: 4c77dc71d7b396f9
+/computer-use-skill-first-use-notice-and-approval-timeout/migration:
+  en: f2eaae1ed1641e6d
+  zh: e59bbd6da2aedaf0

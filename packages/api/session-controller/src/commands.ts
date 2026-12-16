@@ -265,7 +265,9 @@ export class SessionCommandController {
   /**
    * Create a new ordinary Session from an exact event prefix. An explicit
    * `atSeq` is the inclusive cut; an omitted value selects the latest
-   * completed-turn prefix. An open cut receives synthetic fork closers.
+   * completed-turn prefix. The cut is a stored event: in-memory interrupted-turn
+   * closers are neither selected nor inherited. An open cut receives synthetic
+   * fork closers.
    * @param request - source Session and optional exact event boundary.
    * @returns the new Session identity.
    */
@@ -293,17 +295,20 @@ export class SessionCommandController {
       )
     }
     using source = observed
-    const boundary = atSeq ?? latestCompletedPrefixBoundary(source.events)
-    if (boundary === undefined || source.events[boundary]?.seq !== boundary) {
+    const stored = source.persistedEventCount === undefined
+      ? source.events
+      : source.events.slice(0, source.persistedEventCount)
+    const boundary = atSeq ?? latestCompletedPrefixBoundary(stored)
+    if (boundary === undefined || stored[boundary]?.seq !== boundary) {
       throw new RemoteError(
         'session/fork-unavailable',
         request.atSeq === undefined
           ? `session "${request.sessionId}" has no completed turn to fork from`
-          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(source.events.at(-1)?.seq ?? 'none')})`,
+          : `event ${String(request.atSeq)} does not exist in session "${request.sessionId}" (last seq: ${String(stored.at(-1)?.seq ?? 'none')})`,
         { sessionId: request.sessionId },
       )
     }
-    const seed = buildForkSeed(source.events, boundary)
+    const seed = buildForkSeed(stored, boundary)
     const inheritedEventCount = SessionLogOffset(boundary + 1)
     const restored = this.ctx.sessionProjections.restore({}, seed, SessionLogOffset(0), source.header, inheritedEventCount)
     const projected = (restored.snapshot.values as SessionProjectionValues).modelSelection

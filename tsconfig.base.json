@@ -473,6 +473,7 @@
       "@ocean/ocean-plugin-manager": ["./packages/boot/plugin-manager/src"],
       "@ocean/ocean-plugin-market": ["./packages/extensions/plugin-market/src"],
       "@ocean/ocean-plugin-package-inventory-deepseek": ["./packages/llm/plugin-package-inventory-deepseek/src"],
+      "@ocean/ocean-progress-updates": ["./packages/context/progress-updates/src"],
       "@ocean/ocean-ptc-runtime": ["./packages/ptc-runtime/ptc-runtime/src"],
       "@ocean/ocean-ptc-runtime-node": ["./packages/ptc-runtime/ptc-runtime-node/src"],
       "@ocean/ocean-pwsh-local": ["./packages/shell/pwsh-local/src"],

@@ -27,7 +27,7 @@
     "lib/index.js",
     "native/Package.swift",
     "native/Info.plist",
-    "native/DSHComputerUse.icns",
+    "native/OceanComputerUse.icns",
     "native/build_app.py",
     "native/Sources",
     "native/tests/swift",

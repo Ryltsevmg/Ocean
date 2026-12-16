@@ -92,6 +92,34 @@ describe('PendingQuestion', () => {
     expect(card.liveKeys()).toEqual([card.key])
   })
 
+  it('publishes and clears the blocking auto-reject countdown snapshot', () => {
+    vi.useFakeTimers()
+    try {
+      const card = new PendingQuestion(SID, QUESTIONS, CALL)
+      const listener = vi.fn()
+      card.subscribe(listener)
+      expect(card.snapshot()).not.toHaveProperty('autoReject')
+
+      const hold = vi.fn()
+      const countdown = { remainingMs: 3_000, hold }
+      card.setAutoReject(countdown)
+      expect(listener).toHaveBeenCalledTimes(1)
+      expect(card.snapshot().autoReject).toBe(countdown)
+
+      attached(card, Date.now() + 60_000)
+      expect(card.snapshot().autoReject).toBe(countdown)
+      card.takeTime()
+      expect(card.snapshot()).toMatchObject({ waitState: 'waiting', autoReject: countdown })
+
+      card.setAutoReject(undefined)
+      expect(listener).toHaveBeenCalledTimes(4)
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(card.snapshot()).not.toHaveProperty('autoReject')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('keeps a held or edited card without a countdown when a later request attaches', () => {
     vi.useFakeTimers()
     try {

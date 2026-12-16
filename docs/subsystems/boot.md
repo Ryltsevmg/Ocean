@@ -4,6 +4,8 @@ English | [中文](boot.zh.md)
 
 The [boot package group](../../packages/boot/README.md) owns launcher-provided profile access and the plugin manager. [Plugin Manager](../../packages/boot/plugin-manager/README.md) documents persistence, reload and package-operation behavior.
 
+A profile loads its ordered bundle layers from the installation anchor before the profile directory and checks each bundle's own OCEAN requirement and platform. Web profiles treat the Web app's built-in and superseded selections specially: retired entries the Web app now supplies stay in the manifest without contributing a layer, a `@local/ocean-teamwork` 0.1.0 pilot is skipped when the Web bundle supplies the enabled `teamwork-coordinator` preset, and `@local/ocean-theme-picker` 1.1.0 is skipped when it supplies `@ocean/ocean-client-ui-theme`. Skips stay selected and appear in `skippedBundles`; [app-boot](../../packages/boot/app-boot/README.md) owns the loading rules and the [official-bundles list](../../packages/util/official-bundles/README.md#optional-and-retired-bundles) owns the retired names and versions.
+
 ## Management records
 
 `PluginEntryId` identifies one Loader entry; callers obtain it from `listPlugins` rather than constructing a patch id.

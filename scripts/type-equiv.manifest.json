@@ -1013,6 +1013,16 @@
     },
     {
       "doc": "docs/subsystems/user-questions.md",
+      "symbol": "QuestionTimeoutId",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
+      "symbol": "QuestionTimeoutEvent",
+      "source": "packages/interaction/user-questions/src/types.ts"
+    },
+    {
+      "doc": "docs/subsystems/user-questions.md",
       "symbol": "AskUserQuestionRequest",
       "source": "packages/interaction/user-questions/src/index.ts"
     },

@@ -67,6 +67,12 @@ packages/    @ocean/ocean-<pkg> workspaces at packages/<group>/<pkg>/
   mcp/                  external tools
   test-support/         test infrastructure
   util/                 zero-dependency utilities
+  document/             Host Office rendering and Office tools
+  telemetry/            shared OTel reporting channels
+  integrated/           optional Web and Desktop feature plugins
+apps/        CLI, Desktop, and Web application hosts
+extensions/  local extension bundles (extensions/teamwork)
+snapshots/   recorded-session snapshot fixtures (snapshots/AGENTS.md)
 python/      Python SDK/runtime (python/README.md)
 native/      @deepseek-ai/node-addon-system source (native/README.md)
 benchmarks/  performance gates

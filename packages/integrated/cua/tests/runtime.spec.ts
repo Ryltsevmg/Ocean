@@ -314,6 +314,30 @@ it('supports system-pointer routing, approval preparation, and backend key event
   expect(sendKeyEvent.mock.calls[0]![1]).toMatchObject({ appHandle: 'app-one', key: 'w', direction: 'up' })
 })
 
+it('waits indefinitely for application and mouse approval when approvalTimeoutMs is false', async () => {
+  const f = await setup({ capabilities: { systemPointer: true }, questions: true, config: { approvalTimeoutMs: false },
+    handler: request => request.method === 'getApp'
+      ? { appHandle: 'app-one', name: 'Other', running: true, authorization: {
+        id: 'b'.repeat(64), name: 'Other', executablePath: '/fixture/other', persistable: true,
+      } }
+      : defaultHandler(request) })
+  const ids: string[] = []
+  const timeouts: unknown[] = []
+  f.ctx.on('user-questions/request', async (request) => {
+    const question = request.questions[0]!
+    ids.push(question.id)
+    timeouts.push(request.timeout)
+    return { answers: [{ id: question.id, selected: [question.options?.[0]?.label ?? 'Allow for this session'] }] }
+  })
+  await f.select()
+  const physical = await f.execute({ method: 'mouseMove', params: {
+    appHandle: 'app-one', snapshotId: 'snapshot-1', elementId: '0', useSystemPointer: true,
+  } })
+  expect(physical.isError, JSON.stringify(physical.content)).toBe(false)
+  expect(ids).toEqual(['cua-app-access', 'cua-mouse-control'])
+  expect(timeouts).toEqual([undefined, undefined])
+})
+
 it('routes hover calls through a provider without system pointer capabilities', async () => {
   const f = await setup()
   await f.select()

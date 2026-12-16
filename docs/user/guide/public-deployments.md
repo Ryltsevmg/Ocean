@@ -38,4 +38,10 @@ To terminate on the listener, pass `--tls-cert` and `--tls-key`, each a path res
 
 The printed URL carries a process credential, so share it only with intended users.
 
+## Serve remote devices without a reverse proxy
+
+`ocean serve` is the Host profile for remote devices: it runs the Web Host without opening a browser or watching configuration, requires TLS on a non-loopback listener, and authenticates devices with per-device tokens instead of the owner launch token. `--device-admin-socket` exposes a private Unix socket for pairing, rotating, and revoking devices with `ocean remote-device`.
+
+On a trusted local network, `--advertise-lan` lets Desktop discover the Host and issue phone invitations; it requires a private RFC 1918 IPv4 `--host`, direct TLS on port 443, 3080, 8443, 9443, or 10443, and no `--public-url`. The client must trust a certificate covering that IP address; if multicast is unavailable, connect by the HTTPS address. On a tailnet with MagicDNS and HTTPS certificates, `--tailscale-serve` keeps the listener on loopback and publishes it through `tailscale serve`. The [remote Host cookbook](../../cookbook/deploying-remote-host.md) covers device credentials, pairing links, the pairing password, backups, and Relay deployment.
+
 The [Web app reference](../../../packages/bundle/web-app/README.md#public-deployments) documents the `--public-url`, `--trusted-host`, and `--tls-cert`/`--tls-key` command-line options. In the Web profile, `publicUrl` configures the `web-runtime` row, `trustedHosts` configures the [Connection row](../../../packages/client/connection/README.md), and `tls` configures the [webserver row](../../../docs/subsystems/web-server.md#config).

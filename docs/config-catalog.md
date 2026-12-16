@@ -3676,7 +3676,7 @@ export interface Config {
 
 ## `@ocean/ocean-system-prompt`
 
-- `source`: [`packages/core/system-prompt/src/index.ts:266`](../packages/core/system-prompt/src/index.ts)
+- `source`: [`packages/core/system-prompt/src/index.ts:267`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -4805,6 +4805,7 @@ These load from a `cordis.yml` entry with no `config:` block; they declare no co
 | `@ocean/ocean-message-quotes` | — | [`packages/session/message-quotes/src/index.ts`](../packages/session/message-quotes/src/index.ts) |
 | `@ocean/ocean-otel` | — | [`packages/telemetry/otel/src/index.ts`](../packages/telemetry/otel/src/index.ts) |
 | `@ocean/ocean-plugin-market` | — | [`packages/extensions/plugin-market/src/index.ts`](../packages/extensions/plugin-market/src/index.ts) |
+| `@ocean/ocean-progress-updates` | `systemPrompt` | [`packages/context/progress-updates/src/index.ts`](../packages/context/progress-updates/src/index.ts) |
 | `@ocean/ocean-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
 | `@ocean/ocean-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
 | `@ocean/ocean-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |

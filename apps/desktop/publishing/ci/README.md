@@ -10,7 +10,7 @@ English | [中文](README.zh.md)
 
 Publish a completed package from its original machine without downloading its installer again. Both test and production publish binaries followed by update YAML. Both deployments require GitHub Environment approval; only production creates a GitHub App tag. Real COS, CDN and administrator-permission acceptance remain deployment checks; local fixtures do not establish those permissions.
 
-**Inactive for Ocean:** the packaging and publication workflows, self-hosted runner labels, COS buckets, download origins, and GitHub App settings described here belong to the donor deployment; their workflow definitions are not part of this repository. Ocean's active packaging path is the manual unsigned Linux workflow described in [Ocean qualification](../../../../.github/AGENTS.md#ocean-qualification). This reference stays as a historical record of the donor procedure.
+**Inactive for Ocean:** the packaging and publication workflows, self-hosted runner labels, COS buckets, download origins, and GitHub App settings described here belong to the donor deployment; their workflow definitions are not part of this repository. Ocean's active packaging path is the manual unsigned Linux and Windows workflows and the Microsoft Store workflow described in [Ocean qualification](../../../../.github/AGENTS.md#ocean-qualification). This reference stays as a historical record of the donor procedure.
 
 ## Table of Contents
 

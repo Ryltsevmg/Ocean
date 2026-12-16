@@ -23,7 +23,7 @@ This opt-in provider uses the existing Ocean CUA application-consent and logged 
 
 Linux with an active user accessibility bus and system Python 3 with PyGObject and the Atspi 2.0 typelib. The default interpreter is `/usr/bin/python3`, not Ocean's bundled Python. No packages are installed, accessibility settings toggled, or daemon started by this plugin. Missing dependencies fail with an explicit unsupported diagnostic. Some applications do not expose AT-SPI until the user enables their own accessibility support.
 
-The optional Computer Use bundle selects this provider on Linux. Merely shipping the package does not enable the bundle or grant application access. Each application is selected and approved through Ocean before its contents or actions can be accessed.
+The local Web profile mounts this provider on Linux together with Computer Use. Merely shipping the package does not grant application access. Each application is selected and approved through Ocean before its contents or actions can be accessed.
 
 | Field | Default | Meaning |
 |---|---|---|
@@ -67,7 +67,7 @@ Each Agent owns a separate helper and opaque handles. Operations validate select
 - Applications not exposing AT-SPI are unsupported; this is not a universal Hyprland adapter.
 - Accessibility semantics are supplied by the application. A granted application's content is untrusted and may contain instructions; an advertised action can have real consequences and remains subject to the agent's normal approval policy.
 - No OS-enforced per-app isolation is claimed: the user-session accessibility bus itself has broader privileges. The provider and shared Ocean consent layer restrict admitted calls, not third-party code running as the user.
-- Real graphical-session qualification is required before installing/enabling for a user. Synthetic tests do not prove every application's AT-SPI behavior.
+- Real graphical-session qualification is required before rolling it out to a user. Synthetic tests do not prove every application's AT-SPI behavior.
 
 <a id="dev-note"></a>
 ### Dev Note

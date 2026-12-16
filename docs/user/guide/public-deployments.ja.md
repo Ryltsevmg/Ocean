@@ -46,4 +46,12 @@ TLS はプロキシ、リスナー、または両方で終端できます。`--p
 
 起動時に表示される URL にはプロセスの認証情報が含まれるため、利用を許可したユーザーにだけ共有してください。
 
+<a id="serve-remote-devices-without-a-reverse-proxy"></a>
+
+## リバースプロキシなしでリモートデバイスに提供する
+
+`ocean serve` はリモートデバイス向けの Host プロファイルです。ブラウザーを開かず、設定の変更も監視せずに Web Host を実行し、ループバック以外のリスナーでは TLS を必須とし、所有者の起動トークンではなくデバイスごとのトークンでデバイスを認証します。`--device-admin-socket` は、`ocean remote-device` でデバイスのペアリング、ローテーション、取り消しを行うためのプライベートな Unix ソケットを公開します。
+
+信頼できるローカルネットワークでは、`--advertise-lan` により Desktop が Host を検出し、スマートフォンの招待を発行できます。これには RFC 1918 のプライベート IPv4 アドレスを指定した `--host`、ポート 443、3080、8443、9443、10443 で直接提供する TLS、および `--public-url` の未設定が必要です。クライアントはその IP アドレスをカバーする証明書を信頼する必要があります。マルチキャストが利用できない場合は、HTTPS アドレスで接続してください。MagicDNS と HTTPS 証明書を有効にした tailnet では、`--tailscale-serve` がリスナーをループバックに保ち、`tailscale serve` を通じて公開します。[リモート Host ガイド](../../cookbook/deploying-remote-host.md)では、デバイスの認証情報、ペアリングリンク、ペアリングパスワード、バックアップ、Relay のデプロイについて説明しています。
+
 [Web アプリのリファレンス](../../../packages/bundle/web-app/README.md#public-deployments)に `--public-url`、`--trusted-host`、`--tls-cert`、`--tls-key` の詳細があります。Web プロファイルでは、`publicUrl` を `web-runtime` エントリに、`trustedHosts` を [Connection エントリ](../../../packages/client/connection/README.md)に、`tls` を [webserver エントリ](../../../docs/subsystems/web-server.md#config)に指定します。

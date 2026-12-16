@@ -89,11 +89,18 @@ interface AskUserQuestionItem {
 
 ## 提问请求
 
-`AskUserQuestionRequest` 是跨包请求。`questions` 是数组，这样 UI 可以在一个流程中呈现相关提示，同时保持每个回答有稳定的 id。如提供 `agent`，它必须与存活调用方是同一实例；只有当当前注册表将该实例识别为运行时根时，交互 seam 才会接纳该 agent。
+`AskUserQuestionRequest` 是跨包请求。`questions` 是数组，这样 UI 可以在一个流程中呈现相关提示，同时保持每个回答有稳定的 id。如提供 `agent`，它必须与存活调用方是同一实例；只有当当前注册表将该实例识别为运行时根时，交互 seam 才会接纳该 agent。 阻塞式请求可以设置 `timeoutMs`；此时 Host 拥有 `QuestionDeadline`，到期以 `ASK_TIMED_OUT` 拒绝。`watchTimeout` 观察剩余时长且不会暂停 Host 计时器，`holdTimeout` 为其所属 Agent 永久关闭超时。
 
 ```ts type-equiv
 /** Request for a human answer. */
-interface AskUserQuestionRequest extends AskUserQuestionRequestEvent {}
+type AskUserQuestionRequest = Omit<AskUserQuestionRequestEvent, 'wait' | 'timeout'> & ({
+  wait?: NonNullable<AskUserQuestionRequestEvent['wait']>
+  timeoutMs?: never
+} | {
+  wait?: never
+  /** Positive Host timeout in milliseconds. Without a timeout, the request waits indefinitely. */
+  timeoutMs: number
+})
 ```
 
 ## 回答
@@ -123,14 +130,25 @@ interface AskUserQuestionAnswer {
 计时回答器收到 `wait: { callId, timed: true }`。调用 id 标识卡片及前台等待。Client 调用 `attachWait` 接手等待并取得剩余时长；传输层转发原事件，不检查或改写这些字段。不带 `timed` 的 `wait` 表示无限期等待的具名卡片请求；没有 `wait` 则表示不带卡片 key 的阻塞请求。
 
 ```ts type-equiv
+/** Host-issued identity of a live blocking question deadline. */
+type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
+```
+
+```ts type-equiv
+/** Initial time left on the Host, or confirmation that expiry was permanently disabled. */
+type QuestionTimeoutEvent = { remainingMs: number } | { held: true }
+```
+
+```ts type-equiv
 /** Client-safe payload declared for the user-question answerer waterfall. */
-interface AskUserQuestionRequestEvent {
+type AskUserQuestionRequestEvent = {
   /** Questions to display. */
   questions: AskUserQuestionItem[]
   /** Agent identity projected to the corresponding Client Context in transit. */
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
+} & ({
   /**
    * Tool call the Client card is keyed by. Timed answerers attach to the
    * business wait stream before starting their local countdown.
@@ -141,7 +159,12 @@ interface AskUserQuestionRequestEvent {
     /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
     timed?: boolean
   }
-}
+  timeout?: never
+} | {
+  wait?: never
+  /** Blocking deadline observed through `watchTimeout`. */
+  timeout: { readonly id: QuestionTimeoutId }
+})
 ```
 
 ## 计时问题与迟到回复
@@ -261,6 +284,23 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 @Remote({ mode: 'stream' }) async *attachWait(agent: Agent, callId: ToolCallId, signal: AbortSignal): AsyncIterable<{ remainingMs: number }>
 
 /**
+ * Observe a blocking timeout without suspending it.
+ * @param agent - Live root agent owning the request.
+ * @param id - Timeout handle from the forwarded question.
+ * @param signal - Client stream cancellation.
+ * @returns Remaining duration and any subsequent hold, or no frames for an inactive request.
+ */
+@Remote({ mode: 'stream' }) async *watchTimeout(agent: Agent, id: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>
+
+/**
+ * Permanently disable a blocking timeout while keeping the question answerable.
+ * @param agent - Live root agent owning the request.
+ * @param id - Timeout handle from the forwarded question.
+ * @returns Whether the deadline belongs to this agent and the question is still open.
+ */
+@Remote holdTimeout(agent: Agent, id: QuestionTimeoutId): boolean
+
+/**
  * Foreground wait whose first settlement the Client decides: the Client
  * rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps
  * that code to the pending result.
@@ -272,7 +312,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
  * @throws {UserQuestionError} `BAD_TIMEOUT` for a non-integer, non-positive,
  *   or oversized wait.
  */
-async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>
+async askTimed( request: Omit<AskUserQuestionRequest, 'wait' | 'timeoutMs'> & { agent: Agent; timeoutMs?: never }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>
 
 /**
  * Ask the scoped answerer waterfall and wait for the user's answer.
@@ -282,10 +322,11 @@ async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: Tool
  * rejects delegated callers; historical ordinary forks may retain parent
  * metadata and still ask normally.
  *
- * @param request Questions, owner agent, and abort signal.
+ * @param request Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.
  * @returns The answer chosen or typed by the human.
  * @throws {UserQuestionError} code `ASK_ABORTED` when the supplied signal
- *   is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent
+ *   is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires,
+ *   `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent
  *   is not the registry's exact live instance, or `DELEGATED_CALLER` when
  *   that live agent has subagent origin.
  */

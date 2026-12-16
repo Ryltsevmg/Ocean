@@ -23,7 +23,7 @@ enum StandaloneApplication {
                            root: support.appendingPathComponent("Ocean/Computer Use"), deadline: deadline)
     }
 
-    // Published generations remain immutable while any installed DSH version may still run them.
+    // Published generations remain immutable while any installed version may still run them.
     static func install(_ source: URL, runtimeKey: String, root: URL, deadline: UInt64) throws -> URL {
         let files = FileManager.default
         try files.createDirectory(at: root, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])

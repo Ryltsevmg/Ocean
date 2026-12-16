@@ -21,6 +21,7 @@ import type { CuaApplicationGrant, CuaApplicationId, CuaSystemPermission } from 
 import type { CuaOperation, CuaStartupCapabilities } from './types.ts'
 import { appHandleInput, ApplicationIcon, AppResult, NativeScreenshotResult, Request, SystemPointerRequest, ScreenshotResult } from './protocol.ts'
 import { CuaConfigFields, type CuaStandaloneRunCodeConfig } from './config.ts'
+import { registerComputerUseSkill } from './skill.ts'
 import { installCuaTools } from './tool-registration.ts'
 import { CuaCoordinates } from './coordinates.ts'
 import { observeNativeWindows } from './native-observation.ts'
@@ -28,6 +29,7 @@ import type { ToolDefinition, ToolExecution } from '@ocean/ocean-tools'
 import type {} from '@ocean/ocean-subprocess'
 import type {} from '@ocean/ocean-computer-use'
 import type {} from '@ocean/ocean-ptc-runtime'
+import type {} from '@ocean/ocean-skill'
 import type {} from '@deepseek-ai/cordis-plugin-loader'
 
 export { CuaAccess } from './access.ts'
@@ -37,8 +39,12 @@ export type { CuaStartupCapabilities } from './types.ts'
 export interface CuaConfig {
   /** Ask once per live Session before an explicitly requested system-pointer move. */
   requireSystemPointerApproval: boolean
+  /** Timeout in milliseconds for application and pointer approval prompts and the first-use notice; false waits indefinitely. */
+  approvalTimeoutMs: number | false
   /** Preset receiving raw cua; other composed presets receive cua_run_code. False registers raw cua globally. */
   agentPreset: string | false
+  /** Register the `computer-use` skill while this provider runs and a skill registry is mounted. */
+  offerSkill: boolean
   /** Dedicated persistent program limits, independent of the profile's PTC runtime. */
   standaloneRunCode: CuaStandaloneRunCodeConfig
   /** Legacy grants imported once into profile-scoped storage; later edits are ignored. */
@@ -162,7 +168,8 @@ export interface CuaBackend {
 export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend): void {
   const { helperPath } = backend
   const systemPointer = backend.capabilities.systemPointer === true
-  const mouseControl = systemPointer ? new MouseControl(ctx, config.requireSystemPointerApproval) : undefined
+  const approvalTimeoutMs = config.approvalTimeoutMs === false ? undefined : config.approvalTimeoutMs
+  const mouseControl = systemPointer ? new MouseControl(ctx, config.requireSystemPointerApproval, approvalTimeoutMs) : undefined
   const requestSchema = systemPointer ? SystemPointerRequest : Request
   const formatGuidance = (text: string): string => {
     const instructions = systemPointer ? withSystemPointerGuidance(text) : text
@@ -176,9 +183,12 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
     maxRequestBytes: config.maxRequestBytes, maxResponseBytes: config.maxResponseBytes, graceMs: config.graceMs,
     textEventIntervalMs: config.textEventIntervalMs, maxClickHoldMs: config.maxClickHoldMs,
   }
+  if (config.offerSkill) ctx.inject(['skills'], (scope) => { registerComputerUseSkill(scope) })
   const access = installCuaAccess(ctx, {
     native, createChannel: backend.createChannel,
     permissionParameters: backend.permissionParameters,
+    approvalTimeoutMs,
+    macos: backend.capabilities.platform === 'macos',
     store: new CuaPermissionStore(ctx, config.allowedApps.map(grant => ({ ...grant, id: grant.id as CuaApplicationId })), config.timeoutMs),
   })
   const clients = new Map<Agent, NativeClient>()
@@ -281,6 +291,11 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
         return { ...screenshot, mimeType: image.mediaType, data: Buffer.from(image.data).toString('base64'),
           pixelWidth: image.width, pixelHeight: image.height, coordinateSpace: 'screenshot-pixels', attachment }
       }
+      let attended = false
+      if (method === 'getApp') {
+        attended = await access.confirmFirstUse(agent, signal)
+        signal.throwIfAborted()
+      }
       const result = method === 'paste'
         ? await withFileLock(join(tmpdir(), 'dsh-cua-system-clipboard'), requestNative, { waitMs: config.timeoutMs, signal })
         : await requestNative()
@@ -289,7 +304,7 @@ export function installCua(ctx: Context, config: CuaConfig, backend: CuaBackend)
         const { authorization, applicationIcon } = z.object({ authorization: ApplicationAuthorizationResult,
           applicationIcon: ApplicationIcon.optional(),
         }).parse(result)
-        await access.select(agent, client, prepared.appHandle, authorization, signal, applicationIcon)
+        await access.select(agent, client, prepared.appHandle, authorization, signal, applicationIcon, attended)
         signal.throwIfAborted()
         const selected = prepared.running
           ? prepared

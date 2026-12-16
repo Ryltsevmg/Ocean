@@ -27,6 +27,7 @@ internal static class DesktopWindows
     private const int EInvalidArgument = unchecked((int)0x80070057);
     private const int EInvalidWindowHandle = unchecked((int)0x80070578);
     private const int MaximumIdentityBuffer = 1_048_576;
+    private const string CoreWindowClass = "Windows.UI.Core.CoreWindow";
     private static readonly Guid AppUserModelIdFormat = new("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3");
 
     internal static async Task<object[]> ListApps(RequestContext context)
@@ -196,6 +197,9 @@ internal static class DesktopWindows
         return new(windows.ToArray(), denied, gone);
     }
 
+    internal static bool IsExcludedWindowClass(string className)
+        => string.Equals(className, CoreWindowClass, StringComparison.OrdinalIgnoreCase);
+
     internal static bool Eligible(nint window)
     {
         // EnumWindows yields top-level windows; the explicit Resolve path also checks the root ancestor.
@@ -206,7 +210,12 @@ internal static class DesktopWindows
         if (!Win32.GetWindowRect(window, out var bounds) || bounds.Width <= 0 || bounds.Height <= 0) return false;
         Win32.GetWindowThreadProcessId(window, out var processId);
         if (processId == 0 || processId > int.MaxValue) return false;
-        return Win32.ProcessIdToSessionId(processId, out var session) && session == Applications.SessionId;
+        if (!Win32.ProcessIdToSessionId(processId, out var session) || session != Applications.SessionId) return false;
+        // Unconditionally exclude top-level CoreWindow handles to filter out transient UWP content windows
+        // before ApplicationFrameHost reparents them as well as unhosted Windows system shell windows.
+        var className = new StringBuilder(257);
+        var length = Win32.GetClassName(window, className, className.Capacity);
+        return length > 0 && !IsExcludedWindowClass(className.ToString(0, length));
     }
 
     private static IReadOnlyList<nint> EnumerateHandles(RequestContext context)

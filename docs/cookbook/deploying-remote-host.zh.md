@@ -46,6 +46,8 @@ ocean serve --tailscale-serve --device-admin-socket /srv/ocean/run/admin.sock
 
 等到出现 `ocean serve:` 就绪行后，再签发令牌。
 
+在未使用 Tailscale 的受信任本地网络中，加上 `--advertise-lan`：它要求使用私有 RFC 1918 IPv4 地址的 `--host`、在端口 443、3080、8443、9443 或 10443 上直接提供 TLS，且不能设置 `--public-url`；Desktop 会通过该 HTTPS 地址发现 Host 并签发手机邀请。手机必须信任覆盖该 IP 地址的证书；多播不可用时，改用 HTTPS 地址连接。
+
 Railway 部署使用不同的 TLS 模式。将 `docs/cookbook/ocean-relay/railway/` 和 `docs/assets/readme/logo.svg` 一起复制到隔离的构建目录。Railway 在 8080 前终止浏览器 HTTPS。只为 7443 配置 TCP 代理。将随机 32 字节令牌的十六进制文本、用于 `relay.ocean.internal` 的证书及私钥分别编码为 base64，并通过安全输入设置 `RELAY_TOKEN_B64`、`RELAY_CONTROL_CERT_B64` 和 `RELAY_CONTROL_KEY_B64`。仅在目标电脑的私有目录 `~/.config/ocean-relay/` 中安装 frpc、`railway-client.toml`、原始 `token`、`control-ca.crt` 和 `profile.json`。配置文件的 `domain` 为浏览器域名，与 nginx 配置一致，`server` 和数字 `port` 为 TCP 代理的主机名和端口。服务使用本机 18443，控制通道使用 TLS。每个中继同时只连接一台电脑。
 
 自托管中继可使用 `docs/cookbook/ocean-relay/` 中的 frp 配置。两端均将 `OCEAN_RELAY_DIR` 设为私有目录，内含相同的随机 `token` 文件。中继端设置 `OCEAN_RELAY_BIND` 并提供 `control.crt` 和 `control.key`，运行 `frps -c frps.toml`。Host 端设置与证书匹配的中继域名 `OCEAN_RELAY_SERVER` 并提供 `control-ca.crt`，运行 `frpc -c frpc.toml`。控制端口为 7443。将公共域名指向中继，浏览器通过 8443 直接与 Host 建立 TLS 连接。Host 使用公共域名证书和以下参数。

@@ -26,7 +26,12 @@ export const CuaStandaloneRunCodeConfig: Schema<Partial<CuaStandaloneRunCodeConf
 /** Shared configuration fields extended by native platform providers. */
 export const CuaConfigFields = {
   requireSystemPointerApproval: Schema.boolean().default(true),
+  approvalTimeoutMs: Schema.union([
+    Schema.number().step(1).min(1).max(2 ** 31 - 1),
+    Schema.const(false),
+  ]).default(30_000),
   agentPreset: Schema.union([Schema.string().min(1), Schema.const(false)]).default('ptc'),
+  offerSkill: Schema.boolean().default(true),
   standaloneRunCode: CuaStandaloneRunCodeConfig.default({}),
   allowedApps: Schema.array(Schema.object({
     id: Schema.string().pattern(/^[a-f0-9]{64}$/).required(),

@@ -12,6 +12,8 @@
             name: '@ocean/ocean-persona'
             config:
               prefix: You are a coding agent powered by the {{model}} model.
+          - id: progress-updates
+            name: '@ocean/ocean-progress-updates'
           - id: agent-instructions
             name: '@ocean/ocean-agent-instructions'
             config:

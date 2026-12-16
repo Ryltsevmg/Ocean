@@ -30,6 +30,12 @@ Inicie uma sessão e envie:
 
 O agente pode ler e editar arquivos do espaço de trabalho, executar comandos, delegar tarefas e manter um plano. A interface web pede confirmação antes de operações que exigem aprovação pela política de permissões ativa.
 
+<a id="change-appearance-work-in-teams-and-connect-devices"></a>
+
+## Alterar a aparência, trabalhar em equipe e conectar dispositivos
+
+Abra **Configurações → Temas** para escolher um tema de cor e **Configurações → Geral** para alternar entre aparência clara, escura e do sistema e definir as fontes e os tamanhos do texto, do código e do terminal. A seção de configurações **Predefinições de agente** escolhe a predefinição padrão para novas conversas e, por projeto, uma predefinição padrão do projeto, **Equipe** e notas confirmadas do projeto. Em uma conversa, o interruptor **Ativar colaboração entre agentes** no menu de modelo e raciocínio ativa o quadro de tarefas compartilhado. No Desktop, **Dispositivos** na barra lateral e **Conectar a um Host remoto** no menu do aplicativo gerenciam os Hosts salvos, **Ligar telemóvel** e **Iniciar Relay**; o [guia do Host remoto](../../cookbook/deploying-remote-host.md) explica como executar e administrar um Host.
+
 <a id="continue"></a>
 
 ## Continuar

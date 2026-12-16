@@ -9,6 +9,8 @@
   disabled: true
 
 - insert:
+    - id: progress-updates
+      name: '@ocean/ocean-progress-updates'
     - id: sdk-app-startup
       name: '@ocean/ocean-sdk-app'
       config:

@@ -40,7 +40,7 @@ export function prepareComputerUse(modules: string, target: ReturnType<typeof de
   if (!data || typeof data !== 'object' || !('bundle' in data) || typeof data.bundle !== 'string' || !/^[a-f0-9]{64}$/u.test(data.bundle)) {
     throw new Error(`Invalid computer-use helper receipt at ${receipt}`)
   }
-  const app = join(data.bundle, 'DSH Computer Use.app')
+  const app = join(data.bundle, 'Ocean Computer Use.app')
   accessSync(join(input, app, 'Contents/MacOS/dsh-cua-native'), constants.X_OK)
   mkdirSync(join(output, data.bundle), { recursive: true })
   cpSync(join(input, app), join(output, app), { recursive: true, errorOnExist: true, force: false })

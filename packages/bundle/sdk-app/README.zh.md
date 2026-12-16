@@ -52,7 +52,7 @@ profile 继承 base 系统提示词，包括 `You are an AI agent powered by Oce
 
 #### Token 影响
 
-此 profile 添加一句 coding persona、所挂载的工具定义与说明，以及记录在日志中的运行时上下文和时间消息。 即使操作无法获批，`plugin_manager` 的描述和参数 schema 仍增加输入 token；不使用插件管理的嵌入方可禁用该条目。
+SDK profile 挂载 [progress-updates](../../context/progress-updates/README.zh.md)，要求 agent 在开始工作前和取得阶段性进展时简短汇报。此 profile 添加编码助手身份说明、进度汇报指引、所挂载的工具定义与说明，以及记录在日志中的运行时上下文和时间消息。 即使操作无法获批，`plugin_manager` 的描述和参数 schema 仍增加输入 token；不使用插件管理的嵌入方可禁用该条目。
 
 #### KV Cache 影响
 

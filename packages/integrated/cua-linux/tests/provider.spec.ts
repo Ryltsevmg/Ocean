@@ -9,6 +9,12 @@ import { apply, CAPABILITIES, Config } from '../src/index.ts'
 it('uses the shared application authorization path with a private helper and semantic-only tools', () => {
   install.mockClear()
   const config = Config({})
+  expect(config.offerSkill).toBe(true)
+  expect(config.approvalTimeoutMs).toBe(30_000)
+  expect(Config({ approvalTimeoutMs: false }).approvalTimeoutMs).toBe(false)
+  for (const approvalTimeoutMs of [0, -1, 0.5, 2 ** 31, true, '30000']) {
+    expect(() => Config({ approvalTimeoutMs } as never)).toThrow()
+  }
   const ctx = {} as Context
   apply(ctx, config)
   const args = install.mock.calls[0] as [Context, Config, CuaBackend]

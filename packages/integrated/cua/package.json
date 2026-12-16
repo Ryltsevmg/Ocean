@@ -71,6 +71,7 @@
     }
   },
   "files": [
+    "assets/computer-use.md",
     "locale/*.json",
     "lib/index.js",
     "lib/client.js",
@@ -103,7 +104,8 @@
     "@ocean/ocean-scope": "workspace:*",
     "@ocean/ocean-ptc-runtime-node": "workspace:*",
     "@ocean/ocean-tool-executor-ptc": "workspace:*",
-    "@ocean/ocean-typert-registry": "workspace:*"
+    "@ocean/ocean-typert-registry": "workspace:*",
+    "@ocean/ocean-skill": "workspace:*"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
@@ -168,7 +170,8 @@
     "@ocean/ocean-storage-json": "workspace:*",
     "@ocean/ocean-client-ui-user-questions": "workspace:*",
     "@ocean/ocean-client-ui-approval": "workspace:*",
-    "@ocean/ocean-client-ui-conversation": "workspace:*"
+    "@ocean/ocean-client-ui-conversation": "workspace:*",
+    "@ocean/ocean-skill": "workspace:*"
   },
   "ocean": {
     "client": {

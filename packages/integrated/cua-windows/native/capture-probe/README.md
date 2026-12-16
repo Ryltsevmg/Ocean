@@ -25,7 +25,7 @@ Compare screen copying, window DC copying, and PrintWindow without installing a 
 On an interactive x64 Windows desktop, run this command from the repository root in Windows PowerShell. The demo creates two temporary windows, tests a visible green target, covers it while changing its content to blue, then minimizes it. It closes both windows on completion.
 
 ```powershell
-powershell -NoProfile -File packages/experimental/cua-windows/native/capture-probe/run.ps1
+powershell -NoProfile -File packages/integrated/cua-windows/native/capture-probe/run.ps1
 ```
 
 The printed output directory contains PNGs and JSON measurements. The script compiles into a unique temporary directory and removes the executable afterward. A new output directory is required for every run. Compilation errors, unavailable windows, and failed captures produce a nonzero exit.
@@ -33,7 +33,7 @@ The printed output directory contains PNGs and JSON measurements. The script com
 To compare an application you select, pass its decimal top-level HWND and a new output directory. This mode captures its current state without changing focus, position, or visibility. Obtain the HWND with a window inspector; a PID is not a window handle.
 
 ```powershell
-powershell -NoProfile -File packages/experimental/cua-windows/native/capture-probe/run.ps1 -WindowHandle 123456 -OutputDirectory C:\Temp\cua-capture-example
+powershell -NoProfile -File packages/integrated/cua-windows/native/capture-probe/run.ps1 -WindowHandle 123456 -OutputDirectory C:\Temp\cua-capture-example
 ```
 
 Replace the example HWND and output directory. Repeat with the window covered, after its content changes, and after resizing. The screen-copy image includes whatever occupies those screen coordinates. Keep evidence local when other applications can appear there.

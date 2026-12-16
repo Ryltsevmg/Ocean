@@ -1,7 +1,8 @@
 /** One-shot cold session read through the handle-based persistence seam. */
 
 import { interruptedTurnClosers } from '@ocean/ocean-session'
-import type { SessionEvent, SessionHeader, SessionId, SessionLogOffset, SessionSeedEventState } from '@ocean/ocean-session'
+import { SessionLogOffset } from '@ocean/ocean-session'
+import type { SessionEvent, SessionHeader, SessionId, SessionSeedEventState } from '@ocean/ocean-session'
 import type SessionPersistence from '@ocean/ocean-session-persistence'
 import type { SessionHandleReadResult } from '@ocean/ocean-session-persistence'
 
@@ -13,6 +14,8 @@ export interface ColdSessionLog {
   readonly header: SessionHeader
   /** Exact fork-inherited event count paired with {@link header}. */
   readonly inheritedEventCount: SessionLogOffset
+  /** Count of stored events before deterministic in-memory closers were appended. */
+  readonly persistedEventCount: SessionLogOffset
   /** Stored events plus deterministic in-memory closers for an interrupted final turn; nothing is written back. */
   readonly events: SessionEvent[]
 }
@@ -52,6 +55,7 @@ export async function readColdSessionLog(
     eventState: read.eventState,
     header: handle.header,
     inheritedEventCount: handle.inheritedEventCount,
+    persistedEventCount: SessionLogOffset(events.length),
     events: [...events, ...interruptedTurnClosers(events)],
   }
 }

@@ -46,4 +46,12 @@ Um TLS am Webserver zu terminieren, geben Sie `--tls-cert` und `--tls-key` an. B
 
 Die ausgegebene URL enthält Zugangsdaten für den Prozess. Geben Sie die URL nur an die vorgesehenen Benutzer weiter.
 
+<a id="serve-remote-devices-without-a-reverse-proxy"></a>
+
+## Entfernte Geräte ohne Reverse Proxy bedienen
+
+`ocean serve` ist das Host-Profil für entfernte Geräte: Es führt den Web-Host aus, ohne einen Browser zu öffnen oder die Konfiguration zu überwachen, verlangt TLS an einem Listener, der nicht auf Loopback läuft, und authentifiziert Geräte mit gerätespezifischen Token statt mit dem Starttoken des Eigentümers. `--device-admin-socket` stellt einen privaten Unix-Socket bereit, um Geräte mit `ocean remote-device` zu koppeln, zu rotieren und zu widerrufen.
+
+In einem vertrauenswürdigen lokalen Netzwerk kann Desktop mit `--advertise-lan` den Host entdecken und Einladungen für Telefone ausstellen; dafür ist ein `--host` mit einer privaten IPv4-Adresse nach RFC 1918, direktes TLS auf den Ports 443, 3080, 8443, 9443 oder 10443 und kein `--public-url` erforderlich. Der Client muss einem Zertifikat vertrauen, das diese IP-Adresse abdeckt; wenn Multicast nicht verfügbar ist, verbinden Sie sich über die HTTPS-Adresse. In einem Tailnet mit MagicDNS und HTTPS-Zertifikaten hält `--tailscale-serve` den Listener auf Loopback und veröffentlicht ihn über `tailscale serve`. Der [Leitfaden zum entfernten Host](../../cookbook/deploying-remote-host.md) beschreibt Gerätezugangsdaten, Kopplungslinks, das Kopplungspasswort, Sicherungen und die Relay-Bereitstellung.
+
 Die [Referenz zur Webanwendung](../../../packages/bundle/web-app/README.md#public-deployments) beschreibt die Befehlszeilenoptionen `--public-url`, `--trusted-host` und `--tls-cert`/`--tls-key`. Im Webprofil konfiguriert `publicUrl` den Eintrag `web-runtime`, `trustedHosts` den [Verbindungseintrag](../../../packages/client/connection/README.md) und `tls` den [Webserver-Eintrag](../../../docs/subsystems/web-server.md#config).

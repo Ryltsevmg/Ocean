@@ -992,6 +992,65 @@ describe('timed card', () => {
   })
 })
 
+describe('blocking auto-reject card', () => {
+  it('shows the reject countdown badge and holds on pointer, focus, and key gestures', () => {
+    const hold = vi.fn()
+    const carrier = new PendingQuestion(SID, QUESTIONS, ToolCallId('auto-reject'))
+    const request = createWaterfallRequest(undefined, undefined, (channel) => { carrier.detachWaterfall(channel) })
+    carrier.attachWaterfall(request.channel)
+    void request.result.catch(() => {})
+    carrier.setAutoReject({ remainingMs: 2_100, hold })
+    const view = render(<QuestionComposer matched={carrier} {...kit} />)
+    try {
+      expect(screen.getByText('3 秒后超时拒绝')).toBeTruthy()
+      const section = view.container.querySelector('section')!
+      fireEvent.mouseMove(section)
+      expect(hold).toHaveBeenCalledTimes(1)
+      fireEvent.keyDown(section, { key: 'a' })
+      expect(hold).toHaveBeenCalledTimes(2)
+      act(() => { screen.getByRole('radio', { name: /工程落地型/ }).focus() })
+      expect(hold).toHaveBeenCalledTimes(3)
+
+      act(() => { carrier.setAutoReject({ remainingMs: 0, hold }) })
+      expect(screen.getByText('0 秒后超时拒绝')).toBeTruthy()
+      act(() => { carrier.setAutoReject(undefined) })
+      expect(screen.queryByText(/秒后超时拒绝/)).toBeNull()
+    } finally {
+      act(() => { request.channel.reject('ASK_CANCELLED') })
+    }
+  })
+
+  it('suppresses free-text autofocus while a blocking timeout is observed', () => {
+    const hold = vi.fn()
+    const carrier = new PendingQuestion(SID, [{ id: 'free', question: '补充说明' }], ToolCallId('auto-focus-suppressed'))
+    const request = createWaterfallRequest(undefined, undefined, (channel) => { carrier.detachWaterfall(channel) })
+    carrier.attachWaterfall(request.channel)
+    void request.result.catch(() => {})
+    carrier.setAutoReject({ remainingMs: 5_000, hold })
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    try {
+      const field = screen.getByPlaceholderText(zh['custom.placeholder'])
+      expect(document.activeElement).not.toBe(field)
+    } finally {
+      act(() => { request.channel.reject('ASK_CANCELLED') })
+    }
+  })
+
+  it('autofocuses the free-text field for a blocking request without a timeout observation', () => {
+    const carrier = new PendingQuestion(SID, [{ id: 'free', question: '补充说明' }], ToolCallId('auto-focus-allowed'))
+    const request = createWaterfallRequest(undefined, undefined, (channel) => { carrier.detachWaterfall(channel) })
+    carrier.attachWaterfall(request.channel)
+    void request.result.catch(() => {})
+    render(<QuestionComposer matched={carrier} {...kit} />)
+    try {
+      const field = screen.getByPlaceholderText(zh['custom.placeholder'])
+      expect(document.activeElement).toBe(field)
+    } finally {
+      act(() => { request.channel.reject('ASK_CANCELLED') })
+    }
+  })
+})
+
 const REVIEWED_CALL = 'ask-answered'
 /** One settled call's answers in record order, which is not the question order. */
 const RECORDED: readonly AskUserQuestionAnswerItem[] = [

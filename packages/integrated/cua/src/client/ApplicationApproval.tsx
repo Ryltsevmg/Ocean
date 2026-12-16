@@ -1,4 +1,5 @@
 /** Computer Use presentation over the existing pending-question answer channel. */
+import { useSyncExternalStore } from 'react'
 import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { ComposerChainProps } from '@ocean/ocean-client-ui-conversation/client'
 import type {} from '@ocean/ocean-client-ui-user-questions/client'
@@ -28,6 +29,8 @@ export type ApplicationApprovalProps = PropsRuntime<'conversation.composer'> & P
  * @returns Fixed actions with the provider's original answer labels.
  */
 export function ApplicationApproval({ matched: { pending, item, intent }, resolveText, renderFactorySlot, t }: ApplicationApprovalProps) {
+  const snapshot = useSyncExternalStore(pending.subscribe, pending.snapshot)
+  const countdown = snapshot.autoReject
   const always = intent.always
   const answer = (label: string) => pending.answer({ answers: [{ id: item.id, selected: [label] }] })
   return renderFactorySlot('conversation.approval.card', {
@@ -43,5 +46,6 @@ export function ApplicationApproval({ matched: { pending, item, intent }, resolv
     onAllow: () => answer(intent.approve),
     onReject: () => answer(intent.reject),
     ...(always === undefined ? {} : { onAlways: () => answer(always) }),
+    ...(countdown === undefined ? {} : { rejectCountdown: { remainingMs: countdown.remainingMs, onClear: countdown.hold } }),
   })
 }

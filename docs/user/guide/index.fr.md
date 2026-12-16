@@ -30,6 +30,12 @@ Démarrez une session et envoyez ce message :
 
 L’agent peut lire et modifier les fichiers de l’espace de travail, exécuter des commandes, déléguer des tâches et tenir son plan à jour. L’interface web demande votre accord pour les opérations qui exigent une autorisation selon la politique en vigueur.
 
+<a id="change-appearance-work-in-teams-and-connect-devices"></a>
+
+## Modifier l’apparence, travailler en équipe et connecter des appareils
+
+Ouvrez **Paramètres → Thèmes** pour choisir un thème de couleur, et **Paramètres → Général** pour basculer entre les apparences claire, sombre et système et définir les polices et tailles du texte, du code et du terminal. La section de paramètres **Préréglages d’agent** choisit le préréglage par défaut des nouvelles discussions et, pour chaque projet, un préréglage de projet par défaut, **Équipe** et des notes de projet confirmées. Dans une discussion, l’interrupteur **Activer la collaboration entre agents** du menu du modèle et du raisonnement active le tableau des tâches partagé. Sur Desktop, **Appareils** dans la barre latérale et **Se connecter à un Host distant** dans le menu de l’application permettent de gérer les Host enregistrés, de **Connecter un téléphone** et de **Démarrer Relay** ; le [guide du Host distant](../../cookbook/deploying-remote-host.md) décrit l’exécution et l’administration d’un Host.
+
 <a id="continue"></a>
 
 ## Pour aller plus loin

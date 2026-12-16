@@ -212,6 +212,8 @@ export interface QuestionCardSnapshot {
    * still times out; `running` is false while a hold or an edit froze it.
    */
   readonly countdown: { readonly remainingMs: number; readonly running: boolean } | undefined
+  /** Host-enforced expiry of a blocking request. Only the Host can cancel or expire it. */
+  readonly autoReject?: { readonly remainingMs: number; readonly hold: () => void }
   /** Channel a submission would use right now. */
   readonly channel: 'waterfall' | 'rpc' | 'none'
   /** Set once the card left the registry; the mounted composer clears its draft on this. */
@@ -253,6 +255,7 @@ export class PendingQuestion {
   #waterfall: QuestionWaterfallChannel | undefined
   #rpc: QuestionRpcChannel | undefined
   #seat: QuestionSeat | undefined
+  #autoReject: QuestionCardSnapshot['autoReject'] = undefined
   #timedWait = false
   #timer: ReturnType<typeof setInterval> | undefined
   #deadline: number | undefined
@@ -337,6 +340,7 @@ export class PendingQuestion {
     return {
       state: this.#state,
       waitState,
+      ...(this.#autoReject === undefined ? {} : { autoReject: this.#autoReject }),
       countdown: this.#timedWait
         ? {
           remainingMs: this.#deadline === undefined
@@ -444,6 +448,15 @@ export class PendingQuestion {
   setState(state: UserQuestionState): void {
     if (this.#state === state) return
     this.#state = state
+    this.publish()
+  }
+
+  /**
+   * Display the blocking request deadline separately from the editable foreground wait.
+   * @param countdown - Remaining time and hold action, or undefined when observation ends.
+   */
+  setAutoReject(countdown: QuestionCardSnapshot['autoReject']): void {
+    this.#autoReject = countdown
     this.publish()
   }
 

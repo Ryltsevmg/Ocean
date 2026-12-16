@@ -2,13 +2,15 @@
 
 English | [中文](computer-use.zh.md)
 
-Computer use lets a model observe and operate the local desktop through a configured provider. OCEAN owns the task loop; the provider supplies desktop operations and the tools that expose them.
+Computer use lets a model observe and operate the local desktop through a configured provider. OCEAN owns the task loop; the provider supplies desktop operations and the tools that expose them. Local Web and Desktop profiles mount the shared service, the platform provider for the current operating system, and the permission page by default on macOS, Windows, and Linux; remote server profiles omit them.
 
 ## Provider registration
 
 Mount [`ocean-computer-use`](../../packages/computer-use/computer-use/README.md) and one provider in the same composition. The shared service registers only a name and rejects any second provider, including another instance with the same name. It has no common desktop-operation methods or model-controlled selector, and adds no model-visible content of its own.
 
 Configuration selects the provider; the model cannot switch providers at runtime. A provider owns its tool catalog, desktop operations, configuration, permission handling, and platform requirements. Provider tools use the normal OCEAN execution pipeline and Session log.
+
+A provider may register a runtime skill through `ctx.skills` while a skill registry is mounted; the packaged CUA provider offers `computer-use` by default. First-use introductions and approval deadlines use the User Questions seam: a blocking request can carry `timeoutMs`, Clients observe it through `watchTimeout`, and `holdTimeout` freezes expiry after user attention.
 
 ## Lifetime and desktop sharing
 
