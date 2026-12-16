@@ -782,7 +782,11 @@ export class LlmRuntime extends TypertRemoteService {
         name: model.name,
         ...model.description === undefined ? {} : { description: model.description },
         ...inputModalities === undefined ? {} : { inputModalities },
-        ...model.cost === undefined ? {} : { cost: { input: model.cost.input, output: model.cost.output } },
+        ...model.cost === undefined ? {} : { cost: {
+          input: model.cost.input, output: model.cost.output,
+          ...model.cost.cacheRead === undefined ? {} : { cacheRead: model.cost.cacheRead },
+          ...model.cost.cacheWrite === undefined ? {} : { cacheWrite: model.cost.cacheWrite },
+        } },
         ...badge === undefined ? {} : {
           badge: { text: typeof badge.text === 'string' ? badge.text : { ...badge.text }, tone: badge.tone },
         },

@@ -568,8 +568,8 @@ interface LlmModelInfo {
   description?: string
   /** Accepted request modalities; absent means unknown, while an explicit omission is negative capability. */
   inputModalities?: readonly ModelModality[]
-  /** Reference input and output prices in USD per million tokens, when the provider discloses them. */
-  cost?: { input: number; output: number }
+  /** Reference input, output, and cache prices in USD per million tokens, when the provider discloses them. */
+  cost?: { input: number; output: number; cacheRead?: number; cacheWrite?: number }
   /**
    * Selector label advertised by catalog discovery; exact-route resolution
    * omits it, and no model request or Session event carries it.

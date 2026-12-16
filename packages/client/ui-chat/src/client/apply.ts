@@ -26,7 +26,7 @@ import type {} from '@ocean/ocean-client-ui-workspace/client'
 import type { ConnectionHandle } from '@ocean/ocean-client-connection/client'
 import type {
   ChatFlowDataInjected, ChatFlowInjected, ChatNodeInjected, ChatScrollPosition, ChatViewInjected,
-  QuotaNoticeInjected, QuotaNoticeState, UsageStatInjected,
+  ModelCost, QuotaNoticeInjected, QuotaNoticeState, UsageStatInjected,
 } from './contract/slots.ts'
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
@@ -174,13 +174,13 @@ export function apply(ctx: Context): void {
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
-  const modelCosts = createSnapshotStore<ReadonlyMap<string, { input: number; output: number }>>(new Map())
+  const modelCosts = createSnapshotStore<ReadonlyMap<string, ModelCost>>(new Map())
   const loadModelCosts = (): void => {
     const sessionRemote = (ctx.remote as { session?: { modelCatalog?: typeof ctx.remote.session.modelCatalog } }).session
     if (sessionRemote?.modelCatalog === undefined) return
     void sessionRemote.modelCatalog().then((response) => {
       if (!response.ok) return
-      const costs = new Map<string, { input: number; output: number }>()
+      const costs = new Map<string, ModelCost>()
       for (const group of response.value.groups) {
         for (const model of group.models) if (model.cost !== undefined) costs.set(`${group.id}/${model.id}`, model.cost)
       }

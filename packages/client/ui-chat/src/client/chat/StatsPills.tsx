@@ -13,7 +13,7 @@ import type { InjectFace, SnapshotSelectorHook } from '@ocean/ocean-client-ui-sl
 import type {} from '@ocean/ocean-session-stats/client'
 import type { TokenUsageProjection } from '@ocean/ocean-token-meter/client'
 import type { ModelSelectionProjection } from '@ocean/ocean-agent/types'
-import type { ChatViewSlotProps, UsageStatInjected } from '../contract/slots.ts'
+import type { ChatViewSlotProps, ModelCost, UsageStatInjected } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { formatTokensPerSecond } from './message-chrome.ts'
 import { assistantStepReading } from '../contract/turn-metrics.ts'
@@ -131,14 +131,16 @@ export function billedInputTokens(usage: TokenUsageProjection): number {
 export function estimatedCost(
   usage: TokenUsageProjection,
   selection: ModelSelectionProjection | undefined,
-  costs: ReadonlyMap<string, { input: number; output: number }>,
+  costs: ReadonlyMap<string, ModelCost>,
 ): number | null {
   if (selection === undefined) return null
   const current = selection.next ?? selection.lastUsed
   if (current === null) return null
   const cost = costs.get(`${current.provider}/${current.model}`)
   if (cost === undefined) return null
-  return (billedInputTokens(usage) * cost.input + usage.outputTokens * cost.output) / 1_000_000
+  const cacheRead = usage.cacheReadTokens * (cost.cacheRead ?? cost.input)
+  const cacheWrite = usage.cacheWriteTokens * (cost.cacheWrite ?? cost.input)
+  return (usage.uncachedInputTokens * cost.input + cacheRead + cacheWrite + usage.outputTokens * cost.output) / 1_000_000
 }
 
 /** Compact USD reading for the usage pill. */

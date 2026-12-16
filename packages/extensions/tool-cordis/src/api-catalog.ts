@@ -1945,6 +1945,52 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     ],
   },
   {
+    key: 'git',
+    summary: 'Status, staging, commit, push, and hook facts for one repository path.',
+    description: 'Status, staging, commit, push, and hook facts for one repository path.',
+    methods: [
+      {
+        signature: 'async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]>',
+        description: 'Read the working-tree status.',
+        parameters: [{ name: 'cwd', description: 'repository or nested working directory.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'parsed porcelain entries.',
+      },
+      {
+        signature: 'async worktrees(cwd: string, signal: AbortSignal): Promise<GitWorktreeInfo[]>',
+        description: 'List registered worktrees.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'parsed worktree registrations.',
+      },
+      {
+        signature: 'async stage(cwd: string, paths: readonly string[], signal: AbortSignal): Promise<void>',
+        description: 'Stage paths.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'paths', description: 'paths relative to the repository root.' }, { name: 'signal', description: 'caller lifetime.' }],
+      },
+      {
+        signature: 'async unstage(cwd: string, paths: readonly string[], signal: AbortSignal): Promise<void>',
+        description: 'Unstage paths without touching their worktree content.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'paths', description: 'paths relative to the repository root.' }, { name: 'signal', description: 'caller lifetime.' }],
+      },
+      {
+        signature: 'async commit(cwd: string, message: string, signal: AbortSignal): Promise<string>',
+        description: 'Commit the current index with hooks disabled.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'message', description: 'nonempty commit message.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the committed object name.',
+      },
+      {
+        signature: 'async push( cwd: string, request: { approved: boolean; remote?: string; branch?: string }, signal: AbortSignal, ): Promise<void>',
+        description: 'Push an explicitly approved remote/branch.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'request', description: 'approval plus optional remote and branch.' }, { name: 'signal', description: 'caller lifetime.' }],
+      },
+      {
+        signature: 'async hooksInfo(cwd: string, signal: AbortSignal): Promise<{ path: string }>',
+        description: 'Report the hooks directory Git would consult.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the repository-relative or absolute hooks path.',
+      },
+    ],
+  },
+  {
     key: 'goals',
     summary: 'Goal service (`ctx.goals`) backed exclusively by the owning session log.',
     description: 'Goal service (`ctx.goals`) backed exclusively by the owning session log.',
@@ -7387,6 +7433,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
   },
   {
+    name: 'GitStatusEntry',
+    declaration: 'export interface GitStatusEntry {\n    readonly index: string;\n    readonly worktree: string;\n    readonly path: string;\n    readonly origPath?: string;\n}',
+  },
+  {
+    name: 'GitWorktreeInfo',
+    declaration: 'export interface GitWorktreeInfo {\n    readonly path: string;\n    readonly head: string | null;\n    readonly branch: string | null;\n    readonly bare: boolean;\n    readonly locked?: string;\n}',
+  },
+  {
     name: 'GoalActivation',
     declaration: 'export type GoalActivation = \'armed\' | \'disarmed\';',
   },
@@ -7740,7 +7794,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'LlmModelInfo',
-    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    cost?: {\n        input: number;\n        output: number;\n    };\n    badge?: LlmModelBadge;\n}',
+    declaration: 'export interface LlmModelInfo {\n    provider: string;\n    id: string;\n    name: string;\n    description?: string;\n    inputModalities?: readonly ModelModality[];\n    cost?: {\n        input: number;\n        output: number;\n        cacheRead?: number;\n        cacheWrite?: number;\n    };\n    badge?: LlmModelBadge;\n}',
   },
   {
     name: 'LlmModelReasoningInfo',
@@ -8004,7 +8058,7 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   },
   {
     name: 'ModelCatalogModel',
-    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n    readonly cost?: {\n        readonly input: number;\n        readonly output: number;\n    };\n}',
+    declaration: 'export interface ModelCatalogModel {\n    readonly id: string;\n    readonly name: string;\n    readonly description?: string;\n    readonly reasoning?: ModelReasoning;\n    readonly badge?: LlmModelBadge;\n    readonly cost?: {\n        readonly input: number;\n        readonly output: number;\n        readonly cacheRead?: number;\n        readonly cacheWrite?: number;\n    };\n}',
   },
   {
     name: 'ModelMessageSource',

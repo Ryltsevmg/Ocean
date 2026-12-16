@@ -180,6 +180,7 @@ describe('composer stats pills', () => {
     expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map())).toBeNull()
     expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map([['p/m', { input: 10, output: 20 }]]))).toBeCloseTo(0.0011)
     expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map([['p/m', { input: 0, output: 0 }]]))).toBe(0)
+    expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map([['p/m', { input: 10, output: 20, cacheRead: 1, cacheWrite: 0.5 }]]))).toBeCloseTo(0.00029)
   })
 
   it('compact keeps only speed and cache hit, with no interactive statistics', () => {
