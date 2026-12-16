@@ -4,6 +4,7 @@
 - navigation "工具":
   - button "自动化任务"
   - button "插件"
+  - button "收件箱"
 - text: 工作区
 - button "搜索会话"
 - textbox "搜索会话名称"

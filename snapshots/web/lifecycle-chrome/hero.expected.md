@@ -4,6 +4,7 @@
 - navigation "Tools":
   - button "Automation tasks"
   - button "Plugins"
+  - button "Inbox"
 - text: Workspaces
 - button "Search sessions"
 - textbox "Search session names"
