@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { GitRunOptions, GitRunResult } from '../src/git.ts'
-import { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus } from '../src/git-facade.ts'
+import { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from '../src/git-facade.ts'
 
 const ok = (stdout = ''): GitRunResult => ({ exitCode: 0, stdout, stderr: '', truncated: false })
 
@@ -22,6 +22,13 @@ describe('git facade', () => {
     ])
   })
 
+  it('parses registered worktrees, including detached and locked entries', () => {
+    expect(parseGitWorktrees('worktree /repo\nHEAD abc\nbranch refs/heads/main\n\nworktree /repo/wt\nHEAD def\ndetached\nlocked busy\n')).toEqual([
+      { path: '/repo', head: 'abc', branch: 'refs/heads/main', bare: false },
+      { path: '/repo/wt', head: 'def', branch: null, bare: false, locked: 'busy' },
+    ])
+  })
+
   it('runs bounded status, staging, commit, and hook lookup', async () => {
     const b = facade(args => ok(args[0] === 'commit' ? 'abc123\n' : args[0] === 'status' ? ' M a\0' : 'hooks'))
     const signal = new AbortController().signal
@@ -29,12 +36,14 @@ describe('git facade', () => {
     await b.git.stage('/repo', ['a'], signal)
     await b.git.unstage('/repo', ['a'], signal)
     expect(await b.git.commit('/repo', 'message', signal)).toBe('abc123')
+    expect(await b.git.worktrees('/repo', signal)).toEqual([])
     expect(await b.git.hooksInfo('/repo', signal)).toEqual({ path: 'hooks' })
     expect(b.calls.map(call => call.args)).toEqual([
       ['status', '--porcelain=v1', '-z'],
       ['add', '--', 'a'],
       ['reset', '-q', 'HEAD', '--', 'a'],
       ['commit', '--no-verify', '-m', 'message'],
+      ['worktree', 'list', '--porcelain'],
       ['rev-parse', '--git-path', 'hooks'],
     ])
   })

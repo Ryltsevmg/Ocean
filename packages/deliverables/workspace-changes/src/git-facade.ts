@@ -13,6 +13,45 @@ export interface GitStatusEntry {
   readonly origPath?: string
 }
 
+/** One registered worktree. */
+export interface GitWorktreeInfo {
+  /** Absolute or repository-provided worktree path. */
+  readonly path: string
+  /** Full commit checked out, or null for a bare entry. */
+  readonly head: string | null
+  /** Full branch ref, null when detached or bare. */
+  readonly branch: string | null
+  /** Whether this is the bare main entry. */
+  readonly bare: boolean
+  /** Lock reason, when locked. */
+  readonly locked?: string
+}
+
+/**
+ * Parse `git worktree list --porcelain` blocks.
+ * @param output - porcelain records.
+ * @returns registered worktrees in command order.
+ */
+export function parseGitWorktrees(output: string): GitWorktreeInfo[] {
+  const rows: GitWorktreeInfo[] = []
+  for (const block of output.split(/\r?\n\r?\n/u)) {
+    let path: string | undefined
+    let head: string | null = null
+    let branch: string | null = null
+    let bare = false
+    let locked: string | undefined
+    for (const line of block.split(/\r?\n/u)) {
+      if (line.startsWith('worktree ')) path = line.slice('worktree '.length)
+      else if (line.startsWith('HEAD ')) head = line.slice('HEAD '.length)
+      else if (line.startsWith('branch ')) branch = line.slice('branch '.length)
+      else if (line === 'bare') bare = true
+      else if (line.startsWith('locked')) locked = line.slice('locked'.length).trim() || 'locked'
+    }
+    if (path !== undefined) rows.push({ path, head, branch, bare, ...locked === undefined ? {} : { locked } })
+  }
+  return rows
+}
+
 /** A git command exited nonzero. */
 export class GitCommandError extends Error {
   /**
@@ -79,6 +118,17 @@ export class GitFacade {
   async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]> {
     const result = await this.run(['status', '--porcelain=v1', '-z'], cwd, signal)
     return parseGitStatus(result.stdout)
+  }
+
+  /**
+   * List registered worktrees.
+   * @param cwd - repository working directory.
+   * @param signal - caller lifetime.
+   * @returns parsed worktree registrations.
+   */
+  async worktrees(cwd: string, signal: AbortSignal): Promise<GitWorktreeInfo[]> {
+    const result = await this.run(['worktree', 'list', '--porcelain'], cwd, signal)
+    return parseGitWorktrees(result.stdout)
   }
 
   /**
