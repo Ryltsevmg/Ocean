@@ -45,7 +45,7 @@
     }
   },
   "engines": {
-    "ocean": ">=1.1.0 <1.4.0-0"
+    "ocean": ">=1.1.0 <1.5.0-0"
   },
   "scripts": {
     "bundle": "tsdown",
