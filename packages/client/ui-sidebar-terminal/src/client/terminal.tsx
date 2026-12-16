@@ -1,5 +1,5 @@
 /** Sidebar terminal screen and connection recovery. */
-import { useEffect, useLayoutEffect, useRef, type ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { Button, IconPlusOutlineRegular, accessRefusalText } from '@ocean/ocean-client-ui-primitives'
@@ -21,7 +21,7 @@ export type TerminalBodyProps = PropsRuntime<'sidebar.right.pane.tab'> & PropsLo
  * @param props - sidebar occurrence, model lookup and translated copy.
  * @returns the terminal screen and any pending or exceptional state.
  */
-export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, t }: TerminalBodyProps): ReactNode {
+export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, quoteSelection, t }: TerminalBodyProps): ReactNode {
   const { tab } = useTabInfo()
   const theme = useTheme(value => value)
   const model = view(tab.id)
@@ -64,7 +64,8 @@ export function TerminalBody({ useTabInfo, useTerminal, useTheme, view, t }: Ter
           : <Button variant="outline" size="sm" onClick={() => { model.connect() }}>{t('reconnect')}</Button>)}
         {ended && newTerminal}
       </div>}
-      {state.info !== undefined && <TerminalScreen state={state} model={model} visible={tab.visible} label={t('title')} theme={theme} />}
+      {state.info !== undefined && <TerminalScreen state={state} model={model} visible={tab.visible} label={t('title')} theme={theme}
+        quoteSelection={quoteSelection} quoteLabel={t('quoteSelection')} />}
       {refusal !== undefined && <p className={css.error} role="alert">{accessRefusalText(refusal, t)}</p>}
       {error !== undefined && <p className={css.error} role="alert">{t('failed', { message: error })}</p>}
     </section>
@@ -82,13 +83,16 @@ const INPUT_GESTURES = ['keydown', 'beforeinput', 'paste', 'compositionend', 'dr
 const FOCUS_REPORTS = new Set(['\x1b[I', '\x1b[O'])
 
 /* oxlint-disable typescript/no-non-null-assertion -- React sets the DOM ref, then these effects initialize and use the emulator. */
-function TerminalScreen({ state, model, visible, label, theme }: {
+function TerminalScreen({ state, model, visible, label, theme, quoteSelection, quoteLabel }: {
   state: TerminalViewState
   model: TerminalView
   visible: boolean
   label: string
   theme: ThemeSnapshot
+  quoteSelection: (text: string, title: string) => boolean
+  quoteLabel: string
 }): ReactNode {
+  const [selection, setSelection] = useState('')
   const element = useRef<HTMLDivElement>(null)
   const terminal = useRef<Terminal>()
   const fit = useRef<FitAddon>()
@@ -121,6 +125,10 @@ function TerminalScreen({ state, model, visible, label, theme }: {
     const input = xterm.onData((data) => {
       model.write(data, performance.now() - gestureAt < TYPED_INPUT_WINDOW_MS && !FOCUS_REPORTS.has(data))
     })
+    const selected = xterm.onSelectionChange(() => {
+      const text = xterm.getSelection()
+      setSelection(previous => previous === text ? previous : text)
+    })
     const measure = (): void => {
       if (!current.current.visible || !current.current.state.writable || node.clientWidth === 0 || node.clientHeight === 0) return
       fitScreen(xterm, addon, current.current.state, model)
@@ -131,6 +139,7 @@ function TerminalScreen({ state, model, visible, label, theme }: {
       observer.disconnect()
       for (const type of INPUT_GESTURES) node.removeEventListener(type, gesture, { capture: true })
       input.dispose()
+      selected.dispose()
       cursor.dispose()
       palette.dispose()
       xterm.dispose()
@@ -179,7 +188,15 @@ function TerminalScreen({ state, model, visible, label, theme }: {
     terminal.current!.textarea?.setAttribute('aria-label', label)
   }, [label])
   useEffect(() => { if (visible && state.writable) terminal.current!.focus() }, [visible, state.writable])
-  return <div className={css.screen} ref={element} />
+  return <div className={css.stage}>
+    <div className={css.screen} ref={element} />
+    {selection.trim() !== '' && <Button size="sm" variant="outline" className={css.quote}
+      onClick={() => {
+        if (!quoteSelection(selection, state.title ?? label)) return
+        terminal.current?.clearSelection()
+        setSelection('')
+      }}>{quoteLabel}</Button>}
+  </div>
 }
 /* oxlint-enable typescript/no-non-null-assertion */
 

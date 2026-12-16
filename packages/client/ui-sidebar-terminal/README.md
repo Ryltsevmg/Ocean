@@ -29,7 +29,7 @@ The `terminal.new` command creates a separate terminal in the focused dock pane,
 
 Open the right sidebar and click **Terminal** to open the remembered available shell immediately. The separate arrow beside the title opens the installed-shell menu; selecting an item remembers it and opens that shell directly. Discovery runs when the menu opens and does not allocate a terminal. A failed lookup offers Retry in the menu. Use **New tab** to return to the guide and open another terminal.
 
-Double-click the terminal's tab title to rename it. **Take control** makes the current attachment writable when another page owns input. A temporary disconnect preserves the screen and offers **Reconnect**, without exposing transport diagnostics. A call the Host refuses because this device lacks the right shows the shared access explanation (the missing right, or that only the Host owner can act) instead of the transport diagnostic, on the terminal screen and in the shell menu. An exited shell remains visible with its exit code and offers **New terminal**; it never restarts automatically. Exited terminals count toward the Session limit; close unused tabs when the limit is reached.
+Double-click the terminal's tab title to rename it. Select text in a running terminal to reveal **Add selection to input**, which inserts a numbered quote in the Session composer without submitting it. **Take control** makes the current attachment writable when another page owns input. A temporary disconnect preserves the screen and offers **Reconnect**, without exposing transport diagnostics. A call the Host refuses because this device lacks the right shows the shared access explanation (the missing right, or that only the Host owner can act) instead of the transport diagnostic, on the terminal screen and in the shell menu. An exited shell remains visible with its exit code and offers **New terminal**; it never restarts automatically. Exited terminals count toward the Session limit; close unused tabs when the limit is reached.
 
 Closing or replacing a terminal tab removes it immediately and ends its process in the background. Cleanup failures have no notification or manual retry action; saved unfinished close requests are retried when the Client plugin starts. Collapsing, switching tabs or Sessions, floating and fullscreen presentation preserve the process.
 
@@ -75,7 +75,7 @@ None; terminal output travels only between the browser and Host.
 - Shell discovery or native PTY startup can fail. The tab reports the failure without launching a different shell.
 - Completion menus and inline suggestions depend on shell configuration. The Web UI adds no independent completion engine.
 - Application OSC color overrides are retained by the mounted renderer; a newly opened renderer cannot recover them from the Host screen snapshot.
-- Terminal history is bounded. The feature does not send terminal output to the Agent itself, provide split terminal panes inside a tab, or restore processes after Host restart; an Agent reads terminals only through a terminal tool package.
+- Terminal history is bounded. The feature does not stream terminal output to the Agent, provide split terminal panes inside a tab, or restore processes after Host restart; quoting a selection adds that excerpt to one user message, and an Agent reads terminals only through a terminal tool package.
 - A failed terminal chunk load requires a page reload because React caches a rejected lazy import for the page lifetime.
 
 <a id="dev-note"></a>

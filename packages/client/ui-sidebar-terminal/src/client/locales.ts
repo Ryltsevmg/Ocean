@@ -28,6 +28,9 @@ export const zh = {
   'badge.sandbox': '沙箱',
   'badge.readOnlyHint': '命令在 Agent 的只读沙箱里运行，包括你在这里输入的命令。',
   'badge.workspaceWriteHint': '命令在 Agent 的工作区沙箱里运行，包括你在这里输入的命令。',
+  'quoteSelection': '将所选内容添加到输入框',
+  'quoteLabel': '终端 {index}',
+  'quoteDetail': '{count} 行',
 } satisfies Record<string, string>
 
 /** English terminal copy. */
@@ -51,6 +54,9 @@ export const en = {
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': "Commands run in the agent's read-only sandbox, including commands you type here.",
   'badge.workspaceWriteHint': "Commands run in the agent's workspace sandbox, including commands you type here.",
+  'quoteSelection': 'Add selection to input',
+  'quoteLabel': 'Terminal {index}',
+  'quoteDetail': '{count} lines',
 } satisfies Record<keyof typeof zh, string>
 
 /** Japanese copy, checked against the English keys. */
@@ -89,6 +95,9 @@ export const ja = {
   'badge.sandbox': 'サンドボックス',
   'badge.readOnlyHint': 'コマンドはエージェントの読み取り専用サンドボックスで実行されます（ここで入力したコマンドも含みます）。',
   'badge.workspaceWriteHint': 'コマンドはエージェントのワークスペースサンドボックスで実行されます（ここで入力したコマンドも含みます）。',
+  'quoteSelection': '選択内容を入力欄に追加',
+  'quoteLabel': 'ターミナル {index}',
+  'quoteDetail': '{count} 行',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -112,6 +121,9 @@ export const es = {
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Los comandos se ejecutan en el sandbox de solo lectura del agente, incluidos los que escriba aquí.',
   'badge.workspaceWriteHint': 'Los comandos se ejecutan en el sandbox del espacio de trabajo del agente, incluidos los que escriba aquí.',
+  'quoteSelection': 'Añadir selección a la entrada',
+  'quoteLabel': 'Terminal {index}',
+  'quoteDetail': '{count} líneas',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -135,6 +147,9 @@ export const fr = {
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Les commandes s’exécutent dans le sandbox en lecture seule de l’agent, y compris celles que vous saisissez ici.',
   'badge.workspaceWriteHint': 'Les commandes s’exécutent dans le sandbox de l’espace de travail de l’agent, y compris celles que vous saisissez ici.',
+  'quoteSelection': 'Ajouter la sélection à la saisie',
+  'quoteLabel': 'Terminal {index}',
+  'quoteDetail': '{count} lignes',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -158,6 +173,9 @@ export const de = {
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Befehle laufen in der schreibgeschützten Sandbox des Agenten, auch Befehle, die Sie hier eingeben.',
   'badge.workspaceWriteHint': 'Befehle laufen in der Arbeitsbereich-Sandbox des Agenten, auch Befehle, die Sie hier eingeben.',
+  'quoteSelection': 'Auswahl zur Eingabe hinzufügen',
+  'quoteLabel': 'Terminal {index}',
+  'quoteDetail': '{count} Zeilen',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -181,6 +199,9 @@ export const ru = {
   'badge.sandbox': 'Песочница',
   'badge.readOnlyHint': 'Команды выполняются в песочнице агента только для чтения, включая команды, которые вы вводите здесь.',
   'badge.workspaceWriteHint': 'Команды выполняются в песочнице рабочей области агента, включая команды, которые вы вводите здесь.',
+  'quoteSelection': 'Добавить выделение в поле ввода',
+  'quoteLabel': 'Терминал {index}',
+  'quoteDetail': '{count} строк',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -204,4 +225,7 @@ export const pt = {
   'badge.sandbox': 'Sandbox',
   'badge.readOnlyHint': 'Os comandos são executados no sandbox somente leitura do agente, incluindo os que você digitar aqui.',
   'badge.workspaceWriteHint': 'Os comandos são executados no sandbox do espaço de trabalho do agente, incluindo os que você digitar aqui.',
+  'quoteSelection': 'Adicionar seleção à entrada',
+  'quoteLabel': 'Terminal {index}',
+  'quoteDetail': '{count} linhas',
 } satisfies Record<keyof typeof en, string>

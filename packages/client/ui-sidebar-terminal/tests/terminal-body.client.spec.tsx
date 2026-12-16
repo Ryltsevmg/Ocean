@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Terminal startup, title editing and xterm's screen lifetime. */
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render } from '@testing-library/react'
+import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import type { ITheme } from '@xterm/xterm'
 import type { ThemeSnapshot } from '@ocean/ocean-client-ui-theme/client'
@@ -31,6 +31,15 @@ class FakeTerminal {
     this.renderFrame = listener
     return { dispose: this.disposeRender }
   })
+  selection = ''
+  selectionListener: (() => void) | undefined
+  readonly onSelectionChange = vi.fn((listener: () => void) => {
+    this.selectionListener = listener
+    return { dispose: vi.fn(() => { this.selectionListener = undefined }) }
+  })
+  getSelection() { return this.selection }
+  select(text: string) { this.selection = text; this.selectionListener?.() }
+  readonly clearSelection = vi.fn(() => { this.selection = ''; this.selectionListener?.() })
   readonly resize = vi.fn()
   readonly reset = vi.fn()
   readonly focus = vi.fn()
@@ -72,7 +81,7 @@ const titleSurfaces = [
     wrap: (title: ReactNode) => <header data-dockkit-float-grip="pane"><div data-dockkit-float-title><span>{title}</span></div></header>,
   },
 ]
-function mount(initial: TerminalViewState | undefined = idle, dictionary = en) {
+function mount(initial: TerminalViewState | undefined = idle, dictionary = en, quoteSelection = vi.fn(() => true)) {
   let state: TerminalViewState | undefined = initial
   let visible = true
   let theme: ThemeSnapshot = {
@@ -89,13 +98,14 @@ function mount(initial: TerminalViewState | undefined = idle, dictionary = en) {
   // The test supplies the owner and model hooks consumed here; the remaining slot props are framework-owned.
   const props = {
     view: () => model,
+    quoteSelection,
     useTerminal: (_key: string, select?: (value: TerminalViewState | undefined) => unknown) => select === undefined ? state : select(state),
     useTheme: (select: (value: ThemeSnapshot) => unknown) => select(theme),
     useTabInfo: tab, t: makeTranslate(dictionary, dictionary === zh ? commonZh : commonEn),
   } as TerminalBodyProps
   const view = render(<TerminalBody {...props} />)
   return {
-    view, props, model, detach, openTab,
+    view, props, model, detach, openTab, quoteSelection,
     changeTheme(next: Partial<ThemeSnapshot> = {}) {
       theme = { ...theme, ...next, revision: theme.revision + 1 }
       view.rerender(<TerminalBody {...props} />)
@@ -140,6 +150,24 @@ it.each([
   expect(h.view.queryByText(/remote access:/u)).toBeNull()
   fireEvent.click(h.view.getByRole('button', { name: en.retry }))
   expect(h.model.refresh).toHaveBeenCalledOnce()
+})
+
+
+it('offers selected terminal output to the composer and clears it after insertion', () => {
+  const quote = vi.fn(() => true)
+  const h = mount({ ...idle, info, title: 'bash', phase: 'connected', writable: true }, en, quote)
+  const terminal = fake.terminals.at(-1)!
+  expect(h.view.queryByRole('button', { name: en.quoteSelection })).toBeNull()
+  act(() => { terminal.select('npm test'); terminal.select('npm test') })
+  fireEvent.click(h.view.getByRole('button', { name: en.quoteSelection }))
+  expect(quote).toHaveBeenCalledWith('npm test', 'bash')
+  expect(terminal.clearSelection).toHaveBeenCalledOnce()
+  expect(h.view.queryByRole('button', { name: en.quoteSelection })).toBeNull()
+  quote.mockReturnValueOnce(false)
+  act(() => { terminal.select('npm run lint') })
+  fireEvent.click(h.view.getByRole('button', { name: en.quoteSelection }))
+  expect(quote).toHaveBeenLastCalledWith('npm run lint', 'bash')
+  expect(h.view.getByRole('button', { name: en.quoteSelection })).toBeDefined()
 })
 
 it('shows only the terminal screen while connected and detaches on unmount', () => {
@@ -524,4 +552,12 @@ it('offers a new terminal after process exit while preserving its final output f
   expect(h.view.queryByRole('button', { name: en.reconnect })).toBeNull()
   fireEvent.click(h.view.getByRole('button', { name: en.new }))
   expect(h.openTab).toHaveBeenCalledExactlyOnceWith('terminal', { replaceTab: true })
+})
+it('falls back to the terminal label when the terminal has no title', () => {
+  const quote = vi.fn(() => true)
+  const h = mount({ ...idle, info, phase: 'connected', writable: true }, en, quote)
+  const terminal = fake.terminals.at(-1)!
+  act(() => { terminal.select('npm test') })
+  fireEvent.click(h.view.getByRole('button', { name: en.quoteSelection }))
+  expect(quote).toHaveBeenCalledWith('npm test', 'Terminal')
 })
