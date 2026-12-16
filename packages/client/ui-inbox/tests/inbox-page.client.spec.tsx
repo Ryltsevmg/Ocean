@@ -112,7 +112,7 @@ describe('InboxPage', () => {
 
   it('names every pending interaction and the unread, running and idle states', () => {
     const statuses: SessionStatusSnapshot = new Map([
-      ['approval' as SessionId, { running: false, pendingInteraction: { key: 'a', kind: 'approval', sessionId: 'approval' as SessionId } as never as never, completionUnread: false }],
+      ['approval' as SessionId, { running: false, pendingInteraction: { key: 'a', kind: 'approval', sessionId: 'approval' as SessionId } as never, completionUnread: false }],
       ['plan' as SessionId, { running: false, pendingInteraction: { key: 'p', kind: 'plan-review', sessionId: 'plan' as SessionId } as never, completionUnread: false }],
       ['question' as SessionId, { running: false, pendingInteraction: { key: 'q', kind: 'question', sessionId: 'question' as SessionId } as never, completionUnread: false }],
       ['other' as SessionId, { running: false, pendingInteraction: { key: 'o', kind: 'other', sessionId: 'other' as SessionId } as never, completionUnread: false }],

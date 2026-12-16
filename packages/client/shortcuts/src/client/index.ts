@@ -12,7 +12,7 @@ import type { ShortcutFixedInput } from './types.ts'
 import { installNativeKeyboard } from './native.ts'
 import { Config } from '../config.ts'
 
-export type { ShortcutCatalogEntry, ShortcutCommand, ShortcutContext, ShortcutGesture, Shortcuts } from './types.ts'
+export type { ShortcutCatalogEntry, ShortcutCommand, ShortcutContext, ShortcutGesture, ShortcutResolution, Shortcuts } from './types.ts'
 export type { ShortcutFixedInput, ShortcutFixedCommand, ShortcutFixedCatalogEntry } from './types.ts'
 export type { ShortcutBinding, ShortcutCommandId, ShortcutPlatform, ShortcutRuntime } from '../protocol.ts'
 
@@ -89,6 +89,14 @@ export default class ShortcutsService extends Service implements Shortcuts {
   observeFixedInput(listener: (input: ShortcutFixedInput) => void): () => void {
     this.fixedListeners.add(listener)
     return () => { this.fixedListeners.delete(listener) }
+  }
+
+  /**
+   * Invoke a registered command as an explicit menu selection.
+   * @param args - command id and context forwarded to the registry.
+   */
+  invoke(...args: Parameters<Shortcuts['invoke']>): void {
+    this.registry.invoke(...args)
   }
 
   private fixedInput(input: ShortcutFixedInput): void {

@@ -32,6 +32,12 @@ export const zh = {
   application: '应用操作', input: '消息输入', menus: '菜单与弹层', approval: '审批区域', unbound: '暂无快捷键',
   empty: '没有匹配的快捷键',
   move: '移动菜单选择', select: '选择菜单项', dismiss: '关闭菜单或顶层弹窗',
+  'palette.open': '命令面板',
+  'palette.title': '命令',
+  'palette.placeholder': '输入命令',
+  'palette.empty': '没有匹配的命令',
+  'palette.close': '关闭命令面板',
+  'palette.hint': '↑↓ 选择 · Enter 运行 · Esc 关闭',
 }
 /** Typed English counterpart. */
 export const en: Record<keyof typeof zh, string> = {
@@ -67,6 +73,12 @@ export const en: Record<keyof typeof zh, string> = {
   application: 'Application', input: 'Message input', menus: 'Menus and dialogs', approval: 'Approval area', unbound: 'No shortcut',
   empty: 'No matching shortcuts',
   move: 'Move menu selection', select: 'Select menu item', dismiss: 'Close menu or top dialog',
+  'palette.open': 'Command palette',
+  'palette.title': 'Commands',
+  'palette.placeholder': 'Type a command',
+  'palette.empty': 'No matching commands',
+  'palette.close': 'Close command palette',
+  'palette.hint': '↑↓ move · Enter run · Esc close',
 }
 
 /** Japanese copy, checked against the English keys. */
@@ -127,6 +139,12 @@ export const ja = {
   'move': 'メニューの選択項目を移動',
   'select': 'メニュー項目を選択',
   'dismiss': 'メニューまたは最前面のダイアログを閉じる',
+  'palette.open': 'コマンドパレット',
+  'palette.title': 'コマンド',
+  'palette.placeholder': 'コマンドを入力',
+  'palette.empty': '一致するコマンドはありません',
+  'palette.close': 'コマンドパレットを閉じる',
+  'palette.hint': '↑↓ 移動 · Enter 実行 · Esc 閉じる',
 } satisfies Record<keyof typeof en, string>
 
 /** Spanish dictionary, checked against the English keys. */
@@ -163,6 +181,12 @@ export const es = {
   application: 'Aplicación', input: 'Entrada de mensajes', menus: 'Menús y diálogos', approval: 'Área de aprobación', unbound: 'Sin atajo',
   empty: 'No hay atajos coincidentes',
   move: 'Mover la selección del menú', select: 'Seleccionar elemento del menú', dismiss: 'Cerrar el menú o el diálogo superior',
+  'palette.open': 'Paleta de comandos',
+  'palette.title': 'Comandos',
+  'palette.placeholder': 'Escribe un comando',
+  'palette.empty': 'No hay comandos coincidentes',
+  'palette.close': 'Cerrar la paleta de comandos',
+  'palette.hint': '↑↓ mover · Enter ejecutar · Esc cerrar',
 } satisfies Record<keyof typeof en, string>
 
 /** French dictionary, checked against the English keys. */
@@ -199,6 +223,12 @@ export const fr = {
   application: 'Application', input: 'Saisie de message', menus: 'Menus et boîtes de dialogue', approval: 'Zone d’approbation', unbound: 'Aucun raccourci',
   empty: 'Aucun raccourci correspondant',
   move: 'Déplacer la sélection du menu', select: 'Sélectionner un élément du menu', dismiss: 'Fermer le menu ou la boîte de dialogue au premier plan',
+  'palette.open': 'Palette de commandes',
+  'palette.title': 'Commandes',
+  'palette.placeholder': 'Saisir une commande',
+  'palette.empty': 'Aucune commande correspondante',
+  'palette.close': 'Fermer la palette de commandes',
+  'palette.hint': '↑↓ naviguer · Entrée exécuter · Échap fermer',
 } satisfies Record<keyof typeof en, string>
 
 /** German dictionary, checked against the English keys. */
@@ -235,6 +265,12 @@ export const de = {
   application: 'Anwendung', input: 'Nachrichteneingabe', menus: 'Menüs und Dialoge', approval: 'Freigabebereich', unbound: 'Kein Tastenkürzel',
   empty: 'Keine passenden Tastenkürzel',
   move: 'Menüauswahl verschieben', select: 'Menüeintrag auswählen', dismiss: 'Menü oder obersten Dialog schließen',
+  'palette.open': 'Befehlspalette',
+  'palette.title': 'Befehle',
+  'palette.placeholder': 'Befehl eingeben',
+  'palette.empty': 'Keine passenden Befehle',
+  'palette.close': 'Befehlspalette schließen',
+  'palette.hint': '↑↓ bewegen · Enter ausführen · Esc schließen',
 } satisfies Record<keyof typeof en, string>
 
 /** Russian dictionary, checked against the English keys. */
@@ -271,6 +307,12 @@ export const ru = {
   application: 'Приложение', input: 'Ввод сообщения', menus: 'Меню и диалоги', approval: 'Область подтверждения', unbound: 'Не назначено',
   empty: 'Подходящих сочетаний нет',
   move: 'Переместить выделение в меню', select: 'Выбрать пункт меню', dismiss: 'Закрыть меню или верхний диалог',
+  'palette.open': 'Палитра команд',
+  'palette.title': 'Команды',
+  'palette.placeholder': 'Введите команду',
+  'palette.empty': 'Нет подходящих команд',
+  'palette.close': 'Закрыть палитру команд',
+  'palette.hint': '↑↓ выбор · Enter запуск · Esc закрыть',
 } satisfies Record<keyof typeof en, string>
 
 /** Portuguese dictionary, checked against the English keys. */
@@ -307,4 +349,10 @@ export const pt = {
   application: 'Aplicativo', input: 'Entrada de mensagem', menus: 'Menus e caixas de diálogo', approval: 'Área de aprovação', unbound: 'Sem atalho',
   empty: 'Nenhum atalho encontrado',
   move: 'Mover seleção no menu', select: 'Selecionar item do menu', dismiss: 'Fechar menu ou caixa de diálogo no topo',
+  'palette.open': 'Paleta de comandos',
+  'palette.title': 'Comandos',
+  'palette.placeholder': 'Digite um comando',
+  'palette.empty': 'Nenhum comando correspondente',
+  'palette.close': 'Fechar a paleta de comandos',
+  'palette.hint': '↑↓ mover · Enter executar · Esc fechar',
 } satisfies Record<keyof typeof en, string>

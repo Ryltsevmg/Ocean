@@ -7,6 +7,8 @@ import type {} from '@ocean/ocean-client-ui-renderer/client'
 import type {} from '@ocean/ocean-client-ui-layout/client'
 import type {} from '@ocean/ocean-client-ui-settings/client'
 import { createShortcutsStore } from './store.ts'
+import { createPaletteStore } from './palette-store.ts'
+import { CommandPalette } from './Palette.tsx'
 import { ShortcutReference, ShortcutsRow } from './Reference.tsx'
 import { en, ja, es, fr, de, ru, pt, zh } from './locales.ts'
 import { fixedCommands } from './fixed.ts'
@@ -31,6 +33,9 @@ export function apply(ctx: Context): void {
   const handle = createShortcutsStore()
   const instance = handle.create()
   const store: typeof handle = { ...handle, create: () => instance }
+  const paletteHandle = createPaletteStore()
+  const palette = paletteHandle.create()
+  const paletteStore: typeof paletteHandle = { ...paletteHandle, create: () => palette }
   const edit: typeof ctx.shortcuts.edit = (...args) => ctx.shortcuts.edit(...args)
   const recording = (active: boolean) => ctx.shortcuts.recording(active)
   const describeBinding: typeof ctx.shortcuts.describeBinding = binding => ctx.shortcuts.describeBinding(binding)
@@ -43,6 +48,31 @@ export function apply(ctx: Context): void {
     name: 'settings.general.item', id: 'shortcuts', order: 16, locale: 'shortcuts', store,
     inject: injected,
   }, ShortcutsRow))
+  ctx.slots.inject('shell.overlay', () => {
+    const disposeCommand = ctx.shortcuts.register({
+      id: 'command.palette.open' as ShortcutCommandId, label: () => t('palette.open'),
+      aliases: ['command palette', 'commands', 'run command'],
+      defaults: {
+        'desktop:macos': { code: 'KeyP', modifiers: ['primary', 'shift'] },
+        'desktop:windows': { code: 'KeyP', modifiers: ['primary', 'shift'] },
+        'desktop:linux': { code: 'KeyP', modifiers: ['primary', 'shift'] },
+        'web:macos': { code: 'KeyP', modifiers: ['primary', 'shift'] },
+        'web:windows': { code: 'KeyP', modifiers: ['primary', 'shift'] },
+        'web:linux': { code: 'Period', modifiers: ['primary', 'shift'] },
+      },
+      regions: ['page', 'editable', 'terminal'], modals: ['settings', 'shortcuts', 'command-palette', 'other'],
+      resolve: () => ({ status: 'handled', run: () => {
+        if (palette.store.getSnapshot().open) palette.actions.close()
+        else palette.actions.open()
+      } }),
+    })
+    const disposeSlot = ctx.slots.register({
+      name: 'shell.overlay', id: 'command-palette', locale: 'shortcuts', store: paletteStore,
+      inject: () => ({ invoke: (...args: Parameters<typeof ctx.shortcuts.invoke>) => { ctx.shortcuts.invoke(...args) },
+        hooks: { catalog: ctx.shortcuts.catalog } }),
+    }, CommandPalette)
+    return () => { disposeCommand(); disposeSlot() }
+  })
   ctx.slots.inject('shell.overlay', () => {
     const disposeCommand = ctx.shortcuts.register({
       id: 'shortcuts.open' as ShortcutCommandId, label: () => t('open'), aliases: ['shortcuts', 'keyboard shortcuts'],

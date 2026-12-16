@@ -17,6 +17,16 @@ describe('assembled shortcut command owners', () => {
   it('keeps desktop defaults out of Web and removes commands on owner unload', async ({ start }) => {
     const client = await start()
     const shortcuts = client.ctx.shortcuts
+    const paletteOverlay = client.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'command-palette')!
+    const paletteStore = (paletteOverlay.store as ReturnType<typeof import('../src/client/palette-store.ts').createPaletteStore>).create()
+    const paletteInjected = paletteOverlay.inject?.() as { invoke: typeof shortcuts.invoke; hooks: { catalog: typeof shortcuts.catalog } }
+    expect(paletteInjected.hooks.catalog).toBe(shortcuts.catalog)
+    paletteInjected.invoke('settings.open' as ShortcutCommandId, { region: 'page', modal: null, target: null })
+    shortcuts.invoke('command.palette.open' as ShortcutCommandId, { region: 'page', modal: null, target: null })
+    expect(paletteStore.getSnapshot().open).toBe(true)
+    shortcuts.invoke('command.palette.open' as ShortcutCommandId, { region: 'page', modal: null, target: null })
+    expect(paletteStore.getSnapshot().open).toBe(false)
+
     const overlay = client.ctx.slots.entries('shell.overlay').find(entry => entry.options.id === 'shortcuts')!
     const injected: Partial<ReferenceInjected> | undefined = overlay.inject?.()
     if (injected?.hooks === undefined || injected.describeBinding === undefined
@@ -41,7 +51,9 @@ describe('assembled shortcut command owners', () => {
     expect(fixedIds()).toEqual(expect.arrayContaining(conversationIds))
     expect(shortcuts.fixedCatalog.getSnapshot().find(row => row.id === 'response.stop'))
       .toMatchObject({ group: 'input', keys: ['Esc', 'Esc'] })
+    expect(client.ctx.slots.entries('shell.overlay').some(entry => entry.options.id === 'command-palette')).toBe(true)
     await client.unload('@ocean/ocean-client-ui-shortcuts')
+    expect(client.ctx.slots.entries('shell.overlay').some(entry => entry.options.id === 'command-palette')).toBe(false)
     expect(fixedIds()).toEqual(expect.arrayContaining(conversationIds))
     expect(fixedIds()).not.toContain('fixed.move')
     await client.unload('@ocean/ocean-client-ui-conversation')
