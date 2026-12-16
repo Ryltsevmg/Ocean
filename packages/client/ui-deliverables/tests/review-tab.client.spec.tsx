@@ -161,6 +161,7 @@ describe('ReviewTab', () => {
       loadChangesDiff: vi.fn<ReviewInjected['loadChangesDiff']>(() => Promise.resolve()),
       reloadPresentedHost: vi.fn<ReviewInjected['reloadPresentedHost']>(() => Promise.resolve()),
       openChanged: vi.fn<ReviewInjected['openChanged']>(() => Promise.resolve({ kind: 'opened' })),
+      addToInput: vi.fn<ReviewInjected['addToInput']>(() => true),
     }
     const sessions: SessionListState = {
       ids: [SESSION],
@@ -390,6 +391,39 @@ describe('ReviewTab', () => {
     expect(view.container.querySelector('[data-review-view]')?.getAttribute('data-review-view')).toBe('unified')
     expect(view.container.querySelectorAll('[data-diff-line]')).toHaveLength(MAX_RENDERED_LINES)
     expect(view.container.querySelector('[data-diff-truncated]')?.textContent).toBe(`只显示前 ${MAX_RENDERED_LINES} 行`)
+  })
+
+  it('quotes a commented diff line into the composer and keeps the form on refusal', () => {
+    const summaries = new ChangesSummaryStore()
+    const diffs = new ChangesDiffStore()
+    const { view, injected } = mount({ summaries, diffs })
+    act(() => { summaries.state.set({ [SUMMARY_URL]: summary }) })
+    act(() => { diffs.state.set({ [changesDiffUrl(SESSION, 5, 0)]: text }) })
+    fireEvent.click(view.getAllByRole('button', { name: en['review.commentLine'].replace('{line}', '1') })[0]!)
+    expect(view.getByText(en['review.commentRange'].replace('{range}', 'L1'))).toBeTruthy()
+    fireEvent.change(view.getByRole('textbox', { name: en['review.comment'] }), { target: { value: 'Please keep this.' } })
+    fireEvent.click(view.getByRole('button', { name: en['review.addToInput'] }))
+    expect(injected.addToInput).toHaveBeenCalledOnce()
+    const [sessionId, quote, summaryValue] = injected.addToInput.mock.calls[0]!
+    expect(sessionId).toBe('viewed')
+    expect(summaryValue).toEqual({ label: 'main.ts L1', title: 'src/app/main.ts', detail: 'L1', body: 'Please keep this.' })
+    expect(quote(1)).toContain('## User Comment 1')
+    expect(quote(1)).toContain('File: src/app/main.ts')
+    expect(quote(1)).toContain('Side: L')
+    expect(quote(1)).toContain('Lines: 1')
+    expect(quote(1)).toContain('Source: Review · turn 2')
+    expect(quote(1)).toContain('```diff')
+    expect(quote(1)).toContain('-b')
+    expect(quote(1)).toContain('Comment:\nPlease keep this.')
+    expect(view.queryByRole('textbox', { name: en['review.comment'] })).toBeNull()
+
+    injected.addToInput.mockReturnValueOnce(false)
+    fireEvent.click(view.getAllByRole('button', { name: en['review.commentLine'].replace('{line}', '1') })[0]!)
+    fireEvent.change(view.getByRole('textbox', { name: en['review.comment'] }), { target: { value: 'Retry me.' } })
+    fireEvent.click(view.getByRole('button', { name: en['review.addToInput'] }))
+    expect(view.getByRole('alert').textContent).toBe(en['review.inputFailed'])
+    fireEvent.click(view.getByRole('button', { name: en['review.cancel'] }))
+    expect(view.queryByRole('textbox', { name: en['review.comment'] })).toBeNull()
   })
 
   it('falls back to the first file for an index the summary does not list, and forgets its state with the tab', () => {

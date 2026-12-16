@@ -6,8 +6,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
-  IconChevronDownOutlineRegular, IconCompareSplitOutlineRegular, IconInspectOutlineRegular,
-  IconNowrapFillRegular, IconWrapFillRegular, Menu, PathLabel, Tooltip,
+  Button, IconChevronDownOutlineRegular, IconCompareSplitOutlineRegular, IconInspectOutlineRegular,
+  IconNowrapFillRegular, IconWrapFillRegular, Menu, PathLabel, Tooltip, type QuoteSummary,
 } from '@ocean/ocean-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRenderSlots, PropsRuntime, PropsStore } from '@ocean/ocean-client-ui-slots'
 import type { ObservableSnapshot } from '@ocean/ocean-client-store'
@@ -17,6 +17,7 @@ import { changedFileUrl, changesDiffUrl, changesSummaryUrl, parseChangesReviewAd
 import type { ChangesDiffStore } from './changes-diff.ts'
 import type { ChangesSummaryStore } from './changes-summary.ts'
 import type { PresentedOpenController } from './present-open.ts'
+import { formatReviewComment, reviewQuoteSummary, type ReviewComment } from './review-comment.ts'
 import type { ChangesReviewParams } from './review-definition.ts'
 import type { createReviewStore } from './review-store.ts'
 import type { NS } from './locales.ts'
@@ -38,6 +39,8 @@ export interface ReviewInjected {
   loadChangesDiff: ChangesDiffStore['load']
   reloadPresentedHost: PresentedOpenController['loadHost']
   openChanged: PresentedOpenController['openChanged']
+  /** Insert one review comment as an atomic composer quote without sending it. */
+  addToInput: (sessionId: Parameters<ChangesSummaryStore['load']>[0], quote: (index: number) => string, summary: QuoteSummary) => boolean
 }
 
 /** The body's composed props: the tab it draws, its store, its injected face, and its copy. */
@@ -67,7 +70,7 @@ function Counts({ file, t }: { file: WorkspaceChangedFile } & PropsLocale<typeof
  */
 export function ReviewTab({
   useTabInfo, sessionId, useSessions, useStore, actions, useChangesSummary, useChangesDiff, usePresentedOpen, usePresentedHost,
-  loadChangesSummary, loadChangesDiff, reloadPresentedHost, openChanged, t, renderSlot,
+  loadChangesSummary, loadChangesDiff, reloadPresentedHost, openChanged, addToInput, t, renderSlot,
 }: ReviewTabProps): ReactNode {
   const { tab } = useTabInfo()
   const { navigation, signal } = tab
@@ -99,11 +102,15 @@ export function ReviewTab({
   const index = state !== undefined && files[state.index] !== undefined ? state.index : 0
   const file = files[index]
   const diffState = useChangesDiff(value => file === undefined ? undefined : value[changesDiffUrl(sessionId, seq, index)])
+  useEffect(() => { setComment(null); setBody(''); setCommentError(null) }, [file?.path])
   useEffect(() => {
     if (file !== undefined && diffState === undefined) void loadChangesDiff(sessionId, seq, index)
   }, [file, diffState, sessionId, seq, index, loadChangesDiff])
   const phase = usePresentedOpen(value => file === undefined ? undefined : value[changedFileUrl(sessionId, seq, index)])
   const [menuOpen, setMenuOpen] = useState(false)
+  const [comment, setComment] = useState<Omit<ReviewComment, 'body'> | null>(null)
+  const [body, setBody] = useState('')
+  const [commentError, setCommentError] = useState<string | null>(null)
   const split = state?.split === true
   const wrap = state?.wrap === true
   const native = host !== null && host !== 'error' && host.available && phase !== 'nativeUnavailable'
@@ -151,9 +158,31 @@ export function ReviewTab({
           })}
         </span>
       </div>
+      {comment !== null && <section className={css.commentPanel} aria-label={t('review.commentRange', { range: `${comment.side}${comment.startLine}` })}>
+        <div className={css.commentTitle}>{t('review.commentRange', { range: `${comment.side}${comment.startLine}` })}</div>
+        <textarea className={css.commentInput} rows={3} autoFocus aria-label={t('review.comment')} placeholder={t('review.comment')}
+          value={body} onChange={(event) => { setBody(event.target.value); setCommentError(null) }} />
+        {commentError !== null && <p className={css.commentError} role="alert">{commentError}</p>}
+        <div className={css.commentActions}>
+          <Button size="sm" onClick={() => { setComment(null); setBody(''); setCommentError(null) }}>{t('review.cancel')}</Button>
+          <Button size="sm" variant="outline" disabled={body.trim() === ''} onClick={() => {
+            const next: ReviewComment = { ...comment, body }
+            try {
+              if (!addToInput(sessionId, index => formatReviewComment(next, index, coordinates.turn), reviewQuoteSummary(next))) {
+                setCommentError(t('review.inputFailed'))
+                return
+              }
+              setComment(null); setBody(''); setCommentError(null)
+            } catch {
+              setCommentError(t('review.inputFailed'))
+            }
+          }}>{t('review.addToInput')}</Button>
+        </div>
+      </section>}
       {summaryState === 'loading' && <p className={diffCss.status} role="status">{t('diff.loading')}</p>}
       {summaryState === 'missing' && <p className={diffCss.status}>{t('diff.missing')}</p>}
       {file !== undefined && <FileDiff state={diffState} split={split} wrap={wrap} t={t}
+        onSelectLine={(selection) => { setComment(selection); setBody(''); setCommentError(null) }}
         retry={() => { void loadChangesDiff(sessionId, seq, index) }} />}
     </div>
   )
