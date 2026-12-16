@@ -244,6 +244,14 @@ export class SessionInputShell implements SessionInput {
   // ---- SessionInput face ----
 
   /**
+   * Capture the complete editable document for restoration.
+   * @returns text, reference chips, quotes, and any leading command token.
+   */
+  captureDraft(): DraftSnapshot {
+    return this.draftSnapshot
+  }
+
+  /**
    * Replace the whole draft (persisted-draft seed and programmatic writes).
    * Placeholder-sanitized; newlines split paragraphs; the caret lands at the
    * end. Merged into history so a seed is not an undoable step of its own.

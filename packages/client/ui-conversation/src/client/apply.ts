@@ -37,6 +37,9 @@ import { createComposerFileIntake } from './input/file-intake.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
 import { queueDockEntry, type QueueEditRequest } from './queue/QueueDock.tsx'
 import { registerQueueHotkeys } from './queue/hotkeys.ts'
+import { registerStashHotkey } from './stash-hotkeys.ts'
+import { pushStash, readStash, writeStash, type StashedDraft } from './stash.ts'
+import { StashBadge } from './StashBadge.tsx'
 import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
 import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
@@ -271,6 +274,41 @@ export function apply(ctx: Context, config: Config = Config({})): void {
   }
   const stopShortcut = createSnapshotStore<readonly string[]>([])
   const queueEditRequest = createSnapshotStore<QueueEditRequest | null>(null)
+  const stashStorage = typeof localStorage === 'undefined' ? undefined : localStorage
+  const stashStore = createSnapshotStore<readonly StashedDraft[]>(readStash(stashStorage))
+  const stashCount = {
+    getSnapshot: () => stashStore.getSnapshot().length,
+    subscribe: (listener: () => void) => stashStore.subscribe(listener),
+  }
+  const toggleStash = (sessionId: SessionId): void => {
+    const scope = sessions.scope(sessionId)
+    const conversation = scope?.get('conversation')
+    if (scope === undefined || conversation === undefined) return
+    const input = conversation.input.for(scope)
+    const state = input.state.getSnapshot()
+    if (state.phase !== 'plain') return
+    if (input.captureDraft().text.trim() !== '' || state.attachmentIds.length > 0) {
+      const next = pushStash(stashStore.getSnapshot(), { snapshot: input.captureDraft(), attachments: [...state.attachmentIds] })
+      stashStore.set(next)
+      writeStash(stashStorage, next)
+      input.setDraft('')
+      for (const id of state.attachmentIds) input.removeAttachment(id)
+      input.focus()
+      return
+    }
+    const entries = stashStore.getSnapshot()
+    const last = entries.at(-1)
+    if (last === undefined) return
+    const next = entries.slice(0, -1)
+    stashStore.set(next)
+    writeStash(stashStorage, next)
+    input.setDraft(last.snapshot)
+    if (last.attachments.length > 0) {
+      input.addAttachments(last.attachments)
+      input.pruneAttachments(last.attachments)
+    }
+    input.focus()
+  }
   const inputHub = new InputHub(ctx, t)
   const mainSessionId = (): SessionId | undefined => {
     const list = sessions.list.getSnapshot()
@@ -310,6 +348,7 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       steerOldest: (sessionId) => { void inputHub.steerOldest(sessionId) },
       requestEdit: (request) => { queueEditRequest.set(request) },
     }), 'ui-conversation: queue hotkeys')
+    scope.effect(() => registerStashHotkey(scope.shortcuts, t, mainSessionId, toggleStash), 'ui-conversation: stash hotkey')
   })
 
   const composerBlocks = new ComposerBlockRegistry()
@@ -613,6 +652,16 @@ export function apply(ctx: Context, config: Config = Config({})): void {
   // the controller below so HMR slot replacement cannot render it before the service exists.
   ctx.inject(['conversation'], () => slots.inject('main', function* () {
     yield registerComposerBar()
+    yield slots.register({
+      name: 'conversation.composer.dock', id: 'prompt-stash', order: 2, locale: NS,
+      inject: () => ({
+        hooks: { count: stashCount },
+        restore: () => {
+          const sessionId = mainSessionId()
+          if (sessionId !== undefined) toggleStash(sessionId)
+        },
+      }),
+    }, StashBadge)
   }))
 
   ctx.plugin(ConversationController, {
