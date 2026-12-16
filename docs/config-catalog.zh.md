@@ -2823,7 +2823,7 @@ export interface Config {
 ## `@ocean/ocean-schedule`
 
 - `inject`: `agents` · `sessions` · `storageDomain` · `sessionPersistence`
-- `source`: [`packages/schedule/schedule/src/index.ts:81`](../packages/schedule/schedule/src/index.ts)
+- `source`: [`packages/schedule/schedule/src/index.ts:83`](../packages/schedule/schedule/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the Host Schedule domain. */
@@ -2843,6 +2843,18 @@ export interface Config {
    * creates a Session at every delivery; omission defaults to 60. Timed and manual deliveries both wait for it.
    */
   newSessionIntervalSeconds?: number
+  /** Optional webhook trigger rows; each names an existing task, a bearer token, and an optional replay header. */
+  webhooks?: ScheduleWebhookConfig[]
+}
+
+/** One configured trigger row. */
+export interface ScheduleWebhookConfig {
+  /** Existing Schedule task id. */
+  readonly id: string
+  /** Bearer token required on every delivery. */
+  readonly token: string
+  /** Header naming a producer replay key; omission admits every delivery. */
+  readonly dedupeHeader?: string
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-schedule -->
@@ -4685,7 +4697,7 @@ export interface Config {
 ## `@ocean/ocean-workspace-changes`
 
 - `inject`: `subprocess` · `fs`
-- `source`: [`packages/deliverables/workspace-changes/src/index.ts:34`](../packages/deliverables/workspace-changes/src/index.ts)
+- `source`: [`packages/deliverables/workspace-changes/src/index.ts:44`](../packages/deliverables/workspace-changes/src/index.ts)
 
 ```ts config-catalog
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */
