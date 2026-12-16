@@ -1,5 +1,5 @@
 /** Admission rules for the schedule webhook trigger route. */
-import { timingSafeEqual } from 'node:crypto'
+import { createHmac, timingSafeEqual } from 'node:crypto'
 
 /** One configured trigger row. */
 export interface ScheduleWebhookConfig {
@@ -9,6 +9,10 @@ export interface ScheduleWebhookConfig {
   readonly token: string
   /** Header naming a producer replay key; omission admits every delivery. */
   readonly dedupeHeader?: string
+  /** Header carrying the raw-body HMAC when body signing is configured. */
+  readonly hmacHeader?: string
+  /** Shared secret for the raw-body HMAC; requires `hmacHeader`. */
+  readonly hmacSecret?: string
 }
 
 /** Route admission outcome. */
@@ -79,4 +83,19 @@ export class WebhookAdmissionGate {
       else this.rates.set(id, kept)
     }
   }
+}
+
+/**
+ * Verify a hex-encoded SHA-256 HMAC over the raw body.
+ * @param secret - configured shared secret.
+ * @param body - exact request bytes.
+ * @param supplied - header value.
+ * @returns whether the digest matches.
+ */
+export function verifyWebhookHmac(secret: string, body: Uint8Array, supplied: string): boolean {
+  const expected = createHmac('sha256', secret).update(body).digest()
+  const actual = supplied.startsWith('sha256=') ? supplied.slice('sha256='.length) : supplied
+  if (!/^[0-9a-f]{64}$/iu.test(actual)) return false
+  const bytes = Buffer.from(actual, 'hex')
+  return bytes.length === expected.length && timingSafeEqual(bytes, expected)
 }

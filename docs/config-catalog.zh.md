@@ -2859,6 +2859,10 @@ export interface ScheduleWebhookConfig {
   readonly token: string
   /** Header naming a producer replay key; omission admits every delivery. */
   readonly dedupeHeader?: string
+  /** Header carrying the raw-body HMAC when body signing is configured. */
+  readonly hmacHeader?: string
+  /** Shared secret for the raw-body HMAC; requires `hmacHeader`. */
+  readonly hmacSecret?: string
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-schedule -->

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { WebhookAdmissionGate } from '../src/webhook.ts'
+import { createHmac } from 'node:crypto'
+import { WebhookAdmissionGate, verifyWebhookHmac } from '../src/webhook.ts'
 
 const rows = [{ id: 'task', token: 'secret', dedupeHeader: 'Idempotency-Key' }]
 
@@ -23,6 +24,15 @@ describe('schedule webhook admission', () => {
     expect(gate.admit('task', 'overflow', start + 100)).toBe('rate-limited')
     expect(gate.admit('task', 'later', start + 61_000)).toBe('ok')
     expect(gate.admit('task', 'new', start + 61_001)).toBe('ok')
+  })
+
+  it('verifies a raw-body SHA-256 HMAC', () => {
+    const body = Buffer.from('payload')
+    const signature = createHmac('sha256', 'secret').update(body).digest('hex')
+    expect(verifyWebhookHmac('secret', body, signature)).toBe(true)
+    expect(verifyWebhookHmac('secret', body, `sha256=${signature}`)).toBe(true)
+    expect(verifyWebhookHmac('other', body, signature)).toBe(false)
+    expect(verifyWebhookHmac('secret', body, 'nope')).toBe(false)
   })
 
   it('admits unconfigured replay headers and rejects unknown rows', () => {

@@ -15,7 +15,7 @@ import type { SessionActivity } from '@ocean/ocean-workspace'
 import type {} from '@ocean/ocean-api-session-controller'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
-import { WebhookAdmissionGate, type ScheduleWebhookConfig } from './webhook.ts'
+import { WebhookAdmissionGate, verifyWebhookHmac, type ScheduleWebhookConfig } from './webhook.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
 import {
@@ -241,6 +241,7 @@ export class ScheduleService extends TypertRemoteService {
       .default(DEFAULT_NEW_SESSION_INTERVAL_SECONDS),
     webhooks: z.array(z.object({
       id: z.string().min(1), token: z.string().min(1), dedupeHeader: z.string().min(1).required(false),
+      hmacHeader: z.string().min(1).required(false), hmacSecret: z.string().min(1).required(false),
     })).default([]),
     webhookMaxBodyBytes: z.number().step(1).min(1).max(16_777_216).default(1_048_576),
     webhookRatePerMinute: z.number().step(1).min(1).max(6_000).default(60),
@@ -532,6 +533,23 @@ export class ScheduleService extends TypertRemoteService {
     const header = request.headers['x-ocean-webhook-token']
     const supplied = (Array.isArray(header) ? header[0] : header) ?? url.searchParams.get('token') ?? ''
     if (!gate.authorized(supplied, row.token)) { response.statusCode = 401; response.end(); return }
+    if (row.hmacHeader !== undefined && row.hmacSecret !== undefined) {
+      const chunks: Uint8Array[] = []
+      let size = 0
+      for await (const chunk of request) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        size += bytes.length
+        if (size > maxBodyBytes) { response.statusCode = 413; request.destroy(); response.end(); return }
+        chunks.push(bytes)
+      }
+      const signature = request.headers[row.hmacHeader.toLowerCase()]
+      const suppliedSignature = Array.isArray(signature) ? signature[0] : signature
+      if (suppliedSignature === undefined || !verifyWebhookHmac(row.hmacSecret, Buffer.concat(chunks), suppliedSignature)) {
+        response.statusCode = 401; response.end(); return
+      }
+    } else {
+      request.resume()
+    }
     const dedupeHeader = row.dedupeHeader === undefined ? undefined : request.headers[row.dedupeHeader.toLowerCase()]
     const dedupe = Array.isArray(dedupeHeader) ? dedupeHeader[0] : dedupeHeader
     if (row.dedupeHeader !== undefined && dedupe === undefined) { response.statusCode = 400; response.end(); return }
