@@ -45,6 +45,10 @@ The default checkout directory is `<current checkout root>/.agents/worktrees/<na
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
+The planned Git seam and the consolidation of Team writer worktrees onto this service are recorded in [ADR-0004](../../../docs/adr/0004-git-capability-seam.md). Until that migration lands, this package remains the only owner of retained checkouts, while Team still creates its writer checkout itself.
+
+
+
 <details>
 <summary>Implementation internals — click to expand</summary>
 
