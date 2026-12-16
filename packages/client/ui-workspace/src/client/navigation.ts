@@ -34,6 +34,8 @@ interface MainSelection {
 export interface StartSessionOptions extends DraftInitializationOptions {
   /** Agent preset the Session runs; the Host default when omitted. */
   readonly agentPreset?: string
+  /** Model selected after the target Session exists; invalid or unavailable selections keep the default. */
+  readonly model?: { readonly provider: string; readonly model: string }
 }
 
 /** Workspace archive and directory operations consumed by Client UI domains. */
@@ -335,7 +337,7 @@ class UiWorkspaceService extends Service implements UiWorkspace {
   }
 
   startSession(workspaceId?: WorkspaceId, options?: StartSessionOptions): void {
-    const { agentPreset, ...draft } = options ?? {}
+    const { agentPreset, model, ...draft } = options ?? {}
     const draftOptions = options === undefined ? undefined : draft
     const initializeDraft = draftOptions !== undefined && (draftOptions.prompt !== undefined
       || (draftOptions.whenDraftExists ?? (draftOptions.clearPreviousDraft === true ? 'replace' : 'keep')) === 'replace')
@@ -357,14 +359,29 @@ class UiWorkspaceService extends Service implements UiWorkspace {
       this.clearMain()
       return
     }
-    const opening = this.openWorkspace(target, initializeDraft ? (id) => {
+    const opening = this.openWorkspace(target, (id) => {
+      if (model !== undefined) this.applyLinkedModel(id, model)
+      if (!initializeDraft) return
       const binding = this.sessions.binding(id)
       if (binding === undefined) this.draftPreparationFailed()
       this.prepareDraft(binding, draftOptions)
-    } : undefined, agentPreset === undefined ? {} : { agentPreset })
+    }, agentPreset === undefined ? {} : { agentPreset })
     void opening.catch(
       (reason: unknown) => { console.warn('new session failed:', reason) },
     )
+  }
+
+  private applyLinkedModel(sessionId: SessionId, model: { provider: string; model: string }): void {
+    const directories = this.ctx.get('modelDirectories') as {
+      directoryFor(id: SessionId): { select(selection: { provider: string; model: string }): Promise<{ ok: boolean }> }
+    } | undefined
+    if (directories === undefined) return
+    const failed = (): void => { this.notify({ kind: 'promptLink', message: this.ctx.locale.bind('workspace')('promptLink.modelFailed') }) }
+    try {
+      void directories.directoryFor(sessionId).select(model).then((result) => { if (!result.ok) failed() }, failed)
+    } catch {
+      failed()
+    }
   }
 
   private prepareDraft(binding: SessionBinding, options: DraftInitializationOptions): void {

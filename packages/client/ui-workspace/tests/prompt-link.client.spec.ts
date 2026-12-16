@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { PROMPT_LINK_LIMIT, parsePromptLink, promptLinkOptions, sanitizePrompt, withoutPromptLink } from '../src/client/prompt-link.ts'
+import { PROMPT_LINK_LIMIT, parseModelRef, parsePromptLink, promptLinkOptions, sanitizePrompt, withoutPromptLink } from '../src/client/prompt-link.ts'
 
 describe('prompt links', () => {
   it('reads, sanitizes and truncates a prompt while retaining a requested model', () => {
@@ -20,5 +20,11 @@ describe('prompt links', () => {
     expect(withoutPromptLink('/app?prompt=x')).toBe('/app')
     expect(promptLinkOptions({ prompt: 'hello', changed: false, model: undefined }))
       .toEqual({ prompt: 'hello', whenDraftExists: 'append' })
+    expect(promptLinkOptions({ prompt: 'hello', changed: false, model: 'deepseek/chat' }))
+      .toEqual({ prompt: 'hello', whenDraftExists: 'append', model: { provider: 'deepseek', model: 'chat' } })
+    expect(parseModelRef('deepseek/chat')).toEqual({ provider: 'deepseek', model: 'chat' })
+    expect(parseModelRef('no-slash')).toBeUndefined()
+    expect(parseModelRef('/model')).toBeUndefined()
+    expect(parseModelRef('provider/')).toBeUndefined()
   })
 })

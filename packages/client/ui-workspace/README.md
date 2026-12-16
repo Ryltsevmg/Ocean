@@ -41,7 +41,7 @@ Without hover, Workspace actions appear only while expanded, Session More button
 
 ### Reordering and view options
 
-Opening a URL with `?prompt=` prepares a draft once the Workspace and Session lists are ready. Zero-width and bidi characters are removed, the prompt is capped at 8000 characters, and an existing draft receives the prompt after its text instead of being replaced. The prompt and model parameters are removed from the address after consumption. A `model` parameter is accepted but not applied in 1.4.0.
+Opening a URL with `?prompt=` prepares a draft once the Workspace and Session lists are ready. Zero-width and bidi characters are removed, the prompt is capped at 8000 characters, and an existing draft receives the prompt after its text instead of being replaced. The prompt and model parameters are removed from the address after consumption. A `model=provider/model` parameter selects that model after the Session exists; an invalid or unavailable selection keeps the default and shows a notice.
 
 Pinned Sessions lead ordinary Sessions in both grouped and flat views. **Last updated** sorts each partition strictly by the latest user prompt or steer time, newest first; pin time does not affect it. **Manual** uses the relative positions in one complete Session sequence, including hidden archives. Returning to Last updated discards the manual layout, and entering Manual again freezes the then-current chronological order. The browser defaults to Last updated and remembers the selected mode across reloads.
 
@@ -256,7 +256,7 @@ None; this package neither assembles nor sends a provider request.
 
 These limits cover search, navigation, archival, and folder selection.
 
-- **Prompt links are prompt-only** — a `model` parameter is not applied, and an existing draft receives the linked prompt after its text instead of a keep/replace confirmation.
+- **Prompt links do not confirm drafts** — an existing draft receives the linked prompt after its text instead of a keep/replace confirmation.
 - **No fuzzy content search or event deep links** — the content backend uses literal token/phrase matching, and selecting a result opens the Session rather than the matching event.
 - **No Session deletion** — sessions can be archived but never deleted; archived rows stay recoverable in place through the archived view filter and the search results' unarchive action, and Workspace registration deletion does not delete Sessions.
 - **Pending user interaction is not aggregated into collapsed groups** — a waiting row inside a collapsed group lights no group-header indicator and becomes visible only after that group is expanded.

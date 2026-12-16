@@ -1,6 +1,14 @@
 /** One-time `?prompt=` link that prepares a Workspace draft. */
 import type { StartSessionOptions } from './navigation.ts'
 
+/** Provider/model pair accepted by `&model=`. */
+export interface PromptLinkModel {
+  /** Provider id. */
+  readonly provider: string
+  /** Provider-owned model id. */
+  readonly model: string
+}
+
 /** Maximum prompt characters accepted from a link. */
 export const PROMPT_LINK_LIMIT = 8_000
 
@@ -55,10 +63,22 @@ export function withoutPromptLink(href: string): string {
 }
 
 /**
+ * Split a `provider/model` link value at its first slash.
+ * @param value - sanitized model parameter.
+ * @returns the pair, or undefined when either side is empty.
+ */
+export function parseModelRef(value: string): PromptLinkModel | undefined {
+  const slash = value.indexOf('/')
+  if (slash <= 0 || slash === value.length - 1) return undefined
+  return { provider: value.slice(0, slash), model: value.slice(slash + 1) }
+}
+
+/**
  * Options that prepare a linked prompt without replacing an existing draft.
  * @param link - parsed link.
- * @returns draft initialization options.
+ * @returns draft initialization options, including a valid model request.
  */
 export function promptLinkOptions(link: PromptLink): StartSessionOptions {
-  return { prompt: link.prompt, whenDraftExists: 'append' }
+  const model = link.model === undefined ? undefined : parseModelRef(link.model)
+  return { prompt: link.prompt, whenDraftExists: 'append', ...model === undefined ? {} : { model } }
 }
