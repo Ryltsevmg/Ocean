@@ -41,6 +41,8 @@ Without hover, Workspace actions appear only while expanded, Session More button
 
 ### Reordering and view options
 
+Opening a URL with `?prompt=` prepares a draft once the Workspace and Session lists are ready. Zero-width and bidi characters are removed, the prompt is capped at 8000 characters, and an existing draft receives the prompt after its text instead of being replaced. The prompt and model parameters are removed from the address after consumption. A `model` parameter is accepted but not applied in 1.4.0.
+
 Pinned Sessions lead ordinary Sessions in both grouped and flat views. **Last updated** sorts each partition strictly by the latest user prompt or steer time, newest first; pin time does not affect it. **Manual** uses the relative positions in one complete Session sequence, including hidden archives. Returning to Last updated discards the manual layout, and entering Manual again freezes the then-current chronological order. The browser defaults to Last updated and remembers the selected mode across reloads.
 
 Pinning moves the Session to the front of its complete saved sequence without changing the selected mode. It leads the pinned partition in Manual but need not lead it in Last updated. Unpinning leaves the saved position unchanged. Dragging either a pinned or ordinary row edits that same complete sequence and selects Manual; hidden archived members are retained. Missing pinned members prepend in pin-array order. New ordinary forks follow the same supplementation rule as other Sessions and do not inherit pin membership. Missing ordinary members append by recency with missing archives last; visible pins still lead ordinary rows. Supplementation stays in memory until a Session-order write records the complete result. Archive filtering alone changes neither saved positions nor account membership.
@@ -254,6 +256,7 @@ None; this package neither assembles nor sends a provider request.
 
 These limits cover search, navigation, archival, and folder selection.
 
+- **Prompt links are prompt-only** — a `model` parameter is not applied, and an existing draft receives the linked prompt after its text instead of a keep/replace confirmation.
 - **No fuzzy content search or event deep links** — the content backend uses literal token/phrase matching, and selecting a result opens the Session rather than the matching event.
 - **No Session deletion** — sessions can be archived but never deleted; archived rows stay recoverable in place through the archived view filter and the search results' unarchive action, and Workspace registration deletion does not delete Sessions.
 - **Pending user interaction is not aggregated into collapsed groups** — a waiting row inside a collapsed group lights no group-header indicator and becomes visible only after that group is expanded.

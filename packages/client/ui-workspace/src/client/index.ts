@@ -48,6 +48,7 @@ import {
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
 import { UiWorkspaceService } from './navigation.ts'
 import { createWorkspaceViewStore } from './stores.ts'
+import { parsePromptLink, promptLinkOptions, withoutPromptLink } from './prompt-link.ts'
 import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 import { derive } from './session-actions/derived.ts'
@@ -167,6 +168,23 @@ export function apply(ctx: Context): void {
     },
   })
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
+  const link = typeof window === 'undefined' ? undefined : parsePromptLink(window.location.search)
+  if (link !== undefined) {
+    const linkT = ctx.locale.bind(NS)
+    let consumed = false
+    const consume = (): void => {
+      if (consumed || workspaces.list.getSnapshot().phase !== 'ready' || sessions.list.getSnapshot().phase !== 'ready') return
+      consumed = true
+      if (link.changed) notify({ kind: 'promptLink', message: linkT('promptLink.adjusted') })
+      uiWorkspace.startSession(undefined, promptLinkOptions(link))
+      window.history.replaceState(null, '', withoutPromptLink(window.location.href))
+    }
+    ctx.effect(() => {
+      const stop = workspaces.list.subscribe(consume)
+      consume()
+      return stop
+    }, 'ui-workspace: prompt link')
+  }
   const shortcutControls = createWorkspaceShortcutControls()
 
   const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {
