@@ -139,6 +139,8 @@ export interface ModelCatalogModel {
   readonly reasoning?: ModelReasoning
   /** Provider-authored label shown beside the name; display data only. */
   readonly badge?: LlmModelBadge
+  /** Reference input and output prices in USD per million tokens, when disclosed. */
+  readonly cost?: { readonly input: number; readonly output: number }
 }
 
 /** One provider and its successfully loaded model catalog. */

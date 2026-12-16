@@ -12,7 +12,8 @@ import type { InjectFace, SnapshotSelectorHook } from '@ocean/ocean-client-ui-sl
 // Type-only: merges the sessionStats key into SessionProjectionMap for useProjection.
 import type {} from '@ocean/ocean-session-stats/client'
 import type { TokenUsageProjection } from '@ocean/ocean-token-meter/client'
-import type { ChatViewSlotProps, PerformanceUsageInjected } from '../contract/slots.ts'
+import type { ModelSelectionProjection } from '@ocean/ocean-agent/types'
+import type { ChatViewSlotProps, UsageStatInjected } from '../contract/slots.ts'
 import type { ChatSnapshot } from '../contract/snapshot.ts'
 import { formatTokensPerSecond } from './message-chrome.ts'
 import { assistantStepReading } from '../contract/turn-metrics.ts'
@@ -119,10 +120,37 @@ export function billedInputTokens(usage: TokenUsageProjection): number {
   return usage.uncachedInputTokens + usage.cacheReadTokens + usage.cacheWriteTokens
 }
 
+/**
+ * Estimate USD from whole-log tokens and the advertised model price.
+ * Cache reads and writes are charged at the input rate; this is a display estimate, not billing.
+ * @param usage - token usage projection.
+ * @param selection - current provider/model.
+ * @param costs - advertised USD-per-million prices keyed by `provider/model`.
+ * @returns the estimate, or null when the model price is unknown.
+ */
+export function estimatedCost(
+  usage: TokenUsageProjection,
+  selection: ModelSelectionProjection | undefined,
+  costs: ReadonlyMap<string, { input: number; output: number }>,
+): number | null {
+  if (selection === undefined) return null
+  const current = selection.next ?? selection.lastUsed
+  if (current === null) return null
+  const cost = costs.get(`${current.provider}/${current.model}`)
+  if (cost === undefined) return null
+  return (billedInputTokens(usage) * cost.input + usage.outputTokens * cost.output) / 1_000_000
+}
+
+/** Compact USD reading for the usage pill. */
+function formatUsd(value: number): string {
+  if (value > 0 && value < 0.0001) return '<$0.0001'
+  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'USD', maximumFractionDigits: value < 0.01 ? 4 : 2 }).format(value)
+}
+
 type Translate = ChatViewSlotProps['t']
 
 /** Props shared by every composer stats pill: the conversation-snapshot selector plus the projection read seat. */
-export interface StatPillProps extends InjectFace<PerformanceUsageInjected> {
+export interface StatPillProps extends InjectFace<UsageStatInjected> {
   useChat: SnapshotSelectorHook<ChatSnapshot>
   useProjection: UseProjection
   /** The owning dock's locale seat. */
@@ -294,17 +322,22 @@ export const ActivityPill = memo(function ActivityPill({ useChat, useProjection,
 })
 
 /** Whole-log token total and cache hit; Compact keeps only the cache hit. */
-export const UsagePill = memo(function UsagePill({ useProjection, usePerformanceUsage, t }: StatPillProps) {
+export const UsagePill = memo(function UsagePill({ useProjection, usePerformanceUsage, useModelCosts, t }: StatPillProps) {
   const mode = usePerformanceUsage(value => value)
+  const costs = useModelCosts(value => value)
+  const selection = useProjection('modelSelection')
   const usage = useProjection('tokenUsage')
   // Gated on actual token activity: a session whose steps all settled without
   // billing (e.g. every request failed) shows no usage pill.
   if (usage === undefined || (billedInputTokens(usage) === 0 && usage.outputTokens === 0)) return null
   const cacheHit = cacheHitPercent(usage)
   const cacheHitText = cacheHit !== null ? t('stats.cacheHit', { percent: cacheHit }) : null
+  const cost = estimatedCost(usage, selection, costs)
+  const costText = cost === null ? null : formatUsd(cost)
   const icon = <IconDatabaseOutlineRegular />
   if (mode === 'compact') {
-    return cacheHitText === null ? null : <PlainPill stat="usage" icon={icon} {...reading(cacheHitText, null)} />
+    const compact = costText ?? cacheHitText
+    return compact === null ? null : <PlainPill stat="usage" icon={icon} {...reading(compact, null)} />
   }
   // Same aggregate as the Turn pill's totalTokens: every prompt-side billing bucket plus output.
   const total = billedInputTokens(usage) + usage.outputTokens
@@ -313,7 +346,7 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
     <DialogPill
       stat="usage"
       icon={icon}
-      {...reading(totalText, cacheHitText)}
+      {...reading(totalText, costText ?? cacheHitText)}
       title={t('stats.dialog.usageTitle')}
       titleValue={exactCount(total, t)}
     >
@@ -341,6 +374,12 @@ export const UsagePill = memo(function UsagePill({ useProjection, usePerformance
         )}
         <dt>{t('message.turnUsage.output')}</dt>
         <dd>{exactCount(usage.outputTokens, t)}</dd>
+        {costText !== null && (
+          <>
+            <dt>{t('stats.dialog.cost')}</dt>
+            <dd>{costText}</dd>
+          </>
+        )}
       </dl>
       {/* jscpd:ignore-end */}
     </DialogPill>

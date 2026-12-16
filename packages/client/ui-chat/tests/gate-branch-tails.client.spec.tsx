@@ -50,6 +50,7 @@ describe('render branch tails', () => {
     const source = { getSnapshot: () => snap, subscribe: () => () => {} }
     const pillProps: StatPillProps = {
       usePerformanceUsage: selector => selector('detailed'),
+      useModelCosts: selector => selector(new Map()),
       t,
       useChat: bindSnapshotSelector(source),
       useProjection: () => undefined,

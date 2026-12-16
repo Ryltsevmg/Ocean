@@ -26,7 +26,7 @@ import type {} from '@ocean/ocean-client-ui-workspace/client'
 import type { ConnectionHandle } from '@ocean/ocean-client-connection/client'
 import type {
   ChatFlowDataInjected, ChatFlowInjected, ChatNodeInjected, ChatScrollPosition, ChatViewInjected,
-  QuotaNoticeInjected, QuotaNoticeState,
+  QuotaNoticeInjected, QuotaNoticeState, UsageStatInjected,
 } from './contract/slots.ts'
 import type { ChatSnapshot } from './contract/snapshot.ts'
 import { EMPTY_CHAT_SNAPSHOT } from './contract/snapshot.ts'
@@ -174,6 +174,21 @@ export function apply(ctx: Context): void {
   const performancePolicy = new PerformanceUsagePolicy(chatSettings)
   ctx.effect(() => () => { transcriptView.dispose(); performancePolicy.dispose() })
   const performanceUsage = performancePolicy.mode
+  const modelCosts = createSnapshotStore<ReadonlyMap<string, { input: number; output: number }>>(new Map())
+  const loadModelCosts = (): void => {
+    const sessionRemote = (ctx.remote as { session?: { modelCatalog?: typeof ctx.remote.session.modelCatalog } }).session
+    if (sessionRemote?.modelCatalog === undefined) return
+    void sessionRemote.modelCatalog().then((response) => {
+      if (!response.ok) return
+      const costs = new Map<string, { input: number; output: number }>()
+      for (const group of response.value.groups) {
+        for (const model of group.models) if (model.cost !== undefined) costs.set(`${group.id}/${model.id}`, model.cost)
+      }
+      modelCosts.set(costs)
+    }, () => { /* The usage pill keeps its token reading when prices are unavailable. */ })
+  }
+  loadModelCosts()
+  ctx.effect(() => ctx.on('connection/reset', loadModelCosts), 'ui-chat: model costs')
   registerChatNodeRenderers(ctx, performanceUsage, presentation)
   ctx.slots.registerFactory({
     name: 'conversation.chat.user.content', scope: 'session', locale: NS,
@@ -339,7 +354,7 @@ export function apply(ctx: Context): void {
   }, QuotaNoticeHost))
 
   // One dock entry per pill, so a plugin replaces or adds a single pill by id.
-  const statPillInject = () => ({ hooks: { performanceUsage } })
+  const statPillInject = (): UsageStatInjected => ({ hooks: { performanceUsage, modelCosts } })
   ctx.slots.inject('conversation.composer.dock', function* () {
     yield ctx.slots.register({
       name: 'conversation.composer.dock', id: 'activity', order: 0, locale: NS, inject: statPillInject,
