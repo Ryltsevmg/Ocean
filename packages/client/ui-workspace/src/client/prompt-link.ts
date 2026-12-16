@@ -76,9 +76,13 @@ export function parseModelRef(value: string): PromptLinkModel | undefined {
 /**
  * Options that prepare a linked prompt without replacing an existing draft.
  * @param link - parsed link.
+ * @param whenDraftExists - how an existing draft is treated; the link appends by default.
  * @returns draft initialization options, including a valid model request.
  */
-export function promptLinkOptions(link: PromptLink): StartSessionOptions {
+export function promptLinkOptions(
+  link: PromptLink,
+  whenDraftExists: 'append' | 'replace' | 'keep' = 'append',
+): StartSessionOptions {
   const model = link.model === undefined ? undefined : parseModelRef(link.model)
-  return { prompt: link.prompt, whenDraftExists: 'append', ...model === undefined ? {} : { model } }
+  return { prompt: link.prompt, whenDraftExists, ...model === undefined ? {} : { model } }
 }

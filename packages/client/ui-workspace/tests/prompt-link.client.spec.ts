@@ -22,6 +22,8 @@ describe('prompt links', () => {
       .toEqual({ prompt: 'hello', whenDraftExists: 'append' })
     expect(promptLinkOptions({ prompt: 'hello', changed: false, model: 'deepseek/chat' }))
       .toEqual({ prompt: 'hello', whenDraftExists: 'append', model: { provider: 'deepseek', model: 'chat' } })
+    expect(promptLinkOptions({ prompt: 'hello', changed: false, model: undefined }, 'replace'))
+      .toEqual({ prompt: 'hello', whenDraftExists: 'replace' })
     expect(parseModelRef('deepseek/chat')).toEqual({ provider: 'deepseek', model: 'chat' })
     expect(parseModelRef('no-slash')).toBeUndefined()
     expect(parseModelRef('/model')).toBeUndefined()

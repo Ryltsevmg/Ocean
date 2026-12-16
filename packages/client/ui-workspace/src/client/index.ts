@@ -181,7 +181,13 @@ export function apply(ctx: Context): void {
       if (consumed || workspaces.list.getSnapshot().phase !== 'ready' || sessions.list.getSnapshot().phase !== 'ready') return
       consumed = true
       if (link.changed) notify({ kind: 'promptLink', message: linkT('promptLink.adjusted') })
-      uiWorkspace.startSession(undefined, promptLinkOptions(link))
+      const currentId = sessions.list.getSnapshot().ids.find(id => (sessions.list.getSnapshot().byId[id]?.retainedBy.mainView ?? 0) > 0)
+      const currentScope = currentId === undefined ? undefined : sessions.scope(currentId)
+      const currentConversation = currentScope?.get('conversation')
+      const currentDraft = currentScope === undefined || currentConversation === undefined
+        ? '' : currentConversation.input.for(currentScope).captureDraft().text.trim()
+      const handling = currentDraft === '' ? 'append' : window.confirm(linkT('promptLink.replaceDraft')) ? 'replace' : 'keep'
+      uiWorkspace.startSession(undefined, promptLinkOptions(link, handling))
       window.history.replaceState(null, '', withoutPromptLink(window.location.href))
     }
     ctx.effect(() => {
