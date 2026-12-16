@@ -35,7 +35,8 @@ import type { ComposerBlock } from './contract/composer-blocks.ts'
 import { InputHub } from './input/hub.ts'
 import { createComposerFileIntake } from './input/file-intake.ts'
 import { ComposerSubmissionPolicy } from './input/submission-policy.ts'
-import { queueDockEntry } from './queue/QueueDock.tsx'
+import { queueDockEntry, type QueueEditRequest } from './queue/QueueDock.tsx'
+import { registerQueueHotkeys } from './queue/hotkeys.ts'
 import { EnterBehaviorRow } from './settings/EnterBehaviorRow.tsx'
 import type { EnterBehaviorRowInjected } from './settings/EnterBehaviorRow.tsx'
 import { ConversationRoot } from './skeleton/ConversationRoot.tsx'
@@ -269,6 +270,12 @@ export function apply(ctx: Context, config: Config = Config({})): void {
     })
   }
   const stopShortcut = createSnapshotStore<readonly string[]>([])
+  const queueEditRequest = createSnapshotStore<QueueEditRequest | null>(null)
+  const inputHub = new InputHub(ctx, t)
+  const mainSessionId = (): SessionId | undefined => {
+    const list = sessions.list.getSnapshot()
+    return list.ids.find(id => (list.byId[id]?.retainedBy.mainView ?? 0) > 0)
+  }
   ctx.inject(['shortcuts'], (scope) => {
     const fixedInputs: readonly ShortcutFixedCommand[] = [
       { id: 'fixed.send' as ShortcutCommandId, label: () => t('input.send'), keys: ['Enter'],
@@ -298,9 +305,13 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       stopShortcut.set(command.keys)
       return () => { stopShortcut.set([]); dispose() }
     }, 'ui-conversation: fixed stop reference')
+    scope.effect(() => registerQueueHotkeys(scope.shortcuts, t, {
+      mainSessionId,
+      steerOldest: (sessionId) => { void inputHub.steerOldest(sessionId) },
+      requestEdit: (request) => { queueEditRequest.set(request) },
+    }), 'ui-conversation: queue hotkeys')
   })
 
-  const inputHub = new InputHub(ctx, t)
   const composerBlocks = new ComposerBlockRegistry()
 
   ctx.inject(['commandUi'], (scope) => {
@@ -610,5 +621,5 @@ export function apply(ctx: Context, config: Config = Config({})): void {
     maxConcurrentFileUploads,
   })
   ctx.plugin(todoDockEntry)
-  ctx.plugin(queueDockEntry, { pendingFor: binding => inputHub.pendingFor(binding) })
+  ctx.plugin(queueDockEntry, { pendingFor: binding => inputHub.pendingFor(binding), editRequest: queueEditRequest })
 }

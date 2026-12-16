@@ -46,6 +46,8 @@ describe('assembled shortcut command owners', () => {
     const ownedRows = () => shortcuts.catalog.getSnapshot().filter(row => ownerIds.includes(row.id))
     expect(ownedRows().map(row => row.id).sort()).toEqual(ownerIds)
     expect(ownedRows().filter(row => row.keys.length > 0).map(row => row.id)).toEqual(['shortcuts.open'])
+    const queueIds = ['queue.steerOldest', 'queue.editLast']
+    expect(shortcuts.catalog.getSnapshot().map(row => row.id)).toEqual(expect.arrayContaining(queueIds))
     const conversationIds = ['fixed.send', 'fixed.newline', 'fixed.complementary', 'fixed.slash', 'fixed.mention', 'response.stop']
     const fixedIds = () => shortcuts.fixedCatalog.getSnapshot().map(row => row.id)
     expect(fixedIds()).toEqual(expect.arrayContaining(conversationIds))
@@ -57,6 +59,7 @@ describe('assembled shortcut command owners', () => {
     expect(fixedIds()).toEqual(expect.arrayContaining(conversationIds))
     expect(fixedIds()).not.toContain('fixed.move')
     await client.unload('@ocean/ocean-client-ui-conversation')
+    expect(shortcuts.catalog.getSnapshot().some(row => queueIds.includes(row.id))).toBe(false)
     for (const id of conversationIds) expect(fixedIds()).not.toContain(id)
     for (const owner of ['ui-settings-general', 'ui-layout']) await client.unload(`@ocean/ocean-client-${owner}`)
     expect(ownedRows()).toEqual([])

@@ -1,7 +1,7 @@
 import type { Context } from '@deepseek-ai/cordis'
-import { useEffect, useId, useMemo, useState, useSyncExternalStore } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FileAttachmentRef, ImageAttachmentRef } from '@ocean/ocean-attachment'
-import type { PropsLocale, PropsRenderFactories, PropsRuntime } from '@ocean/ocean-client-ui-slots'
+import type { InjectFace, PropsLocale, PropsRenderFactories, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { SessionId } from '@ocean/ocean-session/types'
 import {
   IconCheckOutlineRegular, IconChevronDownOutlineRegular, IconChevronUpOutlineRegular, IconCloseOutlineRegular,
@@ -10,6 +10,7 @@ import {
 } from '@ocean/ocean-client-ui-primitives'
 import type { InboxState } from '@ocean/ocean-agent/types'
 import type { QueueAction } from '@ocean/ocean-api-session-controller/types'
+import type { ObservableSnapshot } from '@ocean/ocean-client-store'
 import type { MessageId } from '@ocean/ocean-llm/brand'
 import type { UserTextFacts } from '../index.ts'
 import type { InputHub } from '../input/hub.ts'
@@ -28,8 +29,17 @@ function textOf(content: InboxState['next-turn'][number]['content']): string | n
   return content.map(block => block.text).join('')
 }
 
+/** One request to open the last queued row's editor in the addressed Session. */
+export interface QueueEditRequest {
+  readonly sessionId: SessionId
+  /** Monotonic request identity; repeated presses reopen the editor. */
+  readonly seq: number
+}
+
 /** Queue operations injected by the session-scoped registration. */
 export interface QueueDockInjected {
+  /** Renderer-bound request channel for the Edit last queued shortcut. */
+  hooks: { editRequest: ObservableSnapshot<QueueEditRequest | null> }
   /** In-flight local prompt identities and their intended placement. */
   sending: PendingPrompts['sending']
   updateQueue: (itemId: MessageId, action: QueueAction) => Promise<void>
@@ -98,7 +108,7 @@ function QueueThumb({ attachment, loadImage, label }: {
 }
 
 /** Full props of a dock entry: InputZone owner share + session standard kit + global seat + the locale seat. */
-export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDockInjected & PropsLocale<'conversation'>
+export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & InjectFace<QueueDockInjected> & PropsLocale<'conversation'>
   & PropsRenderFactories
 
 /**
@@ -107,7 +117,7 @@ export type QueueDockProps = PropsRuntime<'conversation.input.dock'> & QueueDock
  * show sending status and disabled actions until their Host queue rows arrive.
  */
 export function QueueDock({
-  useSession, useProjection, useAccess, updateQueue, notify, loadImage, renderFactorySlot, sending, t,
+  sessionId, useSession, useProjection, useAccess, useEditRequest, updateQueue, notify, loadImage, renderFactorySlot, sending, t,
 }: QueueDockProps) {
   const inbox = useProjection('inbox') as unknown as InboxState | undefined
   const pendingSubmissions = useSession(s => s.pendingSubmissions)
@@ -139,6 +149,19 @@ export function QueueDock({
   const [busy, setBusy] = useState<MessageId | null>(null)
   const [collapsed, setCollapsed] = useState(true)
   const listId = useId()
+  const editRequest = useEditRequest(value => value)
+  const latestQueue = useRef(queue)
+  latestQueue.current = queue
+
+  useEffect(() => {
+    if (editRequest === null || editRequest.sessionId !== sessionId || !queueMutable) return
+    const last = latestQueue.current.at(-1)
+    const text = last === undefined ? null : textOf(last.content)
+    if (last !== undefined && text !== null) {
+      setCollapsed(false)
+      setEditing({ id: last.id, text })
+    }
+  }, [editRequest, sessionId, queueMutable])
 
   useEffect(() => {
     if (rowCount === 0 && !collapsed) setCollapsed(true)
@@ -412,7 +435,7 @@ export function QueueDock({
 export const queueDockEntry = {
   name: 'conversation-queue-dock',
   inject: ['slots', 'conversation', 'sessions', 'uiConversation'],
-  apply(ctx: Context, config: Pick<InputHub, 'pendingFor'>): void {
+  apply(ctx: Context, config: Pick<InputHub, 'pendingFor'> & { editRequest: ObservableSnapshot<QueueEditRequest | null> }): void {
     ctx.slots.inject('conversation.input.dock', () => ctx.slots.register({
       name: 'conversation.input.dock',
       id: 'queue',
@@ -426,6 +449,7 @@ export const queueDockEntry = {
         if (conversation === undefined) throw new Error('queue dock: conversation service unavailable')
         return {
           sending: config.pendingFor(binding).sending,
+          hooks: { editRequest: config.editRequest },
           updateQueue: (itemId, action) => conversation.updateQueue(itemId, action),
           notify: (level, text) => { conversation.input.for(actx).notify(level, text) },
           loadImage: attachment => ctx.uiConversation.imageUrl(sessionId, attachment),
