@@ -19,13 +19,13 @@ export class WebhookAdmissionGate {
   private readonly seen = new Map<string, number>()
   private readonly rates = new Map<string, number[]>()
   private readonly windowMs = 60_000
-  private readonly maxPerWindow = 60
   private readonly dedupeMs = 10 * 60_000
 
   /**
    * @param rows - configured trigger rows keyed by task id.
+   * @param maxPerWindow - admissions allowed per task in one minute.
    */
-  constructor(readonly rows: readonly ScheduleWebhookConfig[]) {}
+  constructor(readonly rows: readonly ScheduleWebhookConfig[], private readonly maxPerWindow = 60) {}
 
   /**
    * Find one configured row.

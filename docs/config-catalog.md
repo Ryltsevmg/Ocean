@@ -2843,6 +2843,10 @@ export interface Config {
   newSessionIntervalSeconds?: number
   /** Optional webhook trigger rows; each names an existing task, a bearer token, and an optional replay header. */
   webhooks?: ScheduleWebhookConfig[]
+  /** Largest accepted webhook body in bytes; omission defaults to 1 MiB. */
+  webhookMaxBodyBytes?: number
+  /** Webhook admissions per task per minute; omission defaults to 60. */
+  webhookRatePerMinute?: number
 }
 
 /** One configured trigger row. */

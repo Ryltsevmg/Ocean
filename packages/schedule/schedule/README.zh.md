@@ -58,6 +58,8 @@ Schedule 拥有任务存储与投递。Agent 工具和 Web UI 使用同一管理
 | `deliveryHistoryRecords` | `200` | 每个任务保留最新的 1–10,000 条回执。 |
 | `newSessionIntervalSeconds` | `60` | `new` 目标的最小投递间隔，范围 60–604,800 秒。 |
 | `webhooks` | `[]` | 可选的 `{ id, token, dedupeHeader? }` 行，挂载在 `/hooks/schedule/<id>`。 |
+| `webhookMaxBodyBytes` | `1048576` | 接受的 Webhook 正文上限，1–16,777,216 字节。 |
+| `webhookRatePerMinute` | `60` | 每个任务每分钟的 Webhook 准入次数，1–6,000。 |
 
 每个 `webhooks` 行挂载 `POST /hooks/schedule/<id>`，要求 `x-ocean-webhook-token` 头（或 `token` 查询参数）匹配行 token，并调用 `run` 而不移动计划的 occurrence。配置 `dedupeHeader` 时重复键返回 409；缺少键返回 400；正文超过 1 MiB 返回 413；每个任务每分钟超过 60 次准入返回 429。去重和速率窗口只存在 Host 内存中，重启即清空；触发器认证 token 而不是正文 HMAC。
 

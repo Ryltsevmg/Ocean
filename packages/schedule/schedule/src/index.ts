@@ -98,6 +98,10 @@ export interface Config {
   newSessionIntervalSeconds?: number
   /** Optional webhook trigger rows; each names an existing task, a bearer token, and an optional replay header. */
   webhooks?: ScheduleWebhookConfig[]
+  /** Largest accepted webhook body in bytes; omission defaults to 1 MiB. */
+  webhookMaxBodyBytes?: number
+  /** Webhook admissions per task per minute; omission defaults to 60. */
+  webhookRatePerMinute?: number
 }
 
 /** Retained delivery-history window applied when the deployment states none. */
@@ -238,6 +242,8 @@ export class ScheduleService extends TypertRemoteService {
     webhooks: z.array(z.object({
       id: z.string().min(1), token: z.string().min(1), dedupeHeader: z.string().min(1).required(false),
     })).default([]),
+    webhookMaxBodyBytes: z.number().step(1).min(1).max(16_777_216).default(1_048_576),
+    webhookRatePerMinute: z.number().step(1).min(1).max(6_000).default(60),
   })
 
   /** Resolved retention and admission limits shared with the runtime that appends acknowledgments. */
@@ -276,7 +282,8 @@ export class ScheduleService extends TypertRemoteService {
       },
       newSessionIntervalMs: (config.newSessionIntervalSeconds ?? DEFAULT_NEW_SESSION_INTERVAL_SECONDS) * 1_000,
     }
-    const webhookGate = new WebhookAdmissionGate(config.webhooks ?? [])
+    const webhookGate = new WebhookAdmissionGate(config.webhooks ?? [], config.webhookRatePerMinute ?? 60)
+    const webhookMaxBodyBytes = config.webhookMaxBodyBytes ?? 1_048_576
     if (webhookGate.rows.length > 0) {
       ctx.inject(['webserver'], (webCtx) => {
         const server = webCtx.get('webserver') as {
@@ -289,7 +296,7 @@ export class ScheduleService extends TypertRemoteService {
         if (server === undefined) return
         webCtx.effect(() => server.register({
           kind: 'prefix', path: '/hooks/schedule',
-          handler: (request, response) => { void this.handleWebhook(request, response, webhookGate) },
+          handler: (request, response) => { void this.handleWebhook(request, response, webhookGate, webhookMaxBodyBytes) },
         }), 'schedule: webhook trigger route')
       })
     }
@@ -511,13 +518,15 @@ export class ScheduleService extends TypertRemoteService {
     }
   }
 
-  private async handleWebhook(request: IncomingMessage, response: ServerResponse, gate: WebhookAdmissionGate): Promise<void> {
+  private async handleWebhook(
+    request: IncomingMessage, response: ServerResponse, gate: WebhookAdmissionGate, maxBodyBytes: number,
+  ): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://localhost')
     if (request.method !== 'POST') { response.statusCode = 405; response.end(); return }
     const id = decodeURIComponent(url.pathname.slice('/hooks/schedule/'.length))
     const row = gate.row(id)
     if (row === undefined) { response.statusCode = 404; response.end(); return }
-    if (Number(request.headers['content-length'] ?? 0) > 1_048_576) {
+    if (Number(request.headers['content-length'] ?? 0) > maxBodyBytes) {
       response.statusCode = 413; request.resume(); response.end(); return
     }
     const header = request.headers['x-ocean-webhook-token']

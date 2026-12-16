@@ -58,6 +58,8 @@ The service requires `agents`, `sessions`, `storageDomain`, and `sessionPersiste
 | `deliveryHistoryRecords` | `200` | Retain the newest 1–10,000 receipts per task. |
 | `newSessionIntervalSeconds` | `60` | Delivery floor for `new` targets, from 60 through 604,800 seconds. |
 | `webhooks` | `[]` | Optional `{ id, token, dedupeHeader? }` rows mounted at `/hooks/schedule/<id>`. |
+| `webhookMaxBodyBytes` | `1048576` | Largest accepted webhook body, 1 through 16,777,216 bytes. |
+| `webhookRatePerMinute` | `60` | Webhook admissions per task per minute, 1 through 6,000. |
 
 Each `webhooks` row mounts `POST /hooks/schedule/<id>`, requires the `x-ocean-webhook-token` header (or `token` query) matching the row token, and calls `run` without moving the schedule's occurrence. A configured `dedupeHeader` rejects a repeated key with 409; missing keys get 400, bodies over 1 MiB get 413, and more than 60 admissions per task per minute get 429. Deduplication and rate windows live in Host memory and reset on restart; the trigger authenticates the token rather than a raw-body HMAC.
 
