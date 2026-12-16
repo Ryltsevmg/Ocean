@@ -26,6 +26,7 @@ import { createReviewStore } from '../src/client/review-store.ts'
 import { en, zh } from '../src/client/locales.ts'
 
 afterEach(() => {
+  localStorage.clear()
   cleanup()
   vi.unstubAllGlobals()
 })

@@ -102,6 +102,7 @@ function openProps(controller = new PresentedOpenController(), summaries = new C
 }
 
 afterEach(() => {
+  localStorage.clear()
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -679,7 +680,7 @@ describe('ChangedFiles card', () => {
     expect(summaries.state.getSnapshot()).toEqual({})
     fetchMock.mockRejectedValueOnce(new Error('offline'))
     await summaries.load(SessionId('child-session'), 5)
-    expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 5)]).toBe('missing')
+    expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 5)]).toEqual(served)
     fetchMock.mockResolvedValueOnce(Response.json({ turn: 'x' }))
     await summaries.load(SessionId('child-session'), 8)
     expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 8)]).toBe('missing')
