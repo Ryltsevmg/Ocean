@@ -235,7 +235,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // The computer-use family ships native drivers, their build sources and licences, and the shared guide.
   '@ocean/ocean-cua': [
     'assets/computer-use.md', 'lib/remote-types.js', 'lib/api.js', 'lib/bridge.js', 'lib/native-client.js', 'lib/protocol.js',
-    'lib/config.js', 'lib/native-schema.js', 'lib/native-build.js', 'lib/guidance.js', 'lib/types/**/*.js',
+    'lib/config.js', 'lib/native-schema.js', 'lib/native-build.js', 'lib/guidance.js',
   ],
   '@ocean/ocean-cua-linux': ['native/*.py'],
   '@ocean/ocean-experimental-cua-macos': [
