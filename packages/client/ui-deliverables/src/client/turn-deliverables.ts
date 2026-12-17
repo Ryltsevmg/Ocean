@@ -11,7 +11,7 @@ import type { TurnTailOwnerProps } from '@ocean/ocean-client-ui-chat/client'
 import type { ConversationNodeDefinition } from '@ocean/ocean-client-ui-conversation/client'
 import type { MarkdownFileMentions } from '@ocean/ocean-client-ui-primitives'
 import type { PresentedFile } from '@ocean/ocean-tool-present/types'
-import { isChangesEvent } from '../changes.ts'
+import { isChangesEvent, isChangesSummary, type ChangesSummary } from '../changes.ts'
 import { basename, isPresentedData, isPresentedFile } from '../presented.ts'
 
 /** A declared file with its authorized open coordinates. */
@@ -28,6 +28,8 @@ interface ProducedPath {
 /** The latest `workspace/changes` announcement of one Turn; the Host serves its summary by this sequence. */
 export interface ChangesTurnData {
   readonly seq: number
+  /** Summary carried by the announcement; absent on older events. */
+  readonly summary?: ChangesSummary
 }
 
 /** Immutable produced-file facts published against one Turn. */
@@ -187,7 +189,12 @@ export const deliverablesDefinition: ConversationNodeDefinition<DeliverablesStat
     return { turn: match.event.data.turn, calls: new Map(), produced: [] }
   },
   update: (context, match) => {
-    if (match.event.type === 'workspace/changes') return { ...context.state, changes: { seq: match.event.seq } }
+    if (match.event.type === 'workspace/changes') {
+      return { ...context.state, changes: {
+        seq: match.event.seq,
+        ...isChangesSummary(match.event.data.summary) ? { summary: match.event.data.summary } : {},
+      } }
+    }
     if (match.event.type === 'deliverables/presented') {
       const { files } = match.event.data
       const seq = match.event.seq

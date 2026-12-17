@@ -34,7 +34,7 @@ import { changesSummaryUrl, type ChangesSummary } from '../src/changes.ts'
 import { PresentedOpenController } from '../src/client/present-open.ts'
 import {
   basename, changesForClosing, deliverablesDefinition, presentedForClosing, producedFileMentions, producedForClosing,
-  selectProducedFiles, type DeliverablesTurnData,
+  selectProducedFiles, type ChangesTurnData, type DeliverablesTurnData,
 } from '../src/client/turn-deliverables.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -580,6 +580,16 @@ describe('announced changes Turn data', () => {
     expect(changesForClosing(tailOwner(undefined, 8))).toBeNull()
   })
 
+  it('carries an announced summary for a restarted Host', () => {
+    const summary = { turn: 1, files: [changedFile('src/a.ts')], total: 1, added: 1, deleted: 0 }
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'workspace/changes', { turn: 1, summary }),
+      at(3, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ])
+    expect(changesForClosing(tailOwner(deliverablesOf(value), 3))).toEqual({ seq: 2, summary })
+  })
+
   it('preserves Turn data identity across unrelated appends', () => {
     const value = assembler([at(1, 'turn/start', { turn: 1 }), changesEvent(2)])
     const first = deliverablesOf(value)
@@ -595,7 +605,7 @@ describe('ChangedFiles card', () => {
     changedFile('config/launch-plan.yaml', 654, 9), changedFile('src/index.ts', 393, 274),
     changedFile('~/.zshrc', 0, 0, { binary: true, path: '/home/u/.zshrc' }),
   ]
-  const changes = { seq: 5 }
+  const changes: ChangesTurnData = { seq: 5 }
   const served: ChangesSummary = { turn: 1, files, total: 11, added: 1232, deleted: 326 }
 
   /** A store already holding the summary the Host served for the announced sequence. */
@@ -687,6 +697,14 @@ describe('ChangedFiles card', () => {
     await summaries.dispose()
     await summaries.load(SessionId('child-session'), 9)
     expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 9)]).toBeUndefined()
+  })
+
+  it('renders the announced summary when the restarted Host no longer serves it', () => {
+    const summaries = new ChangesSummaryStore()
+    const { view } = renderCard(new PresentedOpenController(), en, {
+      changes: { seq: 5, summary: served }, presented: [] as never[],
+    }, summaries)
+    expect(view.getByText('Edited 11 files')).toBeTruthy()
   })
 
   it('sums the header from the Host totals, not from the capped list', () => {

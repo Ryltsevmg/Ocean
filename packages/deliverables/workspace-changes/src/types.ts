@@ -99,11 +99,11 @@ export interface WorkspaceChanges {
 declare module '@ocean/ocean-session/types' {
   interface SessionEventMap {
     /**
-     * A completed top-level turn's changed files were summarized; the summary itself stays on the
-     * Host and is served by `workspaceChanges.summary` for the event's sequence while the Session
-     * lives. The latest event for one turn replaces earlier ones.
+     * A completed top-level turn's changed files were summarized. The summary travels with the event
+     * so a restarted Host can render it from the Session log; per-file comparisons stay on the Host.
+     * The latest event for one turn replaces earlier ones.
      */
-    'workspace/changes': { turn: number }
+    'workspace/changes': { turn: number; summary?: WorkspaceChangesSummary }
   }
 }
 
