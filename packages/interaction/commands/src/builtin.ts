@@ -8,6 +8,7 @@ const BUILTINS = {
   compact: '@ocean/ocean-command-compact',
   permission: '@ocean/ocean-permission-presets',
   export: '@ocean/ocean-session-log-export',
+  side: '@ocean/ocean-command-side',
 } as const
 
 /** Stable first-party capabilities, independent of their registered command names. */
@@ -15,8 +16,8 @@ export type BuiltinCommandName = keyof typeof BUILTINS
 
 /** English and Simplified Chinese spellings recognized by command input. */
 export const builtinCommandTokens = {
-  en: { goal: 'goal', plan: 'plan', feedback: 'feedback', compact: 'compact', permission: 'permission', export: 'export' },
-  zh: { goal: '目标', plan: '计划', feedback: '反馈', compact: '压缩', permission: '权限', export: '导出' },
+  en: { goal: 'goal', plan: 'plan', feedback: 'feedback', compact: 'compact', permission: 'permission', export: 'export', side: 'side' },
+  zh: { goal: '目标', plan: '计划', feedback: '反馈', compact: '压缩', permission: '权限', export: '导出', side: '侧边聊天' },
 } as const satisfies Record<'en' | 'zh', Record<BuiltinCommandName, string>>
 
 /**
