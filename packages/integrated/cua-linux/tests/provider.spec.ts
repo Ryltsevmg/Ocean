@@ -3,8 +3,9 @@ import { expect, it, vi } from 'vitest'
 import type { CuaBackend } from '@ocean/ocean-cua'
 import type { Context } from '@deepseek-ai/cordis'
 const install = vi.hoisted(() => vi.fn())
-vi.mock('@ocean/ocean-cua', async original => ({ ...await original<Record<string, unknown>>(), installCua: install }))
-import { apply, CAPABILITIES, Config } from '../src/index.ts'
+vi.mock('@ocean/ocean-cua/provider', async original => ({ ...await original<typeof import('@ocean/ocean-cua/provider')>(), installCua: install }))
+import { apply, Config } from '../src/index.ts'
+import { CAPABILITIES } from '../src/capabilities.ts'
 
 it('uses the shared application authorization path with a private helper and semantic-only tools', () => {
   install.mockClear()

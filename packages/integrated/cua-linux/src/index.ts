@@ -3,8 +3,10 @@ import { isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { CuaConfig, installCua, type CuaStartupCapabilities } from '@ocean/ocean-cua'
+import type { CuaConfig } from '@ocean/ocean-cua'
+import { installCua } from '@ocean/ocean-cua/provider'
 import { CuaConfigFields } from '@ocean/ocean-cua/config'
+import { CAPABILITIES } from './capabilities.ts'
 import { createLinuxChannel } from './channel.ts'
 
 /** Loader identity. */
@@ -29,11 +31,6 @@ export const Config = Schema.object({
   maxResponseBytes: CuaConfigFields.maxResponseBytes.max(4 * 1024 * 1024).default(1024 * 1024),
 }) satisfies Schema<Record<string, unknown>, Config>
 
-/** No coordinate input, screenshots, key injection or application launch is advertised. */
-export const CAPABILITIES: CuaStartupCapabilities = {
-  platform: 'linux', methods: ['getCapabilities', 'listApps', 'findApps', 'getApp', 'listWindows', 'getState', 'listActions', 'performAction', 'invoke'],
-  appLevelAccessibility: true, keyboard: [], browser: false, coordinateSpace: 'screenshot-pixels',
-}
 const GUIDANCE = 'Linux Computer Use reads accessibility trees and performs explicitly advertised semantic actions in an authorized application. Select a running application, obtain permission, then read fresh state and use only returned element IDs and action names. Applications without AT-SPI support are unsupported. Screenshots, mouse/keyboard injection, clipboard, launching and focusing windows are not supported. A timeout may mean an action completed; never retry it blindly. Read fresh state.'
 /** @param ctx Host context. @param config Explicit provider settings. */
 export function apply(ctx: Context, config: Config): void {

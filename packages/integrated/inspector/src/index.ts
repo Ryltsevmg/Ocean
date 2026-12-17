@@ -9,7 +9,6 @@ import { resolveInspectorOptions, type InspectorOptions } from './host/bridge/co
 import type { CordisRuntimeTreeReader } from './shared/cordis/reader.ts'
 import type { InspectorJsonValue } from './shared/json.ts'
 
-export { resolveInspectorOptions, startInspector } from './host/plugin.ts'
 export type { InspectorEndpoint, InspectorHandle, InspectorOptions, InspectorSpec } from './host/plugin.ts'
 export type { CordisRuntimeTreeReader } from './shared/cordis/reader.ts'
 export type {

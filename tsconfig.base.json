@@ -351,6 +351,7 @@
       "@ocean/ocean-cua/native-client": ["./packages/integrated/cua/src/native-client.ts"],
       "@ocean/ocean-cua/native-schema": ["./packages/integrated/cua/src/native-schema.ts"],
       "@ocean/ocean-cua/protocol": ["./packages/integrated/cua/src/protocol.ts"],
+      "@ocean/ocean-cua/provider": ["./packages/integrated/cua/src/provider.ts"],
       "@ocean/ocean-cua/types": ["./packages/integrated/cua/src/remote-types.ts"],
       "@ocean/ocean-experimental-api-speech-to-text": ["./packages/integrated/api-speech-to-text/src/index.ts"],
       "@ocean/ocean-experimental-api-speech-to-text/types": ["./packages/integrated/api-speech-to-text/src/types.ts"],

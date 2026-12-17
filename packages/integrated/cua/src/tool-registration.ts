@@ -9,7 +9,7 @@ import type { ToolDefinition } from '@ocean/ocean-tools'
 import type { PromptSection } from '@ocean/ocean-system-prompt'
 import type {} from '@ocean/ocean-agent-preset-registry'
 import type {} from '@ocean/ocean-working-directory'
-import type { CuaConfig } from './index.ts'
+import type { CuaConfig } from './config.ts'
 
 const programDescription = 'Run a TypeScript program to observe and operate desktop applications. '
   + 'The global cua object is ready to use; retain application and window objects across calls. '

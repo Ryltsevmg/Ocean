@@ -236,7 +236,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@ocean/ocean-browser-control': ['lib/setup.js', 'lib/setup-*.js', 'lib/config-*.js', 'lib/client.cjs', 'lib/client.cjs.map'],
   '@ocean/ocean-cua': [
     'assets/computer-use.md', 'lib/remote-types.js', 'lib/api.js', 'lib/bridge.js', 'lib/native-client.js', 'lib/protocol.js',
-    'lib/config.js', 'lib/native-schema.js', 'lib/native-build.js', 'lib/guidance.js',
+    'lib/config.js', 'lib/native-schema.js', 'lib/native-build.js', 'lib/guidance.js', 'lib/provider.js',
   ],
   '@ocean/ocean-cua-linux': ['native/*.py'],
   '@ocean/ocean-experimental-cua-macos': [

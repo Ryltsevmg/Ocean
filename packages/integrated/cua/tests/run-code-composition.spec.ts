@@ -28,7 +28,8 @@ import WorkingDirectory from '@ocean/ocean-working-directory'
 import { expect, it, onTestFinished } from 'vitest'
 import { z } from 'zod'
 import { createNativeFixture, png } from './fixtures/native-channel.mjs'
-import { CuaConfig, installCua } from '../src/index.ts'
+import { CuaConfig } from '../src/config.ts'
+import { installCua } from '../src/provider.ts'
 import { Request } from '../src/protocol.ts'
 
 const programs = [

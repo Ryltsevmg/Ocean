@@ -68,6 +68,10 @@
     "./guidance": {
       "types": "./lib/types/guidance.d.ts",
       "default": "./lib/guidance.js"
+    },
+    "./provider": {
+      "types": "./lib/types/provider.d.ts",
+      "default": "./lib/provider.js"
     }
   },
   "files": [
@@ -84,6 +88,7 @@
     "lib/native-schema.js",
     "lib/native-build.js",
     "lib/guidance.js",
+    "lib/provider.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",

@@ -20,7 +20,6 @@ const DEVTOOLS_PATH = '/inspector/devtools'
 /** Node's standard code for a feature the running platform cannot provide, such as `worker_threads` in a browser Worker host. */
 const FEATURE_UNAVAILABLE_ON_PLATFORM = 'ERR_FEATURE_UNAVAILABLE_ON_PLATFORM'
 
-export { resolveInspectorOptions, startInspector } from './bridge/controller.ts'
 export type { InspectorEndpoint, InspectorHandle, InspectorOptions, InspectorSpec } from './bridge/controller.ts'
 export type { CordisRuntimeTreeReader } from '../shared/cordis/reader.ts'
 export type {
