@@ -27,11 +27,11 @@ Approval is per operation: a worktree creation grant does not grant `.git` write
 
 ## Implementation status
 
-The `ctx.git` provider is implemented in `workspace-changes` with `status`, `stage`, `unstage`, `commit`, `push`, `hooksInfo`, and `worktrees`, plus a porcelain status parser. Its tests cover command construction, approval refusal, status parsing, worktree parsing, and hook lookup.
+The `ctx.git` provider is implemented in `workspace-changes` with `status`, `stage`, `unstage`, `commit`, `push`, `hooksInfo`, `worktrees`, and the `commitScratch`/`updateRef`/`syncIndex` primitives, plus porcelain status parsing. Its tests cover command construction, approval refusal, status parsing, worktree parsing, hook lookup, and scratch-index commits.
 
 The Team migration has not happened. `team-worktree.ts` still creates writer checkouts, pins `GIT_DIR` for a writer that may replace its `.git` file, rejects filters and partial indexes, and builds a private-index commit with branch compare-and-swap. `ctx.git` deliberately accepts no caller-provided environment, index, or object directory, so moving that flow requires explicit seam operations for a scoped administrative directory and a scratch index; exposing a caller-owned environment would defeat the scrub boundary. The review is also that `ctx.worktrees` is an optional experimental service, while Team must work in every profile that mounts the Team plugin.
 
-The ADR therefore remains proposed. The next migration slice is a seam-owned scratch-index commit that keeps the resolved executable, bounded output, cancellation, and hook policy, then Team's checkout creation moves to a provider that is mounted wherever Team is. Until both slices land, two Git implementations and two worktree owners remain.
+The ADR therefore remains proposed. The scratch-index commit now exists in the seam and builds its tree without moving a ref. Team has not adopted it: the provider runs through the shared subprocess runner without Team's sandbox confinement or pinned administrative directory, and adoption would either lose that confinement or require caller-owned environment. The next migration slice is a sandbox-aware provider request for a scoped administrative directory and scratch index, then Team's commit caller and checkout creation move to it. Until both slices land, two Git implementations and two worktree owners remain.
 
 ## Alternatives considered
 
