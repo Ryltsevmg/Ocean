@@ -51,6 +51,7 @@
     "@ocean/ocean-browser-use": "workspace:*",
     "@ocean/ocean-command-compact": "workspace:*",
     "@ocean/ocean-command-feedback": "workspace:*",
+    "@ocean/ocean-command-side": "workspace:*",
     "@ocean/ocean-command-goal": "workspace:*",
     "@ocean/ocean-commands": "workspace:*",
     "@ocean/ocean-compaction-basic": "workspace:*",

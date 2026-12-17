@@ -330,6 +330,9 @@
     - id: command-feedback
       name: '@ocean/ocean-command-feedback'
 
+    - id: command-side
+      name: '@ocean/ocean-command-side'
+
     - id: goal
       name: '@ocean/ocean-goal'
 

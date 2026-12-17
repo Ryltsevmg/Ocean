@@ -1,0 +1,31 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/subagent/command-side/README.md
+/:
+  en: 9067067a92a0b9d6
+  zh: beb7bc0432aabe87
+/ocean-ocean-command-side:
+  en: b35d2c96711a20c8
+  zh: fd2f8ff75fd5c78d
+/ocean-ocean-command-side/summary:
+  en: e43b66d4632dd140
+  zh: deb5181c729d9063
+/ocean-ocean-command-side/table-of-contents:
+  en: b04936ef3db07bfb
+  zh: 80ace1045afa572d
+/ocean-ocean-command-side/use-this-package:
+  en: 2a73c8610fe7c69d
+  zh: ca51a785de80b62a
+/ocean-ocean-command-side/understand-the-implementation:
+  en: e0582f5da94549bf
+  zh: 9ddc0d6f83d50985
+/ocean-ocean-command-side/further-exploration:
+  en: 63dae70eac452301
+  zh: b43117f1b834c708
+/ocean-ocean-command-side/dev-note:
+  en: 30072d0f4599335f
+  zh: 8998139eba8b4d63
+/ocean-ocean-command-side/known-limitations-and-deferred-work:
+  en: 97b37ae06c16e328
+  zh: bd18dcd5961603f3
