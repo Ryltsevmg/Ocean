@@ -77,11 +77,17 @@ describe('command-side real Loader composition', () => {
 
     const execution = await context.commands.execute(agent, '/side why is the build red?', [], new AbortController().signal)
     if (execution === undefined) throw new Error('Loader composition did not resolve /side')
-    expect(execution.result).toEqual({ kind: 'success', text: `Side chat started: ${CHILD}` })
+    const text = `Side chat started: ${CHILD}`
+    expect(execution.result).toEqual({ kind: 'success', text, createdSessionId: CHILD })
+    expect(session.snapshotEvents()[1]?.data).toEqual({ commandId: execution.commandId, kind: 'success', text })
     expect(controller.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SOURCE, allowMigration: false, origin: 'side-chat' })
     expect(controller.prompt).toHaveBeenCalledWith(expect.objectContaining({ sessionId: CHILD, mode: 'queue' }), expect.any(AbortSignal))
     // The question reaches the child alone: the source log carries the command lifecycle without the input.
     expect(session.snapshotEvents().map(event => event.type)).toEqual(['command/run', 'command/done'])
+
+    controller.prompt.mockRejectedValueOnce(new Error('queue failed'))
+    const failed = await context.commands.execute(agent, '/side why?', [], new AbortController().signal)
+    expect(failed?.result).toEqual({ kind: 'error', text: 'Could not start the side chat: queue failed' })
 
     const usage = await context.commands.execute(agent, '/side   ', [], new AbortController().signal)
     expect(usage?.result).toEqual({ kind: 'error', text: 'Usage: /side <question>' })

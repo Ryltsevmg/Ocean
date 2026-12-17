@@ -6893,6 +6893,9 @@ importers:
       '@ocean/ocean-client-ui-chat':
         specifier: workspace:*
         version: link:../ui-chat
+      '@ocean/ocean-client-ui-commands':
+        specifier: workspace:*
+        version: link:../ui-commands
       '@ocean/ocean-client-ui-conversation':
         specifier: workspace:*
         version: link:../ui-conversation

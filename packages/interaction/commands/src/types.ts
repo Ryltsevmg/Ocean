@@ -7,7 +7,7 @@
  * @module @ocean/ocean-commands/types
  */
 
-import type { SessionSeq } from '@ocean/ocean-session/types'
+import type { SessionId, SessionSeq } from '@ocean/ocean-session/types'
 import type { CommandDefinitionId, CommandId } from './brand.ts'
 import type { EncodedImageAttachment } from '@ocean/ocean-attachment/types'
 
@@ -37,6 +37,8 @@ export type CommandResult =
     readonly text?: string
     /** Earlier authoritative domain event that owns a richer presentation. */
     readonly sourceEventSeq?: SessionSeq
+    /** Session created by this command. Returned to the caller only, not recorded in `command/done`. */
+    readonly createdSessionId?: SessionId
   }
   | { readonly kind: 'error'; readonly text: string }
 

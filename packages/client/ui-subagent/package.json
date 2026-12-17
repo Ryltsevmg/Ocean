@@ -55,6 +55,7 @@
     "@ocean/ocean-client-resources": "workspace:*",
     "@ocean/ocean-client-test-runtime": "workspace:*",
     "@ocean/ocean-client-ui-chat": "workspace:*",
+    "@ocean/ocean-client-ui-commands": "workspace:*",
     "@ocean/ocean-client-ui-conversation": "workspace:*",
     "@ocean/ocean-client-ui-input-trigger": "workspace:*",
     "@ocean/ocean-client-ui-primitives": "workspace:*",

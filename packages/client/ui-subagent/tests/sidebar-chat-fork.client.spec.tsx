@@ -45,6 +45,7 @@ function setup() {
     subscribe: () => () => {},
   }
   const ctx = Object.assign(new Context(), {
+    sidebarRight: { openResource: vi.fn() },
     sessions: { retain, fork: sessionsFork, refreshProjections: vi.fn(), list },
     uiConversation: { interactions: { register: () => () => {} } },
     resources: { register: (value: unknown) => { providers.push(value); return () => {} } },
@@ -70,6 +71,20 @@ function guideEntry(registrations: ReturnType<typeof setup>['registrations']) {
 }
 
 describe('Sidebar chat fork addresses', () => {
+  it('opens only the initiating window’s acknowledged /side child without another fork', () => {
+    const { ctx, sessionsFork } = setup()
+    const other = setup()
+    const result = { kind: 'success', createdSessionId: CHILD } as const
+    ctx.emit('command/executed', PARENT, 'other', result)
+    ctx.emit('command/executed', PARENT, 'side', { kind: 'error', text: 'failed' })
+    ctx.emit('command/executed', PARENT, 'side', { kind: 'success', text: `Side chat started: ${CHILD}` })
+    expect(ctx.sidebarRight.openResource).not.toHaveBeenCalled()
+    ctx.emit('command/executed', PARENT, 'side', result)
+    expect(ctx.sidebarRight.openResource).toHaveBeenCalledExactlyOnceWith(`${FORK_ADDRESS}?parent=${PARENT}`)
+    expect(other.ctx.sidebarRight.openResource).not.toHaveBeenCalled()
+    expect(sessionsFork).not.toHaveBeenCalled()
+  })
+
   it.each([
     [PREFIX + encodeURIComponent('a/b'), 'Fork'],
     [PREFIX, 'Chat'],

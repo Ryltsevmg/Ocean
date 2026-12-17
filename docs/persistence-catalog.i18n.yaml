@@ -54,11 +54,11 @@
   en: 2cecb5b0ee955732
   zh: 2cecb5b0ee955732
 /session-persistence-event-catalog/events/command/command-done-log-only:
-  en: 1c5c463592a7efb8
-  zh: cfe7affebc269a69
+  en: 2f2ba31cafcfd135
+  zh: 2963f3babbc18405
 /session-persistence-event-catalog/events/command/command-run-log-only:
-  en: c82cc66e4f05ee0a
-  zh: bfdba9f49baca386
+  en: 9e47db854517ce24
+  zh: eb7b84a6687cf7d7
 /session-persistence-event-catalog/events/compaction:
   en: 880f15be2fc5852a
   zh: 880f15be2fc5852a
@@ -1101,8 +1101,8 @@
   en: e393deed01de3665
   zh: 0fa98ad93c22ce79
 /session-persistence-event-catalog/resolved-persistence-types/commandsource:
-  en: b4a05a74fcc01277
-  zh: 2c11d5b2a154dd49
+  en: bbfec5001196a7f9
+  zh: 7a8db6d2425475b9
 /session-persistence-event-catalog/resolved-persistence-types/compactioncheckpointsource:
   en: 87f2aaf2b23a5249
   zh: 3d6c5ed6603bee31
@@ -1611,8 +1611,8 @@
   en: 6178321110ceb69d
   zh: 0a9d94cab9d57487
 /session-persistence-event-catalog/resolved-persistence-types/args-commandid-name-source:
-  en: a117573a5d58cb3c
-  zh: d5ad59e17a3a815d
+  en: b5d3dd3f4849c6c6
+  zh: 430d602fa38382de
 /session-persistence-event-catalog/resolved-persistence-types/arguments-callid-name-step:
   en: 58e06e13aa92f5db
   zh: ac261fb1f93c2220
@@ -1662,8 +1662,8 @@
   en: e5749991b85bc2d1
   zh: 54645c67fe84b41b
 /session-persistence-event-catalog/resolved-persistence-types/commandid-kind-sourceeventseq-text:
-  en: 87b03e1c73d2a326
-  zh: d7b9f06863cad891
+  en: 79686ed12c925712
+  zh: b2d74d82a3fa2ed0
 /session-persistence-event-catalog/resolved-persistence-types/compactionid-error-sourcecommandid-turn:
   en: 96152fe81878819f
   zh: 4500b4175f1a75f1

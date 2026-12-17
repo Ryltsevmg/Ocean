@@ -9,7 +9,7 @@ kind: "package-reference"
 
 ## 概述
 
-`ocean-command-side` 为交互式 Session 增加 `/side <question>`。命令分叉当前 Session，把问题作为子会话的第一条用户消息发送，并返回子会话 id。子会话是普通分叉会话：保留父会话已完成的历史，独立运行，并出现在会话列表中。命令不会打开右侧标签页、修改父会话草稿，也不会在父会话中启动模型轮次。
+`ocean-command-side` 为交互式 Session 增加 `/side <question>`。命令分叉当前 Session，把问题作为子会话的第一条用户消息发送，并返回子会话 id。子会话是普通分叉会话：保留父会话已完成的历史，独立运行，并出现在会话列表中。命令成功后，发起命令的 Web 窗口在右侧栏打开子会话。命令不会修改父会话草稿，也不会在父会话中启动模型轮次。
 
 ## 目录
 
@@ -36,7 +36,7 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-`startSideChat` 以 `allowMigration: false` 和 `origin: 'side-chat'` 调用 `sessionController.fork`，检查命令取消信号，然后通过 `sessionController.prompt` 排入一个文本片段。子会话 header 记录 `origin: 'side-chat'` 并在 `parentSession` 中记录来源；命令只返回子会话 id；因为不改变父会话内容，除命令生命周期记录外不写父会话事件。命令使用 `recordInput: false`，避免问题在父会话日志中重复。
+`startSideChat` 以 `allowMigration: false` 和 `origin: 'side-chat'` 调用 `sessionController.fork`，检查命令取消信号，然后通过 `sessionController.prompt` 排入一个文本片段。子会话 header 记录 `origin: 'side-chat'` 并在 `parentSession` 中记录来源；成功结果通过 `createdSessionId` 返回子会话 id；因为不改变父会话内容，除命令生命周期记录外不写父会话事件。命令使用 `recordInput: false`，避免问题在父会话日志中重复。
 
 <a id="further-exploration"></a>
 ## 进一步探索
@@ -52,5 +52,4 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与延期工作
 
-- 命令不会打开 Side Chat 标签页；子会话在会话列表和来源对话的 **侧边聊天** 头部操作中可见。Web 选区操作 **在侧边聊天中提问** 覆盖标签页流程。
 - 分叉使用最近一个已完成轮次；`/side` 不接受显式边界。

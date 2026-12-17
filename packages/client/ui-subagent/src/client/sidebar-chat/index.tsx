@@ -6,6 +6,7 @@ import type {
   ISessions, SessionReference,
 } from '@ocean/ocean-api-session-controller/client'
 import type { ResourceProvider } from '@ocean/ocean-client-resources/client'
+import type {} from '@ocean/ocean-client-ui-commands/client'
 import type { ConversationViewsProps } from '@ocean/ocean-client-ui-conversation/client'
 import type { SidebarRightTabDefinition } from '@ocean/ocean-client-ui-sidebar-right/client'
 import type {
@@ -296,6 +297,11 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
   const reveal = (parent: SessionId, child: SessionId): void => {
     ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
   }
+  ctx.on('command/executed', (parent, name, result) => {
+    if (name === 'side' && result.kind === 'success' && result.createdSessionId !== undefined) {
+      reveal(parent, result.createdSessionId)
+    }
+  })
   const openSideChat = async (parent: SessionId, quote: string | undefined): Promise<void> => {
     const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false, origin: 'side-chat' })
     if (quote !== undefined) setPendingQuote(child, quote)

@@ -211,6 +211,7 @@ def test_top_level_command_results_identify_distinct_sessions_and_allow_continui
     {"kind": "success"},
     {"kind": "success", "text": "Compacted.", "sourceEventSeq": 0},
     {"kind": "success", "sourceEventSeq": 2**53 - 1},
+    {"kind": "success", "createdSessionId": "child"},
     {"kind": "error", "text": "The agent is busy."},
 ])
 def test_run_adds_session_identity_without_changing_command_results(peer: Path, tmp_path: Path, result: dict) -> None:
@@ -426,6 +427,8 @@ def test_run_rejects_malformed_completion_and_releases_its_subscription(
     {"commandId": "command-1", "result": {"kind": "error", "text": ""}},
     {"commandId": "command-1", "result": {"kind": "error", "text": " \t\n"}},
     {"commandId": "command-1", "result": {"kind": "success", "text": None}},
+    {"commandId": "command-1", "result": {"kind": "success", "createdSessionId": None}},
+    {"commandId": "command-1", "result": {"kind": "success", "createdSessionId": " "}},
     {"commandId": "command-1", "result": {"kind": "success", "sourceEventSeq": None}},
     {"commandId": "command-1", "result": {"kind": "success", "sourceEventSeq": "4"}},
     {"commandId": "command-1", "result": {"kind": "success", "sourceEventSeq": True}},

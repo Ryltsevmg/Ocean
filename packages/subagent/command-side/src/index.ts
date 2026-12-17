@@ -15,7 +15,7 @@ function execute(invocation: CommandInvocation): Promise<CommandResult> {
   const controller = invocation.agent.ctx.get('sessionController') as SideController | undefined
   if (controller === undefined) return Promise.resolve({ kind: 'error', text: 'Side chats require an interactive Host.' })
   return startSideChat(controller, invocation.agent.session.id, question, invocation.signal)
-    .then(child => ({ kind: 'success' as const, text: `Side chat started: ${child}` }))
+    .then(child => ({ kind: 'success' as const, text: `Side chat started: ${child}`, createdSessionId: child }))
     .catch((error: unknown) => ({ kind: 'error' as const, text: `Could not start the side chat: ${error instanceof Error ? error.message : String(error)}` }))
 }
 
