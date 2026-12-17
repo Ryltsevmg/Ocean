@@ -26,9 +26,9 @@ import type { WorkspaceChanges, WorkspaceFileDiff } from './types.ts'
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
-export { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from './git-facade.ts'
+export { GitCommandError, GitPushApprovalError } from './git-facade.ts'
 export type {
-  GitScratchCommitRequest, GitScratchCommitResult, GitStatusEntry, GitWorktreeCreateRequest, GitWorktreeInfo,
+  GitFacade, GitScratchCommitRequest, GitScratchCommitResult, GitStatusEntry, GitWorktreeCreateRequest, GitWorktreeInfo,
 } from './git-facade.ts'
 
 /** Stable Loader identity. */

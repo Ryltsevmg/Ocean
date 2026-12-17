@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "command-side",
+    "description": "Starts a side chat from the current conversation with /side."
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "meta": {
+    "title": "commande de chat latéral",
+    "description": "Démarre un chat latéral à partir de la conversation actuelle avec /side."
+  }
+}

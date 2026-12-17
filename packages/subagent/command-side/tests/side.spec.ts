@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@ocean/ocean-session'
-import { startSideChat } from '../src/index.ts'
+import { startSideChat } from '../src/side-chat.ts'
 
 const SOURCE = 'source-session' as SessionId
 const CHILD = 'child-session' as SessionId

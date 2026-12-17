@@ -34,6 +34,8 @@
   "files": [
     "locale/*.json",
     "lib/index.js",
+    "lib/startup.js",
+    "lib/git-facade-*.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",

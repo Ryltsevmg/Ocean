@@ -227,6 +227,8 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   // The headless entry and its startup row share the JSON projection code
   // through a hashed tsdown chunk; both import it by relative path.
   '@ocean/ocean-headless': ['lib/json-stream-*.js'],
+  // The package entry and its startup row share the Git facade through a hashed tsdown chunk.
+  '@ocean/ocean-workspace-changes': ['lib/git-facade-*.js'],
 }
 
 function sameStringList(actual: readonly string[] | undefined, expected: readonly string[]): boolean {

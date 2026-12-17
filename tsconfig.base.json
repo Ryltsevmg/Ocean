@@ -408,6 +408,7 @@
       "@ocean/ocean-command-compact": ["./packages/compaction/command-compact/src"],
       "@ocean/ocean-command-feedback": ["./packages/feedback/command-feedback/src"],
       "@ocean/ocean-command-goal": ["./packages/goal/command-goal/src"],
+      "@ocean/ocean-command-side": ["./packages/subagent/command-side/src"],
       "@ocean/ocean-commands": ["./packages/interaction/commands/src"],
       "@ocean/ocean-compaction": ["./packages/compaction/compaction/src"],
       "@ocean/ocean-compaction-basic": ["./packages/compaction/compaction-basic/src"],
