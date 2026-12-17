@@ -943,7 +943,7 @@ export interface Config {
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/integrated/cua/src/index.ts)
-- `source`: [`packages/integrated/cua-linux/src/index.ts:15`](../packages/integrated/cua-linux/src/index.ts)
+- `source`: [`packages/integrated/cua-linux/src/index.ts:17`](../packages/integrated/cua-linux/src/index.ts)
 
 ```ts config-catalog
 /** System Python must supply gi.repository.Atspi; no runtime dependency installation. */
@@ -963,7 +963,7 @@ export interface Config extends CuaConfig {
 
 - `inject`: `computerUse` · `tools` · `systemPrompt` · `subprocess` · `agents`
 - `refs`: [`CuaConfig`](../packages/integrated/cua/src/index.ts)
-- `source`: [`packages/integrated/cua-windows/src/index.ts:32`](../packages/integrated/cua-windows/src/index.ts)
+- `source`: [`packages/integrated/cua-windows/src/index.ts:33`](../packages/integrated/cua-windows/src/index.ts)
 
 ```ts config-catalog
 /** Windows native waiting policy, alongside shared CUA resource limits. */
@@ -1206,7 +1206,7 @@ export interface Config {
 ## `@ocean/ocean-experimental-inspector`
 
 - `inject`: `webServer` · `connection`
-- `source`: [`packages/integrated/inspector/src/index.ts:66`](../packages/integrated/inspector/src/index.ts)
+- `source`: [`packages/integrated/inspector/src/index.ts:65`](../packages/integrated/inspector/src/index.ts)
 
 ```ts config-catalog
 /** Host plugin configuration. Fetch capture is enabled by default. */
@@ -1404,7 +1404,7 @@ export interface Config {
 
 - `inject`: `workingDirectory` · `fs` · `subprocess` · `sandbox` · `sandboxPolicy` · `sessionProjections`
 - `refs`: `Volatile` (`@deepseek-ai/cordis`)
-- `source`: [`packages/integrated/worktree/src/index.ts:36`](../packages/integrated/worktree/src/index.ts)
+- `source`: [`packages/integrated/worktree/src/index.ts:33`](../packages/integrated/worktree/src/index.ts)
 
 ```ts config-catalog
 /** Worktree location, generated names, executables, subprocess resource limits, and the archive cleanup switch. */
