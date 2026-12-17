@@ -1,0 +1,39 @@
+{
+  "extends": "../../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types",
+    "tsBuildInfoFile": "lib/tsconfig.host.tsbuildinfo",
+    "allowJs": true,
+    "emitDeclarationOnly": true
+  },
+  "include": [
+    "src/*.ts",
+    "src/*.js"
+  ],
+  "exclude": [
+    "src/client-*.js",
+    "src/controller*.js",
+    "src/connect-state.js"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../../vendor/schemastery"
+    },
+    {
+      "path": "../../browser-use/browser-use"
+    },
+    {
+      "path": "../../mcp/mcp-client"
+    }
+  ]
+}

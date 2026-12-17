@@ -233,6 +233,7 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@ocean/ocean-auto-review': ['cordis.patch.yml'],
   '@ocean/ocean-experimental-tool-worktree': ['cordis.patch.yml'],
   // The computer-use family ships native drivers, their build sources and licences, and the shared guide.
+  '@ocean/ocean-browser-control': ['lib/setup.js', 'lib/setup-*.js', 'lib/config-*.js', 'lib/client.cjs', 'lib/client.cjs.map'],
   '@ocean/ocean-cua': [
     'assets/computer-use.md', 'lib/remote-types.js', 'lib/api.js', 'lib/bridge.js', 'lib/native-client.js', 'lib/protocol.js',
     'lib/config.js', 'lib/native-schema.js', 'lib/native-build.js', 'lib/guidance.js',

@@ -1,0 +1,36 @@
+{
+  "extends": "../../../tsconfig.base.client.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "lib/types/client",
+    "tsBuildInfoFile": "lib/tsconfig.client.tsbuildinfo",
+    "allowJs": true,
+    "emitDeclarationOnly": true
+  },
+  "include": [
+    "src/*.jsx",
+    "src/client-*.js",
+    "src/controller*.js",
+    "src/connect-state.js",
+    "src/errors.js",
+    "src/rpc-contract.js",
+    "src/locales/*.js"
+  ],
+  "references": [
+    {
+      "path": "../../../vendor/cordis"
+    },
+    {
+      "path": "../../util/brand"
+    },
+    {
+      "path": "../../util/error"
+    },
+    {
+      "path": "../../client/store"
+    },
+    {
+      "path": "../../client/ui-primitives"
+    }
+  ]
+}

@@ -3,20 +3,35 @@
   "version": "1.4.1",
   "description": "Ocean Browser Control: install the published Ocean browser extension and connect this profile through a local relay",
   "type": "module",
-  "main": "./lib/index.js",
+  "main": "lib/index.js",
   "exports": {
-    ".": "./lib/index.js",
-    "./setup": "./lib/setup.js",
-    "./client": "./lib/client.cjs",
+    ".": {
+      "types": "./lib/types/index.d.ts",
+      "default": "./lib/index.js"
+    },
+    "./setup": {
+      "types": "./lib/types/registration.d.ts",
+      "default": "./lib/setup.js"
+    },
+    "./client": {
+      "types": "./lib/types/client/client.d.ts",
+      "default": "./lib/client.cjs"
+    },
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
   "files": [
-    "lib/",
-    "locale/*.json",
-    "README.md",
-    "LICENSE",
     "icon.svg",
+    "locale/*.json",
+    "lib/index.js",
+    "lib/setup.js",
+    "lib/setup-*.js",
+    "lib/config-*.js",
+    "lib/client.cjs",
+    "lib/client.cjs.map",
+    "lib/types/**/*.d.ts",
+    "lib/types/**/*.d.ts.map",
+    "lib/**/*.js.map",
     "src"
   ],
   "icon": "./icon.svg",
@@ -81,5 +96,6 @@
   },
   "publishConfig": {
     "access": "public"
-  }
+  },
+  "types": "lib/types/index.d.ts"
 }

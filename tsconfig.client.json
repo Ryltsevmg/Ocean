@@ -132,6 +132,7 @@
     { "path": "./packages/integrated/client-ui-forge/tsconfig.client.json" },
     { "path": "./packages/integrated/client-ui-stats" },
     { "path": "./packages/integrated/client-ui-voice-input" },
+    { "path": "./packages/integrated/browser-control/tsconfig.client.json" },
     { "path": "./packages/integrated/cua/tsconfig.client.json" },
     { "path": "./packages/integrated/inspector/tsconfig.client.json" },
     { "path": "./packages/integrated/session-inspector" },
