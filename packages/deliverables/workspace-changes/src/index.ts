@@ -25,7 +25,7 @@ export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
 export { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from './git-facade.ts'
-export type { GitStatusEntry, GitWorktreeInfo } from './git-facade.ts'
+export type { GitScratchCommitRequest, GitScratchCommitResult, GitStatusEntry, GitWorktreeInfo } from './git-facade.ts'
 
 declare module '@deepseek-ai/cordis' {
   interface Context {

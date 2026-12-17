@@ -54,7 +54,7 @@ The intent listeners capture every add, update, delete, and move target of `appl
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-The plugin also provides `ctx.git`, a bounded repository capability over the same resolved Git executable: `status`, `stage`, `unstage`, `commit` (hooks disabled), `push` (requires `approved: true`), `worktrees`, and `hooksInfo`. Its first consumer-facing home is this plugin while [ADR-0004](../../../docs/adr/0004-git-capability-seam.md) migrates Team writer worktrees and the private-index commit; the snapshot runner remains private. Cancellation, timeout, output bounds, and scrubbed environment come from the shared runner.
+The plugin also provides `ctx.git`, a bounded repository capability over the same resolved Git executable: `status`, `stage`, `unstage`, `commit` (hooks disabled), `push` (requires `approved: true`), `worktrees`, `hooksInfo`, and the scratch-index `commitScratch`/`updateRef`/`syncIndex` primitives. A scratch commit validates selected regular files inside caller-declared scopes, builds its tree in a temporary index, and moves no ref; the caller attaches it only after its own durable intent record. Its first consumer-facing home is this plugin while [ADR-0004](../../../docs/adr/0004-git-capability-seam.md) migrates Team writer worktrees and the private-index commit; the snapshot runner remains private. Cancellation, timeout, output bounds, and scrubbed environment come from the shared runner.
 
 <details>
 <summary>Implementation internals — click to expand</summary>

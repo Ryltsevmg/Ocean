@@ -1,3 +1,6 @@
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it, vi } from 'vitest'
 import type { GitRunOptions, GitRunResult } from '../src/git.ts'
 import { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from '../src/git-facade.ts'
@@ -46,6 +49,50 @@ describe('git facade', () => {
       ['worktree', 'list', '--porcelain'],
       ['rev-parse', '--git-path', 'hooks'],
     ])
+  })
+
+  it('builds a commit in a temporary index and moves a ref after the caller persists it', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ocean-git-facade-'))
+    const head = 'a'.repeat(40)
+    const next = 'b'.repeat(40)
+    const b = facade((args) => {
+      if (args[0] === 'rev-parse') return ok(root + '\n')
+      if (args[0] === 'diff-index') return ok(':100644 100644 ' + head + ' ' + next + ' M\0src/a.ts\0')
+      if (args[0] === 'write-tree') return ok('tree\n')
+      if (args[0] === 'commit-tree') return ok(next + '\n')
+      return ok()
+    })
+    const signal = new AbortController().signal
+    await expect(b.git.commitScratch('/repo', {
+      expectedHead: head, files: ['src/a.ts'], writeScopes: ['src'], message: 'change',
+    }, signal)).resolves.toEqual({ headSha: next, tree: 'tree' })
+    const scratchCalls = b.calls.filter(call => ['read-tree', 'add', 'diff-index', 'write-tree', 'commit-tree'].includes(call.args[0] ?? ''))
+    expect(scratchCalls.map(call => call.args)).toEqual([
+      ['read-tree', head], ['add', '--', 'src/a.ts'], ['diff-index', '--cached', '--raw', '--no-renames', '-z', head, '--'],
+      ['write-tree'], ['commit-tree', 'tree', '-p', head, '-F', '-'],
+    ])
+    expect(scratchCalls[0]?.options.env?.GIT_INDEX_FILE).toContain('ocean-git-')
+    expect(scratchCalls[4]?.options.stdin).toBe('change')
+    await b.git.updateRef('/repo', 'refs/heads/task', next, head, signal)
+    await b.git.syncIndex('/repo', head, next, signal)
+    expect(b.calls.slice(-2).map(call => call.args)).toEqual([
+      ['update-ref', '--no-deref', 'refs/heads/task', next, head],
+      ['read-tree', '-i', '-m', head, next],
+    ])
+    await rm(root, { recursive: true, force: true })
+  })
+
+  it('rejects scratch commits outside the write scopes or without changes', async () => {
+    const root = await mkdtemp(join(tmpdir(), 'ocean-git-facade-'))
+    const b = facade(args => args[0] === 'rev-parse' ? ok(root + '\n') : ok())
+    const signal = new AbortController().signal
+    await expect(b.git.commitScratch('/repo', {
+      expectedHead: 'a'.repeat(40), files: ['other/a.ts'], writeScopes: ['src'], message: 'x',
+    }, signal)).rejects.toThrow('write scopes')
+    await expect(b.git.commitScratch('/repo', {
+      expectedHead: 'a'.repeat(40), files: ['src/a.ts'], writeScopes: ['src'], message: 'x',
+    }, signal)).rejects.toThrow('no changes')
+    await rm(root, { recursive: true, force: true })
   })
 
   it('refuses unapproved pushes and reports command failures', async () => {

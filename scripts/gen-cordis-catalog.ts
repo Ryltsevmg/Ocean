@@ -335,6 +335,8 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   WorkspaceFileDiff: 'deliverables.md',
   GitStatusEntry: 'deliverables.md',
   GitWorktreeInfo: 'deliverables.md',
+  GitScratchCommitRequest: 'deliverables.md',
+  GitScratchCommitResult: 'deliverables.md',
   Reload: 'boot.md',
   ProfileReconciliation: 'boot.md',
   PluginInfo: 'boot.md',

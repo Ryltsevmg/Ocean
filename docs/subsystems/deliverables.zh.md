@@ -151,7 +151,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.git` — `GitFacade`
 
-Status, staging, commit, push, and hook facts for one repository path.
+Status, staging, commits, pushes, worktrees, and hook facts for one repository path.
 
 ```ts cordis-catalog
 /**
@@ -210,6 +210,34 @@ async push( cwd: string, request: { approved: boolean; remote?: string; branch?:
  * @returns the repository-relative or absolute hooks path.
  */
 async hooksInfo(cwd: string, signal: AbortSignal): Promise<{ path: string }>
+
+/**
+ * Build a commit in a temporary index without touching the repository index, work tree, or refs.
+ * @param cwd - repository or nested working directory.
+ * @param request - expected base, selected files, write scopes, and message.
+ * @param signal - caller lifetime.
+ * @returns the new commit and its tree before any ref moves.
+ */
+async commitScratch(cwd: string, request: GitScratchCommitRequest, signal: AbortSignal): Promise<GitScratchCommitResult>
+
+/**
+ * Move one ref with compare-and-swap.
+ * @param cwd - repository working directory.
+ * @param ref - full ref name.
+ * @param newSha - target commit.
+ * @param expectedSha - current commit the update expects.
+ * @param signal - caller lifetime.
+ */
+async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal): Promise<void>
+
+/**
+ * Synchronize the repository index from one committed base to a new commit without touching the work tree.
+ * @param cwd - repository working directory.
+ * @param previous - previous commit.
+ * @param next - new commit.
+ * @param signal - caller lifetime.
+ */
+async syncIndex(cwd: string, previous: string, next: string, signal: AbortSignal): Promise<void>
 ```
 
 Source: [`packages/deliverables/workspace-changes/src/git-facade.ts`](../../packages/deliverables/workspace-changes/src/git-facade.ts)

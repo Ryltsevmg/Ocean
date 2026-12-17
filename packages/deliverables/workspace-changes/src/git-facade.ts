@@ -1,5 +1,9 @@
 /** Consumer-facing Git operations over one bounded runner. */
+import { mkdtemp, rm } from 'node:fs/promises'
+import { join } from 'node:path'
 import type { GitRunOptions, GitRunResult } from './git.ts'
+
+const scratchChange = /^:(?:100644|100755|000000) (?:100644|100755|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/u
 
 /** One porcelain-v1 status entry. */
 export interface GitStatusEntry {
@@ -72,6 +76,26 @@ export class GitPushApprovalError extends Error {
   }
 }
 
+/** Inputs for a commit built in a seam-owned scratch index. */
+export interface GitScratchCommitRequest {
+  /** Full commit id the scratch index starts from. */
+  readonly expectedHead: string
+  /** Literal repository-relative regular files or tracked deletions. */
+  readonly files: readonly string[]
+  /** Workspace-relative scopes every selected file must stay inside. */
+  readonly writeScopes: readonly string[]
+  /** Nonempty commit message. */
+  readonly message: string
+}
+
+/** Facts produced before a scratch commit is attached to a branch. */
+export interface GitScratchCommitResult {
+  /** New commit object id. */
+  readonly headSha: string
+  /** Tree object id the commit points to. */
+  readonly tree: string
+}
+
 /** The bounded runner the facade depends on; {@link GitRunner} satisfies it. */
 export interface GitRunnerLike {
   run(args: readonly string[], options: GitRunOptions): Promise<GitRunResult>
@@ -102,7 +126,7 @@ export function parseGitStatus(output: string): GitStatusEntry[] {
   return entries
 }
 
-/** Status, staging, commit, push, and hook facts for one repository path. */
+/** Status, staging, commits, pushes, worktrees, and hook facts for one repository path. */
 export class GitFacade {
   /**
    * @param runner - resolves the shared bounded git runner, or none without git.
@@ -196,10 +220,80 @@ export class GitFacade {
     return { path: result.stdout.trim() }
   }
 
-  private async run(args: readonly string[], cwd: string, signal: AbortSignal): Promise<GitRunResult> {
+  /**
+   * Build a commit in a temporary index without touching the repository index, work tree, or refs.
+   * @param cwd - repository or nested working directory.
+   * @param request - expected base, selected files, write scopes, and message.
+   * @param signal - caller lifetime.
+   * @returns the new commit and its tree before any ref moves.
+   */
+  async commitScratch(cwd: string, request: GitScratchCommitRequest, signal: AbortSignal): Promise<GitScratchCommitResult> {
+    if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(request.expectedHead)) throw new Error('git scratch commit requires a full expected head')
+    if (request.message.trim() === '' || request.message.includes('\0')) throw new Error('git scratch commit requires a nonempty message')
+    if (request.files.length === 0 || new Set(request.files).size !== request.files.length) throw new Error('git scratch commit requires unique files')
+    for (const file of request.files) {
+      if (/[\\:\p{Cc}]/u.test(file) || file.split('/').some(part => part === '' || part === '.' || part === '..' || /[. ]$|^\.git$/iu.test(part))
+        || !request.writeScopes.some(scope => file === scope || file.startsWith(scope + '/'))) {
+        throw new Error('git scratch commit files must be unique relative paths inside the write scopes')
+      }
+    }
+    const gitDir = (await this.run(['rev-parse', '--absolute-git-dir'], cwd, signal)).stdout.trim()
+    const scratch = await mkdtemp(join(gitDir, 'ocean-git-'))
+    try {
+      const index = join(scratch, 'index')
+      const env = { GIT_INDEX_FILE: index }
+      await this.run(['read-tree', request.expectedHead], cwd, signal, env)
+      await this.run(['add', '--', ...request.files], cwd, signal, env)
+      const changes = (await this.run(['diff-index', '--cached', '--raw', '--no-renames', '-z', request.expectedHead, '--'], cwd, signal, env)).stdout
+      if (changes === '') throw new Error('git scratch commit has no changes')
+      const records = changes.slice(0, -1).split('\0')
+      for (const [at, entry] of records.entries()) {
+        if (at % 2 === 1 ? !request.files.includes(entry) : !scratchChange.test(entry)) {
+          throw new Error('git scratch commit may change only selected regular files')
+        }
+      }
+      const tree = (await this.run(['write-tree'], cwd, signal, env)).stdout.trim()
+      const headSha = (await this.run(['commit-tree', tree, '-p', request.expectedHead, '-F', '-'], cwd, signal, undefined, request.message)).stdout.trim()
+      if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(headSha)) throw new Error('git scratch commit returned no full commit id')
+      return { headSha, tree }
+    } finally {
+      await rm(scratch, { recursive: true, force: true })
+    }
+  }
+
+  /**
+   * Move one ref with compare-and-swap.
+   * @param cwd - repository working directory.
+   * @param ref - full ref name.
+   * @param newSha - target commit.
+   * @param expectedSha - current commit the update expects.
+   * @param signal - caller lifetime.
+   */
+  async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal): Promise<void> {
+    if (!ref.startsWith('refs/')) throw new Error('git updateRef requires a full ref')
+    if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(newSha) || !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(expectedSha)) throw new Error('git updateRef requires full commit ids')
+    await this.run(['update-ref', '--no-deref', ref, newSha, expectedSha], cwd, signal)
+  }
+
+  /**
+   * Synchronize the repository index from one committed base to a new commit without touching the work tree.
+   * @param cwd - repository working directory.
+   * @param previous - previous commit.
+   * @param next - new commit.
+   * @param signal - caller lifetime.
+   */
+  async syncIndex(cwd: string, previous: string, next: string, signal: AbortSignal): Promise<void> {
+    if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(previous) || !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(next)) throw new Error('git syncIndex requires full commit ids')
+    await this.run(['read-tree', '-i', '-m', previous, next], cwd, signal)
+  }
+
+  private async run(
+    args: readonly string[], cwd: string, signal: AbortSignal,
+    env?: Readonly<Record<string, string>>, stdin?: string,
+  ): Promise<GitRunResult> {
     const runner = await this.runner()
     if (runner === null) throw new Error('git is unavailable')
-    const result = await runner.run(args, { cwd, signal })
+    const result = await runner.run(args, { cwd, signal, ...env === undefined ? {} : { env }, ...stdin === undefined ? {} : { stdin } })
     if (result.exitCode !== 0) throw new GitCommandError(args, result)
     if (result.truncated) throw new Error(`git ${args.join(' ')} output was truncated`)
     return result

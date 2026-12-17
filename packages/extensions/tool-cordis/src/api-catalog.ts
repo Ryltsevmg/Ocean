@@ -1946,8 +1946,8 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   },
   {
     key: 'git',
-    summary: 'Status, staging, commit, push, and hook facts for one repository path.',
-    description: 'Status, staging, commit, push, and hook facts for one repository path.',
+    summary: 'Status, staging, commits, pushes, worktrees, and hook facts for one repository path.',
+    description: 'Status, staging, commits, pushes, worktrees, and hook facts for one repository path.',
     methods: [
       {
         signature: 'async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]>',
@@ -1987,6 +1987,22 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Report the hooks directory Git would consult.',
         parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'signal', description: 'caller lifetime.' }],
         returns: 'the repository-relative or absolute hooks path.',
+      },
+      {
+        signature: 'async commitScratch(cwd: string, request: GitScratchCommitRequest, signal: AbortSignal): Promise<GitScratchCommitResult>',
+        description: 'Build a commit in a temporary index without touching the repository index, work tree, or refs.',
+        parameters: [{ name: 'cwd', description: 'repository or nested working directory.' }, { name: 'request', description: 'expected base, selected files, write scopes, and message.' }, { name: 'signal', description: 'caller lifetime.' }],
+        returns: 'the new commit and its tree before any ref moves.',
+      },
+      {
+        signature: 'async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal): Promise<void>',
+        description: 'Move one ref with compare-and-swap.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'ref', description: 'full ref name.' }, { name: 'newSha', description: 'target commit.' }, { name: 'expectedSha', description: 'current commit the update expects.' }, { name: 'signal', description: 'caller lifetime.' }],
+      },
+      {
+        signature: 'async syncIndex(cwd: string, previous: string, next: string, signal: AbortSignal): Promise<void>',
+        description: 'Synchronize the repository index from one committed base to a new commit without touching the work tree.',
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'previous', description: 'previous commit.' }, { name: 'next', description: 'new commit.' }, { name: 'signal', description: 'caller lifetime.' }],
       },
     ],
   },
@@ -7431,6 +7447,14 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GenericResultView',
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
+  },
+  {
+    name: 'GitScratchCommitRequest',
+    declaration: 'export interface GitScratchCommitRequest {\n    readonly expectedHead: string;\n    readonly files: readonly string[];\n    readonly writeScopes: readonly string[];\n    readonly message: string;\n}',
+  },
+  {
+    name: 'GitScratchCommitResult',
+    declaration: 'export interface GitScratchCommitResult {\n    readonly headSha: string;\n    readonly tree: string;\n}',
   },
   {
     name: 'GitStatusEntry',
