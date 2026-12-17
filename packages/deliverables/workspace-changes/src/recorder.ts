@@ -332,7 +332,7 @@ export class TurnRecorder {
       for (const entry of await diffTrees(baseline.git, baseline.workspace, baseline.tree, after, signal)) {
         const absolute = resolve(root, entry.path)
         listed.set(absolute, {
-          file: changedFile(paths, root, absolute, entry),
+          file: changedFile(paths, root, absolute, entry, state.captures.has(absolute) ? 'agent' : 'external'),
           sources: entry.binary ? { refusal: 'binary' } : {
             before: { kind: 'snapshot', repository, tree: baseline.tree, path: entry.oldPath ?? entry.path },
             after: { kind: 'snapshot', repository, tree: after, path: entry.path },
@@ -362,7 +362,8 @@ export class TurnRecorder {
       const before = state.captures.get(absolute) as Capture
       const after = await captureFile(absolute, join(await this.scratchDir(), 'captures'), this.env.maxFileBytes)
       if (after === undefined || sameCapture(before, after)) continue
-      listed.set(absolute, await this.compared(paths, root, absolute, before, after))
+      const entry = await this.compared(paths, root, absolute, before, after)
+      listed.set(absolute, { ...entry, file: { ...entry.file, origin: 'agent' } })
     }
     const sorted = [...listed.values()].sort((a, b) => compareDisplay(a.file, b.file))
     // An empty list after an earlier in-turn record supersedes that record.
@@ -388,7 +389,7 @@ export class TurnRecorder {
    * sides carry the counts of their line comparison.
    */
   private async compared(paths: Paths, root: string, absolute: string, before: Capture, after: Capture): Promise<Listed> {
-    const list = (counts: Counts, sources: FileSources): Listed => ({ file: changedFile(paths, root, absolute, counts), sources })
+    const list = (counts: Counts, sources: FileSources): Listed => ({ file: changedFile(paths, root, absolute, counts, 'agent'), sources })
     if (before.kind === 'oversized' || after.kind === 'oversized') {
       return list({ added: 0, deleted: 0, binary: false, oversized: true }, { refusal: 'oversized' })
     }
@@ -406,12 +407,13 @@ function isBinary(capture: Capture): boolean {
 
 interface Counts { added: number; deleted: number; binary: boolean; oversized?: boolean }
 
-function changedFile({ cwd, home }: Paths, root: string, absolute: string, counts: Counts): WorkspaceChangedFile {
+function changedFile({ cwd, home }: Paths, root: string, absolute: string, counts: Counts, origin: 'agent' | 'external'): WorkspaceChangedFile {
   return {
     path: durablePathOf(absolute, cwd),
     display: displayPathOf(absolute, cwd, root, home),
     added: counts.added,
     deleted: counts.deleted,
+    origin,
     ...counts.binary ? { binary: true as const } : {},
     ...counts.oversized === true ? { oversized: true as const } : {},
   }

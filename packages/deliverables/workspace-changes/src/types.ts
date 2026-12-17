@@ -19,6 +19,8 @@ export interface WorkspaceChangedFile {
   binary?: true
   /** Present when a captured side exceeded the plugin's `maxFileBytes`; the file is listed without counts or comparison. */
   oversized?: true
+  /** Who produced the change: a file-tool edit by the agent, or anything outside those edits. */
+  origin?: 'agent' | 'external'
 }
 
 /** Files changed during one top-level turn, kept on the Host until its Session is disposed. */

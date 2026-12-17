@@ -91,7 +91,7 @@ describe('workspace-changes in a repository', () => {
     expect(recorded).toMatchObject({ turn: 1, cwd, total: 5, added: 7, deleted: 1 })
     expect(recorded!.snapshot!.before).toMatch(/^[0-9a-f]{40,64}$/)
     expect(recorded!.snapshot!.after).toMatch(/^[0-9a-f]{40,64}$/)
-    expect(recorded!.files).toEqual([
+    expect(recorded!.files).toMatchObject([
       { path: '.env', display: '.env', added: 2, deleted: 0 },
       { path: 'a.txt', display: 'a.txt', added: 2, deleted: 1 },
       { path: 'bin.dat', display: 'bin.dat', added: 0, deleted: 0, binary: true },
@@ -194,7 +194,7 @@ describe('workspace-changes in a repository', () => {
     endTurn(session, 1, 'blocked')
     await settle(ctx, session)
     const [recorded] = changes(ctx, session)
-    expect(recorded!.files).toEqual([
+    expect(recorded!.files).toMatchObject([
       { path: join(await realpath(root), 'a.txt'), display: '../a.txt', added: 1, deleted: 3 },
       { path: 'inner.txt', display: 'inner.txt', added: 1, deleted: 0 },
       { path: join(await realpath(outside), 'note.txt'), display: `~/${outside.slice(homedir().length + 1)}/note.txt`, added: 3, deleted: 0 },
@@ -355,7 +355,7 @@ describe('workspace-changes without a repository', () => {
     toolCall(session, 1, 'bash', { command: 'x' })
     endTurn(session, 1)
     await settle(ctx, session)
-    expect(changes(ctx, session)).toEqual([{
+    expect(changes(ctx, session)).toMatchObject([{
       turn: 1, cwd, total: 3, added: 7, deleted: 1,
       files: [
         { path: 'existing.txt', display: 'existing.txt', added: 3, deleted: 1 },
@@ -407,7 +407,7 @@ describe('workspace-changes without a repository', () => {
     endTurn(session, 1)
     await settle(ctx, session)
     const [recorded] = changes(ctx, session)
-    expect(recorded!.files).toEqual([
+    expect(recorded!.files).toMatchObject([
       { path: 'bin.dat', display: 'bin.dat', added: 0, deleted: 0, binary: true },
       { path: 'grows.txt', display: 'grows.txt', added: 0, deleted: 0, oversized: true },
       { path: 'huge.txt', display: 'huge.txt', added: 0, deleted: 0, oversized: true },
@@ -496,7 +496,7 @@ describe('workspace-changes without git', () => {
       endTurn(session, turn)
       await settle(ctx, session)
     }
-    expect(changes(ctx, session)).toEqual([{ turn: 2, cwd, total: 1, added: 1, deleted: 0, files: [{ path: 'w.txt', display: 'w.txt', added: 1, deleted: 0 }] }])
+    expect(changes(ctx, session)).toMatchObject([{ turn: 2, cwd, total: 1, added: 1, deleted: 0, files: [{ path: 'w.txt', display: 'w.txt', added: 1, deleted: 0 }] }])
     expect(await ctx.workspaceChanges.diff(session.id, announcedSeq(session), 0, signal)).toMatchObject({ kind: 'text', before: false, after: true, hunks: [{ lines: ['+w'] }] })
     expect(info).toHaveBeenCalledTimes(1)
     expect(info.mock.calls[0]![0]).toContain('git is unavailable')

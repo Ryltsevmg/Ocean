@@ -41,6 +41,8 @@ interface WorkspaceChangedFile {
   binary?: true
   /** Present when a captured side exceeded the plugin's `maxFileBytes`; the file is listed without counts or comparison. */
   oversized?: true
+  /** Who produced the change: a file-tool edit by the agent, or anything outside those edits. */
+  origin?: 'agent' | 'external'
 }
 ```
 
@@ -284,7 +286,8 @@ summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
  * @param seq - the event's sequence number.
  * @param index - the file's index in the summary's `files`.
  * @param signal - cancels the reads.
- * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host never recorded it or no file has that index.
+ * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host
+ * never recorded it or no file has that index.
  * @throws when a snapshot read fails for a live Session.
  */
 diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
