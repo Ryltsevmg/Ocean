@@ -159,9 +159,10 @@ interface SessionHeader {
   /** Absolute working directory the session was created in (if any). */
   readonly cwd?: string
   /**
-   * Direct creator of a subagent Session. Ordinary forks omit this field;
-   * historical ordinary forks may retain their source id here. Presence alone
-   * does not classify a Session as a subagent; use `origin` for that distinction.
+   * Direct creator of a subagent Session, or the source a side chat was
+   * forked from. Unlinked forks omit this field; historical ordinary forks
+   * may retain their source id here. Presence alone does not classify a
+   * Session; use `origin` for that distinction.
    */
   readonly parentSession?: SessionId
   /**
@@ -170,10 +171,12 @@ interface SessionHeader {
    */
   readonly isSeeded: boolean
   /**
-   * Coarse product classification for a session created as a subagent child.
-   * This is presentation metadata, not proof that the child is continuable.
+   * Coarse product classification for a Session created from another: a
+   * subagent child, or a side chat forked from its parent for a parallel
+   * question. This is presentation metadata, not proof that the child is
+   * continuable; a side chat names its source in `parentSession`.
    */
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   /**
    * Delegation depth: absent (zero) for a top-level session, parent depth + 1
    * for a subagent child. Persisted so a recursion budget survives restart and
@@ -222,7 +225,7 @@ interface CreateSessionOptions {
     readonly parentSession?: SessionId
     readonly createdAt?: number
     readonly isSeeded?: boolean
-    readonly origin?: 'subagent'
+    readonly origin?: SessionOrigin
     readonly delegationDepth?: number
     readonly agentPreset?: string
   }

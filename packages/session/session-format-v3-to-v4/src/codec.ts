@@ -11,25 +11,59 @@ import { assertV4ForkResult } from './fork-result.ts'
 import { assertV4ToolResultMessage } from './tool-role.ts'
 import { assertReleasedV4Header } from './validation.ts'
 
-function physicalV2(value: unknown): SessionFormatHeader {
+/** The one header value v4 adds to the released v2 physical header. */
+const SIDE_CHAT_ORIGIN = 'side-chat'
+
+/** Read the origin of one physical header row; absent when the row carries none. */
+function originOf(value: unknown): unknown {
+  return isSessionFormatJsonObject(value) ? value['origin'] : undefined
+}
+
+/** Refuse a row that is not a v4 physical header. */
+function assertPhysicalV4(value: unknown): void {
   if (!isSessionFormatJsonObject(value) || value['version'] !== 4) throw new SessionFormatError('expected format v4 physical header')
-  return { ...value, version: 2 } as SessionFormatHeader
+}
+
+/**
+ * The released v2 image of one v4 header: version 2 and without the
+ * side-chat origin, which the released v2 codec refuses. Every other origin
+ * passes for that codec to validate.
+ */
+function physicalV2(value: Readonly<Record<string, unknown>>): SessionFormatHeader {
+  const { ['origin']: origin, ...rest } = value
+  return {
+    ...rest,
+    version: 2,
+    ...origin === undefined || origin === SIDE_CHAT_ORIGIN ? {} : { origin },
+  } as SessionFormatHeader
+}
+
+/** The side-chat origin to restore on one released v2 header image; empty for every other origin. */
+function v4Origin(origin: unknown): { readonly origin?: 'side-chat' } {
+  return origin === SIDE_CHAT_ORIGIN ? { origin: SIDE_CHAT_ORIGIN } : {}
 }
 
 /**
  * V4 physical encoder and decoder retain the released row framing while
- * validating the native tool-role message directly.
+ * validating the native tool-role message directly. The header travels
+ * beside the released v2 codec with its side-chat origin held back and
+ * restored around each call.
  */
 export const releasedV4SessionFormatCodec = Object.freeze({
   version: 4,
-  decodeHeader(value: unknown) {
-    return { ...releasedV2SessionFormatCodec.decodeHeader(physicalV2(value)), version: 4 }
+  decodeHeader(value) {
+    assertPhysicalV4(value)
+    const row = value as Readonly<Record<string, unknown>>
+    const origin = v4Origin(originOf(value))
+    return { ...releasedV2SessionFormatCodec.decodeHeader(physicalV2(row)), version: 4, ...origin }
   },
   createDecoder(value, recovery) {
-    const decoder = releasedV2SessionFormatCodec.createDecoder(physicalV2(value), recovery)
+    assertPhysicalV4(value)
+    const row = value as Readonly<Record<string, unknown>>
+    const decoder = releasedV2SessionFormatCodec.createDecoder(physicalV2(row), recovery)
     return {
       ...decoder,
-      header: { ...decoder.header, version: 4 },
+      header: { ...decoder.header, version: 4, ...v4Origin(originOf(value)) },
       decodeRow(row, context) {
         assertV4RowAdmission(row)
         decoder.decodeRow(row, {
@@ -41,7 +75,8 @@ export const releasedV4SessionFormatCodec = Object.freeze({
   },
   encodeHeader(header, inheritedEventCount) {
     assertReleasedV4Header(header)
-    return { ...releasedV2SessionFormatCodec.encodeHeader({ ...header, version: 2 }, inheritedEventCount), version: 4 }
+    const encoded = releasedV2SessionFormatCodec.encodeHeader(physicalV2({ ...header, version: 2 }), inheritedEventCount)
+    return { ...encoded, version: 4, ...v4Origin(originOf(header)) }
   },
   encodeEvent(event: SessionFormatEvent) {
     if (event.type === 'developer/message' && event['ignorable'] === true) {

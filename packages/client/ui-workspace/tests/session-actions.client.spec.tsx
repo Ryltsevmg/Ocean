@@ -338,6 +338,7 @@ describe('SessionArchiveConfirmDialog', () => {
     ask([
       { kind: 'turn' },
       { kind: 'subagent', items: [{ id: 'child-1', label: 'reviewer' }, { id: 'child-2' }] },
+      { kind: 'side-chat', items: [{ id: 'side-1', label: 'pricing' }, { id: 'side-2' }] },
       { kind: 'job', items: [{ id: 'bash-1', label: 'pnpm run build' }] },
       { kind: 'schedule', items: [{ id: 'schedule-1', label: 'check the build' }] },
     ])
@@ -347,6 +348,7 @@ describe('SessionArchiveConfirmDialog', () => {
     expect(lines).toEqual([
       '进行中的回合',
       '2 个运行中的子智能体：reviewer、child-2',
+      '2 个运行中的侧边聊天：pricing、side-2',
       '1 个后台任务：pnpm run build',
       '1 条定时提醒：check the build',
     ])
@@ -400,6 +402,7 @@ describe('SessionArchiveConfirmDialog', () => {
     const { ask } = archiveDialog(vi.fn(async () => {}), tEn)
     ask([
       { kind: 'subagent', items: [{ id: 'child-1', label: 'reviewer' }] },
+      { kind: 'side-chat', items: [{ id: 'side-1', label: 'pricing' }] },
       { kind: 'job', items: [{ id: 'bash-1' }, { id: 'bash-2' }] },
       { kind: 'schedule', items: [{ id: 'schedule-1', label: 'check the build' }, { id: 'schedule-2', label: 'stand-up' }] },
       { kind: 'probe', items: [{ id: 'probe-1' }] },
@@ -407,6 +410,7 @@ describe('SessionArchiveConfirmDialog', () => {
     const lines = [...screen.getByRole('list', { name: 'Work that will be stopped' }).querySelectorAll('li')].map(li => li.textContent)
     expect(lines).toEqual([
       '1 running subagent: reviewer',
+      '1 running side chat: pricing',
       '2 background jobs: bash-1, bash-2',
       '2 scheduled reminders: check the build, stand-up',
       '1 other item of work (probe)',

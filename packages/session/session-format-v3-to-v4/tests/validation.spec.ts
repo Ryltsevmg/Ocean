@@ -78,6 +78,10 @@ describe('assertReleasedV4Header', () => {
     expect(() => { assertReleasedV4Header(header({
       cwd: '/work', parentSession: 'parent', origin: 'subagent', agentPreset: 'headless', isSeeded: true,
     })) }).not.toThrow()
+    // A side chat keeps its source beside the subagent origin; v4 admits both.
+    expect(() => { assertReleasedV4Header(header({
+      cwd: '/work', parentSession: 'source', origin: 'side-chat', isSeeded: true,
+    })) }).not.toThrow()
   })
 
   it('refuses malformed headers', () => {
@@ -90,7 +94,7 @@ describe('assertReleasedV4Header', () => {
       ['relative cwd', { ...header(), cwd: 'work' }, /cwd must be absolute/],
       ['non-string parentSession', { ...header(), parentSession: 3 }, /parentSession must be a string/],
       ['non-string agentPreset', { ...header(), agentPreset: 3 }, /agentPreset must be a string/],
-      ['invalid origin', { ...header(), origin: 'other' }, /origin must be "subagent"/],
+      ['invalid origin', { ...header(), origin: 'other' }, /origin must be "subagent" or "side-chat"/],
     ]
     for (const [name, value, message] of malformed) {
       expect(() => { assertReleasedV4Header(value) }, name).toThrow(message)

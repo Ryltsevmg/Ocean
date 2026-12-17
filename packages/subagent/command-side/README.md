@@ -36,7 +36,7 @@ Type `/side` followed by a question. The command trims the question, forks at th
 <a id="understand-the-implementation"></a>
 ## Understand the implementation
 
-`startSideChat` calls `sessionController.fork` with `allowMigration: false`, checks the command signal, then queues one text part through `sessionController.prompt`. The child id is the only result; the command records no parent event beyond the command lifecycle records because it does not alter the parent conversation. The command uses `recordInput: false` so the question is not duplicated in the parent log.
+`startSideChat` calls `sessionController.fork` with `allowMigration: false` and `origin: 'side-chat'`, checks the command signal, then queues one text part through `sessionController.prompt`. The child's header records `origin: 'side-chat'` and the source in `parentSession`; the command records no parent event beyond the command lifecycle records because it does not alter the parent conversation. The command uses `recordInput: false` so the question is not duplicated in the parent log.
 
 <a id="further-exploration"></a>
 ## Further Exploration
@@ -52,5 +52,5 @@ Tests cover the fork/prompt order and cancellation before prompt.
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- The command does not open the Side Chat tab; the child is visible in the Session list. The Web header action covers the tab flow.
+- The command does not open the Side Chat tab; the child is visible in the Session list and in the source conversation's Side chats header action. The Web header action covers the tab flow.
 - Fork uses the latest completed turn; `/side` does not accept an explicit boundary.

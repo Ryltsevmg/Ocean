@@ -577,7 +577,13 @@ export class SessionManager {
    * @returns the fork result (the child session id).
    */
   async fork(
-    opts: { sessionId: SessionId; atSeq?: SessionSeq; allowMigration?: boolean; modelSelection?: ModelSelection },
+    opts: {
+      sessionId: SessionId
+      atSeq?: SessionSeq
+      allowMigration?: boolean
+      modelSelection?: ModelSelection
+      origin?: 'side-chat'
+    },
   ): Promise<RemoteResult<{ sessionId: SessionId }>> {
     const source = this.summaries.find(s => s.sessionId === opts.sessionId)
     const result = await this.remote.session.fork({
@@ -585,6 +591,7 @@ export class SessionManager {
       ...opts.atSeq === undefined ? {} : { atSeq: opts.atSeq },
       ...opts.allowMigration === undefined ? {} : { allowMigration: opts.allowMigration },
       ...opts.modelSelection === undefined ? {} : { modelSelection: opts.modelSelection },
+      ...opts.origin === undefined ? {} : { origin: opts.origin },
     })
     const childId = result.ok
       ? result.value.sessionId

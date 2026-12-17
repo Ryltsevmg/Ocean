@@ -15,7 +15,7 @@ import type { SessionId } from '@ocean/ocean-session/types'
 import { SUBAGENT_CHAT_ADDRESS, subagentChatAddress } from '@ocean/ocean-subagent/client'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import { NS } from '../locales.ts'
-import { SideChatHeaderAction } from './SideChatHeaderAction.tsx'
+import { SideChatHeaderAction, type SideChatHeaderInjected } from './SideChatHeaderAction.tsx'
 import { setPendingQuote, takePendingQuote } from './pending-quote.ts'
 import css from './SidebarChat.module.css'
 
@@ -294,10 +294,13 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
     id: 'side-chat',
     order: 11,
     locale: NS,
-    inject: (): { open: (parent: SessionId, quote: string | undefined) => Promise<void> } => ({
+    inject: (): SideChatHeaderInjected => ({
       open: async (parent, quote) => {
-        const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false })
+        const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false, origin: 'side-chat' })
         if (quote !== undefined) setPendingQuote(child, quote)
+        ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
+      },
+      openChat: (parent, child) => {
         ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
       },
     }),

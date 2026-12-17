@@ -14,7 +14,7 @@ export const inject = ['commands']
 type SideRequestId = Branded<'session-request-id'>
 
 interface SideController {
-  fork(request: { sessionId: SessionId; allowMigration?: boolean }): Promise<{ sessionId: SessionId }>
+  fork(request: { sessionId: SessionId; allowMigration?: boolean; origin?: 'side-chat' }): Promise<{ sessionId: SessionId }>
   prompt(request: {
     requestId: SideRequestId
     sessionId: SessionId
@@ -34,7 +34,8 @@ interface SideController {
 export async function startSideChat(
   controller: SideController, source: SessionId, question: string, signal: AbortSignal,
 ): Promise<SessionId> {
-  const child = await controller.fork({ sessionId: source, allowMigration: false })
+  // The child records its source, so the source can list it and the archive gate can follow it.
+  const child = await controller.fork({ sessionId: source, allowMigration: false, origin: 'side-chat' })
   signal.throwIfAborted()
   await controller.prompt({
     requestId: randomUUID() as SideRequestId,

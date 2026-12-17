@@ -147,14 +147,47 @@ describe('Sidebar chat registration', () => {
 })
 
 describe('Sidebar chat components', () => {
+  const emptyList = { byId: {}, order: [] } as unknown as SessionListState
+
   it('forks with the selected text from the header action', () => {
     const open = vi.fn(async () => {})
     const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => ' selected text ' } as Selection)
-    const props = { sessionId: PARENT, open, t: (key: string) => key } as unknown as import('react').ComponentProps<typeof SideChatHeaderAction>
+    const props = {
+      sessionId: PARENT, open, openChat: vi.fn(),
+      useSessions: ((selector: (state: SessionListState) => unknown) => selector(emptyList)) as never,
+      t: (key: string) => key,
+    } as unknown as import('react').ComponentProps<typeof SideChatHeaderAction>
     const view = render(<SideChatHeaderAction {...props} />)
     fireEvent.click(view.getByRole('button', { name: 'header.sideChat' }))
     expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, 'selected text')
+    // A Session without side chats shows no list.
+    expect(view.queryByRole('button', { name: /header.sideChats/ })).toBeNull()
     selection.mockRestore()
+  })
+
+  it('lists the Session’s side chats and reopens one in its tab', () => {
+    const openChat = vi.fn()
+    const list = {
+      ...emptyList,
+      byId: {
+        [PARENT]: { id: PARENT, displayTitle: 'Root', running: false, blank: false, updatedAt: 0, retainedBy: {} },
+        [CHILD]: {
+          id: CHILD, displayTitle: 'Pricing question', running: true, blank: false, updatedAt: 1, parentId: PARENT, origin: 'side-chat', retainedBy: {},
+        },
+        unrelated: {
+          id: 'unrelated', displayTitle: 'Other', running: false, blank: false, updatedAt: 2, parentId: PARENT, origin: 'subagent', retainedBy: {},
+        },
+      },
+    } as unknown as SessionListState
+    const props = {
+      sessionId: PARENT, open: vi.fn(async () => {}), openChat,
+      useSessions: ((selector: (state: SessionListState) => unknown) => selector(list)) as never,
+      t: (key: string, args?: Record<string, string>) => args?.count === undefined ? key : `${key}:${args.count}`,
+    } as unknown as import('react').ComponentProps<typeof SideChatHeaderAction>
+    const view = render(<SideChatHeaderAction {...props} />)
+    fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
+    fireEvent.click(view.getByText('Pricing question'))
+    expect(openChat).toHaveBeenCalledExactlyOnceWith(PARENT, CHILD)
   })
 
   it('binds a live resource reference around the child Session slot', () => {

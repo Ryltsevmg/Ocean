@@ -6,8 +6,8 @@ import { unsupportedModel, unsupportedInbox } from '@ocean/ocean-agent-loop-test
 import SessionStore, { SessionId } from '@ocean/ocean-session'
 import type { Session } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-workspace'
-import { describe, expect, it } from 'vitest'
-import { ArchivedSessionGate } from '../src/archived-session-gate.ts'
+import { describe, expect, it, vi } from 'vitest'
+import { ArchivedSessionGate, SideChatArchiveAdmission } from '../src/archived-session-gate.ts'
 
 interface Harness {
   ctx: Context
@@ -22,6 +22,7 @@ async function harness(): Promise<Harness> {
   const archived: SessionId[] = []
   ctx.provide('workspaceRegistry', { get archivedSessionIds() { return archived } } as never)
   await ctx.plugin(ArchivedSessionGate)
+  await ctx.plugin(SideChatArchiveAdmission)
   return { ctx, archived }
 }
 
@@ -92,6 +93,43 @@ describe('Archived-session gate', () => {
     expect(await proposed(ctx, fork)).toEqual({ kind: 'enter', messages: [] })
     archived.length = 0
     expect(await proposed(ctx, grandchild)).toEqual({ kind: 'enter', messages: [] })
+  })
+
+  it('rejects steps of side chats beneath an archived source, at any side-chat depth, and lifts them when restored', async () => {
+    const { ctx, archived } = await harness()
+    const source = await liveAgent(ctx, ctx.sessions.create(SessionId('archived-source')))
+    const sideChat = await liveAgent(ctx, ctx.sessions.create(SessionId('side-chat'), {
+      meta: { parentSession: source.id, origin: 'side-chat' },
+    }))
+    const nested = await liveAgent(ctx, ctx.sessions.create(SessionId('nested-side-chat'), {
+      meta: { parentSession: sideChat.id, origin: 'side-chat' },
+    }))
+    archived.push(source.id)
+    expect(await proposed(ctx, sideChat)).toEqual({ kind: 'reject' })
+    expect(await proposed(ctx, nested)).toEqual({ kind: 'reject' })
+    archived.length = 0
+    expect(await proposed(ctx, nested)).toEqual({ kind: 'enter', messages: [] })
+  })
+
+  it('reports a running side chat as side-chat activity with its title and cancels it on stop', async () => {
+    const { ctx } = await harness()
+    ctx.provide('sessionTitle', { get: () => ({ title: 'Pricing question' }) } as never)
+    const source = await liveAgent(ctx, ctx.sessions.create(SessionId('busy-source')))
+    const cancel = vi.fn()
+    const running = await liveAgent(ctx, ctx.sessions.create(SessionId('running-side-chat'), {
+      meta: { parentSession: source.id, origin: 'side-chat' },
+    }))
+    Object.assign(running, { status: 'running', cancel })
+    const idle = await liveAgent(ctx, ctx.sessions.create(SessionId('idle-side-chat'), {
+      meta: { parentSession: source.id, origin: 'side-chat' },
+    }))
+    const activity = (sessionId: SessionId) => ctx.waterfall(
+      'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+    )
+    expect(await activity(source.id)).toEqual([{ kind: 'side-chat', items: [{ id: running.id, label: 'Pricing question' }] }])
+    expect(await activity(idle.id)).toEqual([])
+    await ctx.parallel('workspace/session-stop', { sessionId: source.id })
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({ kind: 'parent' })
   })
 
   it('terminates on a damaged lineage that loops', async () => {

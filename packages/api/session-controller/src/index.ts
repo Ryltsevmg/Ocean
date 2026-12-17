@@ -31,7 +31,7 @@ import { ApiSessionList } from './list.ts'
 import { buildModelCatalog, hasProviderApiKey } from './catalog.ts'
 import { SessionSkillCatalog } from './skill-catalog.ts'
 import { SessionMediaReferences } from './media-references.ts'
-import { ArchivedSessionGate } from './archived-session-gate.ts'
+import { ArchivedSessionGate, SideChatArchiveAdmission } from './archived-session-gate.ts'
 import { PendingInteractionsService } from './pending-interactions.ts'
 import type {
   ModelCatalog,
@@ -220,10 +220,11 @@ export class SessionController extends TypertRemoteService {
     ctx.plugin(SessionMediaReferences)
     ctx.plugin(SessionSkillCatalog)
     ctx.plugin(PendingInteractionsService)
-    // An archived Session, or a subagent descendant of one, runs no model step
-    // until it is restored; what it still runs is stopped by the owners that
-    // answer the Workspace registry's archive-admission events.
+    // An archived Session, a subagent descendant of one, or a side chat beneath
+    // one runs no model step until it is restored; what it still runs is stopped
+    // by the owners that answer the Workspace registry's archive-admission events.
     ctx.plugin(ArchivedSessionGate)
+    ctx.plugin(SideChatArchiveAdmission)
     ctx.on('agent-preset/required', agent => ctx.workspaceRegistry.isTeamChat(agent.id) ? 'teamwork-coordinator' : undefined)
 
     ctx.on('session/created', (session) => {

@@ -12,7 +12,7 @@ describe('startSideChat', () => {
       prompt: vi.fn(async () => ({ accepted: true })),
     }
     await expect(startSideChat(controller, SOURCE, 'why?', new AbortController().signal)).resolves.toBe(CHILD)
-    expect(controller.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SOURCE, allowMigration: false })
+    expect(controller.fork).toHaveBeenCalledExactlyOnceWith({ sessionId: SOURCE, allowMigration: false, origin: 'side-chat' })
     expect(controller.prompt).toHaveBeenCalledWith(expect.objectContaining({
       sessionId: CHILD, mode: 'queue', content: [{ type: 'text', text: 'why?' }],
     }), expect.any(AbortSignal))

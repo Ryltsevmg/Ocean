@@ -36,7 +36,7 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
-`startSideChat` 以 `allowMigration: false` 调用 `sessionController.fork`，检查命令取消信号，然后通过 `sessionController.prompt` 排入一个文本片段。命令只返回子会话 id；因为不改变父会话内容，除命令生命周期记录外不写父会话事件。命令使用 `recordInput: false`，避免问题在父会话日志中重复。
+`startSideChat` 以 `allowMigration: false` 和 `origin: 'side-chat'` 调用 `sessionController.fork`，检查命令取消信号，然后通过 `sessionController.prompt` 排入一个文本片段。子会话 header 记录 `origin: 'side-chat'` 并在 `parentSession` 中记录来源；命令只返回子会话 id；因为不改变父会话内容，除命令生命周期记录外不写父会话事件。命令使用 `recordInput: false`，避免问题在父会话日志中重复。
 
 <a id="further-exploration"></a>
 ## 进一步探索
@@ -52,5 +52,5 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与延期工作
 
-- 命令不会打开 Side Chat 标签页；子会话在会话列表中可见。Web 头部操作覆盖标签页流程。
+- 命令不会打开 Side Chat 标签页；子会话在会话列表和来源对话的侧边聊天头部操作中可见。Web 头部操作覆盖标签页流程。
 - 分叉使用最近一个已完成轮次；`/side` 不接受显式边界。
