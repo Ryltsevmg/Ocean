@@ -28,6 +28,7 @@ import type { RightbarOwnerProps } from '@ocean/ocean-client-ui-layout/client'
 import type {} from '@ocean/ocean-client-locale/client'
 import type { PaneId, TabId, TabRecord } from '@ocean/ocean-client-ui-dockkit'
 import type { SlotHookFactory } from '@ocean/ocean-client-ui-slots'
+import type { SessionId } from '@ocean/ocean-session/types'
 import type { TabHookContext } from '../tab-info.ts'
 import type { SidebarRightKey } from '../locales.ts'
 import type { SidebarRightNavigationParams, SidebarRightResourceParams, SidebarRightTabParamsFor } from './params.ts'
@@ -217,6 +218,8 @@ export type UseSidebarRightTabInfo = () => SidebarRightTabInfo
 /** The slot-owned hook shared by every tab body and title registration. */
 export interface SidebarRightTabInjected {
   hooks: { tabInfo: SlotHookFactory<'sidebar.right.pane.tab', UseSidebarRightTabInfo> }
+  /** Latest assistant text a chat tab can quote into its parent composer; chat providers supply it. */
+  childQuote?: (sessionId: SessionId) => string | undefined
 }
 
 /** Owner share of one tab-menu item occurrence. */

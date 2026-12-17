@@ -138,14 +138,35 @@ export function ConversationSlotPanel({
 
 /** Props supplied to the parent-Session Sidebar tab body. */
 export type SidebarChatTabProps =
-  PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderSlots<'sidebar.chat.conversation'>
+  PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderSlots<'sidebar.chat.conversation'> & PropsLocale<typeof NS>
+  & { childQuote?: (sessionId: SessionId) => string | undefined }
 
 /** Bind a chat resource's child reference around its Conversation slot. */
-export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, renderSlot }: SidebarChatTabProps) {
+function latestAssistantText(ctx: Context, sessionId: SessionId): string | undefined {
+  const entries = ctx.sessions.binding(sessionId)?.eventSource.getSnapshot().entries ?? []
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (entry?.type !== 'event' || entry.event.type !== 'assistant/message') continue
+    const content = (entry.event.data as { message?: { content?: readonly { type?: string; text?: string }[] } }).message?.content ?? []
+    const text = content.filter(part => part.type === 'text').map(part => part.text ?? '').join('\n').trim()
+    if (text !== '') return text
+  }
+  return undefined
+}
+
+export function SidebarChatTab({
+  useResource, useTabInfo, SessionProvider, renderSlot, childQuote, inputActions, t,
+}: SidebarChatTabProps) {
+
   const { tab } = useTabInfo()
   const resource = useResource<'subagentchat' | 'forkchat'>(tab.contentId)
+  const quote = resource.value === undefined ? undefined : childQuote?.(resource.value.reference.sessionId)
   return (
     <div className={css.root} data-sidebar-chat="">
+      {quote === undefined ? null : <div className={css.addBar}>
+        <button type="button" className={css.addButton}
+          onClick={() => { inputActions.insertQuote(`## Side chat\n\n${quote}`) }}>{t('sidebar.addToParent')}</button>
+      </div>}
       {resource.value === undefined
         ? null
         : (
@@ -265,6 +286,8 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab',
     key: SUBAGENT_CHAT_ID,
+    locale: NS,
+    inject: () => ({ childQuote: (sessionId: SessionId) => latestAssistantText(ctx, sessionId) }),
     children: { 'sidebar.chat.conversation': { kind: 'single', scope: 'session' } },
   }, SidebarChatTab)), 'ui-subagent: Sidebar chat body')
   ctx.effect(() => ctx.slots.inject('sidebar.chat.conversation', () => ctx.slots.register({

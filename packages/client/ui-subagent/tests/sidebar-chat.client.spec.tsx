@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
@@ -155,6 +155,7 @@ describe('Sidebar chat components', () => {
       useResource: () => snapshot,
       SessionProvider,
       renderSlot,
+      t: (key: string) => key,
     } as unknown as SidebarChatTabProps
     const view = render(<SidebarChatTab {...props} />)
     expect(view.container.textContent).toBe('')
@@ -164,6 +165,23 @@ describe('Sidebar chat components', () => {
     expect(view.getByText('child conversation')).toBeTruthy()
     expect(SessionProvider).toHaveBeenCalledWith(expect.objectContaining({ session: reference }), {})
     expect(renderSlot).toHaveBeenCalledWith('sidebar.chat.conversation', {})
+  })
+
+  it('quotes the last assistant reply into the parent composer', () => {
+    const reference = { sessionId: CHILD } as SessionReference
+    const insertQuote = vi.fn(() => true)
+    const props = {
+      useTabInfo: () => ({ tab: { contentId: subagentChatAddress(ADDRESS) } }),
+      useResource: () => ({ status: 'live', value: { address: ADDRESS, reference }, failure: undefined }),
+      SessionProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+      renderSlot: () => <span>child conversation</span>,
+      childQuote: () => 'the answer',
+      inputActions: { insertQuote },
+      t: (key: string) => key,
+    } as unknown as SidebarChatTabProps
+    const view = render(<SidebarChatTab {...props} />)
+    fireEvent.click(view.getByRole('button', { name: 'sidebar.addToParent' }))
+    expect(insertQuote).toHaveBeenCalledExactlyOnceWith('## Side chat\n\nthe answer')
   })
 
   it.each([
