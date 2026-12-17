@@ -46,6 +46,7 @@ function setup() {
   }
   const ctx = Object.assign(new Context(), {
     sessions: { retain, fork: sessionsFork, refreshProjections: vi.fn(), list },
+    uiConversation: { interactions: { register: () => () => {} } },
     resources: { register: (value: unknown) => { providers.push(value); return () => {} } },
     sidebarRightTabs: { register: (value: SidebarRightTabDefinition) => { definition = value; return () => {} } },
     slots: {

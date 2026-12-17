@@ -16,11 +16,15 @@ import { SUBAGENT_CHAT_ADDRESS, subagentChatAddress } from '@ocean/ocean-subagen
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import { NS } from '../locales.ts'
 import { SideChatHeaderAction, type SideChatHeaderInjected } from './SideChatHeaderAction.tsx'
+import { SideChatSelectionAction } from './SideChatSelectionAction.tsx'
 import { setPendingQuote, takePendingQuote } from './pending-quote.ts'
 import css from './SidebarChat.module.css'
 
 /** Stable implementation identity for the Sidebar tab body. */
 export const SUBAGENT_CHAT_ID = '@ocean/ocean-client-ui-subagent'
+
+/** Keyed text-interaction identity: the gesture handler and its selection surface share it. */
+export const SIDE_CHAT_INTERACTION = '@ocean/ocean-client-ui-subagent/side-chat'
 
 /** Value retained by one live chat resource occurrence. */
 export interface SubagentChatResource {
@@ -289,22 +293,34 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
         : ctx.sessions.list.getSnapshot().byId[child]?.projectionValues?.subagent?.label ?? child
     },
   } satisfies SidebarRightTabDefinition), 'ui-subagent: Sidebar chat type')
+  const reveal = (parent: SessionId, child: SessionId): void => {
+    ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
+  }
+  const openSideChat = async (parent: SessionId, quote: string | undefined): Promise<void> => {
+    const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false, origin: 'side-chat' })
+    if (quote !== undefined) setPendingQuote(child, quote)
+    reveal(parent, child)
+  }
   ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
     name: 'conversation.session.header.actions',
     id: 'side-chat',
     order: 11,
     locale: NS,
-    inject: (): SideChatHeaderInjected => ({
-      open: async (parent, quote) => {
-        const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false, origin: 'side-chat' })
-        if (quote !== undefined) setPendingQuote(child, quote)
-        ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
-      },
-      openChat: (parent, child) => {
-        ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
-      },
-    }),
+    inject: (): SideChatHeaderInjected => ({ open: openSideChat, openChat: reveal }),
   }, SideChatHeaderAction)), 'ui-subagent: side chat header action')
+  // Selecting text in a conversation offers it as a side chat's first draft; the context-menu gesture leaves the surface closed.
+  ctx.effect(() => ctx.uiConversation.interactions.register({
+    id: SIDE_CHAT_INTERACTION,
+    onInteraction: ({ trigger, hasSelection, open }) => {
+      if (trigger === 'selection' && hasSelection) open()
+    },
+  }), 'ui-subagent: side chat selection gesture')
+  ctx.effect(() => ctx.slots.inject('conversation.chat.text-interaction', () => ctx.slots.register({
+    name: 'conversation.chat.text-interaction',
+    key: SIDE_CHAT_INTERACTION,
+    locale: NS,
+    inject: () => ({ open: openSideChat }),
+  }, SideChatSelectionAction)), 'ui-subagent: side chat selection action')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab',
     key: SUBAGENT_CHAT_ID,

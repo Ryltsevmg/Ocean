@@ -1,6 +1,6 @@
-/** Header action that opens a side chat for the current Session and lists the ones it already has. */
+/** Header action that lists a Session's side chats and opens a new one. */
 import { useMemo, useState } from 'react'
-import { IconNewChatOutlineRegular, Menu, StateDot } from '@ocean/ocean-client-ui-primitives'
+import { Menu, StateDot } from '@ocean/ocean-client-ui-primitives'
 import type { PropsLocale, PropsRuntime } from '@ocean/ocean-client-ui-slots'
 import type { SessionId } from '@ocean/ocean-session/types'
 import type { NS } from '../locales.ts'
@@ -14,11 +14,15 @@ export interface SideChatHeaderInjected {
   openChat: (parent: SessionId, child: SessionId) => void
 }
 
+/** The list row that starts a side chat; no Session carries this id. */
+const NEW_SIDE_CHAT = 'new-side-chat'
+
 /**
- * Render the new-side-chat action and, once the Session has side chats, the
- * list that reopens one.
+ * Once the Session has side chats, render the action that lists them with a
+ * new side chat first; a Session without side chats renders nothing here and
+ * starts one from selected text or `/side`.
  * @param props - session identity, owner actions, and localized copy.
- * @returns the header actions.
+ * @returns the header action, or nothing.
  */
 export function SideChatHeaderAction({ sessionId, open, openChat, useSessions, t }: PropsRuntime<'conversation.session.header.actions'>
   & PropsLocale<typeof NS> & SideChatHeaderInjected) {
@@ -28,34 +32,29 @@ export function SideChatHeaderAction({ sessionId, open, openChat, useSessions, t
     () => Object.values(list.byId).filter(row => row.origin === 'side-chat' && row.parentId === sessionId),
     [list, sessionId],
   )
-  return <>
-    <button type="button" className={css.headerAction} aria-label={t('header.sideChat')}
-      onClick={() => {
-        const selection = globalThis.getSelection()?.toString().trim() ?? ''
-        void open(sessionId, selection === '' ? undefined : selection)
-      }}>
-      <IconNewChatOutlineRegular size={15} />
-      <span>{t('header.sideChat')}</span>
-    </button>
-    {sideChats.length === 0 ? null : <Menu
-      open={openList}
-      onClose={() => { setOpenList(false) }}
-      portal
-      align="end"
-      items={sideChats.map(row => ({
+  if (sideChats.length === 0) return null
+  return <Menu
+    open={openList}
+    onClose={() => { setOpenList(false) }}
+    portal
+    align="end"
+    items={[
+      { id: NEW_SIDE_CHAT, label: t('header.sideChat') },
+      ...sideChats.map(row => ({
         id: row.id,
         label: row.displayTitle,
         icon: <StateDot state={row.running ? 'ongoing' : 'idle'} size={10} />,
-      }))}
-      onSelect={(id) => {
-        setOpenList(false)
-        openChat(sessionId, id as SessionId)
-      }}
-      anchor={<button type="button" className={css.headerAction} aria-label={t('header.sideChats', { count: String(sideChats.length) })}
-        aria-expanded={openList}
-        onClick={() => { setOpenList(value => !value) }}>
-        <span>{t('header.sideChats', { count: String(sideChats.length) })}</span>
-      </button>}
-    />}
-  </>
+      })),
+    ]}
+    onSelect={(id) => {
+      setOpenList(false)
+      if (id === NEW_SIDE_CHAT) void open(sessionId, undefined)
+      else openChat(sessionId, id as SessionId)
+    }}
+    anchor={<button type="button" className={css.headerAction} aria-label={t('header.sideChats', { count: String(sideChats.length) })}
+      aria-expanded={openList}
+      onClick={() => { setOpenList(value => !value) }}>
+      <span>{t('header.sideChats', { count: String(sideChats.length) })}</span>
+    </button>}
+  />
 }

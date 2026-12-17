@@ -67,6 +67,7 @@ async function provideSlotFaces(ctx: Context): Promise<void> {
     children: {
       'conversation.session.header.lineage': { kind: 'single', scope: 'session' },
       'conversation.session.header.actions': { kind: 'list', scope: 'session' },
+      'conversation.chat.text-interaction': { kind: 'keyed', scope: 'session' },
       'conversation.composer': { kind: 'chain', scope: 'session' },
     },
   } as never, () => null)
@@ -87,6 +88,7 @@ async function fullBench(sessions: SessionSummary[]) {
       face.actionCalls.push({ method: 'openResource', args: [address, options] })
     },
   } as never)
+  ctx.provide('uiConversation', { interactions: { register: () => () => {} } } as never)
   ctx.provide('remote', { $on: () => () => {} } as never)
   ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
   await provideSlotFaces(ctx)
@@ -107,7 +109,7 @@ const FAMILY: SessionSummary[] = [
 
 describe('apply', () => {
   it('declares the services it binds', () => {
-    expect(inject).toEqual(['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight'])
+    expect(inject).toEqual(['sessions', 'uiWorkspace', 'slots', 'locale', 'sidebarRight', 'uiConversation'])
   })
 
   it('keeps the root catalog extension available when optional Sidebar services arrive', async () => {

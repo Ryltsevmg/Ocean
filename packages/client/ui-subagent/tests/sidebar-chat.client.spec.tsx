@@ -2,9 +2,9 @@
 import type { ReactNode } from 'react'
 import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type {
-  ISessions, SessionListState, SessionReference, SessionSnapshot,
+  SessionListState, SessionReference, SessionSnapshot,
 } from '@ocean/ocean-api-session-controller/client'
 import type { ResourceProvider } from '@ocean/ocean-client-resources/client'
 import { sessionSnapshot } from '@ocean/ocean-client-test-runtime'
@@ -18,6 +18,7 @@ import {
 } from '../src/client/sidebar-chat/index.tsx'
 import { SidebarChatTab } from '../src/client/sidebar-chat/index.tsx'
 import { SideChatHeaderAction } from '../src/client/sidebar-chat/SideChatHeaderAction.tsx'
+import { SideChatSelectionAction } from '../src/client/sidebar-chat/SideChatSelectionAction.tsx'
 
 const PARENT = 'parent/a' as SessionId
 const CHILD = 'child#1' as SessionId
@@ -87,8 +88,8 @@ describe('Sidebar chat registration', () => {
     let provider: ResourceProvider<'subagentchat'> | undefined
     let definition: SidebarRightTabDefinition | undefined
     const registrations: { options: Record<string, unknown>; component: unknown }[] = []
-    const ctx = {
-      sessions: { retain, refreshProjections, list } as unknown as ISessions,
+    const ctx = Object.assign(new Context(), {
+      sessions: { retain, refreshProjections, list },
       resources: { register: (value: ResourceProvider<'subagentchat'>) => { provider = value; return () => {} } },
       sidebarRightTabs: { register: (value: SidebarRightTabDefinition) => { definition = value; return () => {} } },
       slots: {
@@ -98,8 +99,9 @@ describe('Sidebar chat registration', () => {
           return () => {}
         },
       },
+      uiConversation: { interactions: { register: () => () => {} } },
       effect: (install: () => unknown) => { install(); return () => {} },
-    } as unknown as Context
+    })
 
     registerSidebarChat(ctx, (key: string) => key === 'sidebar.chat' ? 'Chat' : key)
 
@@ -113,6 +115,7 @@ describe('Sidebar chat registration', () => {
     expect(registrations.map(entry => entry.options.name)).toEqual([
       'sidebar.right.tab.guide.entry',
       'conversation.session.header.actions',
+      'conversation.chat.text-interaction',
       'sidebar.right.pane.tab',
       'sidebar.chat.conversation',
     ])
@@ -149,44 +152,47 @@ describe('Sidebar chat registration', () => {
 
 describe('Sidebar chat components', () => {
   const emptyList: SessionListState = { ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }
+  const sideChats: SessionListState = {
+    ...emptyList,
+    ids: [PARENT, CHILD, UNRELATED],
+    byId: {
+      [PARENT]: { id: PARENT, displayTitle: 'Root', running: false, blank: false, updatedAt: 0, retainedBy: {} },
+      [CHILD]: {
+        id: CHILD, displayTitle: 'Pricing question', running: true, blank: false, updatedAt: 1, parentId: PARENT, origin: 'side-chat', retainedBy: {},
+      },
+      [UNRELATED]: {
+        id: UNRELATED, displayTitle: 'Other', running: false, blank: false, updatedAt: 2, parentId: PARENT, origin: 'subagent', retainedBy: {},
+      },
+    },
+  }
 
-  it('forks with the selected text from the header action', () => {
+  it('starts a side chat from the selection surface with the selected text and clears the selection', () => {
     const open = vi.fn(async () => {})
-    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => ' selected text ' } as Selection)
+    const dismiss = vi.fn()
+    const clearSelection = vi.fn()
     const props = {
-      sessionId: PARENT, open, openChat: vi.fn(),
-      useSessions: ((selector: (state: SessionListState) => unknown) => selector(emptyList)) as never,
-      t: (key: string) => key,
-    } as import('react').ComponentProps<typeof SideChatHeaderAction>
-    const view = render(<SideChatHeaderAction {...props} />)
-    fireEvent.click(view.getByRole('button', { name: 'header.sideChat' }))
+      sessionId: PARENT, open, dismiss, clearSelection, readText: () => ' selected text ', t: (key: string) => key,
+    } as import('react').ComponentProps<typeof SideChatSelectionAction>
+    const view = render(<SideChatSelectionAction {...props} />)
+    fireEvent.click(view.getByRole('button', { name: 'header.askInSideChat' }))
     expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, 'selected text')
-    // A Session without side chats shows no list.
-    expect(view.queryByRole('button', { name: /header.sideChats/ })).toBeNull()
-    selection.mockRestore()
+    expect(clearSelection).toHaveBeenCalledOnce()
+    expect(dismiss).toHaveBeenCalledOnce()
   })
 
-  it('lists the Session’s side chats and reopens one in its tab', () => {
+  it('renders no header action without side chats, then lists them with a new side chat first', () => {
+    const open = vi.fn(async () => {})
     const openChat = vi.fn()
-    const list: SessionListState = {
-      ...emptyList,
-      ids: [PARENT, CHILD, UNRELATED],
-      byId: {
-        [PARENT]: { id: PARENT, displayTitle: 'Root', running: false, blank: false, updatedAt: 0, retainedBy: {} },
-        [CHILD]: {
-          id: CHILD, displayTitle: 'Pricing question', running: true, blank: false, updatedAt: 1, parentId: PARENT, origin: 'side-chat', retainedBy: {},
-        },
-        [UNRELATED]: {
-          id: UNRELATED, displayTitle: 'Other', running: false, blank: false, updatedAt: 2, parentId: PARENT, origin: 'subagent', retainedBy: {},
-        },
-      },
-    }
-    const props = {
-      sessionId: PARENT, open: vi.fn(async () => {}), openChat,
-      useSessions: ((selector: (state: SessionListState) => unknown) => selector(list)) as never,
-      t: (key: string, args?: Record<string, string>) => args?.count === undefined ? key : `${key}:${args.count}`,
-    } as import('react').ComponentProps<typeof SideChatHeaderAction>
-    const view = render(<SideChatHeaderAction {...props} />)
+    const t = (key: string, args?: Record<string, string>) => args?.count === undefined ? key : `${key}:${args.count}`
+    const headerProps = (state: SessionListState) => ({
+      sessionId: PARENT, open, openChat, t,
+      useSessions: ((selector: (state: SessionListState) => unknown) => selector(state)) as never,
+    } as import('react').ComponentProps<typeof SideChatHeaderAction>)
+    expect(render(<SideChatHeaderAction {...headerProps(emptyList)} />).container.textContent).toBe('')
+    const view = render(<SideChatHeaderAction {...headerProps(sideChats)} />)
+    fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
+    fireEvent.click(view.getByText('header.sideChat'))
+    expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, undefined)
     fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
     fireEvent.click(view.getByText('Pricing question'))
     expect(openChat).toHaveBeenCalledExactlyOnceWith(PARENT, CHILD)

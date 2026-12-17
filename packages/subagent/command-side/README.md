@@ -52,5 +52,5 @@ Tests cover the fork/prompt order and cancellation before prompt.
 <a id="known-limitations-and-deferred-work"></a>
 ## Known Limitations and Deferred Work
 
-- The command does not open the Side Chat tab; the child is visible in the Session list and in the source conversation's Side chats header action. The Web header action covers the tab flow.
+- The command does not open the Side Chat tab; the child is visible in the Session list and in the source conversation's **Side chats** header action. The Web selection action **Ask in side chat** covers the tab flow.
 - Fork uses the latest completed turn; `/side` does not accept an explicit boundary.

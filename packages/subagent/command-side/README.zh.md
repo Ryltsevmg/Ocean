@@ -52,5 +52,5 @@ kind: "package-reference"
 <a id="known-limitations-and-deferred-work"></a>
 ## 已知限制与延期工作
 
-- 命令不会打开 Side Chat 标签页；子会话在会话列表和来源对话的侧边聊天头部操作中可见。Web 头部操作覆盖标签页流程。
+- 命令不会打开 Side Chat 标签页；子会话在会话列表和来源对话的 **侧边聊天** 头部操作中可见。Web 选区操作 **在侧边聊天中提问** 覆盖标签页流程。
 - 分叉使用最近一个已完成轮次；`/side` 不接受显式边界。
