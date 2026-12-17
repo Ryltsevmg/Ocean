@@ -34,7 +34,7 @@
 @media (hover: hover) {
   .line:hover .gutter, .sideLine:hover .gutter, .cell:hover .gutter { opacity: 1; }
 }
-.gutter:focus-visible { opacity: 1; outline: 2px solid var(--dsw-alias-border-focus); outline-offset: -2px; }
+.gutter:focus-visible { opacity: 1; outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -2px; }
 
 .line > .text { grid-column: 4; }
 .sideLine > .text { grid-column: 2; }

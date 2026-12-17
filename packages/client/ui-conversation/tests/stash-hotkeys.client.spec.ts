@@ -13,7 +13,12 @@ describe('stash hotkey', () => {
       () => SessionId('main'),
       toggle,
     )
-    expect(command?.defaults['web:macos']).toEqual({ code: 'KeyS', modifiers: ['primary'] })
+    const binding = { code: 'KeyS', modifiers: ['primary'] }
+    expect(command?.defaults).toStrictEqual({
+      'desktop:macos': binding,
+      'desktop:windows': binding,
+      'desktop:linux': binding,
+    })
     expect(command?.resolve({} as never)).toMatchObject({ status: 'handled' })
     const resolution = command?.resolve({} as never)
     if (resolution?.status === 'handled') resolution.run()

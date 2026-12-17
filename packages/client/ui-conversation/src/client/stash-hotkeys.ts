@@ -3,7 +3,7 @@ import type { ShortcutCommandId, Shortcuts } from '@ocean/ocean-client-shortcuts
 import type { SessionId } from '@ocean/ocean-session/types'
 
 /**
- * Register the stash/restore shortcut.
+ * Register the stash/restore command with a Desktop-only default shortcut.
  * @param shortcuts - window shortcut registry.
  * @param t - composer label lookup.
  * @param mainSessionId - current main Session, or none.
@@ -23,8 +23,6 @@ export function registerStashHotkey(
       'desktop:macos': { code: 'KeyS', modifiers: ['primary'] },
       'desktop:windows': { code: 'KeyS', modifiers: ['primary'] },
       'desktop:linux': { code: 'KeyS', modifiers: ['primary'] },
-      'web:macos': { code: 'KeyS', modifiers: ['primary'] },
-      'web:windows': { code: 'KeyS', modifiers: ['primary'] },
     },
     regions: ['page', 'editable', 'terminal'], modals: [],
     resolve: () => {
