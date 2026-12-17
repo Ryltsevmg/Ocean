@@ -152,6 +152,11 @@ describe('workspace-changes in a repository', () => {
     expect(await diff(7)).toBeUndefined()
     expect(await ctx.workspaceChanges.diff(session.id, seq + 1, 0, signal)).toBeUndefined()
     expect(await ctx.workspaceChanges.diff(SessionId('elsewhere'), seq, 0, signal)).toBeUndefined()
+    // Only repository-carried content enters the Session log: the git-ignored `.env` comparison stays on the Host,
+    // the tracked `a.txt` comparison is retained.
+    const retained = () => session.snapshotEvents().flatMap(event => event.type === 'workspace/diff' ? [event.data.index] : [])
+    expect(retained()).toContain(1)
+    expect(retained()).not.toContain(0)
     // A caller's abort fails the read while the Session lives; disposal under a running read answers undefined.
     const aborted = AbortSignal.abort()
     await expect(ctx.workspaceChanges.diff(session.id, seq, 0, aborted)).rejects.toThrow()

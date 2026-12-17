@@ -57,8 +57,8 @@ type ContentSource =
  * turn was recorded, or the two sides to read and compare when asked for.
  */
 type FileSources =
-  | { refusal: 'binary' | 'oversized' }
-  | { refusal?: undefined; before: ContentSource; after: ContentSource }
+  | { refusal: 'binary' | 'oversized'; retain: boolean }
+  | { refusal?: undefined; before: ContentSource; after: ContentSource; retain: boolean }
 
 /** A served summary with the content sources of its listed files, index-aligned with `summary.files`. */
 interface TurnRecord {
@@ -224,9 +224,12 @@ export class TurnRecorder {
     const sources = record.sources[index]
     if (file === undefined || sources === undefined) return undefined
     const { path, display } = file
+    // Only content the repository itself carries enters the Session log; an ignored or out-of-work-tree file
+    // stays on the Host.
+    const retain = sources.retain
     if (sources.refusal !== undefined) {
       const diff: WorkspaceFileDiff = { kind: sources.refusal, path, display }
-      this.rememberDiff(seq, index, record.summary.turn, diff)
+      if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
       return diff
     }
     const combined = AbortSignal.any([signal, this.lifetime.signal])
@@ -234,12 +237,12 @@ export class TurnRecorder {
       const [before, after] = await Promise.all([this.readSide(sources.before, combined), this.readSide(sources.after, combined)])
       if (before === OVERSIZED || after === OVERSIZED) {
         const diff: WorkspaceFileDiff = { kind: 'oversized', path, display }
-        this.rememberDiff(seq, index, record.summary.turn, diff)
+        if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
         return diff
       }
       const { hunks, coarse } = compareText(before, after, this.env.diffTimeoutMs)
       const diff: WorkspaceFileDiff = { kind: 'text', path, display, before: before !== null, after: after !== null, hunks, coarse }
-      this.rememberDiff(seq, index, record.summary.turn, diff)
+      if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
       return diff
     } catch (error: unknown) {
       // Disposal removes the temporary directory under a running read; the Session is gone either way.
@@ -333,9 +336,11 @@ export class TurnRecorder {
         const absolute = resolve(root, entry.path)
         listed.set(absolute, {
           file: changedFile(paths, root, absolute, entry, state.captures.has(absolute) ? 'agent' : 'external'),
-          sources: entry.binary ? { refusal: 'binary' } : {
+          // A snapshot holds what `git add --all` admits, so its content is the repository's own.
+          sources: entry.binary ? { refusal: 'binary', retain: true } : {
             before: { kind: 'snapshot', repository, tree: baseline.tree, path: entry.oldPath ?? entry.path },
             after: { kind: 'snapshot', repository, tree: after, path: entry.path },
+            retain: true,
           },
         })
       }
@@ -389,14 +394,20 @@ export class TurnRecorder {
    * sides carry the counts of their line comparison.
    */
   private async compared(paths: Paths, root: string, absolute: string, before: Capture, after: Capture): Promise<Listed> {
-    const list = (counts: Counts, sources: FileSources): Listed => ({ file: changedFile(paths, root, absolute, counts, 'agent'), sources })
+    // A captured pair exists only for a path the snapshot left out — git-ignored inside the work tree, or outside
+    // it — so its content is never written into the Session log.
+    const list = (counts: Counts, sources: FileSources): Listed => (
+      { file: changedFile(paths, root, absolute, counts, 'agent'), sources }
+    )
     if (before.kind === 'oversized' || after.kind === 'oversized') {
-      return list({ added: 0, deleted: 0, binary: false, oversized: true }, { refusal: 'oversized' })
+      return list({ added: 0, deleted: 0, binary: false, oversized: true }, { refusal: 'oversized', retain: false })
     }
-    if (isBinary(before) || isBinary(after)) return list({ added: 0, deleted: 0, binary: true }, { refusal: 'binary' })
+    if (isBinary(before) || isBinary(after)) {
+      return list({ added: 0, deleted: 0, binary: true }, { refusal: 'binary', retain: false })
+    }
     const text = async (side: typeof before): Promise<string | null> => side.kind === 'file' ? readFile(side.file, 'utf8') : null
     const { added, deleted } = compareText(await text(before), await text(after), this.env.diffTimeoutMs)
-    return list({ added, deleted, binary: false }, { before, after })
+    return list({ added, deleted, binary: false }, { before, after, retain: false })
   }
 }
 
