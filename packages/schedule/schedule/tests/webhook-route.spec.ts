@@ -1,0 +1,51 @@
+/** The configured webhook route authenticates, admits once, and persists its replay key. */
+import { Readable } from 'node:stream'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { describe, expect, it } from 'vitest'
+import { harness } from './harness.ts'
+
+interface Route {
+  kind: string
+  path: string
+  handler: (request: IncomingMessage, response: ServerResponse) => void
+}
+
+function request(id: string, dedupe: string): IncomingMessage {
+  const stream = Readable.from([])
+  return Object.assign(stream, {
+    method: 'POST', url: `/hooks/schedule/${id}`,
+    headers: { 'x-ocean-webhook-token': 'secret', 'idempotency-key': dedupe, 'content-length': '0' },
+  }) as unknown as IncomingMessage
+}
+
+function response(done: (status: number) => void): ServerResponse {
+  const res = {
+    statusCode: 200,
+    setHeader: () => undefined,
+    end: () => { done(res.statusCode) },
+  }
+  return res as unknown as ServerResponse
+}
+
+describe('schedule webhook route', () => {
+  it('rejects a wrong token and a repeated replay key before running twice', async () => {
+    const routes: Route[] = []
+    const test = await harness({
+      config: { webhooks: [{ id: 'webhook-task', token: 'secret', dedupeHeader: 'Idempotency-Key' }] },
+      onContext: (ctx) => { ctx.provide('webserver', { register: (route: Route) => { routes.push(route); return () => {} } } as never) },
+    })
+    const route = routes.find(entry => entry.path === '/hooks/schedule')
+    expect(route).toBeDefined()
+    const unauthorized = await new Promise<number>((resolve) => {
+      const req = request('webhook-task', 'one')
+      ;(req.headers as Record<string, string>)['x-ocean-webhook-token'] = 'wrong'
+      route?.handler(req, response(resolve))
+    })
+    expect(unauthorized).toBe(401)
+    const first = await new Promise<number>((resolve) => { route?.handler(request('webhook-task', 'one'), response(resolve)) })
+    expect(first).not.toBe(401)
+    const duplicate = await new Promise<number>((resolve) => { route?.handler(request('webhook-task', 'one'), response(resolve)) })
+    expect(duplicate).toBe(409)
+    await test.fiber.dispose()
+  })
+})
