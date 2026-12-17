@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-experimental-tool-worktree",
   "description": "Model tool that creates and enters a new Git worktree",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },

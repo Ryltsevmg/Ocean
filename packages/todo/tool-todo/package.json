@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-tool-todo",
   "description": "Model-facing todo_write tool over the Ocean event-sourced session log",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },

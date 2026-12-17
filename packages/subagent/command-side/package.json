@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-command-side",
   "description": "Start a side chat from the current Session with /side.",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },
