@@ -21,7 +21,7 @@ Without a durable link, a side chat is indistinguishable from any fork. The sour
 
 Readers keep switching on `origin`. Subagent-only behavior — list indentation, the subagent catalog, lineage breadcrumbs, delivery through the parent address — stays keyed on `'subagent'`, so a side chat lists as an independent conversation. The source's header lists its side chats by `origin` and `parentSession`. `underArchivedSession` follows every linked origin, so a side chat beneath an archived source runs no step until the source is restored; the controller reports a running side chat as `side-chat` archive activity and cancels it with the source.
 
-The v4 header codec holds the side-chat origin beside the released v2 codec: it removes the origin before delegating and restores it after, so the released v2 validator is untouched. An earlier Host refuses a side-chat header at decode, before any row is read or rewritten; the [persistence record](../persistence-changes/2026-12-17-side-chat-origin.md) and the [upgrade guide](../upgrade-guide/v1.4.0/side-chat-origin/guide.md) state both reader directions.
+The v4 header codec holds the side-chat origin beside the released v2 codec: it removes the origin before delegating and restores it after, so the released v2 validator is untouched. An earlier Host refuses a side-chat header at decode, before any row is read or rewritten; the [persistence record](../persistence-changes/2026-12-17-side-chat-origin.md) and the [upgrade guide](../upgrade-guide/v1.4.1/side-chat-origin/guide.md) state both reader directions.
 
 ## Alternatives considered
 
@@ -39,4 +39,4 @@ A side-chat Session is unreadable on an earlier Host until the next upgrade; not
 - [Session store](../../packages/core/session/README.md)
 - [Session controller](../../packages/api/session-controller/README.md)
 - [Persistence change record](../persistence-changes/2026-12-17-side-chat-origin.md)
-- [Upgrade guide](../upgrade-guide/v1.4.0/side-chat-origin/guide.md)
+- [Upgrade guide](../upgrade-guide/v1.4.1/side-chat-origin/guide.md)
