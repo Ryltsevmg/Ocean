@@ -13,18 +13,18 @@ export const CORDIS_TREE_SCHEMA_VERSION = 0 as const
 /** Maximum nesting accepted from one realm snapshot. */
 export const CORDIS_TREE_MAX_DEPTH = 256
 
-interface CordisTreeNodeBase {
+type CordisTreeNodeBase = {
   readonly objectHandle: InspectorObjectHandle
 }
 
 /** One Context entity in a Cordis tree snapshot. */
-export interface CordisContextTreeNode extends CordisTreeNodeBase {
+export type CordisContextTreeNode = CordisTreeNodeBase & {
   readonly kind: 'context'
   readonly children: readonly CordisTreeNode[]
 }
 
 /** One Fiber entity in a Cordis tree snapshot. */
-export interface CordisFiberTreeNode extends CordisTreeNodeBase {
+export type CordisFiberTreeNode = CordisTreeNodeBase & {
   readonly kind: 'fiber'
   readonly uid: number
   readonly children: readonly [CordisContextTreeNode]
@@ -34,7 +34,7 @@ export interface CordisFiberTreeNode extends CordisTreeNodeBase {
 export type CordisTreeNode = CordisContextTreeNode | CordisFiberTreeNode
 
 /** Immutable, serializable state of one realm's reachable Cordis tree. */
-export interface CordisTreeSnapshot {
+export type CordisTreeSnapshot = {
   readonly schemaVersion: typeof CORDIS_TREE_SCHEMA_VERSION
   readonly revision: number
   readonly objectRegistryId: InspectorObjectRegistryId

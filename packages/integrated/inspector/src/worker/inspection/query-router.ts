@@ -2,7 +2,7 @@
 
 import type { CordisRuntimeTreeReader } from '../../shared/cordis/reader.ts'
 import type { InspectorSourceGeneration, InspectorSourceId } from '../../shared/bridge/ids.ts'
-import { jsonByteLength, type InspectorJsonValue } from '../../shared/json.ts'
+import { jsonByteLength } from '../../shared/json.ts'
 import type { InspectorSourceDescriptor } from '../../shared/bridge/messages/observation.ts'
 import type { InspectorQueryError } from '../../shared/bridge/messages/query/commands.ts'
 import {
@@ -139,7 +139,7 @@ export class InspectorQueryPeer {
     let frame: InspectorQueryRequestFrame
     try {
       frame = parseInspectorQueryRequestFrame(value)
-      if (jsonByteLength(frame as unknown as InspectorJsonValue) > this.maxFrameBytes) {
+      if (jsonByteLength(frame) > this.maxFrameBytes) {
         throw new Error(`inspector protocol: query request exceeds ${String(this.maxFrameBytes)} bytes`)
       }
     } catch (error) {
@@ -183,7 +183,7 @@ export class InspectorQueryPeer {
         requestId: frame.requestId,
         outcome: { ok: true, result },
       }
-      if (jsonByteLength(response as unknown as InspectorJsonValue) > this.maxFrameBytes) {
+      if (jsonByteLength(response) > this.maxFrameBytes) {
         this.sendFailure(frame, 'result-too-large', `Inspector query result exceeds ${String(this.maxFrameBytes)} bytes`)
         return
       }
@@ -218,7 +218,7 @@ export class InspectorQueryPeer {
       requestId: frame.requestId,
       outcome: { ok: false, error: { code, message } },
     }
-    if (jsonByteLength(response as unknown as InspectorJsonValue) > this.maxFrameBytes) {
+    if (jsonByteLength(response) > this.maxFrameBytes) {
       this.rejectTransport(1009, 'Inspector query error exceeds the frame limit')
       return
     }

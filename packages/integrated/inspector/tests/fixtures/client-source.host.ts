@@ -19,14 +19,6 @@ export interface ClientFixtureOptions {
   readonly sourceCatalog?: ClientFixtureSourceCatalog
 }
 
-interface FixtureResponse {
-  readonly type: 'response'
-  readonly id: number
-  readonly ok: boolean
-  readonly value?: unknown
-  readonly error?: string
-}
-
 /** A Client producer running outside the Host test realm. */
 export class InspectorClientFixture {
   private readonly worker: Worker
@@ -145,12 +137,11 @@ export class InspectorClientFixture {
 
   private receive(message: unknown): void {
     if (!isRecord(message) || message.type !== 'response' || typeof message.id !== 'number') return
-    const response = message as unknown as FixtureResponse
-    const pending = this.pending.get(response.id)
+    const pending = this.pending.get(message.id)
     if (pending === undefined) return
-    this.pending.delete(response.id)
-    if (response.ok) pending.resolve(response.value)
-    else pending.reject(new Error(response.error ?? 'Inspector Client fixture request failed'))
+    this.pending.delete(message.id)
+    if (message.ok) pending.resolve(message.value)
+    else pending.reject(new Error(typeof message.error === 'string' ? message.error : 'Inspector Client fixture request failed'))
   }
 
   private fail(error: Error): void {

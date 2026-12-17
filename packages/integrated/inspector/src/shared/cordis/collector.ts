@@ -1,7 +1,7 @@
 /** Shared Host/Client projection from live Cordis objects to a bounded semantic tree. */
 
 import { Context, type Fiber } from '@deepseek-ai/cordis'
-import { jsonByteLength, type InspectorJsonValue } from '../json.ts'
+import { jsonByteLength } from '../json.ts'
 import {
   CORDIS_TREE_SCHEMA_VERSION,
   type CordisContextTreeNode,
@@ -106,13 +106,13 @@ export class CordisTreeCollector {
       root,
       truncated,
     }
-    while (jsonByteLength(snapshot as unknown as InspectorJsonValue) > this.limits.maxBytes) {
+    while (jsonByteLength(snapshot) > this.limits.maxBytes) {
       const removed = pruneLast(root)
       if (removed.length === 0) break
       for (const handle of removed) objects.release(handle)
       snapshot = { ...snapshot, truncated: true }
     }
-    if (jsonByteLength(snapshot as unknown as InspectorJsonValue) > this.limits.maxBytes) {
+    if (jsonByteLength(snapshot) > this.limits.maxBytes) {
       throw new Error('inspector: Cordis root exceeds the source-frame byte limit')
     }
     objects.commit()
@@ -142,7 +142,7 @@ function collectContexts(root: Context): { readonly root: ContextInfo; readonly 
       contexts.set(value, info)
       return info
     }
-    const prototype = unwrapContext(Object.getPrototypeOf(value) as unknown)
+    const prototype = unwrapContext(Object.getPrototypeOf(value))
     const parent = ensure(prototype, depth + 1)
     if (parent === undefined) return undefined
     const info = describeContext(value)

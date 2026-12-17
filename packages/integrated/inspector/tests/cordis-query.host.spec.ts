@@ -11,7 +11,6 @@ import {
 import { startInspector, type InspectorHandle } from '../src/host/bridge/controller.ts'
 import { publishCordisTree as publishHostCordisTree } from '../src/host/inspection/cordis.ts'
 import { inspectorId } from '../src/shared/bridge/ids.ts'
-import type { InspectorJsonValue } from '../src/shared/json.ts'
 import { InspectorQueryConnection } from '../src/shared/bridge/rpc.ts'
 import { parseInspectorQueryRequestFrame, parseInspectorQueryResponseFrame } from '../src/shared/bridge/messages/query/codec.ts'
 import type { InspectorQueryRequestFrame, InspectorQueryResponseFrame } from '../src/shared/bridge/messages/query/frames.ts'
@@ -29,7 +28,7 @@ describe('consumer-neutral Cordis tree', () => {
       sequence: 1,
       monotonicMs: 1,
       topic: 'cordis/tree',
-      payload: asJson({
+      payload: {
         schemaVersion: 0,
         revision: 3,
         objectRegistryId: 'registry-1',
@@ -44,7 +43,7 @@ describe('consumer-neutral Cordis tree', () => {
             children: [{ kind: 'context', objectHandle: 'context-2', children: [] }],
           }],
         },
-      }),
+      },
     }])
 
     const tree = store.readTree()
@@ -73,13 +72,13 @@ describe('consumer-neutral Cordis tree', () => {
       sequence: 1,
       monotonicMs: 2,
       topic: 'cordis/tree',
-      payload: asJson({
+      payload: {
         schemaVersion: 0,
         revision: 4,
         objectRegistryId: 'registry-2',
         truncated: false,
         root: { kind: 'context', objectHandle: 'context-3', children: [] },
-      }),
+      },
     }])
     expect(store.readTree().host).toMatchObject({
       connection: { state: 'connected' },
@@ -342,8 +341,4 @@ function forbiddenKeys(value: unknown): string[] {
     if (typeof key !== 'string') return []
     return [...(forbidden.has(key) ? [key] : []), ...forbiddenKeys(Reflect.get(value, key))]
   })
-}
-
-function asJson(value: object): InspectorJsonValue {
-  return value as unknown as InspectorJsonValue
 }

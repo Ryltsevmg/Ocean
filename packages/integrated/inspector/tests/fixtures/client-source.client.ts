@@ -47,7 +47,7 @@ interface ClientFixtureRequest {
 const port = parentPort
 if (port === null) throw new Error('Inspector Client fixture requires a Worker parent port')
 const input = workerData as ClientFixtureInput
-globalThis.WebSocket = WebSocket as unknown as typeof globalThis.WebSocket
+Object.defineProperty(globalThis, 'WebSocket', { value: WebSocket, writable: true, configurable: true })
 console.log = () => {}
 
 const context = new Context()
