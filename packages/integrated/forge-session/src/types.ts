@@ -1,4 +1,4 @@
-/** Session binding vocabulary, the binding plugin record, and the host-only projection state. */
+/** Session binding vocabulary, the `forge-session/binding` event payload, and the host-only projection state. */
 
 import type { ChangeRequestRef, ChangeRequestUpdate } from '@ocean/ocean-experimental-forge/types'
 import type { SessionSeq } from '@ocean/ocean-session/types'
@@ -22,7 +22,7 @@ export interface CommandEvidence {
   readonly named: readonly string[]
 }
 
-/** Payload of the `plugin:forge-session/binding` record. */
+/** Payload of the `forge-session/binding` event, and of the `plugin:forge-session/binding` record that earlier builds wrote. */
 export interface BindingRecord {
   /**
    * `track` binds or restores, `dismiss` hides, `discover` binds a branch lookup,
@@ -94,9 +94,16 @@ export interface Config {
 }
 
 declare module '@ocean/ocean-session/types' {
-  interface PluginRecordMap {
-    /** A caller or discovery action that binds, restores, or hides one change request. */
-    'plugin:forge-session/binding': BindingRecord
+  interface SessionEventMap {
+    /**
+     * One binding action on the Session: a caller or discovery binds, restores,
+     * or hides one change request. Required on read: the `forgeChangeRequests`
+     * projection derives the Session's bindings from these events, and a
+     * reader that skipped one would poll or show the wrong change requests.
+     * Earlier builds wrote the same payload as the ignorable
+     * `plugin:forge-session/binding` record, which the projection still folds.
+     */
+    'forge-session/binding': BindingRecord
   }
 }
 

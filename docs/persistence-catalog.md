@@ -40,6 +40,8 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:feedback/message-delete` | event | `3ee93b06f3a125850337602bcdf155d2538c43a5c944ec55b1b3c365152d6796` | [`{ type: "feedback/message-delete" }`](#persistence-type-sha256-3ee93b06f3a125850337602bcdf155d2538c43a5c944ec55b1b3c365152d6796) |
 | `event:feedback/message-put` | event | `b5086d249e8502e9ead1d39156bb8d559bde7951cac0f14ce150345b4e42a2bf` | [`{ type: "feedback/message-put" }`](#persistence-type-sha256-b5086d249e8502e9ead1d39156bb8d559bde7951cac0f14ce150345b4e42a2bf) |
 | `event:feedback/record` | event | `b54940ff095c17e874c5be03815f4c2145a256cf3a1d34dae4ab2f7769dfffe8` | [`{ type: "feedback/record" }`](#persistence-type-sha256-b54940ff095c17e874c5be03815f4c2145a256cf3a1d34dae4ab2f7769dfffe8) |
+| `event:forge-panel/worktree` | event | `9b0df5d414b5d04568d798cfc45084c10ae1c6aa2822ef27161cfc6275fa2cfe` | [`{ type: "forge-panel/worktree" }`](#persistence-type-sha256-9b0df5d414b5d04568d798cfc45084c10ae1c6aa2822ef27161cfc6275fa2cfe) |
+| `event:forge-session/binding` | event | `02c7371ea24accfe51b6e9c01e7bc277b78d434fa9556e28cb01118275e83243` | [`{ type: "forge-session/binding" }`](#persistence-type-sha256-02c7371ea24accfe51b6e9c01e7bc277b78d434fa9556e28cb01118275e83243) |
 | `event:goal/change` | event | `763c8a20af487263a0080548274f7437ef4a86e0ba8769127d1ced10a72c664d` | [`{ type: "goal/change" }`](#persistence-type-sha256-763c8a20af487263a0080548274f7437ef4a86e0ba8769127d1ced10a72c664d) |
 | `event:image/offload` | event | `b222069eea2d768065161c1147b1f2c78c1b54328c84b3586ae5c8f91b8ed35e` | [`{ type: "image/offload" }`](#persistence-type-sha256-b222069eea2d768065161c1147b1f2c78c1b54328c84b3586ae5c8f91b8ed35e) |
 | `event:job/registered` | event | `f5520c1d261ca86ea03735799c311a0a9ede8babb588cf0a65422576d2ee0ad1` | [`{ type: "job/registered" }`](#persistence-type-sha256-f5520c1d261ca86ea03735799c311a0a9ede8babb588cf0a65422576d2ee0ad1) |
@@ -93,6 +95,7 @@ The [format references](persistence-changes/historical-formats/README.md) cover 
 | `event:working-directory/change` | event | `124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3` | [`{ type: "working-directory/change" }`](#persistence-type-sha256-124aa62078ca3311353b39cc3bf6c75da281338be6bbf672f8b361d828cddca3) |
 | `event:workspace/changes` | event | `2ea142855c55aae99e348689e6202a09210adace49b552bfdeb59a96ac330bbe` | [`{ type: "workspace/changes" }`](#persistence-type-sha256-2ea142855c55aae99e348689e6202a09210adace49b552bfdeb59a96ac330bbe) |
 | `event:workspace/diff` | event | `79e1a52607acc40236a6a9def3295a1bbbe184b743cb5453ecf1f7e36ad1e6cf` | [`{ type: "workspace/diff" }`](#persistence-type-sha256-79e1a52607acc40236a6a9def3295a1bbbe184b743cb5453ecf1f7e36ad1e6cf) |
+| `event:worktree/created` | event | `28bc5781dd576bc2e70e1294a4b76b74eac1e6525df93422f9b263317b68ad6d` | [`{ type: "worktree/created" }`](#persistence-type-sha256-28bc5781dd576bc2e70e1294a4b76b74eac1e6525df93422f9b263317b68ad6d) |
 
 ## Event envelope
 
@@ -555,6 +558,48 @@ Source: [`packages/feedback/message-feedback/src/types.ts:56`](../packages/feedb
 ```
 
 Source: [`packages/feedback/command-feedback/src/types.ts:40`](../packages/feedback/command-feedback/src/types.ts)
+
+### `forge-panel/*`
+
+<a id="forge-panelworktree--log-only"></a>
+
+#### `forge-panel/worktree` — log-only
+
+```ts persistence-catalog
+/**
+ * One worktree action the forge panel takes on the Session before its
+ * first step: a request, its withdrawal, the created worktree, or the
+ * start and end of a restoration. Required on read: the `forgeWorktree`
+ * projection keeps the request, the created worktree, and an unfinished
+ * restoration from these events, and a reader that skipped one would let
+ * a message start in the wrong checkout. Earlier builds wrote the same
+ * payload as the ignorable `plugin:client-ui-forge/worktree` record,
+ * which the projection still folds.
+ */
+'forge-panel/worktree': WorktreeRecord
+```
+
+Source: [`packages/integrated/client-ui-forge/src/types.ts:504`](../packages/integrated/client-ui-forge/src/types.ts)
+
+### `forge-session/*`
+
+<a id="forge-sessionbinding--log-only"></a>
+
+#### `forge-session/binding` — log-only
+
+```ts persistence-catalog
+/**
+ * One binding action on the Session: a caller or discovery binds, restores,
+ * or hides one change request. Required on read: the `forgeChangeRequests`
+ * projection derives the Session's bindings from these events, and a
+ * reader that skipped one would poll or show the wrong change requests.
+ * Earlier builds wrote the same payload as the ignorable
+ * `plugin:forge-session/binding` record, which the projection still folds.
+ */
+'forge-session/binding': BindingRecord
+```
+
+Source: [`packages/integrated/forge-session/src/types.ts:106`](../packages/integrated/forge-session/src/types.ts)
 
 ### `goal/*`
 
@@ -1460,6 +1505,24 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:109`](../packages
 
 Source: [`packages/deliverables/workspace-changes/src/types.ts:111`](../packages/deliverables/workspace-changes/src/types.ts)
 
+### `worktree/*`
+
+<a id="worktreecreated--log-only"></a>
+
+#### `worktree/created` — log-only
+
+```ts persistence-catalog
+/**
+ * A checkout the worktree service created for the Session, appended after
+ * the Session entered it. Required on read: the `worktree` projection
+ * lists the Session's checkouts from it, and a reader that skipped it
+ * would lose a checkout the Session still works in.
+ */
+'worktree/created': CreatedWorktree
+```
+
+Source: [`packages/integrated/worktree/src/projection.ts:24`](../packages/integrated/worktree/src/projection.ts)
+
 ## Resolved persistence types
 
 Each definition appears once. References preserve sharing and recursion; the digest beside a definition includes its complete reachable structure. Source names and locations identify its declarations but are excluded from its digest.
@@ -1680,6 +1743,14 @@ SHA-256: `254dce209e735f9cb6f6b7aec0354712b1611759ec02af4d35a96f2081e666f6`
 
 `"blocked"`
 
+<a id="persistence-type-sha256-a201c0ea1efbb71830cec881e89db236320c085f1a3a2e2c4277761f25e2378b"></a>
+
+### `"cancel"`
+
+SHA-256: `a201c0ea1efbb71830cec881e89db236320c085f1a3a2e2c4277761f25e2378b`
+
+`"cancel"`
+
 <a id="persistence-type-sha256-d4e4d575abeb4b72d616dc65c17ac0eaa943cc135609395044c38d5afcb10e31"></a>
 
 ### `"canceled"`
@@ -1840,6 +1911,14 @@ SHA-256: `7624ca28c61ca0eaa4f015140f3cea6e0c16cce2f2960fab5f531203d253903e`
 
 `"create"`
 
+<a id="persistence-type-sha256-27e9b87148a76e9073375314b6368ed8db2bf13add4d6c11689ba42c0b54b6d9"></a>
+
+### `"created"`
+
+SHA-256: `27e9b87148a76e9073375314b6368ed8db2bf13add4d6c11689ba42c0b54b6d9`
+
+`"created"`
+
 <a id="persistence-type-sha256-1f4b34a0641da338b52f8d37f7ab7594da5c837815aff62d13834bbcc8fb7575"></a>
 
 ### `"creating"`
@@ -1911,6 +1990,22 @@ SHA-256: `1379f0b72275994d20f1ddca2d60a96ab16ec80397ca9f1af21bdc67ba5c269c`
 SHA-256: `0b9b8facbe2c19773b3fb0ecc824ccbcc603d41b8f18069faa3807d449572fce`
 
 `"disabled"`
+
+<a id="persistence-type-sha256-bd121f78e36328a78514bd0cd81ed117daf4d985fac3f2c364ed517e5ed5f2aa"></a>
+
+### `"discover"`
+
+SHA-256: `bd121f78e36328a78514bd0cd81ed117daf4d985fac3f2c364ed517e5ed5f2aa`
+
+`"discover"`
+
+<a id="persistence-type-sha256-880ea8a672c51cf0ff86a554b50b9e687d9e1efd53e125d3b0321032cc09bae3"></a>
+
+### `"dismiss"`
+
+SHA-256: `880ea8a672c51cf0ff86a554b50b9e687d9e1efd53e125d3b0321032cc09bae3`
+
+`"dismiss"`
 
 <a id="persistence-type-sha256-26c879bdd130e8b8683a6ce588414fad2244783d6573ca399fa0de184a2b0bb1"></a>
 
@@ -2023,6 +2118,22 @@ SHA-256: `277b61f9c6f8170425fa6ffe06cfa14376757a896a4749cb82a687d7364c4fc9`
 SHA-256: `bd499eac047efe091a4df7382eadd06d25cf0cb31fee3981e8b24d85762841cd`
 
 `"finish"`
+
+<a id="persistence-type-sha256-b27042548e013da0cc18f586d4f7956267331e037a0c2de02c4960878755ffce"></a>
+
+### `"forge-panel/worktree"`
+
+SHA-256: `b27042548e013da0cc18f586d4f7956267331e037a0c2de02c4960878755ffce`
+
+`"forge-panel/worktree"`
+
+<a id="persistence-type-sha256-797ca38f0a0df6835dd4f8fbde0c959348251fb3ec6cd797b03b005e001669f8"></a>
+
+### `"forge-session/binding"`
+
+SHA-256: `797ca38f0a0df6835dd4f8fbde0c959348251fb3ec6cd797b03b005e001669f8`
+
+`"forge-session/binding"`
 
 <a id="persistence-type-sha256-2da725e554cd89301d829ed9dc45a572c3cd1b93b5e91d0d71f007976d8a0863"></a>
 
@@ -2550,6 +2661,14 @@ SHA-256: `383cf73ae4748e5beb281ae74857ba1ffb92ae01075b9fbf51af78b666007a8f`
 
 `"recall"`
 
+<a id="persistence-type-sha256-f5bbfc0db6452a783410ed0efed6a516f69a9e2deae69a764cc2f9cfcfe802ef"></a>
+
+### `"reference"`
+
+SHA-256: `f5bbfc0db6452a783410ed0efed6a516f69a9e2deae69a764cc2f9cfcfe802ef`
+
+`"reference"`
+
 <a id="persistence-type-sha256-4a561c111a78d4520e850c93795369ea169ff86abd082aee86c8fd38121a65aa"></a>
 
 ### `"refusal"`
@@ -2606,6 +2725,14 @@ SHA-256: `f6cb462f808309e315fea634f1ed86268b8346bbcee6774d9097ca6eed7ac1f8`
 
 `"replace"`
 
+<a id="persistence-type-sha256-4e7937aa6e19df6c80dc0a7337f6999bf6b7a3c7ff512010903cd5d7e3961384"></a>
+
+### `"request"`
+
+SHA-256: `4e7937aa6e19df6c80dc0a7337f6999bf6b7a3c7ff512010903cd5d7e3961384`
+
+`"request"`
+
 <a id="persistence-type-sha256-70b082fe78991edf13cf66e1b4d06cd2dcff9cacfd76f8cfb996bfb61939e7b2"></a>
 
 ### `"request/context"`
@@ -2629,6 +2756,22 @@ SHA-256: `3e0eff5946255ff05d88a10839c60305135801f97794ea48d409f8503303317e`
 SHA-256: `5bd310104cfe448e530beb11422d2f791e2e32e8e95fdc528a15f9ca693dae75`
 
 `"resource-cost"`
+
+<a id="persistence-type-sha256-24a64fd1f79a66cf52f7d98279d4e77e1a59fa377a58aa362cb0a804685c9133"></a>
+
+### `"restored"`
+
+SHA-256: `24a64fd1f79a66cf52f7d98279d4e77e1a59fa377a58aa362cb0a804685c9133`
+
+`"restored"`
+
+<a id="persistence-type-sha256-db837502ca1003dc30f7faf93e06691dbfe378ebc89a97d1f632d59bd34a8207"></a>
+
+### `"restoring"`
+
+SHA-256: `db837502ca1003dc30f7faf93e06691dbfe378ebc89a97d1f632d59bd34a8207`
+
+`"restoring"`
 
 <a id="persistence-type-sha256-34d1ab5c5df378186d6054b1a1beea9a41e41965d6f336f0bc0025c441a82e66"></a>
 
@@ -3262,6 +3405,14 @@ SHA-256: `570e85022434613394418ad33e77e9f1f7a05699b33d0b62eae0677a638c3833`
 
 `"tool/result"`
 
+<a id="persistence-type-sha256-cc33a158d1afd390c8f3c605b5af700f25c8d6f01fde7ad9ab5c93cbfb1cac8a"></a>
+
+### `"track"`
+
+SHA-256: `cc33a158d1afd390c8f3c605b5af700f25c8d6f01fde7ad9ab5c93cbfb1cac8a`
+
+`"track"`
+
 <a id="persistence-type-sha256-6ba71b060887da89a01ae90470e13cc297f64cdca870faddf05890c06c0db786"></a>
 
 ### `"tracking"`
@@ -3405,6 +3556,14 @@ SHA-256: `8e8155594e07812356b67d732196dda894b0f9c91a5969d51612cf490b0a016d`
 SHA-256: `d1ac8eccc1a2746c1018a5ee4534cd3d93afa160491374c6ef7f1240535fc2c8`
 
 `"workspace/diff"`
+
+<a id="persistence-type-sha256-37ea8f1e761b5d15cd14ec103fc18460b6bcdbcecdbcee1e9f758b3b1120a04b"></a>
+
+### `"worktree/created"`
+
+SHA-256: `37ea8f1e761b5d15cd14ec103fc18460b6bcdbcecdbcee1e9f758b3b1120a04b`
+
+`"worktree/created"`
 
 <a id="persistence-type-sha256-93d38436347f67c9022aacbc4472e283d722bcab8eb73fc376aaf7b6a6b9fb35"></a>
 
@@ -3593,6 +3752,23 @@ SHA-256: `84bbfdce7d2eab5b0c53e72ff7406db856c8bfd621b965b72fd86598ba493bf7`
 
 Array of [`AssistantStreamRecord`](#persistence-type-sha256-33341aac09312300de5a178e6cc6f6544a4876f7f710cfea55eda473c8d329ef).
 
+<a id="persistence-type-sha256-a831c779defe62cd181432e67dc531bb688bc7c63c4795031c3375e8659f5e68"></a>
+
+<a id="persistence-type-bindingrecord"></a>
+
+<a id="persistence-type-packagesintegratedforge-sessionsrctypestsbindingrecord"></a>
+
+### `BindingRecord`
+
+SHA-256: `a831c779defe62cd181432e67dc531bb688bc7c63c4795031c3375e8659f5e68`
+
+Sources: [`packages/integrated/forge-session/src/types.ts:26`](../packages/integrated/forge-session/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | [`union (4 variants)`](#persistence-type-sha256-201a07c8b7eeb004f5fe6f112043c7a2e26f01548b2f58711eeb107227b564f1) |
+| `url` | required | `string` |
+
 <a id="persistence-type-sha256-ada310bf0bdb8fed51f3b56ea63f6ea6b18bbd587f04fccb63a14ab0b2a24e05"></a>
 
 <a id="persistence-type-commandsource"></a>
@@ -3727,6 +3903,25 @@ Sources: [`packages/subagent/subagent/src/descriptor.ts:72`](../packages/subagen
 | `provider` | required | `string` |
 | `toolFilter` | optional | [`ToolRestriction`](#persistence-type-sha256-3cfc3a56502da1f8c6153c2c56657bab4b749056968634dd0991d325ec1c919f) |
 | `version` | required | `number` |
+
+<a id="persistence-type-sha256-81a45e7cb1203bf872dc39ad30ead3bd7acea4a419a52045c157dbd1b6cf56ab"></a>
+
+<a id="persistence-type-createdworktree"></a>
+
+<a id="persistence-type-packagesintegratedworktreesrctypestscreatedworktree"></a>
+
+### `CreatedWorktree`
+
+SHA-256: `81a45e7cb1203bf872dc39ad30ead3bd7acea4a419a52045c157dbd1b6cf56ab`
+
+Sources: [`packages/integrated/worktree/src/types.ts:12`](../packages/integrated/worktree/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `baseCommit` | required | `string` |
+| `branch` | required | `string` |
+| `path` | required | `string` |
+| `repositoryRoot` | required | `string` |
 
 <a id="persistence-type-sha256-abd6ca62a5ab166553848324a23fef90eed7f59c8021bd63e7ea5bc6fd666b0c"></a>
 
@@ -3878,6 +4073,26 @@ Sources: [`packages/llm/llm/src/types.ts:172`](../packages/llm/llm/src/types.ts)
 | `max-tokens` | not declared | none | [`{ kind: "max-tokens" }`](#persistence-type-sha256-ab7ec5f9eb2c6dfacca5da4c37cf7ba85d04172053ee6b1ebf1709ffcd99c1a7) |
 | `stop` | not declared | none | [`{ kind: "stop" }`](#persistence-type-sha256-1d76406cbb2ddadb0dbbb51e9d8bc6cf678fed455cf8eb512f36f7c86d37a62f) |
 | `tool-calls` | not declared | none | [`{ kind: "tool-calls" }`](#persistence-type-sha256-287211846beea1eccb5f9acee00d20388a38fcb2e95858fa2332d6f58529379a) |
+
+<a id="persistence-type-sha256-5d1c304a91532d342621cbc6b954b28de0526d5cb7cf0c8ae18124756df8a07d"></a>
+
+<a id="persistence-type-forgesessionworktree"></a>
+
+<a id="persistence-type-packagesintegratedclient-ui-forgesrctypestsforgesessionworktree"></a>
+
+### `ForgeSessionWorktree`
+
+SHA-256: `5d1c304a91532d342621cbc6b954b28de0526d5cb7cf0c8ae18124756df8a07d`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:31`](../packages/integrated/client-ui-forge/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `baseCommit` | required | `string` |
+| `branch` | required | `string` |
+| `from` | required | [`union (2 variants)`](#persistence-type-sha256-799231ac91869a6695666505343003905638e1b4d11349bff953d4dbfe3191ba) |
+| `path` | required | `string` |
+| `repositoryRoot` | required | `string` |
 
 <a id="persistence-type-sha256-84ac8c1a66ffc697262e181f42e851259eae14038c113ca329fb4700ccdb1f7c"></a>
 
@@ -6131,6 +6346,26 @@ Sources: [`packages/deliverables/workspace-changes/src/types.ts:59`](../packages
 | `oversized` | not declared | `display`: `string`; `path`: `string` | [`{ kind: "oversized" }`](#persistence-type-sha256-95955db0bb762f412974c2f5cf2082c1618fd8d20e35519b4f70970a2ffcbb6c) |
 | `text` | not declared | `after`: `boolean`; `before`: `boolean`; `coarse`: `boolean`; `display`: `string`; `hunks`: [`WorkspaceDiffHunk[]`](#persistence-type-sha256-854a00cd535af8cff230a7e0785375c1d37bbaac8ec582b8bfb4c98fca33d2e4); `path`: `string` | [`{ kind: "text" }`](#persistence-type-sha256-0d2ee376b9e20dc4d1f11d0d0319ba92976aaa5ca4a8e2e81e00c3caf70445d9) |
 
+<a id="persistence-type-sha256-f2fb647addc237f5a97b4b682dc7f12d6bd2fee831530012f780d5e6a4400bd3"></a>
+
+<a id="persistence-type-packagesintegratedclient-ui-forgesrctypestsworktreerecord"></a>
+
+<a id="persistence-type-worktreerecord"></a>
+
+### `WorktreeRecord`
+
+SHA-256: `f2fb647addc237f5a97b4b682dc7f12d6bd2fee831530012f780d5e6a4400bd3`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:45`](../packages/integrated/client-ui-forge/src/types.ts)
+
+One of:
+
+- [`{ action }`](#persistence-type-sha256-873c7b67647492793aa52f52f14a164cf4d6de942eec191fa5a39ed7fb87cb88)
+- [`{ action }`](#persistence-type-sha256-cb41b52f7ebd65e89584134001454354cf938204f4c223cc2d356e5ea7a56919)
+- [`{ action }`](#persistence-type-sha256-5ae1eaad2f4f1f1b284de0309844e6d74fb6efa98cf066385c58687dc7a530d6)
+- [`{ action, from }`](#persistence-type-sha256-4b8a42fbafc0e837505db18831b394e99b73ae12693db5ebb9ea2875c7f5a451)
+- [`{ action, worktree }`](#persistence-type-sha256-298e0473982b7dc5a141660604ccb592b8b5c3dd4deb605c872680aaa1449739)
+
 <a id="persistence-type-sha256-aa93010d0e521ad7c42273f58d5c9b8bf1dfc94edf1b805a3971b364a35c1877"></a>
 
 ### `boolean`
@@ -6379,6 +6614,17 @@ SHA-256: `6db0c5e408bc78f2e23134bd3c78250541bf3047ab1b01c57252f8d226afe7bf`
 | `owner` | not declared | none | [`{ kind: "owner" }`](#persistence-type-sha256-deebfc7c62177ea840f23c6362b8615bc78ffa93377dd5d243c04e541c413af5) |
 | `remote-device` | not declared | `deviceId`: `string` | [`{ kind: "remote-device" }`](#persistence-type-sha256-9066df9d15becdda85c1fdc3a9dd04a45ecd680d70be5d5360dda4d427dc6e22) |
 
+<a id="persistence-type-sha256-799231ac91869a6695666505343003905638e1b4d11349bff953d4dbfe3191ba"></a>
+
+### `union (2 variants)`
+
+SHA-256: `799231ac91869a6695666505343003905638e1b4d11349bff953d4dbfe3191ba`
+
+One of:
+
+- `null`
+- `string`
+
 <a id="persistence-type-sha256-9947aa5938fe19a895298da412917acbf9ffb5093a73ab8baa257e6ae9e63a07"></a>
 
 ### `union (2 variants)`
@@ -6510,6 +6756,19 @@ One of:
 - `"pending"`
 - `"unknown"`
 
+<a id="persistence-type-sha256-201a07c8b7eeb004f5fe6f112043c7a2e26f01548b2f58711eeb107227b564f1"></a>
+
+### `union (4 variants)`
+
+SHA-256: `201a07c8b7eeb004f5fe6f112043c7a2e26f01548b2f58711eeb107227b564f1`
+
+One of:
+
+- `"discover"`
+- `"dismiss"`
+- `"reference"`
+- `"track"`
+
 <a id="persistence-type-sha256-866f7b2dbdc5b421eab3e629312d1c839b75c259633b4b43b50d23bac44d92a0"></a>
 
 ### `union (5 variants)`
@@ -6587,6 +6846,68 @@ SHA-256: `bbc5696e3f13c758237b316e3cf08cda0b9fd51ffe672539883457769faa185d`
 SHA-256: `b1664fa89f8eab49a14e7e3168d8bc4da4aa9fd76332f6c4a053d839e5276ae7`
 
 Array of `unknown` (opaque).
+
+<a id="persistence-type-sha256-5ae1eaad2f4f1f1b284de0309844e6d74fb6efa98cf066385c58687dc7a530d6"></a>
+
+### `{ action }`
+
+SHA-256: `5ae1eaad2f4f1f1b284de0309844e6d74fb6efa98cf066385c58687dc7a530d6`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:53`](../packages/integrated/client-ui-forge/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | `"restoring"` |
+
+<a id="persistence-type-sha256-873c7b67647492793aa52f52f14a164cf4d6de942eec191fa5a39ed7fb87cb88"></a>
+
+### `{ action }`
+
+SHA-256: `873c7b67647492793aa52f52f14a164cf4d6de942eec191fa5a39ed7fb87cb88`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:49`](../packages/integrated/client-ui-forge/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | `"cancel"` |
+
+<a id="persistence-type-sha256-cb41b52f7ebd65e89584134001454354cf938204f4c223cc2d356e5ea7a56919"></a>
+
+### `{ action }`
+
+SHA-256: `cb41b52f7ebd65e89584134001454354cf938204f4c223cc2d356e5ea7a56919`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:55`](../packages/integrated/client-ui-forge/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | `"restored"` |
+
+<a id="persistence-type-sha256-4b8a42fbafc0e837505db18831b394e99b73ae12693db5ebb9ea2875c7f5a451"></a>
+
+### `{ action, from }`
+
+SHA-256: `4b8a42fbafc0e837505db18831b394e99b73ae12693db5ebb9ea2875c7f5a451`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:47`](../packages/integrated/client-ui-forge/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | `"request"` |
+| `from` | required | [`union (2 variants)`](#persistence-type-sha256-799231ac91869a6695666505343003905638e1b4d11349bff953d4dbfe3191ba) |
+
+<a id="persistence-type-sha256-298e0473982b7dc5a141660604ccb592b8b5c3dd4deb605c872680aaa1449739"></a>
+
+### `{ action, worktree }`
+
+SHA-256: `298e0473982b7dc5a141660604ccb592b8b5c3dd4deb605c872680aaa1449739`
+
+Sources: [`packages/integrated/client-ui-forge/src/types.ts:51`](../packages/integrated/client-ui-forge/src/types.ts)
+
+| Property | Presence | Type |
+|---|---|---|
+| `action` | required | `"created"` |
+| `worktree` | required | [`ForgeSessionWorktree`](#persistence-type-sha256-5d1c304a91532d342621cbc6b954b28de0526d5cb7cf0c8ae18124756df8a07d) |
 
 <a id="persistence-type-sha256-20a57544bbf204dacd1ae6beb2ab29444365c3c869f2afdf489dcdcbc3d9c8c5"></a>
 
@@ -9292,6 +9613,38 @@ Sources: [`packages/llm/llm/src/types.ts:534`](../packages/llm/llm/src/types.ts)
 | `replayState` | optional | [`ReplayEnvelope`](#persistence-type-sha256-0acd94fe8794574c9ae72c7855ee16d29c546096d4af760d16d1225385764555) |
 | `type` | required | `"finish"` |
 
+<a id="persistence-type-sha256-9b0df5d414b5d04568d798cfc45084c10ae1c6aa2822ef27161cfc6275fa2cfe"></a>
+
+<a id="persistence-type-eventforge-panelworktree"></a>
+
+### `{ type: "forge-panel/worktree" }`
+
+SHA-256: `9b0df5d414b5d04568d798cfc45084c10ae1c6aa2822ef27161cfc6275fa2cfe`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`WorktreeRecord`](#persistence-type-sha256-f2fb647addc237f5a97b4b682dc7f12d6bd2fee831530012f780d5e6a4400bd3) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"forge-panel/worktree"` |
+
+<a id="persistence-type-sha256-02c7371ea24accfe51b6e9c01e7bc277b78d434fa9556e28cb01118275e83243"></a>
+
+<a id="persistence-type-eventforge-sessionbinding"></a>
+
+### `{ type: "forge-session/binding" }`
+
+SHA-256: `02c7371ea24accfe51b6e9c01e7bc277b78d434fa9556e28cb01118275e83243`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`BindingRecord`](#persistence-type-sha256-a831c779defe62cd181432e67dc531bb688bc7c63c4795031c3375e8659f5e68) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"forge-session/binding"` |
+
 <a id="persistence-type-sha256-763c8a20af487263a0080548274f7437ef4a86e0ba8769127d1ced10a72c664d"></a>
 
 <a id="persistence-type-eventgoalchange"></a>
@@ -10266,6 +10619,22 @@ SHA-256: `79e1a52607acc40236a6a9def3295a1bbbe184b743cb5453ecf1f7e36ad1e6cf`
 | `seq` | required | `number` |
 | `time` | required | `number` |
 | `type` | required | `"workspace/diff"` |
+
+<a id="persistence-type-sha256-28bc5781dd576bc2e70e1294a4b76b74eac1e6525df93422f9b263317b68ad6d"></a>
+
+<a id="persistence-type-eventworktreecreated"></a>
+
+### `{ type: "worktree/created" }`
+
+SHA-256: `28bc5781dd576bc2e70e1294a4b76b74eac1e6525df93422f9b263317b68ad6d`
+
+| Property | Presence | Type |
+|---|---|---|
+| `data` | required | [`CreatedWorktree`](#persistence-type-sha256-81a45e7cb1203bf872dc39ad30ead3bd7acea4a419a52045c157dbd1b6cf56ab) |
+| `ignorable` | optional | `true` |
+| `seq` | required | `number` |
+| `time` | required | `number` |
+| `type` | required | `"worktree/created"` |
 
 <a id="persistence-type-sha256-0aa62ab51b36c0e64b134bd03ba8725d758744180a1a447da49beaad194f219f"></a>
 

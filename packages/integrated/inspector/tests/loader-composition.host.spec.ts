@@ -61,7 +61,8 @@ describe('experimental Inspector through a real Loader composition', () => {
       ['fixture:connection', (ctx: Context) => { new HostConnectionService(ctx, [], {} as BrowserAuth) }],
       [inspector.name, Inspector],
     ])
-    const originalImport = EntryTree.prototype.import
+    const originalImport = Object.getOwnPropertyDescriptor(EntryTree.prototype, 'import')?.value as
+      (...args: Parameters<EntryTree['import']>) => Promise<Record<string, unknown>>
     vi.spyOn(EntryTree.prototype, 'import').mockImplementation(function (this: EntryTree, specifier, stack) {
       if (specifier.startsWith('cordis:')) return originalImport.call(this, specifier, stack)
       if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)

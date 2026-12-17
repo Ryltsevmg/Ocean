@@ -1412,6 +1412,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         throws: ['when another provider already serves the same forge.'],
       },
       {
+        signature: 'changeRequestKey(ref: ChangeRequestRef): ChangeRequestKey',
+        description: 'Build the canonical identity of a change request, the key that ForgeService.watch and every provider\'s `fetch` result map share. A provider that serves this registry mints its keys through this method.',
+        parameters: [{ name: 'ref', description: 'change request to identify.' }],
+        returns: '`<forge>:<host>/<owner>/<name>#<number>` in lowercase.',
+      },
+      {
         signature: 'repositoryFromRemote(url: string): ForgeRepository | undefined',
         description: 'Map a Git remote URL to a repository through the first provider that serves it.',
         parameters: [{ name: 'url', description: 'fetch or push URL as Git reports it.' }],
@@ -1795,7 +1801,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
   {
     key: 'forgeSession',
     summary: 'Session-scoped change request bindings.',
-    description: 'Session-scoped change request bindings. The `forgeChangeRequests` projection derives them from `gh pr create`, `gh pr view`, `gh pr edit`, `gh pr checkout`, and `git push` results and from `plugin:forge-session/binding` records. After each push result, and when a caller reports the branch a Session works on, the service looks up open change requests whose head is that branch and records the unbound ones as discovered. Watching a Session polls its visible change requests through `ctx.forge`.',
+    description: 'Session-scoped change request bindings. The `forgeChangeRequests` projection derives them from `gh pr create`, `gh pr view`, `gh pr edit`, `gh pr checkout`, and `git push` results and from `forge-session/binding` events. After each push result, and when a caller reports the branch a Session works on, the service looks up open change requests whose head is that branch and records the unbound ones as discovered. Watching a Session polls its visible change requests through `ctx.forge`.',
     methods: [
       {
         signature: 'changeRequests(session: Session): SessionChangeRequest[]',
@@ -1805,7 +1811,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'track(session: Session, url: string): void',
-        description: 'Bind a change request to a Session by URL, or restore a dismissed binding. Appends a `track` record with the provider\'s canonical URL unless the change request is already visible.',
+        description: 'Bind a change request to a Session by URL, or restore a dismissed binding. Appends a `forge-session/binding` event with action `track` and the provider\'s canonical URL unless the change request is already visible.',
         parameters: [{ name: 'session', description: 'Session that receives the binding.' }, { name: 'url', description: 'web URL of the change request.' }],
         throws: ['when no registered provider recognizes the URL.'],
       },
@@ -1817,7 +1823,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
       },
       {
         signature: 'dismiss(session: Session, url: string): void',
-        description: 'Hide a visible binding. Appends a `dismiss` record; a URL that is not visibly bound leaves the log unchanged. Discovery never restores a dismissed binding; `track` does.',
+        description: 'Hide a visible binding. Appends a `forge-session/binding` event with action `dismiss`; a URL that is not visibly bound leaves the log unchanged. Discovery never restores a dismissed binding; `track` does.',
         parameters: [{ name: 'session', description: 'Session that owns the binding.' }, { name: 'url', description: 'web URL of the change request.' }],
       },
       {
@@ -5356,7 +5362,7 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
     methods: [
       {
         signature: 'async create( agent: Agent, request: CreateWorktreeRequest = {}, signal?: AbortSignal, onPhase?: (phase: CreateWorktreePhase) => void, ): Promise<CreatedWorktree>',
-        description: 'Create a fresh branch and checkout at a pinned local revision, then enter it. Existing branches or checkout paths fail. Uncommitted files stay in the source checkout. Checkout disables configured clean, smudge, and process filters without changing Git config. Repository-local replacement refs still apply; baseCommit reports the resolved object name. The new checkout becomes current only after Git setup succeeds. Failures may retain newly allocated Git/filesystem artifacts; no branch or checkout is removed automatically.',
+        description: 'Create a fresh branch and checkout at a pinned local revision, then enter it. Existing branches or checkout paths fail. Uncommitted files stay in the source checkout. Checkout disables configured clean, smudge, and process filters without changing Git config. Repository-local replacement refs still apply; baseCommit reports the resolved object name. The new checkout becomes current only after Git setup succeeds, and the creation is appended to the Session log as a `worktree/created` event once it is. Failures may retain newly allocated Git/filesystem artifacts; no branch or checkout is removed automatically.',
         parameters: [{ name: 'agent', description: 'caller whose current directory selects the source repository and file policy.' }, { name: 'request', description: 'optional new name and local revision; defaults are generated name and HEAD.' }, { name: 'signal', description: 'cancellation of lookup, creation, and working-directory publication.' }, { name: 'onPhase', description: 'receives each stage before it begins; it must not throw.' }],
         returns: 'canonical checkout path, branch name, pinned commit, and source repository root.',
       },
@@ -5371,6 +5377,12 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         description: 'Read the archive cleanup of a Session\'s created checkout; waiting never starts one. Absent without the Workspace and query providers.',
         parameters: [{ name: 'session', description: 'archived Session whose cleanup is read.' }, { name: 'revision', description: 'null reads at once; a matching revision waits for that attempt to settle.' }],
         returns: 'the attempt state, or null when none exists, the revision was superseded, or the service is stopping.',
+      },
+      {
+        signature: 'generatedName(sessionId: SessionId, prefix: string = this.config.namePrefix): string',
+        description: 'Build the branch and checkout name WorktreeService.create generates for a Session when its request omits `name`: the prefix, the first eight hexadecimal digits of the first UUID in the Session id, a hyphen, and four random hexadecimal digits. A caller that shows the name before creation passes it back as `name`; a different result on a later call is expected, because the digits are random.',
+        parameters: [{ name: 'sessionId', description: 'id of the Session the worktree is created for.' }, { name: 'prefix', description: 'name prefix; defaults to this service\'s `namePrefix`.' }],
+        returns: 'the generated name; it is unique only with high probability, so creation still rejects an existing branch.',
       },
     ],
   },

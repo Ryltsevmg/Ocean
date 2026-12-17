@@ -46,7 +46,7 @@
 | `@ocean/ocean-tool-working-directory` | `working_directory` | `ctx.tools`, `ctx.workingDirectory` | `tool/call`, `working-directory/change`, `user context for directory changes`, `tool/result` | - | 读取或改变调用方 Session 的目录。已有 shell 和进程保留自己的目录；原始元数据和权限根目录保持不变。 |
 | `@ocean/ocean-tool-workflow` | `workflow` | `ctx.tools`、`ctx.workflowEngine`、`ctx.systemPrompt`、`a calling Agent (exec.agent parents the script children)` | `tool/call`、`tool/result` | - | - |
 | `@ocean/ocean-tool-workspace-dependencies` | `load_workspace_dependencies` | `ctx.tools` | `tool/call`, `tool/result` | - | - |
-| `@ocean/ocean-experimental-tool-worktree` | `create_worktree` | `ctx.tools`, `ctx.worktrees`, `调用方 Agent` | `tool/call`, `working-directory/change`, `目录变更的用户上下文`, `plugin:worktree/created`, `tool/result` | - | - |
+| `@ocean/ocean-experimental-tool-worktree` | `create_worktree` | `ctx.tools`, `ctx.worktrees`, `调用方 Agent` | `tool/call`, `working-directory/change`, `目录变更的用户上下文`, `worktree/created`, `tool/result` | - | - |
 | `@ocean/ocean-tool-web` | `web_fetch`、`web_search` | `ctx.tools`、`ctx.web`、`ctx.systemPrompt` | `tool/call`、`tool/result` | - | web_search 和 web_fetch 将提供方选择置于 ctx.web 之后，使模型可见 schema 在更换后端时保持稳定。 |
 
 <a id="oceanocean-plugin-manager"></a>

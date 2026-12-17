@@ -1,4 +1,4 @@
-/** Projection that folds shell results and binding records into one Session's change request bindings, and shows clients the bindings. */
+/** Projection that folds shell results and binding events into one Session's change request bindings, and shows clients the bindings. */
 
 import { z } from 'zod'
 import { pluginRecordOf, SessionSeq } from '@ocean/ocean-session'
@@ -9,8 +9,12 @@ import { changeRequestUrls, commandEvidence, commandOf, ownChangeRequestUrls, pu
 import type { PushedRef } from './commands.ts'
 import type { BindingOrigin, BindingRecord, BindingState, ForgeChangeRequestsState, PushedBranch } from './types.ts'
 
-/** Plugin record type of binding actions. */
-export const BINDING_RECORD = 'plugin:forge-session/binding'
+/**
+ * Record type earlier builds wrote for a binding action, as an ignorable
+ * plugin record with the `forge-session/binding` payload. No writer remains;
+ * the projection still folds stored records of this type.
+ */
+export const LEGACY_BINDING_RECORD = 'plugin:forge-session/binding'
 
 /** Tools whose calls run shell commands with a string `command` argument. */
 const SHELL_TOOLS: ReadonlySet<string> = new Set(['bash', 'pwsh'])
@@ -29,7 +33,7 @@ const EMPTY: ForgeChangeRequestsState = Object.freeze({
   pushes: Object.freeze([]),
 })
 
-const bindingRecordSchema: z.ZodType<BindingRecord> = z.object({
+const legacyBindingSchema: z.ZodType<BindingRecord> = z.object({
   action: z.enum(['track', 'dismiss', 'discover', 'reference']),
   url: z.string().regex(/^https?:\/\/\S+$/),
 })
@@ -64,9 +68,10 @@ const stateSchema: z.ZodType<ForgeChangeRequestsState> = z.object({
  * for its own change request; and it records the branches it reports as
  * pushed. Failed tool executions bind nothing; a nonzero exit status does not
  * matter, because the URL or ref line is the evidence. `turn/end` drops calls
- * that never received a result. Binding records bind, restore, and hide URLs.
- * Clients, including the Session summary, see the bindings; the array keeps
- * its reference while only pending calls and pushes change.
+ * that never received a result. `forge-session/binding` events and the legacy
+ * binding records bind, restore, and hide URLs. Clients, including the Session
+ * summary, see the bindings; the array keeps its reference while only pending
+ * calls and pushes change.
  */
 export const forgeChangeRequestsProjection = {
   key: 'forgeChangeRequests',
@@ -85,9 +90,11 @@ function apply(state: ForgeChangeRequestsState, event: SessionEvent): ForgeChang
       return applyResult(state, event.data, event.seq)
     case 'turn/end':
       return state.pending.length === 0 ? state : { ...state, pending: EMPTY.pending }
-    // Every other event type, including plugin records, which sit outside SessionEventMap.
+    case 'forge-session/binding':
+      return applyAction(state, event.data.action, event.data.url)
+    // Every other event type, including the legacy plugin record, which sits outside SessionEventMap.
     default:
-      return applyRecord(state, event)
+      return applyLegacyRecord(state, event)
   }
 }
 
@@ -114,12 +121,14 @@ function applyResult(state: ForgeChangeRequestsState, result: SessionEventMap['t
   }
 }
 
-function applyRecord(state: ForgeChangeRequestsState, event: SessionEvent): ForgeChangeRequestsState {
+function applyLegacyRecord(state: ForgeChangeRequestsState, event: SessionEvent): ForgeChangeRequestsState {
   const record = pluginRecordOf(event)
-  if (record?.type !== BINDING_RECORD) return state
-  const parsed = bindingRecordSchema.safeParse(record.data)
-  if (!parsed.success) return state
-  const { action, url } = parsed.data
+  if (record?.type !== LEGACY_BINDING_RECORD) return state
+  const parsed = legacyBindingSchema.safeParse(record.data)
+  return parsed.success ? applyAction(state, parsed.data.action, parsed.data.url) : state
+}
+
+function applyAction(state: ForgeChangeRequestsState, action: BindingRecord['action'], url: string): ForgeChangeRequestsState {
   const index = state.bindings.findIndex(binding => sameChangeRequestUrl(binding.url, url))
   const existing = state.bindings[index]
   switch (action) {

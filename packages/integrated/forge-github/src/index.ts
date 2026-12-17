@@ -56,5 +56,5 @@ export function apply(ctx: Context, config: Config): void {
   for (const key of ['maxOutputBytes', 'maxReviewThreads', 'maxCommits', 'maxViewedFiles'] as const) {
     if (!Number.isSafeInteger(resolved[key]) || resolved[key] <= 0) throw new Error(`forge-github: ${key} must be a positive safe integer`)
   }
-  ctx.forge.register(new GitHubProvider(ghRunner(resolved), resolved.hosts, resolved))
+  ctx.forge.register(new GitHubProvider(ghRunner(resolved), resolved.hosts, resolved, ref => ctx.forge.changeRequestKey(ref)))
 }

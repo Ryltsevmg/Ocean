@@ -4,7 +4,6 @@ import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type { Agent } from '@ocean/ocean-agent'
 import type {} from '@ocean/ocean-api-remote-access'
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
 import type {
   BranchUpdateMethod, ChangeRequestRef, ChangeRequestReviewer, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure,
   ForgeLineComment, ForgeRerunRequest, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewRequest, ForgeReviewResult, ForgeReviewWrite,
@@ -12,7 +11,6 @@ import type {
 } from '@ocean/ocean-experimental-forge'
 import type { SessionChangeRequest } from '@ocean/ocean-experimental-forge-session'
 import type { WorktreeCleanup } from '@ocean/ocean-experimental-worktree/types'
-import { appendPluginRecord } from '@ocean/ocean-session'
 import type { Session, SessionEvent } from '@ocean/ocean-session'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import type {} from '@ocean/ocean-session-projection-cache'
@@ -38,7 +36,7 @@ import type {
   Config, ForgeBaseBranches, ForgeBranches, ForgeChangeRequestDiff, ForgeChangeRequestStatesFrame, ForgeCommitRange, ForgeLocalCommits,
   ForgeLocalDiff, ForgeLocalScope, ForgeMissingWorktree, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeState,
 } from './types.ts'
-import { forgeWorktreeProjection, messageOf, within, WORKTREE_RECORD, WorktreeCreations } from './worktree.ts'
+import { forgeWorktreeProjection, messageOf, within, WorktreeCreations } from './worktree.ts'
 import type { HeldWork } from './worktree.ts'
 
 export type * from './types.ts'
@@ -420,7 +418,7 @@ export class ForgePanelController extends TypertRemoteService {
     }
     if (commits !== null) return await this.commitsDiff(ref, commits, signal)
     const { headSha, headBranch, baseBranch } = update.snapshot
-    const key = changeRequestKey(ref)
+    const key = this.home.forge.changeRequestKey(ref)
     const version = JSON.stringify([headSha, baseBranch])
     let read = this.patches.get(key, version)
     if (read === undefined) {
@@ -533,7 +531,7 @@ export class ForgePanelController extends TypertRemoteService {
     if (update.snapshot.headSha !== headSha) {
       throw new RemoteError('forgePanel/stale-head', `The change request head moved from ${headSha} to ${update.snapshot.headSha}`, {})
     }
-    const key = changeRequestKey(ref)
+    const key = this.home.forge.changeRequestKey(ref)
     const version = JSON.stringify([headSha, update.snapshot.updatedAt])
     const readAt = Date.now()
     const kept = fresh ? undefined : this.reviews.get(key, version, readAt)
@@ -565,7 +563,7 @@ export class ForgePanelController extends TypertRemoteService {
     try {
       return await this.home.forge.submitReview(ref, request, signal)
     } finally {
-      this.reviews.drop(changeRequestKey(ref))
+      this.reviews.drop(this.home.forge.changeRequestKey(ref))
     }
   }
 
@@ -593,7 +591,7 @@ export class ForgePanelController extends TypertRemoteService {
     try {
       return await this.home.forge.writeReview(ref, write, signal)
     } finally {
-      this.reviews.drop(changeRequestKey(ref))
+      this.reviews.drop(this.home.forge.changeRequestKey(ref))
     }
   }
 
@@ -731,7 +729,7 @@ export class ForgePanelController extends TypertRemoteService {
     if (from?.length === 0) throw new RemoteError('forgePanel/invalid-branch', 'The base branch name is empty', {})
     this.editableWorktree(session)
     this.creations.forget(session)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from })
+    session.append('forge-panel/worktree', { action: 'request', from })
     this.creations.recheck(session)
   }
 
@@ -749,7 +747,7 @@ export class ForgePanelController extends TypertRemoteService {
     signal.throwIfAborted()
     if (this.changeableWorktree(session).request === null) return
     this.creations.forget(session)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
+    session.append('forge-panel/worktree', { action: 'cancel' })
     this.creations.recheck(session)
   }
 

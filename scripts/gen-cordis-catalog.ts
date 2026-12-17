@@ -906,6 +906,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   WorktreeCreation: 'worktrees.md',
   RestoredWorktree: 'worktrees.md',
   ChangeRequestListener: 'forge.md',
+  ChangeRequestKey: 'forge.md',
   ChangeRequestRef: 'forge.md',
   ChangeRequestSnapshot: 'forge.md',
   ChangeRequestUpdate: 'forge.md',

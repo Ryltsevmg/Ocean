@@ -1,4 +1,4 @@
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import { describe, expect, it, vi } from 'vitest'
 import { GhOutputLimitError, GhTimeoutError, GhUnavailableError } from '../src/gh.ts'
 import type { GhOutput, GhRunner } from '../src/gh.ts'
@@ -30,7 +30,7 @@ function output(stdout: unknown, exitCode = 0, stderr = ''): GhOutput {
 const limits: GitHubLimits = { maxOutputBytes: 8_388_608, maxReviewThreads: 1_000, maxCommits: 250, maxViewedFiles: 3_000 }
 
 function provider(run: GhRunner): GitHubProvider {
-  return new GitHubProvider(run, ['github.com', 'GHE.corp.example'], limits)
+  return new GitHubProvider(run, ['github.com', 'GHE.corp.example'], limits, changeRequestKey)
 }
 
 describe('GitHub provider addressing', () => {
@@ -52,7 +52,7 @@ describe('GitHub provider addressing', () => {
 
   it('uses a configured HTTP port for URL mapping and GitHub queries', async () => {
     const gh = fakeGh(() => output({ data: { r0: { p0: pullRequestNode(1) } } }))
-    const subject = new GitHubProvider(gh.run, ['ghe.example.com:8443'], limits)
+    const subject = new GitHubProvider(gh.run, ['ghe.example.com:8443'], limits, changeRequestKey)
     const repository = subject.repositoryFromRemote('https://ghe.example.com:8443/team/repo.git')!
     const ref = { repository, number: 1 }
     expect(subject.changeRequestFromUrl(subject.changeRequestUrl(ref))).toEqual(ref)
@@ -81,7 +81,7 @@ describe('GitHub provider fetch', () => {
       ? output({ data: { node: { reviewThreads: threadPage([false, false], 'threads-2') } } })
       : output({ data: { r0: { p0: many, p1: pullRequestNode(2) } } }))
 
-    const results = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxReviewThreads: 102 }).fetch([pull(1), pull(2)], signal)
+    const results = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxReviewThreads: 102 }, changeRequestKey).fetch([pull(1), pull(2)], signal)
 
     expect(results.get(changeRequestKey(pull(1)))).toMatchObject({ unresolvedThreads: 2, threadsTruncated: true })
     expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ unresolvedThreads: 2, threadsTruncated: false })
@@ -139,7 +139,7 @@ describe('GitHub provider fetch', () => {
     const total = Buffer.byteLength(first.stdout) + Buffer.byteLength(last.stdout)
     for (const limit of [total, total - 1, Buffer.byteLength(first.stdout) - 1]) {
       const gh = fakeGh(args => args.includes('id=fixed-rollup') ? last : first)
-      const result = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit }).fetchChecks(pull(1), signal)
+      const result = await new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit }, changeRequestKey).fetchChecks(pull(1), signal)
       if (limit === total) expect(result).toMatchObject({ checksTruncated: false })
       else expect(result).toMatchObject({ code: 'too-large' })
       expect(gh.calls).toHaveLength(limit < Buffer.byteLength(first.stdout) ? 1 : 2)
@@ -152,7 +152,7 @@ describe('GitHub provider fetch', () => {
     const total = Buffer.byteLength(first.stdout) + Buffer.byteLength(page.stdout)
     for (const limit of [total, total - 1]) {
       const gh = fakeGh(args => args.includes(`query=${THREADS_QUERY}`) ? page : first)
-      const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit })
+      const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxOutputBytes: limit }, changeRequestKey)
       const result = await subject.fetchChecks(pull(1), signal)
       if (limit === total) expect(result).toMatchObject({ unresolvedThreads: 2, threadsTruncated: false })
       else expect(result).toEqual({ code: 'too-large', message: 'GitHub check details exceed the output size limit' })
@@ -253,7 +253,7 @@ describe('GitHub provider fetch', () => {
   it('rejects references retained after their host was removed from configuration', async () => {
     const gh = fakeGh(() => output(''))
     const retained = provider(gh.run).changeRequestFromUrl('https://ghe.corp.example/team/svc/pull/2')!
-    const replacement = new GitHubProvider(gh.run, ['github.com'], limits)
+    const replacement = new GitHubProvider(gh.run, ['github.com'], limits, changeRequestKey)
     const results = await replacement.fetch([retained], signal)
     await expect(replacement.findByHead(retained.repository, 'topic', signal)).rejects.toThrow('is not configured')
     expect(results.get(changeRequestKey(retained))).toMatchObject({ code: 'unavailable' })
@@ -628,7 +628,7 @@ describe('GitHub provider commits', () => {
     expect(gh.calls[1]).toEqual(expect.arrayContaining(['cursor=page-1']))
 
     const bounded = fakeGh(() => page([node(1), node(2)], 'page-1'))
-    await expect(new GitHubProvider(bounded.run, ['github.com'], { ...limits, maxCommits: 2 }).commits(pull(7), signal))
+    await expect(new GitHubProvider(bounded.run, ['github.com'], { ...limits, maxCommits: 2 }, changeRequestKey).commits(pull(7), signal))
       .resolves.toMatchObject({ truncated: true, commits: [{ sha: sha(1) }, { sha: sha(2) }] })
     expect(bounded.calls).toHaveLength(1)
     expect(bounded.calls[0]).toEqual(expect.arrayContaining(['first=2']))
@@ -737,7 +737,7 @@ describe('GitHub provider overview and viewed marks', () => {
     const gh = double(query => query === VIEWED_QUERY ? { data: { repository: { pullRequest: { headRefOid: HEAD, files: {
       totalCount: 1, pageInfo: { hasNextPage: false, endCursor: null }, nodes: [{ path: 'a.ts', viewerViewedState: 'VIEWED' }],
     } } } } } : {})
-    const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxViewedFiles: 7 })
+    const subject = new GitHubProvider(gh.run, ['github.com'], { ...limits, maxViewedFiles: 7 }, changeRequestKey)
     await expect(subject.viewedFiles(pull(1), HEAD, signal)).resolves.toEqual({ headSha: HEAD, files: { 'a.ts': 'viewed' }, truncated: false })
     expect(gh.calls[0]).toContain('first=7')
   })

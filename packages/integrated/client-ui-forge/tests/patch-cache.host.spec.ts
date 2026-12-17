@@ -1,7 +1,7 @@
 /** Change request patches kept for later reads: versions, recency, and the size bound. */
 
 import { describe, expect, it } from 'vitest'
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import type { ChangeRequestKey } from '@ocean/ocean-experimental-forge'
 import { PatchCache } from '../src/patch-cache.ts'
 

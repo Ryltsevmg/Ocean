@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import ForgeService from '@ocean/ocean-experimental-forge'
-import SessionStore, { appendPluginRecord, pluginRecordOf, SessionLogOffset } from '@ocean/ocean-session'
+import SessionStore, { SessionLogOffset } from '@ocean/ocean-session'
 import type { Session } from '@ocean/ocean-session'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import ForgeSessionService from '../src/index.ts'
@@ -22,11 +22,9 @@ async function open(config: Config = {}): Promise<Bench> {
   return opened
 }
 
+/** Payloads of the `forge-session/binding` events a Session logged. */
 function records(session: Session): unknown[] {
-  return session.snapshotEvents().flatMap((event) => {
-    const record = pluginRecordOf(event)
-    return record === undefined ? [] : [record.data]
-  })
+  return session.snapshotEvents().flatMap(event => event.type === 'forge-session/binding' ? [event.data] : [])
 }
 
 function create(session: Session, callId: string, url: string): void {
@@ -96,7 +94,7 @@ describe('forgeSession discovery', () => {
     const detach = ctx.sessions.enter(session)
     ctx.sessions.announce(session)
     ctx.on('session/event', (changed, event) => {
-      if (changed === session && pluginRecordOf(event)?.type === 'plugin:forge-session/binding') detach()
+      if (changed === session && event.type === 'forge-session/binding') detach()
     })
     provider.heads.set('feat', [pull(7), pull(8)])
     try {
@@ -373,8 +371,8 @@ describe('forgeSession lifecycle', () => {
     const rows = ctx.sessionProjections.checkpoint(session)
     const offset = session.snapshotEvents().length
     shellTurn(session, [{ callId: 'number', command: 'gh pr view 9 -R fake.test/octo/demo --json number', output: '{"number":9}' }])
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'reference', url: pullUrl(8) })
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'dismiss', url: pullUrl(9) })
+    session.append('forge-session/binding', { action: 'reference', url: pullUrl(8) })
+    session.append('forge-session/binding', { action: 'dismiss', url: pullUrl(9) })
     const events = session.snapshotEvents()
     const expected = ctx.sessionProjections.checkpoint(session)
     const restore = (checkpoints: typeof rows, from: number) => ctx.sessionProjections.restore(

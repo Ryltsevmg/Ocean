@@ -1,11 +1,10 @@
-/** The worktree a Session requests before it starts: its record, its projection, and its creation. */
+/** The worktree a Session requests before it starts: its event, its projection, and its creation. */
 
 import { isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@ocean/ocean-agent'
-import { CREATED_RECORD, createdWorktreeSchema, generatedWorktreeName } from '@ocean/ocean-experimental-worktree'
 import type { CreatedWorktree, CreateWorktreePhase } from '@ocean/ocean-experimental-worktree'
-import { appendPluginRecord, pluginRecordOf } from '@ocean/ocean-session'
+import { pluginRecordOf } from '@ocean/ocean-session'
 import type { Session, SessionEvent } from '@ocean/ocean-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@ocean/ocean-session-projection'
 import { assertNever } from '@ocean/ocean-util-values'
@@ -16,20 +15,35 @@ import type {
   ForgeWorktreeWaiting, WorktreeRecord,
 } from './types.ts'
 
-/** Plugin record type of worktree requests, withdrawals, and creations. */
-export const WORKTREE_RECORD = 'plugin:client-ui-forge/worktree'
+/**
+ * Record type earlier builds wrote for a panel worktree action, as an
+ * ignorable plugin record with the `forge-panel/worktree` payload. No writer
+ * remains; the projection still folds stored records of this type.
+ */
+export const LEGACY_WORKTREE_RECORD = 'plugin:client-ui-forge/worktree'
+/**
+ * Record type the worktree service of earlier builds wrote for a creation,
+ * as an ignorable plugin record with the `worktree/created` payload. No writer
+ * remains; the projection still folds stored records of this type.
+ */
+export const LEGACY_CREATED_RECORD = 'plugin:worktree/created'
 
 const EMPTY: Omit<ForgeWorktreeState, 'cwd'> = { request: null, created: null, locked: false, stepped: false, restoring: false }
 
-const worktreeSchema: z.ZodType<ForgeSessionWorktree> = z.object({
+const checkoutSchema = z.object({
   path: z.string().min(1),
   branch: z.string().min(1),
-  from: z.string().min(1).nullable(),
   baseCommit: z.string().min(1),
   repositoryRoot: z.string().min(1),
 }).strict()
 
-const recordSchema: z.ZodType<WorktreeRecord> = z.discriminatedUnion('action', [
+const worktreeSchema: z.ZodType<ForgeSessionWorktree> = checkoutSchema.extend({ from: z.string().min(1).nullable() }).strict()
+
+/** Validates the payload of a legacy creation record, whose data is unknown on read. */
+const legacyCreatedSchema: z.ZodType<CreatedWorktree> = checkoutSchema
+
+/** Validates the payload of a legacy worktree record, whose data is unknown on read. */
+const legacyRecordSchema: z.ZodType<WorktreeRecord> = z.discriminatedUnion('action', [
   z.object({ action: z.literal('request'), from: z.string().min(1).nullable() }).strict(),
   z.object({ action: z.literal('cancel') }).strict(),
   z.object({ action: z.literal('created'), worktree: worktreeSchema }).strict(),
@@ -47,15 +61,18 @@ const stateSchema: z.ZodType<ForgeWorktreeState> = z.object({
 }).strict()
 
 /**
- * The `forgeWorktree` unit. `request` and `cancel` records change the request
+ * The `forgeWorktree` unit. `request` and `cancel` events change the request
  * until the first `turn/start` or creation; the first creation of an open
  * request applies until the first `step/start`, read from the worktree
- * service's `plugin:worktree/created` record, or from the `created` record that
- * earlier panels wrote. Records outside those periods leave the state
+ * service's `worktree/created` event, or from the `created` event that
+ * earlier panels wrote. Events outside those periods leave the state
  * unchanged. The unit also follows the Session's working directory, so
  * clients, including the Session summary, see the created worktree only while
- * that directory is the worktree or lies below it. Restoration records retain
- * incomplete checkout recovery across reloads.
+ * that directory is the worktree or lies below it. Restoration events retain
+ * incomplete checkout recovery across reloads. The legacy
+ * `plugin:client-ui-forge/worktree` and `plugin:worktree/created` records
+ * that earlier builds wrote fold like their events; a record whose payload
+ * fails validation leaves the state unchanged.
  */
 export const forgeWorktreeProjection = {
   key: 'forgeWorktree',
@@ -97,24 +114,34 @@ function apply(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeSta
       return state.stepped ? state : { ...state, stepped: true }
     case 'working-directory/change':
       return state.cwd === event.data.cwd ? state : { ...state, cwd: event.data.cwd }
-    // Every other event type, including plugin records, which sit outside SessionEventMap.
+    case 'worktree/created':
+      return applyCreated(state, event.data)
+    case 'forge-panel/worktree':
+      return applyAction(state, event.data)
+    // Every other event type, including the legacy plugin records, which sit outside SessionEventMap.
     default:
-      return applyRecord(state, event)
+      return applyLegacyRecord(state, event)
   }
 }
 
-function applyRecord(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeState {
+function applyLegacyRecord(state: ForgeWorktreeState, event: SessionEvent): ForgeWorktreeState {
   const record = pluginRecordOf(event)
-  if (record?.type === CREATED_RECORD) {
-    const created = createdWorktreeSchema.safeParse(record.data)
-    return !created.success || state.created !== null || state.stepped || state.request === null
-      ? state
-      : { ...state, created: { ...created.data, from: state.request.from } }
+  if (record?.type === LEGACY_CREATED_RECORD) {
+    const created = legacyCreatedSchema.safeParse(record.data)
+    return created.success ? applyCreated(state, created.data) : state
   }
-  if (record?.type !== WORKTREE_RECORD) return state
-  const parsed = recordSchema.safeParse(record.data)
-  if (!parsed.success) return state
-  const data = parsed.data
+  if (record?.type !== LEGACY_WORKTREE_RECORD) return state
+  const parsed = legacyRecordSchema.safeParse(record.data)
+  return parsed.success ? applyAction(state, parsed.data) : state
+}
+
+function applyCreated(state: ForgeWorktreeState, created: CreatedWorktree): ForgeWorktreeState {
+  return state.created !== null || state.stepped || state.request === null
+    ? state
+    : { ...state, created: { ...created, from: state.request.from } }
+}
+
+function applyAction(state: ForgeWorktreeState, data: WorktreeRecord): ForgeWorktreeState {
   const settled = state.created !== null
   switch (data.action) {
     case 'request':
@@ -212,7 +239,7 @@ export class WorktreeCreations {
   /**
    * @param ctx - context that optionally provides `worktrees`.
    * @param states - reads the `forgeWorktree` projection of a Session.
-   * @param prefix - branch name prefix that `generatedWorktreeName` combines with the Session id and random digits.
+   * @param prefix - branch name prefix the worktree service's `generatedName` combines with the Session id and random digits.
    * @param changed - called after the creation or restoration of a Session starts, changes phase, or ends, after its
    * failure changes, and after a wait starts or ends.
    */
@@ -379,14 +406,14 @@ export class WorktreeCreations {
     restored: () => void,
   ): Promise<void> {
     const session = agent.session
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restoring' })
+    session.append('forge-panel/worktree', { action: 'restoring' })
     try {
       await worktrees.restore(agent, created, signal, (phase) => {
         this.restorations.set(session, { phase })
         this.changed(session)
       })
       signal.throwIfAborted()
-      appendPluginRecord(session, WORKTREE_RECORD, { action: 'restored' })
+      session.append('forge-panel/worktree', { action: 'restored' })
       restored()
     } finally {
       this.restorations.delete(session)
@@ -413,7 +440,7 @@ export class WorktreeCreations {
     const worktrees = this.ctx.get('worktrees')
     if (worktrees === undefined) throw new Error('No worktree service is mounted')
     const session = agent.session
-    let status: ForgeWorktreeCreation = { phase: 'prepare', branch: generatedWorktreeName(this.prefix, session.id), from, held }
+    let status: ForgeWorktreeCreation = { phase: 'prepare', branch: worktrees.generatedName(session.id, this.prefix), from, held }
     this.failures.delete(session)
     this.live.set(session, status)
     this.changed(session)
@@ -432,7 +459,7 @@ export class WorktreeCreations {
       signal.throwIfAborted()
       return created
     } finally {
-      // After the service's `plugin:worktree/created` record, so a follower never sees the creation end without its result.
+      // After the service's `worktree/created` event, so a follower never sees the creation end without its result.
       this.live.delete(session)
       this.changed(session)
     }

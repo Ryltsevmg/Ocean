@@ -6,7 +6,6 @@ import type { ChangeRequestSnapshot, ForgeReadiness, ForgeRepository } from '@oc
 import type { SessionChangeRequest } from '@ocean/ocean-experimental-forge-session'
 import type {} from '@ocean/ocean-experimental-worktree'
 import type {} from '@ocean/ocean-sandbox-policy'
-import { pluginRecordOf } from '@ocean/ocean-session'
 import type { Session, SessionEvent } from '@ocean/ocean-session'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import { deadline } from '@ocean/ocean-timeout'
@@ -20,7 +19,7 @@ import type {
   ForgeCheckoutState, ForgeLocalChanges, ForgeMissingWorktree, ForgePanelChangeRequest, ForgePanelState, ForgePanelWorktree,
   ForgeWorktreeBlocker, ForgeWorktreeState,
 } from './types.ts'
-import { within, WORKTREE_RECORD } from './worktree.ts'
+import { within } from './worktree.ts'
 import type { WorktreeCreations } from './worktree.ts'
 
 /** Git and diff limits plus the sign-in probe deadline. */
@@ -135,7 +134,7 @@ export class SessionPanel {
    * panel and reinspects; a tool result reinspects, because the tool may have
    * changed the checkout; a sandbox mode change reinspects, because it decides
    * whether a worktree can be created; the first turn, the first step, and
-   * worktree records update the worktree facts.
+   * worktree events update the worktree facts.
    * @param event - committed Session event.
    */
   observe(event: SessionEvent): void {
@@ -144,7 +143,7 @@ export class SessionPanel {
       void this.inspect()
     } else if (event.type === 'tool/result' || event.type === 'sandbox/mode') {
       void this.inspect()
-    } else if (event.type === 'turn/start' || event.type === 'step/start' || pluginRecordOf(event)?.type === WORKTREE_RECORD) {
+    } else if (event.type === 'turn/start' || event.type === 'step/start' || event.type === 'forge-panel/worktree') {
       this.updateWorktree()
     }
   }

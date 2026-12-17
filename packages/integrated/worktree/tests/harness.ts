@@ -18,6 +18,14 @@ import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
 import SystemPrompt from '@ocean/ocean-system-prompt'
 import WorkingDirectoryService from '@ocean/ocean-working-directory'
 import WorktreeService from '../src/index.ts'
+import type { CreatedWorktree } from '../src/types.ts'
+
+// Earlier builds wrote each creation as this plugin record; tests append it to cover the projection's legacy reader.
+declare module '@ocean/ocean-session/types' {
+  interface PluginRecordMap {
+    'plugin:worktree/created': CreatedWorktree
+  }
+}
 import type { Config } from '../src/index.ts'
 
 const execute = promisify(execFile)

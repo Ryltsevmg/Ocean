@@ -12,7 +12,6 @@ import type {
   ForgeViewedFiles, ForgeViewedRequest, MergeRequest,
 } from './types.ts'
 
-export { changeRequestKey } from './keys.ts'
 export type * from './types.ts'
 
 declare module '@deepseek-ai/cordis' {
@@ -132,6 +131,17 @@ export class ForgeService extends Service {
       }
     }, `forge.register(${provider.forge})`)
     return async () => { await dispose() }
+  }
+
+  /**
+   * Build the canonical identity of a change request, the key that
+   * {@link ForgeService.watch} and every provider's `fetch` result map share.
+   * A provider that serves this registry mints its keys through this method.
+   * @param ref - change request to identify.
+   * @returns `<forge>:<host>/<owner>/<name>#<number>` in lowercase.
+   */
+  changeRequestKey(ref: ChangeRequestRef): ChangeRequestKey {
+    return changeRequestKey(ref)
   }
 
   /**

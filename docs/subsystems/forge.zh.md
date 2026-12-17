@@ -707,7 +707,7 @@ interface ForgeViewedRequest {
 
 ## Session 绑定
 
-`ctx.forgeSession` 从每个 Session 自己的日志派生其绑定：`gh pr create` 的结果绑定其输出的 URL，`gh pr view`、`gh pr edit` 与 `gh pr checkout` 调用绑定它们所操作的变更请求，`git push` 的结果通过 `ctx.forge` 触发按 head 分支的发现；面板也会报告其检出所跟踪的分支，触发同样的发现。track、dismiss 与发现操作都是 `plugin:forge-session/binding` 插件记录，位于模型可见对话之外。`forgeChangeRequests` 投影的客户端视图随 Session 摘要下发，列出绑定但不含其状态。识别与发现规则见 [Session 绑定 README](../../packages/integrated/forge-session/README.zh.md#use-this-package)。
+`ctx.forgeSession` 从每个 Session 自己的日志派生其绑定：`gh pr create` 的结果绑定其输出的 URL，`gh pr view`、`gh pr edit` 与 `gh pr checkout` 调用绑定它们所操作的变更请求，`git push` 的结果通过 `ctx.forge` 触发按 head 分支的发现；面板也会报告其检出所跟踪的分支，触发同样的发现。track、dismiss 与发现操作都是 `forge-session/binding` 事件，位于模型可见对话之外；投影也仍会折叠更早版本写下的可忽略 `plugin:forge-session/binding` 记录。`forgeChangeRequests` 投影的客户端视图随 Session 摘要下发，列出绑定但不含其状态。识别与发现规则见 [Session 绑定 README](../../packages/integrated/forge-session/README.zh.md#use-this-package)。
 
 ```ts type-equiv
 /**
@@ -721,7 +721,7 @@ type BindingOrigin = 'created' | 'referenced' | 'discovered' | 'tracked'
 ```
 
 ```ts type-equiv
-/** Payload of the `plugin:forge-session/binding` record. */
+/** Payload of the `forge-session/binding` event, and of the `plugin:forge-session/binding` record that earlier builds wrote. */
 interface BindingRecord {
   /**
    * `track` binds or restores, `dismiss` hides, `discover` binds a branch lookup,
@@ -757,7 +757,7 @@ type SessionChangeRequestsListener = (changeRequests: readonly SessionChangeRequ
 
 ## 面板
 
-`ctx.forgePanel` 是 [forge 面板](../../packages/integrated/client-ui-forge/README.zh.md#use-this-package)的宿主 Remote。跟随一个 Session 时，它以流的形式推送 `ForgePanelState`：在 Session 执行环境中对其当前目录进行的只读 Git 检查、从上游远端或 `origin` 识别出的代码托管平台、该平台的登录状态、Session 的绑定及其轮询状态与最近的快照，以及它的 worktree 请求。它的操作可以列出基准分支、绑定和隐藏 URL、刷新、把已绑定的草稿标记为可评审或合并已绑定的变更请求、请求或撤回 worktree、停止正在进行的创建，以及恢复已删除的 worktree 或离开它回到源检出。请求是一条 `plugin:client-ui-forge/worktree` 记录。消息在 Session 的 Agent 空闲时进入其收件箱，面板会在这次投递唤醒 [Agent](../../packages/core/agent/README.zh.md) 之前启动它的维护任务，暂留这条消息的这一轮：对未完成的请求，它通过 `ctx.worktrees` 创建 worktree，尝试失败或被停止后等待下一次尝试或请求被撤回；对在所创建 worktree 中工作的 Session，它检查该 worktree，已被删除时等待它被恢复或离开。面板状态说明消息在等待什么，以及最近一次失败的尝试。对于没有被暂留的消息，由第一个步骤提议创建 worktree。第一轮开始之后的请求会被忽略。对 Session 检出的改动以其 Agent 的维护任务运行，因此其他客户端发来的消息会等它们完成。
+`ctx.forgePanel` 是 [forge 面板](../../packages/integrated/client-ui-forge/README.zh.md#use-this-package)的宿主 Remote。跟随一个 Session 时，它以流的形式推送 `ForgePanelState`：在 Session 执行环境中对其当前目录进行的只读 Git 检查、从上游远端或 `origin` 识别出的代码托管平台、该平台的登录状态、Session 的绑定及其轮询状态与最近的快照，以及它的 worktree 请求。它的操作可以列出基准分支、绑定和隐藏 URL、刷新、把已绑定的草稿标记为可评审或合并已绑定的变更请求、请求或撤回 worktree、停止正在进行的创建，以及恢复已删除的 worktree 或离开它回到源检出。请求、撤回、创建与恢复都是 `forge-panel/worktree` 事件；投影也仍会折叠更早版本写下的可忽略 `plugin:client-ui-forge/worktree` 与 `plugin:worktree/created` 记录。消息在 Session 的 Agent 空闲时进入其收件箱，面板会在这次投递唤醒 [Agent](../../packages/core/agent/README.zh.md) 之前启动它的维护任务，暂留这条消息的这一轮：对未完成的请求，它通过 `ctx.worktrees` 创建 worktree，尝试失败或被停止后等待下一次尝试或请求被撤回；对在所创建 worktree 中工作的 Session，它检查该 worktree，已被删除时等待它被恢复或离开。面板状态说明消息在等待什么，以及最近一次失败的尝试。对于没有被暂留的消息，由第一个步骤提议创建 worktree。第一轮开始之后的请求会被忽略。对 Session 检出的改动以其 Agent 的维护任务运行，因此其他客户端发来的消息会等它们完成。
 
 ```ts type-equiv
 /** Git facts for the checkout that contains the Session's current directory. */
@@ -804,7 +804,7 @@ interface ForgeSessionWorktree {
 
 
 ```ts type-equiv
-/** Payload of the `plugin:client-ui-forge/worktree` record. */
+/** Payload of the `forge-panel/worktree` event, and of the `plugin:client-ui-forge/worktree` record that earlier builds wrote. */
 type WorktreeRecord =
   /** Create a worktree before the Session's first step, starting from `from`, or from HEAD when it is null. */
   | { readonly action: 'request'; readonly from: string | null }
@@ -1214,6 +1214,15 @@ Registry of forge providers. Watchers of one change request share a single polli
  * @throws when another provider already serves the same forge.
  */
 register(provider: ForgeProvider): () => Promise<void>
+
+/**
+ * Build the canonical identity of a change request, the key that
+ * {@link ForgeService.watch} and every provider's `fetch` result map share.
+ * A provider that serves this registry mints its keys through this method.
+ * @param ref - change request to identify.
+ * @returns `<forge>:<host>/<owner>/<name>#<number>` in lowercase.
+ */
+changeRequestKey(ref: ChangeRequestRef): ChangeRequestKey
 
 /**
  * Map a Git remote URL to a repository through the first provider that serves it.
@@ -1894,7 +1903,7 @@ Source: [`packages/integrated/client-ui-forge/src/index.ts`](../../packages/inte
 
 ### `ctx.forgeSession` — `ForgeSessionService`
 
-Session-scoped change request bindings. The `forgeChangeRequests` projection derives them from `gh pr create`, `gh pr view`, `gh pr edit`, `gh pr checkout`, and `git push` results and from `plugin:forge-session/binding` records. After each push result, and when a caller reports the branch a Session works on, the service looks up open change requests whose head is that branch and records the unbound ones as discovered. Watching a Session polls its visible change requests through `ctx.forge`.
+Session-scoped change request bindings. The `forgeChangeRequests` projection derives them from `gh pr create`, `gh pr view`, `gh pr edit`, `gh pr checkout`, and `git push` results and from `forge-session/binding` events. After each push result, and when a caller reports the branch a Session works on, the service looks up open change requests whose head is that branch and records the unbound ones as discovered. Watching a Session polls its visible change requests through `ctx.forge`.
 
 ```ts cordis-catalog
 /**
@@ -1906,8 +1915,8 @@ changeRequests(session: Session): SessionChangeRequest[]
 
 /**
  * Bind a change request to a Session by URL, or restore a dismissed binding.
- * Appends a `track` record with the provider's canonical URL unless the
- * change request is already visible.
+ * Appends a `forge-session/binding` event with action `track` and the
+ * provider's canonical URL unless the change request is already visible.
  * @param session - Session that receives the binding.
  * @param url - web URL of the change request.
  * @throws when no registered provider recognizes the URL.
@@ -1927,9 +1936,9 @@ track(session: Session, url: string): void
 discoverBranch(session: Session, remote: string, branch: string): Promise<void>
 
 /**
- * Hide a visible binding. Appends a `dismiss` record; a URL that is not
- * visibly bound leaves the log unchanged. Discovery never restores a
- * dismissed binding; `track` does.
+ * Hide a visible binding. Appends a `forge-session/binding` event with
+ * action `dismiss`; a URL that is not visibly bound leaves the log
+ * unchanged. Discovery never restores a dismissed binding; `track` does.
  * @param session - Session that owns the binding.
  * @param url - web URL of the change request.
  */

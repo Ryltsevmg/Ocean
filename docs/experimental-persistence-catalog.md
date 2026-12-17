@@ -11,8 +11,4 @@ Run `pnpm run gen-persistence-catalog` to regenerate both persistence catalogs, 
 
 Shared Session event declarations and resolved schemas appear in the [Session persistence event catalog](persistence-catalog.md).
 
-| Record | Owner | Purpose | Payload and source |
-|---|---|---|---|
-| `plugin:client-ui-forge/worktree` | `@ocean/ocean-experimental-client-ui-forge` | A request, withdrawal, or creation of the worktree a Session starts in. | <code>WorktreeRecord</code> · [`packages/integrated/client-ui-forge/src/types.ts`](../packages/integrated/client-ui-forge/src/types.ts) |
-| `plugin:forge-session/binding` | `@ocean/ocean-experimental-forge-session` | A caller or discovery action that binds, restores, or hides one change request. | <code>BindingRecord</code> · [`packages/integrated/forge-session/src/types.ts`](../packages/integrated/forge-session/src/types.ts) |
-| `plugin:worktree/created` | `@ocean/ocean-experimental-worktree` | A checkout the worktree service created for the Session, which entered it in the same operation. | <code>CreatedWorktree</code> · [`packages/integrated/worktree/src/projection.ts`](../packages/integrated/worktree/src/projection.ts) |
+No production package currently declares a plugin record.

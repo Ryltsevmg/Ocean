@@ -3,13 +3,12 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ForgeFailure, ForgeProvider, ForgeReadiness } from '@ocean/ocean-experimental-forge'
 import { setSandboxMode } from '@ocean/ocean-sandbox-policy'
-import { appendPluginRecord, SessionId } from '@ocean/ocean-session'
+import { SessionId } from '@ocean/ocean-session'
 import type { Session } from '@ocean/ocean-session'
 import WorktreeService from '@ocean/ocean-experimental-worktree'
 import ForgePanelController from '../src/index.ts'
 import type { Config, ForgeLocalDiff, ForgePanelState, ForgeSessionWorktree, ForgeWorktreeState } from '../src/index.ts'
 import { GitOutputTooLarge } from '../src/git.ts'
-import { WORKTREE_RECORD } from '../src/worktree.ts'
 import { missingWorktree } from '../src/panel.ts'
 import {
   bench, branches, commitAt, demo, follow, git, hold, notice, prompt, proposeStep, pullUrl,
@@ -117,8 +116,8 @@ async function startInWorktree(opened: Bench, from: string | null = null): Promi
 
 /** Record a created worktree for a Session without creating it. */
 function recordWorktree(session: Session, worktree: ForgeSessionWorktree): void {
-  appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
-  appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree })
+  session.append('forge-panel/worktree', { action: 'request', from: null })
+  session.append('forge-panel/worktree', { action: 'created', worktree })
 }
 
 /**
@@ -1035,7 +1034,7 @@ describe('forgePanel worktree requests', () => {
 
     await expect(opened.ctx.forgePanel.requestWorktree(opened.session, null, signal)).rejects.toMatchObject({ code: 'forgePanel/worktrees-unavailable' })
     expect(opened.records).toEqual([])
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: null })
+    opened.session.append('forge-panel/worktree', { action: 'request', from: null })
     const follower = reader(opened)
     sendPrompt(opened.agent, 'first')
     const failed = await follower.until(state => state.worktree.failure !== null)
@@ -1092,27 +1091,27 @@ describe('forgePanel worktree requests', () => {
     const opened = await open(repo)
     const follower = reader(opened)
     await follower.until(ready)
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: null })
+    opened.session.append('forge-panel/worktree', { action: 'request', from: null })
     await follower.next(state => state.worktree.request !== null)
     const pending = follower.next(() => true)
     let published = false
     void pending.then(() => { published = true }, () => undefined)
 
     startTurn(opened.session, 1)
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: '' })
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from: 'main' })
+    opened.session.append('forge-panel/worktree', { action: 'request', from: '' })
+    opened.session.append('forge-panel/worktree', { action: 'request', from: 'main' })
     await settle()
     expect(published).toBe(false)
 
     const worktree: ForgeSessionWorktree = { path: join(repo, 'elsewhere'), branch: 'dsh/0a1b2c3d', from: null, baseCommit: 'c'.repeat(40), repositoryRoot: repo }
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'created', worktree })
+    opened.session.append('forge-panel/worktree', { action: 'created', worktree })
     await expect(pending).resolves.toMatchObject({ worktree: { ...UNAVAILABLE, request: { from: null }, created: worktree } })
 
     const later = follower.next(() => true)
     let republished = false
     void later.then(() => { republished = true }, () => undefined)
     startStep(opened.session, 1)
-    appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'created', worktree: { ...worktree, branch: 'dsh/ffffffff' } })
+    opened.session.append('forge-panel/worktree', { action: 'created', worktree: { ...worktree, branch: 'dsh/ffffffff' } })
     await settle()
     expect(republished).toBe(false)
   })

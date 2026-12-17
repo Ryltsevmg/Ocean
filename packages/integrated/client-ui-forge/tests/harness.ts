@@ -10,7 +10,8 @@ import { Context } from '@deepseek-ai/cordis'
 import AgentRegistry, { agentEvents } from '@ocean/ocean-agent'
 import type { Agent, PreStepDecision } from '@ocean/ocean-agent'
 import { createInboxStub, unsupportedModel } from '@ocean/ocean-agent-loop-testkit'
-import ForgeService, { changeRequestKey } from '@ocean/ocean-experimental-forge'
+import ForgeService from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure, ForgeProvider,
   ForgeReadiness, ForgeRepository, MergeRequest,
@@ -23,7 +24,7 @@ import SandboxProvider from '@ocean/ocean-sandbox'
 import LocalSandbox from '@ocean/ocean-sandbox-local'
 import type { ConfinedArgv, SandboxPolicy } from '@ocean/ocean-sandbox'
 import SandboxPolicyService from '@ocean/ocean-sandbox-policy'
-import SessionStore, { pluginRecordOf, Session as SessionRecord, SESSION_FORMAT_VERSION, SessionId } from '@ocean/ocean-session'
+import SessionStore, { Session as SessionRecord, SESSION_FORMAT_VERSION, SessionId } from '@ocean/ocean-session'
 import type { Session, SessionEvent, UserMessage } from '@ocean/ocean-session'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
@@ -32,8 +33,18 @@ import SystemPrompt from '@ocean/ocean-system-prompt'
 import WorkingDirectoryService from '@ocean/ocean-working-directory'
 import ForgePanelController from '../src/index.ts'
 import type { Config, ForgePanelState, ForgeWorktreeState } from '../src/index.ts'
-import { CREATED_RECORD } from '@ocean/ocean-experimental-worktree'
-import { forgeWorktreeProjection, WORKTREE_RECORD } from '../src/worktree.ts'
+import { forgeWorktreeProjection } from '../src/worktree.ts'
+import type { WorktreeRecord } from '../src/types.ts'
+import type { CreatedWorktree } from '@ocean/ocean-experimental-worktree'
+
+// Earlier builds wrote panel actions and service creations as these plugin records; tests append them to cover the legacy reader.
+declare module '@ocean/ocean-session/types' {
+  interface PluginRecordMap {
+    'plugin:client-ui-forge/worktree': WorktreeRecord
+    'plugin:worktree/created': CreatedWorktree
+    'plugin:test/other': unknown
+  }
+}
 
 const execute = promisify(execFile)
 
@@ -570,10 +581,9 @@ export async function runtime(cwd: string, options: BenchOptions = {}): Promise<
     const records: unknown[] = []
     const created: unknown[] = []
     ctx.on('session/event', (target: Session, event: SessionEvent) => {
-      const record = pluginRecordOf(event)
       if (target !== session) return
-      if (record?.type === WORKTREE_RECORD) records.push(record.data)
-      if (record?.type === CREATED_RECORD) created.push(record.data)
+      if (event.type === 'forge-panel/worktree') records.push(event.data)
+      if (event.type === 'worktree/created') created.push(event.data)
     })
     const agent = testAgent(ctx, session)
     await ctx.agents.register(agent)

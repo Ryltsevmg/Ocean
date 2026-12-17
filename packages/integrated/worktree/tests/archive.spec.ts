@@ -22,7 +22,8 @@ import WorkingDirectoryService from '@ocean/ocean-working-directory'
 import WorkspaceRegistry from '@ocean/ocean-workspace'
 import { MemoryMediaPool, MemoryStorageBackend } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import type {} from '../src/archive.ts'
-import WorktreeService, { CREATED_RECORD, worktreeProjection } from '../src/index.ts'
+import WorktreeService from '../src/index.ts'
+import { LEGACY_CREATED_RECORD, worktreeProjection } from '../src/projection.ts'
 import type { WorktreeCleanup } from '../src/index.ts'
 import * as removal from '../src/removal.ts'
 import { git, repository, UnusedSandbox } from './harness.ts'
@@ -447,12 +448,15 @@ describe('archive-triggered worktree cleanup', () => {
     expect(await settled(f)).toMatchObject({ status: 'retained' })
   })
 
-  it('skips a creation record whose payload fails validation', { timeout: 30_000 }, async () => {
+  it('folds a legacy creation record like a worktree/created event, and skips one whose payload fails validation', { timeout: 30_000 }, async () => {
     const f = await fixture()
     const handle = await f.ctx.sessionProjections.register(worktreeProjection)
     const before = handle.stateOf(f.session).created
-    appendPluginRecord(f.session, CREATED_RECORD, { path: '', branch: 'x', baseCommit: 'y', repositoryRoot: 'z' })
-    expect(handle.stateOf(f.session).created).toEqual(before)
+    const legacy = { path: '/pool/legacy', branch: 'dsh-legacy', baseCommit: 'a'.repeat(40), repositoryRoot: '/repo' }
+    appendPluginRecord(f.session, LEGACY_CREATED_RECORD, legacy)
+    expect(handle.stateOf(f.session).created).toEqual([...before, { worktree: legacy, owned: true }])
+    appendPluginRecord(f.session, LEGACY_CREATED_RECORD, { path: '', branch: 'x', baseCommit: 'y', repositoryRoot: 'z' })
+    expect(handle.stateOf(f.session).created).toEqual([...before, { worktree: legacy, owned: true }])
   })
 
   it('registers no attempt while retainOnArchive is set, and resumes once it is cleared', { timeout: 30_000 }, async () => {
