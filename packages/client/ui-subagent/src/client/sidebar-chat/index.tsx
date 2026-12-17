@@ -1,5 +1,5 @@
 /** Right-Sidebar presentation of an existing subagent Conversation. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconNewChatOutlineRegular } from '@ocean/ocean-client-ui-primitives'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
@@ -15,6 +15,8 @@ import type { SessionId } from '@ocean/ocean-session/types'
 import { SUBAGENT_CHAT_ADDRESS, subagentChatAddress } from '@ocean/ocean-subagent/client'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import { NS } from '../locales.ts'
+import { SideChatHeaderAction } from './SideChatHeaderAction.tsx'
+import { setPendingQuote, takePendingQuote } from './pending-quote.ts'
 import css from './SidebarChat.module.css'
 
 /** Stable implementation identity for the Sidebar tab body. */
@@ -119,7 +121,7 @@ export type ConversationSlotPanelProps = PropsRuntime<'sidebar.chat.conversation
 
 /** Render the shared Conversation content for one explicitly provided child Session. */
 export function ConversationSlotPanel({
-  sessionId, useSession, useConversation, useSessions, renderFactorySlot,
+  sessionId, useSession, useConversation, useSessions, inputActions, renderFactorySlot,
 }: ConversationSlotPanelProps) {
   const session = useSession(value => value)
   const conversation = useConversation(value => value)
@@ -128,6 +130,10 @@ export function ConversationSlotPanel({
     || session.running
   const shellPhase = active ? 'active' : session.promptAttempted ? 'engaging' : 'blank'
   const summaryBlank = useSessions(state => state.byId[sessionId]?.blank)
+  useEffect(() => {
+    const quote = takePendingQuote(sessionId)
+    if (quote !== undefined) inputActions.insertQuote(`## Side chat\n\n${quote}`)
+  }, [sessionId, inputActions])
   const settling = (shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true)
   const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
   const phase = settling ? 'settling' : hero ? 'hero' : 'active'
@@ -283,6 +289,19 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
         : ctx.sessions.list.getSnapshot().byId[child]?.projectionValues?.subagent?.label ?? child
     },
   } satisfies SidebarRightTabDefinition), 'ui-subagent: Sidebar chat type')
+  ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+    name: 'conversation.session.header.actions',
+    id: 'side-chat',
+    order: 11,
+    locale: NS,
+    inject: (): { open: (parent: SessionId, quote: string | undefined) => Promise<void> } => ({
+      open: async (parent, quote) => {
+        const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false })
+        if (quote !== undefined) setPendingQuote(child, quote)
+        ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
+      },
+    }),
+  }, SideChatHeaderAction)), 'ui-subagent: side chat header action')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab',
     key: SUBAGENT_CHAT_ID,

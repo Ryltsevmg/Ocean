@@ -17,6 +17,7 @@ import {
   registerSidebarChat, subagentChatAddress, SUBAGENT_CHAT_ID, type SidebarChatTabProps,
 } from '../src/client/sidebar-chat/index.tsx'
 import { SidebarChatTab } from '../src/client/sidebar-chat/index.tsx'
+import { SideChatHeaderAction } from '../src/client/sidebar-chat/SideChatHeaderAction.tsx'
 
 const PARENT = 'parent/a' as SessionId
 const CHILD = 'child#1' as SessionId
@@ -110,6 +111,7 @@ describe('Sidebar chat registration', () => {
     expect(definition?.title('invalid')).toBe('Chat')
     expect(registrations.map(entry => entry.options.name)).toEqual([
       'sidebar.right.tab.guide.entry',
+      'conversation.session.header.actions',
       'sidebar.right.pane.tab',
       'sidebar.chat.conversation',
     ])
@@ -145,6 +147,16 @@ describe('Sidebar chat registration', () => {
 })
 
 describe('Sidebar chat components', () => {
+  it('forks with the selected text from the header action', () => {
+    const open = vi.fn(async () => {})
+    const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => ' selected text ' } as Selection)
+    const props = { sessionId: PARENT, open, t: (key: string) => key } as unknown as import('react').ComponentProps<typeof SideChatHeaderAction>
+    const view = render(<SideChatHeaderAction {...props} />)
+    fireEvent.click(view.getByRole('button', { name: 'header.sideChat' }))
+    expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, 'selected text')
+    selection.mockRestore()
+  })
+
   it('binds a live resource reference around the child Session slot', () => {
     const reference = { sessionId: CHILD } as SessionReference
     let snapshot = { status: 'loading', value: undefined, failure: undefined } as const
