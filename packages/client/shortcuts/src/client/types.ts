@@ -135,4 +135,10 @@ export interface Shortcuts {
    * @returns disposer removing the binding and catalog entry.
    */
   register(command: ShortcutCommand): () => void
+  /**
+   * Invoke a registered command as an explicit menu selection, independently of its optional key binding.
+   * @param id - registered product command.
+   * @param context - live input owner and modal state; the command receives `source: 'menu'`.
+   */
+  invoke(id: ShortcutCommandId, context: ShortcutContext): void
 }

@@ -87,6 +87,7 @@ vi.mock('@ocean/ocean-cua/native-client', async importOriginal => ({
 
 const config = {
   permissionPollIntervalMs: 1000, requireSystemPointerApproval: true,
+  approvalTimeoutMs: 30_000, offerSkill: true,
   agentPreset: false,
   standaloneRunCode: CuaConfig({}).standaloneRunCode,
   helperPath: resolve('fixture-helper'), sourceSigning: 'ad-hoc', buildTimeoutMs: 300_000, timeoutMs: 10_000, connectTimeoutMs: 5000, screenshotTimeoutMs: 5000, axTimeoutMs: 3000, maxRequestBytes: 1024, maxResponseBytes: 4096, maxClipboardBytes: 8192, pasteReadTimeoutMs: 1000, maxAppMatches: 20,
@@ -113,8 +114,15 @@ it('projects shared controls and macOS signing without adding signing to the sha
   for (const field of ['sourceSigning', 'permissionPollIntervalMs', 'agentPreset', 'helperPath']) {
     expect(projected.schema.anyOf?.[0]).toHaveProperty(`properties.${field}`)
   }
-  expect(CuaConfig({})).toMatchObject({ maxElements: 2000, maxDepth: 25 })
-  expect(NativeProvider.Config({})).toMatchObject({ maxElements: 5000, maxDepth: 50 })
+  expect(CuaConfig({})).toMatchObject({ maxElements: 2000, maxDepth: 25, offerSkill: true, approvalTimeoutMs: 30_000 })
+  expect(NativeProvider.Config({})).toMatchObject({ maxElements: 5000, maxDepth: 50, offerSkill: true, approvalTimeoutMs: 30_000 })
+  expect(CuaConfig({ approvalTimeoutMs: false }).approvalTimeoutMs).toBe(false)
+  expect(NativeProvider.Config({ approvalTimeoutMs: false }).approvalTimeoutMs).toBe(false)
+  expect(CuaConfig({ offerSkill: false }).offerSkill).toBe(false)
+  for (const approvalTimeoutMs of [0, -1, 0.5, 2 ** 31, true, '30000']) {
+    expect(() => CuaConfig({ approvalTimeoutMs } as never)).toThrow()
+    expect(() => NativeProvider.Config({ approvalTimeoutMs } as never)).toThrow()
+  }
   const limits = { maxElements: 100000, maxDepth: 512 }
   expect(NativeProvider.Config(limits)).toMatchObject(limits)
   expect(() => NativeProvider.Config({ maxElements: 100001 })).toThrow()
@@ -368,16 +376,31 @@ it('rejects a relative helper path before publishing computer-use operations', a
 it.each(['Allow for this session', 'Deny'])('obtains %s before a stopped application can launch', async (choice) => {
   const f = await setup()
   await f.ctx.plugin(UserQuestions)
+  const firstUseAsked: PromiseWithResolvers<void> = Promise.withResolvers()
+  const firstUseAnswer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
   const asked: PromiseWithResolvers<void> = Promise.withResolvers()
   const answer = Promise.withResolvers<{ answers: Array<{ id: string; selected: string[] }> }>()
-  onTestFinished(() => { answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] }) })
-  f.ctx.on('user-questions/request', async () => { asked.resolve(); return answer.promise })
+  onTestFinished(() => {
+    firstUseAnswer.resolve({ answers: [{ id: 'cua-first-use', selected: ['Got it'] }] })
+    answer.resolve({ answers: [{ id: 'cua-app-access', selected: ['Deny'] }] })
+  })
+  f.ctx.on('user-questions/request', async ({ questions }) => {
+    if (questions[0]!.id === 'cua-first-use') {
+      firstUseAsked.resolve()
+      return firstUseAnswer.promise
+    }
+    asked.resolve()
+    return answer.promise
+  })
   native.request.mockImplementation(async (method: string) => method === 'getApp'
     ? { appHandle: 'pending-app', name: 'Fixture', running: false, authorization: {
       id: 'a'.repeat(64), name: 'Fixture', executablePath: '/fixture/app', persistable: false,
     } }
     : { appHandle: 'pending-app', name: 'Fixture', running: true })
   const pending = f.execute('getApp', { selector: 'Fixture' })
+  await firstUseAsked.promise
+  expect(native.request).not.toHaveBeenCalled()
+  firstUseAnswer.resolve({ answers: [{ id: 'cua-first-use', selected: ['Got it'] }] })
   await asked.promise
   expect(native.request.mock.calls.map(call => call[0])).toEqual(['getApp'])
   answer.resolve({ answers: [{ id: 'cua-app-access', selected: [choice] }] })

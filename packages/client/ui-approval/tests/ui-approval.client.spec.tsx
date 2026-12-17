@@ -723,3 +723,75 @@ it.each(['window blur', 'hidden tab'] as const)('dismisses risk details on %s wi
   fireEvent(window, new Event('focus'))
   expect(trigger.getAttribute('aria-expanded')).toBe('false')
 })
+
+describe('ApprovalCard reject countdown', () => {
+  const copy = (key: string, params?: Record<string, unknown>): string => {
+    if (key === 'rejectCountdown') return `Reject (${String(params?.seconds)}s)`
+    const messages: Record<string, string> = {
+      waiting: 'Waiting',
+      submitting: 'Submitting decision',
+      'detail.aria': 'Approval details',
+      reject: 'Reject',
+      allowOnce: 'Allow once',
+      allowAlways: 'Always allow',
+    }
+    return messages[key] ?? key
+  }
+  const cardProps = (overrides: Partial<ApprovalCardInput> = {}) => ({
+    requestKey: 'countdown-card',
+    title: 'Allow?',
+    canAnswer: () => true,
+    onAllow: vi.fn(async () => {}),
+    onReject: vi.fn(async () => {}),
+    renderSlot: vi.fn(() => null),
+    t: copy,
+    ...overrides,
+  }) as FactoryComponentPropsOf<'conversation.approval.card'>
+
+  it('renders the reject countdown and clears it on mouse, focus, and key gestures', () => {
+    const onClear = vi.fn()
+    render(<ApprovalCard {...cardProps({ rejectCountdown: { remainingMs: 2_100, onClear } })} />)
+
+    expect(screen.getByRole('button', { name: 'Reject (3s)' })).toBeTruthy()
+    const group = screen.getByRole('group', { name: 'Approval details' })
+    fireEvent.mouseMove(group)
+    expect(onClear).toHaveBeenCalledTimes(1)
+    act(() => { group.focus() })
+    expect(onClear).toHaveBeenCalledTimes(2)
+    fireEvent.keyDown(group, { key: 'a' })
+    expect(onClear).toHaveBeenCalledTimes(3)
+  })
+
+  it('caps a non-positive countdown at zero and stops clearing after the request is answered', async () => {
+    const onClear = vi.fn()
+    const onAllow = vi.fn(async () => {})
+    render(<ApprovalCard {...cardProps({
+      onAllow,
+      rejectCountdown: { remainingMs: -250, onClear },
+    })} />)
+
+    expect(screen.getByRole('button', { name: 'Reject (0s)' })).toBeTruthy()
+    const group = screen.getByRole('group', { name: 'Approval details' })
+    fireEvent.mouseMove(group)
+    expect(onClear).toHaveBeenCalledTimes(1)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow once' }))
+    await waitFor(() => { expect(onAllow).toHaveBeenCalledOnce() })
+    expect(screen.getByRole<HTMLButtonElement>('button', { name: 'Reject (0s)' }).disabled).toBe(true)
+
+    fireEvent.mouseMove(group)
+    act(() => { group.focus() })
+    fireEvent.keyDown(group, { key: 'a' })
+    expect(onClear).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the plain reject label and no hold handler without a countdown', () => {
+    render(<ApprovalCard {...cardProps()} />)
+
+    const group = screen.getByRole('group', { name: 'Approval details' })
+    fireEvent.mouseMove(group)
+    act(() => { group.focus() })
+    fireEvent.keyDown(group, { key: 'a' })
+    expect(screen.getByRole('button', { name: 'Reject' })).toBeTruthy()
+  })
+})

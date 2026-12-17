@@ -8,7 +8,8 @@ import * as JsonStorage from '@ocean/ocean-storage-json'
 import * as Domains from '@ocean/ocean-storage-domain'
 import { mountAgentLoopTestDependencies, mountAgentLoopTestHarness } from '@ocean/ocean-agent-loop-testkit'
 import { SessionId } from '@ocean/ocean-session'
-import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer, type AskUserQuestionRequest } from '@ocean/ocean-user-questions'
+import UserQuestions, { UserQuestionError, type AskUserQuestionAnswer } from '@ocean/ocean-user-questions'
+import type { AskUserQuestionRequestEvent } from '@ocean/ocean-user-questions/types'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { ApplicationAuthorizationResult, ApplicationAccess } from '../src/application-access.ts'
 import type { CuaApplicationGrant } from '../src/application-types.ts'
@@ -43,7 +44,13 @@ const identity = ApplicationAuthorizationResult.parse({ id: 'a'.repeat(64), name
 const handle = 'fixture-app' as CuaAppHandle
 const signal = new AbortController().signal
 
-async function setup(choice = 'Allow for this session', options: { writable?: boolean; questions?: boolean; initial?: readonly CuaApplicationGrant[] } = {}) {
+async function setup(choice = 'Allow for this session', options: {
+  writable?: boolean
+  questions?: boolean
+  initial?: readonly CuaApplicationGrant[]
+  approvalTimeoutMs?: number
+  macos?: boolean
+} = {}) {
   native.instances.length = 0
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
@@ -51,10 +58,11 @@ async function setup(choice = 'Allow for this session', options: { writable?: bo
   await mountAgentLoopTestHarness(ctx)
   if (options.questions !== false) await ctx.plugin(UserQuestions)
   const owner = await ctx.agents.create({ sessionId: SessionId('cua-access-test') })
-  const answer = vi.fn<(request: AskUserQuestionRequest) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
+  const answer = vi.fn<(request: AskUserQuestionRequestEvent) => Promise<AskUserQuestionAnswer>>(async () => ({ answers: [{ id: 'cua-app-access', selected: [choice] }] }))
   ctx.on('user-questions/request', answer)
   const permissions = permissionFixture(ctx, options.initial, options.writable)
-  const access = new ApplicationAccess(ctx, { store: permissions.store })
+  const access = new ApplicationAccess(ctx, { store: permissions.store,
+    approvalTimeoutMs: options.approvalTimeoutMs, macos: options.macos })
   const client = new NativeClient(ctx, nativeConfig, unusedConnector)
   return { ctx, owner, agent: owner.agent, answer, access, client, ...permissions }
 }
@@ -580,4 +588,32 @@ it('runs interactive preparation outside the application lock before dispatch', 
   await f.access.revoke(identity.id)
   await expect(f.access.run(f.client, handle, signal, dispatch, prepare)).rejects.toThrow('APP_ACCESS_REVOKED')
   expect(prepare).toHaveBeenCalledTimes(1)
+})
+
+it('passes approvalTimeoutMs to application approval and maps the timeout to APP_ACCESS_TIMED_OUT without denying', async () => {
+  const f = await setup('Allow for this session', { approvalTimeoutMs: 20 })
+  f.answer.mockImplementationOnce((request: AskUserQuestionRequestEvent) => new Promise((_resolve, reject) => {
+    request.signal?.addEventListener('abort', () => {
+      reject(new UserQuestionError('aborted', 'ASK_ABORTED'))
+    }, { once: true })
+  }))
+  await expect(f.access.select(f.agent, f.client, handle, identity, signal)).rejects.toMatchObject({
+    code: 'APP_ACCESS_TIMED_OUT',
+  })
+  expect(f.answer.mock.calls[0]![0].timeout).toBeDefined()
+  expect((await f.access.status()).blockedApps).toEqual([])
+  expect(await f.store.withState(signal, transaction => transaction.state.applications)).toEqual({})
+  // A later selection asks again because the timeout recorded no refusal.
+  await f.access.select(f.agent, f.client, handle, identity, signal)
+  expect(f.answer).toHaveBeenCalledTimes(2)
+})
+
+it('passes approvalTimeoutMs only for unattended application approval', async () => {
+  const f = await setup('Allow for this session', { approvalTimeoutMs: 20 })
+  await f.access.select(f.agent, f.client, handle, identity, signal, undefined, true)
+  expect(f.answer.mock.calls[0]![0].timeout).toBeUndefined()
+  const other = await f.ctx.agents.create({ sessionId: SessionId('cua-access-unattended') })
+  const client = new NativeClient(f.ctx, nativeConfig, unusedConnector)
+  await f.access.select(other.agent, client, handle, identity, signal)
+  expect(f.answer.mock.calls[1]![0].timeout).toBeDefined()
 })

@@ -54,6 +54,8 @@ intent 监听器在策略准入后、提供方修改前捕获 `apply_patch` 的�
 <a id="understand-the-implementation"></a>
 ## 理解实现
 
+本插件还提供 `ctx.git`，在同一个已解析 Git 可执行文件之上暴露有界仓库能力：`status`、`stage`、`unstage`、`commit`（禁用 hooks）、`push`（必须显式 `approved: true`）、`worktrees` 和 `hooksInfo`。在 [ADR-0004](../../../docs/adr/0004-git-capability-seam.md) 迁移 Team writer worktree 与 private-index commit 之前，它暂时由本插件提供；snapshot runner 仍保持私有。取消、超时、输出上限和清理后的环境都由共享 runner 负责。
+
 <details>
 <summary>实现细节——点击展开</summary>
 

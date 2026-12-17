@@ -250,7 +250,7 @@ const SDK_ASSERTIONS: Readonly<Record<string, SdkAssertions>> = {
   'persistent-tools': {
     environment: { OCEAN_SYSTEM_PROMPT: MINIMAL_SYSTEM_PROMPT },
     expectedTools: { bash: ['command'], str_replace_editor: ['command', 'path'], working_directory: [] },
-    expectedSystem: MINIMAL_SYSTEM_PROMPT,
+    expectedSystem: `${MINIMAL_SYSTEM_PROMPT}\n\nSend the user a 1–2 sentence update before starting and at natural checkpoints so they can follow along. Say what you just found or finished, and what you're doing next.`,
     expectedToolDescriptions: { bash: MINIMAL_BASH_DESCRIPTION },
     runtimeContext: {
       includes: ['Current working directory:', 'Current OCEAN file policy: danger-full-access', 'Approval prompts are disabled in this session'],
@@ -737,6 +737,7 @@ function authoredPatches(scenario: CorpusScenario, replaying: boolean): string[]
     join(base.dir, 'cordis.yml'),
     ...owner === base && !replaying ? [] : [join(owner.dir, replaying ? 'cordis.snapshot.yml' : 'cordis.yml')],
     join(base.dir, 'model.cordis.yml'),
+    join(import.meta.dirname, 'headless-prompt.patch.yml'),
   ]
 }
 

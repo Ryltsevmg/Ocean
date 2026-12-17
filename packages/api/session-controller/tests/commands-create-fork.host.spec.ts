@@ -4,7 +4,7 @@ import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import type { Agent, AgentHandle, CreateAgentOptions, Model, ModelSelection as AgentModelSelection } from '@ocean/ocean-agent'
 import type {} from '@ocean/ocean-agent-preset-registry'
 import { createUserMessage } from '@ocean/ocean-llm'
-import SessionStore, { SessionId } from '@ocean/ocean-session'
+import SessionStore, { SessionId, SessionLogOffset } from '@ocean/ocean-session'
 import { RemoteError } from '@ocean/ocean-typert-protocol'
 import TypertRegistry from '@ocean/ocean-typert-registry'
 import type { Workspace, WorkspaceId } from '@ocean/ocean-workspace'
@@ -263,6 +263,34 @@ describe('Session fork failures', () => {
       code: 'session/fork-unavailable',
       message: 'event 0 does not exist in session "empty-source" (last seq: none)',
     })
+    await ctx.fiber.dispose()
+  })
+
+  it('cuts forks from stored events only and rejects in-memory closers', async () => {
+    const ctx = await baseContext()
+    ctx.provide('workspaceRegistry', { list: () => [] } as never)
+    const source = ctx.sessions.create(SessionId('crashed-source'))
+    source.append('turn/start', { turn: 1 })
+    source.append('turn/end', { turn: 1, reason: { kind: 'interrupted' } })
+    const observe = vi.spyOn(ctx.sessionQuery, 'observeSession')
+    const observation = {
+      source: 'prepared', header: source.header, inheritedEventCount: SessionLogOffset(0),
+      persistedEventCount: SessionLogOffset(1), events: source.snapshotEvents(), cursor: 1,
+      [Symbol.dispose]: () => {},
+    }
+    observe.mockResolvedValueOnce(observation as never)
+    const controller = new SessionCommandController(ctx, controllerAgents(ctx), '/default')
+    await expectFailure(controller.fork({ sessionId: source.id }), 'session/fork-unavailable')
+    observe.mockResolvedValueOnce(observation as never)
+    await expect(controller.fork({ sessionId: source.id, atSeq: 1 })).rejects.toMatchObject({
+      code: 'session/fork-unavailable',
+      message: 'event 1 does not exist in session "crashed-source" (last seq: 0)',
+    })
+    observe.mockResolvedValueOnce({
+      source: 'prepared', header: source.header, inheritedEventCount: SessionLogOffset(0),
+      events: [], cursor: -1, [Symbol.dispose]: () => {},
+    } as never)
+    await expectFailure(controller.fork({ sessionId: source.id }), 'session/fork-unavailable')
     await ctx.fiber.dispose()
   })
 

@@ -21,6 +21,8 @@ export interface SessionObservation extends Disposable {
   readonly header: SessionHeader
   /** Exact fork-inherited event count paired with {@link header}. */
   readonly inheritedEventCount: SessionLogOffsetType
+  /** Count of stored events; synthetic in-memory closers follow this prefix. */
+  readonly persistedEventCount?: SessionLogOffsetType
   /**
    * Immutable contiguous events at {@link cursor}. A live observation
    * materializes this array on first read, so a consumer that reads only the
@@ -62,6 +64,8 @@ interface PreparedEntry {
   readonly session: Session
   /** Immutable balanced log (stored events plus in-memory interrupted-turn closers). */
   readonly events: readonly SessionEvent[]
+  /** Count of stored events before any in-memory closers. */
+  readonly persistedEventCount: SessionLogOffsetType
   /** Active observation leases; a pinned entry (`refs > 0`) is never evicted. */
   refs: number
 }
@@ -171,6 +175,7 @@ export class SessionObservationReader {
           revision: snapshot.revision,
           session,
           events: Object.freeze(seed),
+          persistedEventCount: loaded.persistedEventCount,
           refs: 0,
         }
         this.store(sessionId, entry)
@@ -280,6 +285,7 @@ export class SessionObservationReader {
         source: 'prepared',
         header: entry.session.header,
         inheritedEventCount: entry.session.inheritedEventCount,
+        persistedEventCount: entry.persistedEventCount,
         events: entry.events,
         cursor: entry.events.at(-1)?.seq ?? -1,
         revision: entry.revision,
@@ -326,6 +332,7 @@ export class SessionObservationReader {
         source: 'live',
         header: session.header,
         inheritedEventCount: session.inheritedEventCount,
+        persistedEventCount: SessionLogOffset(seq),
         get events() {
           // oxlint-disable-next-line typescript/no-deprecated -- Existing Session history read; migration deferred.
           materialized ??= session.snapshotEvents(SessionLogOffset(0), seq)

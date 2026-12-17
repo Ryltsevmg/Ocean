@@ -2,13 +2,15 @@
 
 [English](computer-use.md) | 中文
 
-计算机操作让模型通过配置的提供方观察并操作本地桌面。OCEAN 拥有任务循环；提供方提供桌面操作以及暴露这些操作的工具。
+计算机操作让模型通过配置的提供方观察并操作本地桌面。OCEAN 拥有任务循环；提供方提供桌面操作以及暴露这些操作的工具。本地 Web 和桌面 profile 在 macOS、Windows 和 Linux 上默认挂载共享服务、当前操作系统的平台提供方以及权限页面；远程服务器 profile 不挂载它们。
 
 ## 提供方注册
 
 在同一组合中挂载 [`ocean-computer-use`](../../packages/computer-use/computer-use/README.zh.md) 和一个提供方。共享服务只注册名称，并拒绝任何第二个提供方，包括同名实例。它不包含通用桌面操作方法或模型控制的选择器，自身也不添加模型可见内容。
 
 配置选择提供方；模型无法在运行时切换提供方。提供方拥有自己的工具目录、桌面操作、配置、权限处理与平台要求。提供方工具使用常规 OCEAN 执行管线与 Session 日志。
+
+提供方可在挂载 skill 注册表时通过 `ctx.skills` 注册运行时 skill；随包的 CUA 提供方默认提供 `computer-use`。首次使用提示与授权期限使用 User Questions seam：阻塞式请求可以携带 `timeoutMs`，Client 通过 `watchTimeout` 观察，并在用户交互后通过 `holdTimeout` 冻结到期。
 
 ## 生命周期与桌面共享
 

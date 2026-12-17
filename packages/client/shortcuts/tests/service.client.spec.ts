@@ -75,6 +75,17 @@ it('describes registered binding conflicts on Linux Desktop', async () => {
   off()
   expect(service.describeBinding({ code: 'KeyB', modifiers: ['control'] }).conflicts).toEqual([])
 })
+it('invokes a registered menu command and honors its modal guard', () => {
+  const { service } = mount()
+  const run = vi.fn()
+  const off = service.register({ ...command, resolve: () => ({ status: 'handled', run }) })
+  service.invoke(command.id, { region: 'page', modal: null, target: null })
+  expect(run).toHaveBeenCalledOnce()
+  service.invoke(command.id, { region: 'page', modal: 'settings', target: null })
+  expect(run).toHaveBeenCalledOnce()
+  off()
+})
+
 const command = { id: 'test.toggle' as ShortcutCommandId, label: () => 'Toggle', aliases: [],
   defaults: {
     'desktop:macos': { code: 'KeyB', modifiers: ['primary'] as const },

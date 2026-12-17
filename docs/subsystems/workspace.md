@@ -2,7 +2,7 @@
 
 English | [中文](workspace.zh.md)
 
-A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The subsystem is one package ([ocean-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine, and invisible to models (no tools, no prompt text, no session events). It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history.
+A workspace is the persistent record of a directory the user works in: a stable id over a canonical path, a display title, and the ordered account of sessions that belong to it. The subsystem is one package ([ocean-workspace](../../packages/workspace/workspace), `ctx.workspaceRegistry`) — an optional host-side capability, not part of the agent-loop spine. The package registers no tools or prompt sections itself, but its project team settings, knowledge entries and team-chat reservation are exposed to models by the Agent Teams and subagent packages. It stores its records through the [storage domain form](storage.md) and validates session membership against [`SessionHeader.cwd`](persistence.md#sessionheader--metadata-beside-the-log), so `storageDomain` and `sessionPersistence` are mandatory startup dependencies: an unavailable persistence peer leaves the plugin pending rather than being mistaken for an empty history.
 
 Source: [`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -128,6 +128,10 @@ Sessions get their cwd at create time from whoever creates them, not from this r
 ## Default Workspace initialization
 
 The controller's `initializeDefault` takes no request: it owns the fixed `default-workspace` directory name, resolves the Documents location, and asks the registry to initialize once. The registry accepts a directory resolver, derives the initial title from the requested directory's final segment rather than the canonical one, and commits the registration with its durable identity. No language reaches the Host — browser consumers label a Workspace still carrying that automatic title through the controller's `workspaceDisplayTitle`, so only the on-screen name follows the reader's language. [First-use behavior and configuration](../../packages/api/workspace-controller/README.md#first-use-workspace) describe reuse and failure handling.
+
+## Project team settings and knowledge
+
+A Workspace can carry a project team policy and owner-confirmed knowledge in the separate `workspace_team` storage domain: `getTeamSettings` and `setTeamSettings` store the reviewer-controlled policy under its revision, `getKnowledge` and `changeKnowledge` edit the bounded decision, rule and finding notes with per-edit revision checks and Host timestamps, and `reserveTeamChat` stores a stable coordinator Session id before creation. The Agent Teams and subagent packages read these records: the coordinator prompt injects the matching project notes as `teamwork:project-knowledge`, and project delegations consult the team policy. Records are keyed by the durable Workspace identity, so deleting and recreating a Workspace at the same path never inherits the old policy or notes; removing a policy keeps its reserved chat.
 
 ## Session pinning
 

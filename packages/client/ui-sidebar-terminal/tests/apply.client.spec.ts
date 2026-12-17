@@ -29,7 +29,7 @@ vi.mock('../src/client/terminal.tsx', () => ({ TerminalBody: renderedTerminal })
 
 afterEach(() => { cleanup(); renderedTerminal.mockClear() })
 
-async function mountPlugin() {
+async function mountPlugin(options: { sessions?: boolean } = {}) {
   const ctx = new Context()
   const tabs = new SidebarRightTabRegistry(ctx)
   ctx.provide('sidebarRightTabs', tabs)
@@ -72,6 +72,12 @@ async function mountPlugin() {
   const openTabs = createSnapshotStore<readonly SidebarRightOpenTab[]>([])
   const commandTarget = vi.fn(), openTabFromTarget = vi.fn()
   const commands: ShortcutCommand[] = []
+  const quoteInsert = vi.fn(() => true)
+  const draft = { value: '' }
+  const input = { state: { getSnapshot: () => ({ draft: draft.value }) }, insertQuote: quoteInsert, focus: vi.fn() }
+  const conversation = { input: { for: vi.fn(() => input) } }
+  const scope = vi.fn(() => ({ get: (name: string) => name === 'conversation' ? conversation : undefined }))
+  if (options.sessions !== false) ctx.provide('sessions', { scope } as never)
   ctx.provide('webTerminals', terminals as never)
   ctx.provide('sidebarRight', {
     tabDomain: { occurrence }, openTabIn, tabsIn, closeIn, openTabs, commandTarget, openTabFromTarget,
@@ -94,7 +100,7 @@ async function mountPlugin() {
   const fiber = await ctx.plugin({ inject, apply })
   return {
     tabs, entries, dictionaries, terminals, model, occurrence, openTabIn, tabsIn, closeIn, sidebarTabs, openTabs, theme,
-    commandTarget, openTabFromTarget, commands, represented, rosterListeners, releaseRoster,
+    commandTarget, openTabFromTarget, commands, represented, rosterListeners, releaseRoster, input, quoteInsert, scope, draft,
     setAdopted(next: boolean) { adopted = next },
     emitTheme() { ctx.emit('theme/change', theme) },
     get closeHandler() { return closeHandler },
@@ -262,6 +268,41 @@ it('closes the tabs of a terminal that leaves the roster in Agent control and ke
     expect(h.sidebarTabs.map(tab => tab.id)).toEqual(['tab-2', 'guide'])
     listener([])
     expect(h.closeIn).toHaveBeenCalledOnce()
+  } finally {
+    await h.dispose()
+  }
+})
+it('quotes selected terminal output into the retained Session input', async () => {
+  const h = await mountPlugin()
+  try {
+    const entry = h.entries.find(item => item.name === 'sidebar.right.pane.tab')!
+    const injected = entry.inject('session' as SessionId) as TerminalBodyInjected
+    expect(injected.quoteSelection('npm test', 'bash')).toBe(true)
+    expect(h.quoteInsert).toHaveBeenCalledWith(
+      '## Terminal 1\nShell: bash\nSelection:\n```\nnpm test\n```',
+      expect.objectContaining({ title: 'bash', body: 'npm test' }),
+    )
+    expect(h.input.focus).toHaveBeenCalledOnce()
+    h.draft.value = '## Terminal 1\n'
+    expect(injected.quoteSelection('a ``` b', 'bash')).toBe(true)
+    expect(h.quoteInsert).toHaveBeenLastCalledWith(
+      '## Terminal 2\nShell: bash\nSelection:\n````\na ``` b\n````',
+      expect.objectContaining({ body: 'a ``` b' }),
+    )
+    h.quoteInsert.mockReturnValueOnce(false)
+    expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
+    h.scope.mockReturnValueOnce(undefined as never)
+    expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
+  } finally {
+    await h.dispose()
+  }
+})
+it('refuses a terminal quote without a retained Session or composer', async () => {
+  const h = await mountPlugin({ sessions: false })
+  try {
+    const entry = h.entries.find(item => item.name === 'sidebar.right.pane.tab')!
+    const injected = entry.inject('session' as SessionId) as TerminalBodyInjected
+    expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
   } finally {
     await h.dispose()
   }

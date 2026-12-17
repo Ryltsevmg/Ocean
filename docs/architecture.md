@@ -14,13 +14,13 @@ Extend ocean by mounting plugins, not patching a privileged core. Registrations 
 
 A running `ocean` is a plugin tree composed at boot from ordered layers.
 
-A **profile** is a named composition in the Harness home: ordered bundles, installed out-of-tree plugins, and user `cordis.patch.yml`. Templates include `web`, `headless`, `sdk`, `sdk-minimal`, and `acp`.
+A **profile** is a named composition in the Harness home: ordered bundles, installed out-of-tree plugins, and user `cordis.patch.yml`. Templates are the shipped profiles.
 
 A **bundle** distributes Cordis config rows and their code; higher layers can patch its entries.
 
 Their `package.json` declarations use `ocean.profile` to list profile bundles and `ocean.bundle` to locate a bundle's patch file.
 
-[`ocean-base`](../packages/bundle/base/README.md) is the shared first layer of the `web`, `headless`, `sdk`, and `acp` profiles: model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry. [`ocean-web-app`](../packages/bundle/web-app/README.md) adds the browser application, [`ocean-headless`](../packages/bundle/headless/README.md) adds a one-shot runner with no server, [`ocean-sdk-app`](../packages/bundle/sdk-app/README.md) adds the SDK JSON-RPC server, and [`ocean-acp-app`](../packages/bundle/acp-app/README.md) adds the automation-only ACP server. [`ocean-sdk-minimal`](../packages/bundle/sdk-minimal/README.md) is the deliberate exception: one bundle owns its complete explicit SDK tree and does not apply `ocean-base`.
+[`ocean-base`](../packages/bundle/base/README.md) is the shared first layer of the `web`, `serve`, `connect`, `remote-device`, `headless`, `sdk`, and `acp` profiles: model adapters, tools, persistence, sandbox and approval policy, settings, credentials, telemetry. [`ocean-web-app`](../packages/bundle/web-app/README.md) adds the browser application, [`ocean-headless`](../packages/bundle/headless/README.md) adds a one-shot runner with no server, [`ocean-sdk-app`](../packages/bundle/sdk-app/README.md) adds the SDK JSON-RPC server, and [`ocean-acp-app`](../packages/bundle/acp-app/README.md) adds the automation-only ACP server. [`ocean-sdk-minimal`](../packages/bundle/sdk-minimal/README.md) is the deliberate exception: one bundle owns its complete explicit SDK tree and does not apply `ocean-base`.
 
 Layers apply to an empty entry list: the profile's ordered bundles, its `cordis.patch.yml`, the home patch, then `--patch` overlays. A patch targets a row by id and replaces its whole config, or inserts new rows. A `preset` patch applies these operations inside that declaration’s `config.plugins`, with the same layer precedence.
 
@@ -40,17 +40,17 @@ Composition mechanics are in [app-boot](../packages/boot/app-boot/README.md#prof
 
 ## Application launch
 
-Supported Node applications launch through named `ocean` profiles. The shipped profiles are `web`, `headless`, `sdk`, `sdk-minimal`, and `acp`, selected with `ocean --profile <name>` or `ocean <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `ocean` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.
+Supported Node applications launch through named `ocean` profiles. The shipped profiles are `web`, `serve`, `connect`, `remote-device`, `headless`, `sdk`, `sdk-minimal`, and `acp`, selected with `ocean --profile <name>` or `ocean <name>`. `plugin` names the management command; a profile with that name requires `--profile plugin`. The TypeScript SDK resolves its same-version `ocean` dependency and selects `sdk`; custom plugin composition remains a profile plus ordered patch files, not another executable or inline application tree. `sdk-minimal` is a repository-owned standalone bundle behind the same launcher, not a caller-supplied Cordis tree.
 
 Vendored CLIs, build-only and test-only executables, and direct in-process plugin mounting are not Harness application launchers. [`verify-application-entrypoints`](../scripts/verify-application-entrypoints.ts) keeps every package bin, executable source, root demo, and the root `start:web` and `dev:web` scripts in an explicit class and rejects a Node application path that bypasses `ocean`.
 
-The Python SDK follows the same application architecture. Its runtime wheel packages the normal `ocean` CLI as `deepseek-harness-sdk-runtime-<platform>-<arch>`, and the client launches `ocean --profile sdk` with an explicit Harness home by default. The minimal example selects the shipped `sdk-minimal` profile. Python exposes profile selection and ordered patch files rather than a complete Cordis tree; persistent external plugins are installed through `ocean plugin`. The removed private direct-config carrier has no compatibility bin or fallback parser.
+The Python SDK follows the same application architecture. Its runtime wheel packages the normal `ocean` CLI as `deepseek-harness-sdk-runtime-<platform>-<arch>`, and the client launches `ocean --profile sdk` with an explicit Harness home by default. The minimal example selects `sdk-minimal`. Python exposes profile selection and ordered patch files; persistent external plugins are installed through `ocean plugin`.
 
 ## Desktop application
 
 The [Electron desktop application](../apps/desktop/README.md) ships its exact ocean production runtime in signed resources and owns the reserved `$OCEAN_HOME/profiles/desktop`. Shared helpers initialize profile files, reconcile bundles, and resolve installation and bundle dependencies without replacing pnpm-owned packages. Desktop and npm CLI share product data but keep packages, activation, and lockfiles separate. Desktop’s bundled CLI manages its initialized plugins.
 
-Electron starts the private Desktop Host in Electron Node mode. The Host invokes the shared CLI profile runner and complete Web application. The window immediately loads packaged Web assets and waits for boot injections before activating client plugins in the same document. Web owns RPC and streams; the desktop carrier connects the local page to the authenticated Host. Node IPC carries boot injections, readiness, fatal errors, and shutdown. Desktop listens on an OS-assigned port by default; profile configuration can override it. Shell-owned UI runs plugin transactions through bundled pnpm with normal user and profile configuration.
+Electron starts the private Desktop Host in Electron Node mode. The Host invokes the shared CLI profile runner and complete Web application. The window loads packaged Web assets and waits for boot injections before activating client plugins in the same document. Web owns RPC and streams; the desktop carrier connects the local page to the authenticated Host. Node IPC carries boot injections, readiness, fatal errors, and shutdown. Desktop listens on an OS-assigned port unless profile configuration overrides it. Desktop connects to Remote Hosts and relays phone pairing. Shell-owned UI runs plugin transactions through bundled pnpm with normal user and profile configuration.
 
 ## Core packages
 
@@ -63,6 +63,8 @@ Electron starts the private Desktop Host in Electron Node mode. The Host invokes
 | [`core/agent-loop`](subsystems/core.md) | The default driver implementing that interface | `ctx.agentLoop` |
 | [`core/scope`](subsystems/scope.md) | The per-agent scoped-registration primitive | library, no key |
 | [`llm/llm`](subsystems/llm-streaming.md) | Message and stream vocabulary plus the adapter seam | `ctx.llm` |
+
+Optional Web and Desktop features, Host Office tools, and shared reporting channels live in [`integrated/`](../packages/integrated/README.md), [`document/`](../packages/document/README.md), and [`telemetry/`](../packages/telemetry/README.md).
 
 ## Events
 

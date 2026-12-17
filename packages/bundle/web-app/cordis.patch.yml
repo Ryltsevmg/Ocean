@@ -500,6 +500,11 @@
     - id: ui-jobs
       name: '@ocean/ocean-client-ui-jobs'
 
+    # Attention inbox: one place for Sessions waiting on the user, plus the
+    # per-device settled and snoozed state.
+    - id: ui-inbox
+      name: '@ocean/ocean-client-ui-inbox'
+
     # Task management and Session reminder catalog over the Host Schedule
     # service mounted above.
     - id: ui-schedule

@@ -446,6 +446,27 @@ export class InputHub implements SessionInputResolver {
    * @param session - the addressed host session.
    * @param shell - the resident shell (notice outlet).
    */
+  /**
+   * Steer the oldest queued message, matching the queue dock's first-row action.
+   * @param sessionId - session whose queue is addressed.
+   */
+  async steerOldest(sessionId: SessionId): Promise<void> {
+    const binding = this.sessions().binding(sessionId)
+    if (binding === undefined) return
+    const inbox = binding.session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
+    const item = inbox?.['next-turn'][0]
+    if (item === undefined) return
+    const shell = this.shellFor(binding)
+    try {
+      const result = await binding.session.updateQueue(item.id, { kind: 'steer' })
+      if (result.ok) return
+      if (result.error.code === 'session/steer-unavailable' || result.error.code === 'session/queue-item-not-found') return
+    } catch {
+      // A rejected transport is reported like any other failed queue action.
+    }
+    shell.notify('error', this.t('queue.steerFailed'))
+  }
+
   private async steerQueue(session: SessionFace, shell: SessionInputShell): Promise<void> {
     const inbox = session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
     const queued = inbox?.['next-turn'] ?? []

@@ -24,6 +24,12 @@ it('resolves Windows input defaults without a compiler path setting', () => {
   expect(resolved).not.toHaveProperty('dotnetPath')
   expect(resolved.pollIntervalMs).toBe(25)
   expect(resolved.textEventIntervalMs).toBe(0)
+  expect(resolved.offerSkill).toBe(true)
+  expect(resolved.approvalTimeoutMs).toBe(30_000)
+  expect(Config({ approvalTimeoutMs: false }).approvalTimeoutMs).toBe(false)
+  for (const approvalTimeoutMs of [0, -1, 0.5, 2 ** 31, true, '30000']) {
+    expect(() => Config({ approvalTimeoutMs } as never)).toThrow()
+  }
   expect(() => Config({ pollIntervalMs: 0 })).toThrow()
   expect(() => Config({ maxResponseBytes: 2 ** 31 })).toThrow()
 })

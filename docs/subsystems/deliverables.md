@@ -147,6 +147,73 @@ interface WorkspaceChanges {
 
 Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnpm run verify-cordis-catalog` in doc-sync; regenerate with `pnpm run gen-cordis-catalog`) — the language sides differ only in locale-specific paired document paths. Signature blocks use a `ts cordis-catalog` fence and keep the original source JSDoc; dispatch modes are defined in the [primer](../cordis-primer.md#dispatch-modes), and the framework-inherited `ctx` API lives in [cordis-api/inherited.md](../cordis-api/inherited.md).
 
+<a id="ctxgit--gitfacade"></a>
+
+### `ctx.git` — `GitFacade`
+
+Status, staging, commit, push, and hook facts for one repository path.
+
+```ts cordis-catalog
+/**
+ * Read the working-tree status.
+ * @param cwd - repository or nested working directory.
+ * @param signal - caller lifetime.
+ * @returns parsed porcelain entries.
+ */
+async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]>
+
+/**
+ * List registered worktrees.
+ * @param cwd - repository working directory.
+ * @param signal - caller lifetime.
+ * @returns parsed worktree registrations.
+ */
+async worktrees(cwd: string, signal: AbortSignal): Promise<GitWorktreeInfo[]>
+
+/**
+ * Stage paths.
+ * @param cwd - repository working directory.
+ * @param paths - paths relative to the repository root.
+ * @param signal - caller lifetime.
+ */
+async stage(cwd: string, paths: readonly string[], signal: AbortSignal): Promise<void>
+
+/**
+ * Unstage paths without touching their worktree content.
+ * @param cwd - repository working directory.
+ * @param paths - paths relative to the repository root.
+ * @param signal - caller lifetime.
+ */
+async unstage(cwd: string, paths: readonly string[], signal: AbortSignal): Promise<void>
+
+/**
+ * Commit the current index with hooks disabled.
+ * @param cwd - repository working directory.
+ * @param message - nonempty commit message.
+ * @param signal - caller lifetime.
+ * @returns the committed object name.
+ */
+async commit(cwd: string, message: string, signal: AbortSignal): Promise<string>
+
+/**
+ * Push an explicitly approved remote/branch.
+ * @param cwd - repository working directory.
+ * @param request - approval plus optional remote and branch.
+ * @param signal - caller lifetime.
+ */
+async push( cwd: string, request: { approved: boolean; remote?: string; branch?: string }, signal: AbortSignal, ): Promise<void>
+
+/**
+ * Report the hooks directory Git would consult.
+ * @param cwd - repository working directory.
+ * @param signal - caller lifetime.
+ * @returns the repository-relative or absolute hooks path.
+ */
+async hooksInfo(cwd: string, signal: AbortSignal): Promise<{ path: string }>
+```
+
+Source: [`packages/deliverables/workspace-changes/src/git-facade.ts`](../../packages/deliverables/workspace-changes/src/git-facade.ts)
+
 <a id="ctxworkspacechanges--workspacechanges"></a>
 
 ### `ctx.workspaceChanges` — `WorkspaceChanges`

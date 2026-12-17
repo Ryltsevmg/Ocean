@@ -51,6 +51,33 @@ async function storedSession(draft: unknown) {
   return { ctx, sessions, id, key, raw, reference, binding, hub }
 }
 
+it('steers only the oldest queued row and converges silent queue failures', async () => {
+  const { id, binding, hub } = await storedSession('')
+  const shell = hub.shellFor(binding)
+  const notify = vi.spyOn(shell, 'notify')
+  const updateQueue = vi.spyOn(binding.session, 'updateQueue')
+  const projections = binding.session.projections as typeof binding.session.projections & { set: (key: string, value: unknown) => void }
+  projections.set('inbox', { 'next-turn': [{ id: 'first' }, { id: 'second' }] })
+  updateQueue.mockResolvedValue({ ok: true, value: { accepted: true } })
+  await hub.steerOldest(id)
+  expect(updateQueue).toHaveBeenCalledExactlyOnceWith('first', { kind: 'steer' })
+  expect(notify).not.toHaveBeenCalled()
+
+  updateQueue.mockResolvedValueOnce({ ok: false, error: { code: 'session/steer-unavailable', message: 'stopped' } } as never)
+  await hub.steerOldest(id)
+  expect(notify).not.toHaveBeenCalled()
+
+  updateQueue.mockRejectedValueOnce(new Error('transport failed'))
+  await hub.steerOldest(id)
+  expect(notify).toHaveBeenCalledWith('error', '插话发送失败，请重试。')
+
+  await hub.steerOldest(SessionId('missing'))
+  projections.set('inbox', { 'next-turn': [] })
+  updateQueue.mockClear()
+  await hub.steerOldest(id)
+  expect(updateQueue).not.toHaveBeenCalled()
+})
+
 async function fixture(draft: unknown) {
   const b = await storedSession(draft)
   return { ...b, shell: b.hub.shellFor(b.binding) }

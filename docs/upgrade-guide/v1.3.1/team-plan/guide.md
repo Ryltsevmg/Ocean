@@ -20,5 +20,5 @@ The Lead tool `team_plan_publish` exposes the operation. A repeat for the same h
 1. In code that reads Session logs written by this release, handle `team/plan` as required and fold each member of `tasks` like a `team/task` v2 event before recording the plan; a skipped plan loses its tasks.
 2. Treat `agentTeam` checkpoint rows with `ver: 20` as rebuild triggers; parse `ver: 21` rows with the optional `plans` field.
 3. Read `planId` from task views as optional; tasks created outside a plan carry none.
-4. Change Lead prompts that decompose a request with `team_task_create` to publish one plan with `team_plan_publish`, quoting the user request verbatim.
+4. Change Lead prompts that decompose a request with `team_task_create` to publish one plan with `team_plan_publish`, matching the user request after NFC and whitespace normalization.
 5. Run `pnpm run verify-upgrade-guides` to confirm acceptance.

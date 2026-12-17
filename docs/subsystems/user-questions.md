@@ -89,11 +89,18 @@ interface AskUserQuestionItem {
 
 ## Ask request
 
-`AskUserQuestionRequest` is the cross-package request. `questions` is an array so a UI can present related prompts in one flow while preserving a stable id per answer. When present, `agent` is the exact live caller; the interaction seam admits it only while the live registry identifies that instance as a runtime root.
+`AskUserQuestionRequest` is the cross-package request. `questions` is an array so a UI can present related prompts in one flow while preserving a stable id per answer. When present, `agent` is the exact live caller; the interaction seam admits it only while the live registry identifies that instance as a runtime root. A blocking request may set `timeoutMs`; the Host then owns a `QuestionDeadline` and rejects with `ASK_TIMED_OUT` on expiry. `watchTimeout` observes the remaining duration without pausing that Host timer, and `holdTimeout` permanently disables expiry for its owning Agent.
 
 ```ts type-equiv
 /** Request for a human answer. */
-interface AskUserQuestionRequest extends AskUserQuestionRequestEvent {}
+type AskUserQuestionRequest = Omit<AskUserQuestionRequestEvent, 'wait' | 'timeout'> & ({
+  wait?: NonNullable<AskUserQuestionRequestEvent['wait']>
+  timeoutMs?: never
+} | {
+  wait?: never
+  /** Positive Host timeout in milliseconds. Without a timeout, the request waits indefinitely. */
+  timeoutMs: number
+})
 ```
 
 ## Answer
@@ -123,14 +130,25 @@ interface AskUserQuestionAnswer {
 Timed answerers receive `wait: { callId, timed: true }`. The call id identifies the card and the foreground wait. The Client calls `attachWait` to claim the wait and obtain its remaining duration; transport forwards the original event without inspecting or rewriting these fields. A `wait` without `timed` identifies an indefinite card-keyed request. An absent `wait` identifies a blocking request without a card key.
 
 ```ts type-equiv
+/** Host-issued identity of a live blocking question deadline. */
+type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
+```
+
+```ts type-equiv
+/** Initial time left on the Host, or confirmation that expiry was permanently disabled. */
+type QuestionTimeoutEvent = { remainingMs: number } | { held: true }
+```
+
+```ts type-equiv
 /** Client-safe payload declared for the user-question answerer waterfall. */
-interface AskUserQuestionRequestEvent {
+type AskUserQuestionRequestEvent = {
   /** Questions to display. */
   questions: AskUserQuestionItem[]
   /** Agent identity projected to the corresponding Client Context in transit. */
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
+} & ({
   /**
    * Tool call the Client card is keyed by. Timed answerers attach to the
    * business wait stream before starting their local countdown.
@@ -141,7 +159,12 @@ interface AskUserQuestionRequestEvent {
     /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
     timed?: boolean
   }
-}
+  timeout?: never
+} | {
+  wait?: never
+  /** Blocking deadline observed through `watchTimeout`. */
+  timeout: { readonly id: QuestionTimeoutId }
+})
 ```
 
 ## Timed questions and late replies
@@ -153,7 +176,7 @@ A timed question waits for a bounded foreground window and then lets the agent c
 type TimedUserQuestionResult = AskUserQuestionAnswer | { pending: true; callId: ToolCallId }
 ```
 
-A Client claim is a business Remote stream, not a Gateway delivery. `TimedQuestionWait` holds the original Host deadline and runs its timer only while no claim exists. Its `attachWait` stream yields the current remaining duration, and the Client counts down with its own clock. Focus, editing, and Take time stay local. Stream cancellation releases that claim; after the last claim leaves, the Host resumes the original deadline. An unattended timeout aborts the foreground waterfall's private signal and returns pending without cancelling the Turn. Gateway and `api-remotes` contain no question-specific timing policy.
+A blocking deadline is separate from a foreground wait: its Host timer runs regardless of observers, its timeout handle is visible only to the owning live Agent, and expiry rejects only that request. A hold freezes expiry until the request settles without ending its answer path. `TimedQuestionWait` holds the original Host deadline and runs its timer only while no claim exists. Its `attachWait` stream yields the current remaining duration, and the Client counts down with its own clock. Focus, editing, and Take time stay local. Stream cancellation releases that claim; after the last claim leaves, the Host resumes the original deadline. An unattended timeout aborts the foreground waterfall's private signal and returns pending without cancelling the Turn. Gateway and `api-remotes` contain no question-specific timing policy.
 
 The `userQuestions` Session projection folds existing events into the answerable question set and the settled one; no wait state, focus state, or deadline is logged. Each `request/header` records the exact tool schemas the model saw. Native calls are tracked only when that header declares the timed `ask_user_question` schema with a `timeout` parameter; the blocking legacy tool never declares it. A native `tool/call` opens a question. A `tool/result` marks it `continued` only when it carries the pending payload or is the synthetic `TOOL_OUTCOME_UNKNOWN` result Session resume repair appends; an answer batch moves it into `settled` with that batch, and any failure drops it. A `run_code` PTC sub-call enters the projection when its `tool/ptc-dispatch` result is pending, even though the request header exposes only `run_code`. A late reply moves a continued question into `settled` when its message is admitted as `user/message`, together with the answer batch read out of that message: the timed call's own result recorded the timeout, so a transcript row has nowhere else to read what the user finally chose. A queued reply can be canceled before admission and leaves the question answerable. A reply whose text carries no readable batch settles the call with no answers; one naming a call that is not active changes nothing.
 
@@ -261,6 +284,23 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 @Remote({ mode: 'stream' }) async *attachWait(agent: Agent, callId: ToolCallId, signal: AbortSignal): AsyncIterable<{ remainingMs: number }>
 
 /**
+ * Observe a blocking timeout without suspending it.
+ * @param agent - Live root agent owning the request.
+ * @param id - Timeout handle from the forwarded question.
+ * @param signal - Client stream cancellation.
+ * @returns Remaining duration and any subsequent hold, or no frames for an inactive request.
+ */
+@Remote({ mode: 'stream' }) async *watchTimeout(agent: Agent, id: QuestionTimeoutId, signal: AbortSignal): AsyncIterable<QuestionTimeoutEvent>
+
+/**
+ * Permanently disable a blocking timeout while keeping the question answerable.
+ * @param agent - Live root agent owning the request.
+ * @param id - Timeout handle from the forwarded question.
+ * @returns Whether the deadline belongs to this agent and the question is still open.
+ */
+@Remote holdTimeout(agent: Agent, id: QuestionTimeoutId): boolean
+
+/**
  * Foreground wait whose first settlement the Client decides: the Client
  * rejects with `ASK_TIMED_OUT` when its countdown ends, and this method maps
  * that code to the pending result.
@@ -272,7 +312,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
  * @throws {UserQuestionError} `BAD_TIMEOUT` for a non-integer, non-positive,
  *   or oversized wait.
  */
-async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>
+async askTimed( request: Omit<AskUserQuestionRequest, 'wait' | 'timeoutMs'> & { agent: Agent; timeoutMs?: never }, callId: ToolCallId, timeoutMs: number, ): Promise<TimedUserQuestionResult>
 
 /**
  * Ask the scoped answerer waterfall and wait for the user's answer.
@@ -282,10 +322,11 @@ async askTimed( request: AskUserQuestionRequest & { agent: Agent }, callId: Tool
  * rejects delegated callers; historical ordinary forks may retain parent
  * metadata and still ask normally.
  *
- * @param request Questions, owner agent, and abort signal.
+ * @param request Questions, owner agent, abort signal, and optional blocking timeout in milliseconds.
  * @returns The answer chosen or typed by the human.
  * @throws {UserQuestionError} code `ASK_ABORTED` when the supplied signal
- *   is already or becomes aborted, `CALLER_NOT_LIVE` when a supplied agent
+ *   is already or becomes aborted, `ASK_TIMED_OUT` when an unheld deadline expires,
+ *   `BAD_TIMEOUT` for an invalid platform timer duration, `CALLER_NOT_LIVE` when a supplied agent
  *   is not the registry's exact live instance, or `DELEGATED_CALLER` when
  *   that live agent has subagent origin.
  */

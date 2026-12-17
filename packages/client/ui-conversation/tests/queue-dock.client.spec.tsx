@@ -24,7 +24,7 @@ import type { SessionStatusSnapshot } from '@ocean/ocean-client-ui-session/clien
 import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
 import type { InputState } from '../src/client/contract/input.ts'
 import { zh } from '../src/client/locales.ts'
-import { QueueDock, queueDockEntry, type QueueDockInjected, type QueueDockProps } from '../src/client/queue/QueueDock.tsx'
+import { QueueDock, queueDockEntry, type QueueDockInjected, type QueueDockProps, type QueueEditRequest } from '../src/client/queue/QueueDock.tsx'
 import type { UserTextInput } from '../src/client/index.ts'
 import { createUserTextFixture } from './user-text-component-fixture.client.tsx'
 
@@ -102,6 +102,7 @@ const usePanelInfo: GlobalStandardProps['usePanelInfo'] = selector => selector({
 
 function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> = {}) {
   const renderText = createUserTextFixture()
+  const editRequest = createSnapshotStore<QueueEditRequest | null>(null)
   const renderFactorySlot: QueueDockProps['renderFactorySlot'] = (name, owner) => {
     if (name !== 'conversation.user.text') throw new Error(`Unexpected queue Factory: ${name}`)
     return renderText(owner as UserTextInput)
@@ -129,6 +130,8 @@ function kitFor(snapshot: SessionSnapshot, injected: Partial<QueueDockInjected> 
     session: snapshot,
     input: INPUT_STATE,
     sending: createSnapshotStore<readonly never[]>([]),
+    editRequest,
+    useEditRequest: bindSnapshotSelector(editRequest),
     updateQueue: vi.fn(() => Promise.resolve()),
     notify: vi.fn(),
     loadImage: vi.fn(() => Promise.resolve('blob:unused')),
@@ -404,6 +407,34 @@ describe('QueueDock', () => {
     expect(header.getAttribute('aria-expanded')).toBe('false')
     expect(view.getAllByRole('button')).toEqual([header])
     expect(view.queryByText('one')).toBeNull()
+  })
+
+  it('opens the last queued row from the edit-last request and ignores another Session', () => {
+    const queued = snapshotWith([row('i-first', 'first'), row('i-last', 'last')])
+    const source = liveSession(queued)
+    const props = kitFor(queued)
+    const view = render(<QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />)
+    act(() => { props.editRequest.set({ sessionId: SID, seq: 1 }) })
+    expect(view.getByRole('textbox', { name: '编辑排队消息' })).toHaveProperty('value', 'last')
+    fireEvent.click(view.getByLabelText('取消编辑'))
+    act(() => { props.editRequest.set({ sessionId: 'other' as SessionId, seq: 2 }) })
+    expect(view.queryByRole('textbox', { name: '编辑排队消息' })).toBeNull()
+    act(() => { props.editRequest.set({ sessionId: SID, seq: 3 }) })
+    expect(view.getByRole('textbox', { name: '编辑排队消息' })).toHaveProperty('value', 'last')
+    fireEvent.click(view.getByLabelText('取消编辑'))
+
+    const attachmentOnly = snapshotWith([imageRow('i-image', 'ref')])
+    const secondSource = liveSession(attachmentOnly)
+    const second = kitFor(attachmentOnly)
+    const secondView = render(<QueueDock {...second} useSession={secondSource.useSession} useProjection={secondSource.useProjection} />)
+    act(() => { second.editRequest.set({ sessionId: SID, seq: 1 }) })
+    expect(secondView.queryByRole('textbox', { name: '编辑排队消息' })).toBeNull()
+
+    const emptySource = liveSession(snapshotWith([]))
+    const empty = kitFor(snapshotWith([]))
+    const emptyView = render(<QueueDock {...empty} useSession={emptySource.useSession} useProjection={emptySource.useProjection} />)
+    act(() => { empty.editRequest.set({ sessionId: SID, seq: 1 }) })
+    expect(emptyView.container.innerHTML).toBe('')
   })
 
   it('keeps an active single-row editor visible when another item arrives', () => {
@@ -763,14 +794,17 @@ describe('QueueDock', () => {
       },
     }
     const source = liveSession(snap)
+    const props = kitFor(snap)
     const view = render(
-      <QueueDock {...kitFor(snap)} useSession={source.useSession} useProjection={source.useProjection} />,
+      <QueueDock {...props} useSession={source.useSession} useProjection={source.useProjection} />,
     )
 
     expect(view.getByText('pending child follow-up')).toBeTruthy()
     expect(view.queryByLabelText('编辑排队消息')).toBeNull()
     expect(view.queryByLabelText('删除排队消息')).toBeNull()
     expect(view.queryByLabelText('插话发送')).toBeNull()
+    act(() => { props.editRequest.set({ sessionId: SID, seq: 1 }) })
+    expect(view.queryByLabelText('编辑排队消息')).toBeNull()
   })
 
   it('keeps the row and reports a genuine steer failure', async () => {
@@ -822,7 +856,8 @@ describe('QueueDock', () => {
     expect(queueDockEntry.inject).toEqual(['slots', 'conversation', 'sessions', 'uiConversation'])
     const register = vi.fn(() => () => undefined)
     const inject = vi.fn((_name: string, callback: () => () => void) => callback())
-    queueDockEntry.apply({ slots: { inject, register } } as never, { pendingFor: vi.fn() })
+    const editRequest = createSnapshotStore<QueueEditRequest | null>(null)
+    queueDockEntry.apply({ slots: { inject, register } } as never, { pendingFor: vi.fn(), editRequest })
     expect(inject).toHaveBeenCalledWith('conversation.input.dock', expect.any(Function))
     expect(register).toHaveBeenCalledWith(
       expect.objectContaining({ name: 'conversation.input.dock', id: 'queue', order: 20 }),

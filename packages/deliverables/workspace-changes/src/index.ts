@@ -17,12 +17,22 @@ import type {} from '@ocean/ocean-subprocess'
 import type {} from '@ocean/ocean-tools'
 import type { FsTarget } from '@ocean/ocean-fs'
 import { GitRunner } from './git.ts'
+import { GitFacade } from './git-facade.ts'
 import { TurnRecorder } from './recorder.ts'
 import type { WorkspaceChanges } from './types.ts'
 
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
+export { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from './git-facade.ts'
+export type { GitStatusEntry, GitWorktreeInfo } from './git-facade.ts'
+
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Bounded Git capability used by repository-aware Host plugins. */
+    git: GitFacade
+  }
+}
 
 /** Stable Loader identity. */
 export const name = 'workspace-changes'
@@ -132,6 +142,8 @@ export function apply(ctx: Context, config: Config): void {
     })
     return runner
   }
+  const git = new GitFacade(gitRunner)
+  ctx.provide('git', git)
   const recorderFor = (session: Session, cwd: string): TurnRecorder => {
     let recorder = recorders.get(session)
     if (recorder === undefined) {

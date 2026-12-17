@@ -159,22 +159,33 @@ export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, rende
 
 const FORK_PREFIX = 'dsh-resource://forkchat/session/'
 
-function forkTarget(address: string): SessionId | undefined {
+interface ForkTarget {
+  readonly child: SessionId
+  readonly parent: SessionId | undefined
+}
+
+function forkTarget(address: string): ForkTarget | undefined {
   if (!address.startsWith(FORK_PREFIX)) return
-  const encoded = address.slice(FORK_PREFIX.length)
+  const url = new URL(address, 'http://localhost')
+  const parts = url.pathname.split('/').filter(Boolean)
+  const encoded = parts.length === 2 && parts[0] === 'session' ? parts[1] : undefined
+  if (encoded === undefined) return undefined
   try {
     const id = decodeURIComponent(encoded)
-    if (id && encodeURIComponent(id) === encoded) return id as SessionId
+    if (!id || encodeURIComponent(id) !== encoded) return undefined
+    const parent = url.searchParams.get('parent')
+    return { child: id as SessionId, parent: parent === null || parent === '' ? undefined : parent as SessionId }
   } catch (_invalidEncoding) {
     return undefined
   }
 }
 
 interface ForkActions {
+  readonly parentSessionId: SessionId
   readonly fork: () => Promise<SessionId>
 }
 
-function ForkCard({ title, kind, useTabInfo, fork, t }: PropsRuntime<'sidebar.right.tab.guide.entry'> & PropsLocale<typeof NS> & InjectFace<ForkActions>) {
+function ForkCard({ title, kind, useTabInfo, parentSessionId, fork, t }: PropsRuntime<'sidebar.right.tab.guide.entry'> & PropsLocale<typeof NS> & InjectFace<ForkActions>) {
   const { tab } = useTabInfo()
   const [state, setState] = useState<'idle' | 'pending' | 'failed'>('idle')
   const create = async (): Promise<void> => {
@@ -187,7 +198,7 @@ function ForkCard({ title, kind, useTabInfo, fork, t }: PropsRuntime<'sidebar.ri
       return
     }
     if (tab.signal.aborted) return
-    tab.actions.openResource(FORK_PREFIX + encodeURIComponent(child), { replaceTab: true })
+    tab.actions.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parentSessionId)}`, { replaceTab: true })
     tab.actions.close()
   }
   return <>
@@ -209,10 +220,10 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
   ctx.effect(() => ctx.resources.register({
     protocol: 'forkchat',
     async *open(address, { signal }) {
-      const child = forkTarget(address)
-      if (child === undefined) throw new Error('Invalid side chat address')
+      const target = forkTarget(address)
+      if (target === undefined) throw new Error('Invalid side chat address')
       if (signal.aborted) return
-      const reference = ctx.sessions.retain(child, { source: 'sidebarChat', signal })
+      const reference = ctx.sessions.retain(target.child, { source: 'sidebarChat', signal })
       try {
         yield { ok: true, value: { reference } }
         await waitForAbort(signal)
@@ -223,7 +234,10 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
   } satisfies ResourceProvider<'forkchat'>), 'ui-subagent: forked chats')
   ctx.effect(() => ctx.slots.inject('sidebar.right.tab.guide.entry', () => ctx.slots.register({
     name: 'sidebar.right.tab.guide.entry', key: SUBAGENT_CHAT_ID, locale: NS,
-    inject: (sessionId): ForkActions => ({ fork: () => ctx.sessions.fork({ sessionId, allowMigration: false }) }),
+    inject: (sessionId): ForkActions => ({
+      parentSessionId: sessionId,
+      fork: () => ctx.sessions.fork({ sessionId, allowMigration: false }),
+    }),
   }, ForkCard)), 'ui-subagent: side chat card')
   ctx.effect(
     () => ctx.resources.register(subagentChatResourceProvider(ctx.sessions)),
@@ -237,7 +251,11 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
     priority: 'builtin',
     canOpen: address => forkTarget(address) !== undefined || parseSubagentChatAddress(address) !== undefined,
     title: (address) => {
-      if (forkTarget(address) !== undefined) return t('sidebar.fork')
+      const fork = forkTarget(address)
+      if (fork !== undefined) {
+        const parent = fork.parent === undefined ? undefined : ctx.sessions.list.getSnapshot().byId[fork.parent]?.displayTitle
+        return parent === undefined ? t('sidebar.fork') : t('sidebar.forkParent', { parent })
+      }
       const child = parseSubagentChatAddress(address)?.childSessionId
       return child === undefined
         ? t('sidebar.chat')

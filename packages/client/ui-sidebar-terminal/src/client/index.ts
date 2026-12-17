@@ -10,6 +10,8 @@ import type {} from '@ocean/ocean-client-ui-renderer/client'
 import type {} from '@ocean/ocean-client-locale/client'
 import type {} from '@ocean/ocean-client-ui-session/client'
 import type {} from '@ocean/ocean-client-ui-theme/client'
+import type {} from '@ocean/ocean-client-ui-conversation/client'
+import type {} from '@ocean/ocean-api-session-controller/client'
 import { PluginArtworkTerminal } from '@ocean/ocean-client-ui-primitives'
 import { TerminalGuide, type TerminalGuideInjected } from './TerminalGuide.tsx'
 import { LazyTerminalBody } from './LazyTerminalBody.tsx'
@@ -76,6 +78,28 @@ export function apply(ctx: Context): void {
   ctx.effect(() => ctx.sidebarRight.registerCloseHandler('terminal', (sessionId, tab) => {
     ctx.webTerminals.close(sessionId, tab.id, tab.contentId, terminalId(sessionId, tab.id))
   }), 'ui-sidebar-terminal.close')
+  const quoteSelection = (sessionId: SessionId, text: string, title: string): boolean => {
+    const sessions = ctx.get('sessions')
+    if (sessions === undefined) return false
+    const scope = sessions.scope(sessionId)
+    const conversation = scope?.get('conversation')
+    if (scope === undefined || conversation === undefined) return false
+    const input = conversation.input.for(scope)
+    const draft = input.state.getSnapshot().draft
+    const numbers = Array.from(draft.matchAll(/(?:^|\n)(?:> )?## Terminal (\d+)/g), match => Number(match[1]))
+    const index = Math.max(0, ...numbers) + 1
+    const lines = text.split('\n').length
+    const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), match => match[0].length + 1)))
+    const summary = {
+      label: t('quoteLabel', { index }),
+      title,
+      detail: t('quoteDetail', { count: lines }),
+      body: text,
+    }
+    if (!input.insertQuote(`## Terminal ${index}\nShell: ${title}\nSelection:\n${fence}\n${text}\n${fence}`, summary)) return false
+    input.focus()
+    return true
+  }
   const inject = (sessionId: SessionId): TerminalInjected => ({
     view: key => view(sessionId, key),
     keyedHooks: { terminal: key => view(sessionId, key).state },
@@ -94,7 +118,10 @@ export function apply(ctx: Context): void {
   }, TerminalGuide)), 'ui-sidebar-terminal.guide')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     { name: 'sidebar.right.pane.tab', key: id, locale: namespace,
-      inject: (sessionId): TerminalBodyInjected => ({ ...inject(sessionId), hooks: { theme } }),
+      inject: (sessionId): TerminalBodyInjected => ({
+        ...inject(sessionId), hooks: { theme },
+        quoteSelection: (text, title) => quoteSelection(sessionId, text, title),
+      }),
     }, LazyTerminalBody,
   )), 'ui-sidebar-terminal.body')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab.title', () => ctx.slots.register(

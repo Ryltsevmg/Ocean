@@ -1,5 +1,6 @@
 /** Host-wide durable reminders and shared human/model management. */
 import { randomUUID } from 'node:crypto'
+import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isDeepStrictEqual } from 'node:util'
 import z from '@deepseek-ai/schemastery'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -14,6 +15,7 @@ import type { SessionActivity } from '@ocean/ocean-workspace'
 import type {} from '@ocean/ocean-api-session-controller'
 import { ScheduleRuntime, type ScheduleRuntimeLimits } from './runtime.ts'
 import { scheduleDomain, scheduleTaskSchema, type ScheduleTask } from './storage.ts'
+import { WebhookAdmissionGate, verifyWebhookHmac, type ScheduleWebhookConfig } from './webhook.ts'
 import { deliveryHistoryPage } from './delivery-history.ts'
 import { createScheduleRecord, updateScheduleRecord } from './update.ts'
 import {
@@ -94,6 +96,12 @@ export interface Config {
    * creates a Session at every delivery; omission defaults to 60. Timed and manual deliveries both wait for it.
    */
   newSessionIntervalSeconds?: number
+  /** Optional webhook trigger rows; each names an existing task, a bearer token, and an optional replay header. */
+  webhooks?: ScheduleWebhookConfig[]
+  /** Largest accepted webhook body in bytes; omission defaults to 1 MiB. */
+  webhookMaxBodyBytes?: number
+  /** Webhook admissions per task per minute; omission defaults to 60. */
+  webhookRatePerMinute?: number
 }
 
 /** Retained delivery-history window applied when the deployment states none. */
@@ -231,6 +239,12 @@ export class ScheduleService extends TypertRemoteService {
     deliveryHistoryRecords: z.number().step(1).min(1).max(10_000).default(DEFAULT_DELIVERY_HISTORY_RECORDS),
     newSessionIntervalSeconds: z.number().step(1).min(MIN_EVERY_INTERVAL_SECONDS).max(604_800)
       .default(DEFAULT_NEW_SESSION_INTERVAL_SECONDS),
+    webhooks: z.array(z.object({
+      id: z.string().min(1), token: z.string().min(1), dedupeHeader: z.string().min(1).required(false),
+      hmacHeader: z.string().min(1).required(false), hmacSecret: z.string().min(1).required(false),
+    })).default([]),
+    webhookMaxBodyBytes: z.number().step(1).min(1).max(16_777_216).default(1_048_576),
+    webhookRatePerMinute: z.number().step(1).min(1).max(6_000).default(60),
   })
 
   /** Resolved retention and admission limits shared with the runtime that appends acknowledgments. */
@@ -268,6 +282,24 @@ export class ScheduleService extends TypertRemoteService {
         records: config.deliveryHistoryRecords ?? DEFAULT_DELIVERY_HISTORY_RECORDS,
       },
       newSessionIntervalMs: (config.newSessionIntervalSeconds ?? DEFAULT_NEW_SESSION_INTERVAL_SECONDS) * 1_000,
+    }
+    const webhookGate = new WebhookAdmissionGate(config.webhooks ?? [], config.webhookRatePerMinute ?? 60)
+    const webhookMaxBodyBytes = config.webhookMaxBodyBytes ?? 1_048_576
+    if (webhookGate.rows.length > 0) {
+      ctx.inject(['webserver'], (webCtx) => {
+        const server = webCtx.get('webserver') as {
+          register(route: {
+            kind: 'prefix'
+            path: string
+            handler: (request: IncomingMessage, response: ServerResponse) => void
+          }): () => void
+        } | undefined
+        if (server === undefined) return
+        webCtx.effect(() => server.register({
+          kind: 'prefix', path: '/hooks/schedule',
+          handler: (request, response) => { void this.handleWebhook(request, response, webhookGate, webhookMaxBodyBytes) },
+        }), 'schedule: webhook trigger route')
+      })
     }
     this.ready = ctx.storageDomain.open(scheduleDomain).then(async (domain) => {
       try {
@@ -484,6 +516,63 @@ export class ScheduleService extends TypertRemoteService {
       return await this.history(request)
     } catch (error: unknown) {
       throwRemoteScheduleError(error)
+    }
+  }
+
+  private async handleWebhook(
+    request: IncomingMessage, response: ServerResponse, gate: WebhookAdmissionGate, maxBodyBytes: number,
+  ): Promise<void> {
+    const url = new URL(request.url ?? '/', 'http://localhost')
+    if (request.method !== 'POST') { response.statusCode = 405; response.end(); return }
+    const id = decodeURIComponent(url.pathname.slice('/hooks/schedule/'.length))
+    const row = gate.row(id)
+    if (row === undefined) { response.statusCode = 404; response.end(); return }
+    if (Number(request.headers['content-length'] ?? 0) > maxBodyBytes) {
+      response.statusCode = 413; request.resume(); response.end(); return
+    }
+    const header = request.headers['x-ocean-webhook-token']
+    const supplied = (Array.isArray(header) ? header[0] : header) ?? url.searchParams.get('token') ?? ''
+    if (!gate.authorized(supplied, row.token)) { response.statusCode = 401; response.end(); return }
+    if (row.hmacHeader !== undefined && row.hmacSecret !== undefined) {
+      const chunks: Uint8Array[] = []
+      let size = 0
+      for await (const chunk of request) {
+        const bytes = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk)
+        size += bytes.length
+        if (size > maxBodyBytes) { response.statusCode = 413; request.destroy(); response.end(); return }
+        chunks.push(bytes)
+      }
+      const signature = request.headers[row.hmacHeader.toLowerCase()]
+      const suppliedSignature = Array.isArray(signature) ? signature[0] : signature
+      if (suppliedSignature === undefined || !verifyWebhookHmac(row.hmacSecret, Buffer.concat(chunks), suppliedSignature)) {
+        response.statusCode = 401; response.end(); return
+      }
+    } else {
+      request.resume()
+    }
+    const dedupeHeader = row.dedupeHeader === undefined ? undefined : request.headers[row.dedupeHeader.toLowerCase()]
+    const dedupe = Array.isArray(dedupeHeader) ? dedupeHeader[0] : dedupeHeader
+    if (row.dedupeHeader !== undefined && dedupe === undefined) { response.statusCode = 400; response.end(); return }
+    if (dedupe !== undefined) {
+      const domain = await this.getDomain()
+      const replays = domain.table('webhook_replays')
+      const previous = replays.get(`${id}\0${dedupe}`)
+      if (previous !== undefined && Date.now() - previous.at < 600_000) {
+        response.statusCode = 409; response.end(); return
+      }
+      await replays.put(`${id}\0${dedupe}`, { at: Date.now() })
+    }
+    const admission = gate.admit(id, undefined)
+    if (admission === 'duplicate') { response.statusCode = 409; response.end(); return }
+    if (admission === 'rate-limited') { response.statusCode = 429; response.end(); return }
+    try {
+      const result = await this.run({ id: id as ScheduleRunRequest['id'] })
+      response.statusCode = 'code' in result ? (result.code === 'schedule_not_found' ? 404 : 202) : 200
+      response.setHeader('content-type', 'application/json')
+      response.end(JSON.stringify(result))
+    } catch {
+      response.statusCode = 500
+      response.end()
     }
   }
 

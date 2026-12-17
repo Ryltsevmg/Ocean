@@ -11,6 +11,7 @@ import { expect, it, vi } from 'vitest'
 import type { PermissionFace } from '../src/client/controller.ts'
 import { mountCuaPermissions, inject } from '../src/client/mount.ts'
 import type { ApplicationApprovalProps } from '../src/client/ApplicationApproval.tsx'
+import { FirstUseNotice } from '../src/client/FirstUseNotice.tsx'
 
 const contribution: TypertRemoteContribution = { package: '@ocean/ocean-cua', descriptors: [] }
 const value: CuaApplicationState & { system: CuaSystemPermissionState } = {
@@ -74,7 +75,14 @@ it('withdraws the permission Remote and all controls with the optional plugin', 
   try {
     const fiber = f.ctx.plugin({ inject: [...inject], apply: ctx => mountCuaPermissions(ctx, contribution) })
     await fiber
-    const approval = f.ctx.slots.entries('conversation.composer')[0]!
+    const composer = f.ctx.slots.entries('conversation.composer')
+    expect(composer).toHaveLength(2)
+    const firstUse = composer.find(entry => entry.component === FirstUseNotice)
+    expect(firstUse).toBeDefined()
+    expect(firstUse!.locale).toBe('cuaPermissions')
+    const selectFirstUse = firstUse!.select as (owner: { pendingInteraction: undefined }) => unknown
+    expect(selectFirstUse({ pendingInteraction: undefined })).toBeNull()
+    const approval = composer[0]!
     const select = approval.select as (owner: { pendingInteraction: undefined }) => unknown
     expect(select({ pendingInteraction: undefined })).toBeNull()
     const presentation = approval.inject!() as Pick<ApplicationApprovalProps, 'resolveText'>

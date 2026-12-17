@@ -1,0 +1,37 @@
+# Bilingual-pair consistency record for README.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write packages/client/ui-inbox/README.md
+/:
+  en: 4e37a659ed01599b
+  zh: 446a0fa158e65341
+/ocean-ocean-client-ui-inbox:
+  en: 58489f96ec6dd0a9
+  zh: 7e04c44aecc4eaf0
+/ocean-ocean-client-ui-inbox/summary:
+  en: 9d3912f991ad110f
+  zh: 2cfa46bc4517fc9a
+/ocean-ocean-client-ui-inbox/table-of-contents:
+  en: d152484eb41ac6b4
+  zh: be08589a8d2e121d
+/ocean-ocean-client-ui-inbox/use-this-package:
+  en: 1581307e52ae70c1
+  zh: c3ab91c88c06a8f1
+/ocean-ocean-client-ui-inbox/understand-the-implementation:
+  en: cde0ad1193887d04
+  zh: 938692b5d2ffba28
+/ocean-ocean-client-ui-inbox/further-exploration:
+  en: 36d26c7ed140eb1b
+  zh: 22f2b4702670fdc2
+/ocean-ocean-client-ui-inbox/dev-note:
+  en: b75c8458928b72b9
+  zh: 003ba4e17b4b5269
+/ocean-ocean-client-ui-inbox/model-experience:
+  en: cbe731fecbef771e
+  zh: bc3a6b314829d90d
+/ocean-ocean-client-ui-inbox/model-experience/kv-cache-effect:
+  en: ca3015e252db0114
+  zh: 13cbfb352d402d7d
+/ocean-ocean-client-ui-inbox/known-limitations-and-deferred-work:
+  en: 2e6b94aa22dd8faf
+  zh: f824f5bf587e3ca5

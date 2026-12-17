@@ -52,7 +52,7 @@ The profile inherits the base system prompt, including the `You are an AI agent 
 
 #### Token effect
 
-The profile adds a coding-persona sentence, the mounted tool definitions and guidance, and logged runtime-context and time messages. The `plugin_manager` description and parameter schema add input tokens even when an operation cannot be approved; an embedding that does not use plugin management can disable its row.
+The SDK profile mounts [progress-updates](../../context/progress-updates/README.md) to request brief updates before work begins and at natural checkpoints. The profile adds the coding-persona sentence, the progress-update instructions, the mounted tool definitions and guidance, and logged runtime-context and time messages. The `plugin_manager` description and parameter schema add input tokens even when an operation cannot be approved; an embedding that does not use plugin management can disable its row.
 
 #### KV Cache effect
 

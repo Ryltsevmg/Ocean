@@ -2823,7 +2823,7 @@ export interface Config {
 ## `@ocean/ocean-schedule`
 
 - `inject`: `agents` · `sessions` · `storageDomain` · `sessionPersistence`
-- `source`: [`packages/schedule/schedule/src/index.ts:81`](../packages/schedule/schedule/src/index.ts)
+- `source`: [`packages/schedule/schedule/src/index.ts:83`](../packages/schedule/schedule/src/index.ts)
 
 ```ts config-catalog
 /** Configuration for the Host Schedule domain. */
@@ -2843,6 +2843,26 @@ export interface Config {
    * creates a Session at every delivery; omission defaults to 60. Timed and manual deliveries both wait for it.
    */
   newSessionIntervalSeconds?: number
+  /** Optional webhook trigger rows; each names an existing task, a bearer token, and an optional replay header. */
+  webhooks?: ScheduleWebhookConfig[]
+  /** Largest accepted webhook body in bytes; omission defaults to 1 MiB. */
+  webhookMaxBodyBytes?: number
+  /** Webhook admissions per task per minute; omission defaults to 60. */
+  webhookRatePerMinute?: number
+}
+
+/** One configured trigger row. */
+export interface ScheduleWebhookConfig {
+  /** Existing Schedule task id. */
+  readonly id: string
+  /** Bearer token required on every delivery. */
+  readonly token: string
+  /** Header naming a producer replay key; omission admits every delivery. */
+  readonly dedupeHeader?: string
+  /** Header carrying the raw-body HMAC when body signing is configured. */
+  readonly hmacHeader?: string
+  /** Shared secret for the raw-body HMAC; requires `hmacHeader`. */
+  readonly hmacSecret?: string
 }
 ```
 <!-- END GENERATED config-catalog:@ocean/ocean-schedule -->
@@ -3678,7 +3698,7 @@ export interface Config {
 
 ## `@ocean/ocean-system-prompt`
 
-- `source`: [`packages/core/system-prompt/src/index.ts:266`](../packages/core/system-prompt/src/index.ts)
+- `source`: [`packages/core/system-prompt/src/index.ts:267`](../packages/core/system-prompt/src/index.ts)
 
 ```ts config-catalog
 /** Plugin config: the deployment-authored fragment of the system prompt (see {@link Config.personaPrefix} for its contract). */
@@ -4685,7 +4705,7 @@ export interface Config {
 ## `@ocean/ocean-workspace-changes`
 
 - `inject`: `subprocess` · `fs`
-- `source`: [`packages/deliverables/workspace-changes/src/index.ts:34`](../packages/deliverables/workspace-changes/src/index.ts)
+- `source`: [`packages/deliverables/workspace-changes/src/index.ts:44`](../packages/deliverables/workspace-changes/src/index.ts)
 
 ```ts config-catalog
 /** Snapshot, capture, and comparison bounds. Invalid values fail plugin load. */
@@ -4744,6 +4764,7 @@ export interface Config {
 | `@ocean/ocean-client-ui-file-actions` | — | [`packages/client/ui-file-actions/src/index.ts`](../packages/client/ui-file-actions/src/index.ts) |
 | `@ocean/ocean-client-ui-file-drag` | — | [`packages/client/ui-file-drag/src/index.ts`](../packages/client/ui-file-drag/src/index.ts) |
 | `@ocean/ocean-client-ui-goal` | — | [`packages/client/ui-goal/src/index.ts`](../packages/client/ui-goal/src/index.ts) |
+| `@ocean/ocean-client-ui-inbox` | — | [`packages/client/ui-inbox/src/index.ts`](../packages/client/ui-inbox/src/index.ts) |
 | `@ocean/ocean-client-ui-input-trigger` | — | [`packages/client/ui-input-trigger/src/index.ts`](../packages/client/ui-input-trigger/src/index.ts) |
 | `@ocean/ocean-client-ui-jobs` | — | [`packages/client/ui-jobs/src/index.ts`](../packages/client/ui-jobs/src/index.ts) |
 | `@ocean/ocean-client-ui-layout` | — | [`packages/client/ui-layout/src/index.ts`](../packages/client/ui-layout/src/index.ts) |
@@ -4807,6 +4828,7 @@ export interface Config {
 | `@ocean/ocean-message-quotes` | — | [`packages/session/message-quotes/src/index.ts`](../packages/session/message-quotes/src/index.ts) |
 | `@ocean/ocean-otel` | — | [`packages/telemetry/otel/src/index.ts`](../packages/telemetry/otel/src/index.ts) |
 | `@ocean/ocean-plugin-market` | — | [`packages/extensions/plugin-market/src/index.ts`](../packages/extensions/plugin-market/src/index.ts) |
+| `@ocean/ocean-progress-updates` | `systemPrompt` | [`packages/context/progress-updates/src/index.ts`](../packages/context/progress-updates/src/index.ts) |
 | `@ocean/ocean-sandbox-ssh` | `ssh` | [`packages/ssh/sandbox-ssh/src/index.ts`](../packages/ssh/sandbox-ssh/src/index.ts) |
 | `@ocean/ocean-session` | — | [`packages/core/session/src/index.ts`](../packages/core/session/src/index.ts) |
 | `@ocean/ocean-session-checkpoint-policy` | `llm` · `sessionPersistence` · `sessions` · `tools` | [`packages/session/session-checkpoint-policy/src/index.ts`](../packages/session/session-checkpoint-policy/src/index.ts) |

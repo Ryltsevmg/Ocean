@@ -4,6 +4,8 @@
 
 [boot 包组](../../packages/boot/README.zh.md)负责 launcher 提供的 profile 访问与插件管理器。[插件管理器](../../packages/boot/plugin-manager/README.zh.md)文档说明持久化、重载与包操作行为。
 
+profile 先从安装锚点、再按 profile 目录加载有序 bundle 层，并检查每个 bundle 自身的 OCEAN 版本要求与平台。Web profile 对 Web 应用自带或被取代的选择有特殊处理：Web 应用现已提供的已退役条目保留在清单中但不贡献层，当 Web bundle 提供已启用的 `teamwork-coordinator` preset 时跳过 `@local/ocean-teamwork` 0.1.0 pilot，当它提供 `@ocean/ocean-client-ui-theme` 时跳过 `@local/ocean-theme-picker` 1.1.0。跳过的选择保持选中并出现在 `skippedBundles` 中；[app-boot](../../packages/boot/app-boot/README.zh.md)负责加载规则，[official-bundles 列表](../../packages/util/official-bundles/README.zh.md#optional-and-retired-bundles)负责已退役名称与版本。
+
 ## 管理记录
 
 `PluginEntryId` 标识一个 Loader 条目；调用方从 `listPlugins` 获取，不自行拼接 patch id。

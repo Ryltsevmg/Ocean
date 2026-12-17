@@ -102,6 +102,7 @@ function openProps(controller = new PresentedOpenController(), summaries = new C
 }
 
 afterEach(() => {
+  localStorage.clear()
   cleanup()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -679,7 +680,7 @@ describe('ChangedFiles card', () => {
     expect(summaries.state.getSnapshot()).toEqual({})
     fetchMock.mockRejectedValueOnce(new Error('offline'))
     await summaries.load(SessionId('child-session'), 5)
-    expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 5)]).toBe('missing')
+    expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 5)]).toEqual(served)
     fetchMock.mockResolvedValueOnce(Response.json({ turn: 'x' }))
     await summaries.load(SessionId('child-session'), 8)
     expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 8)]).toBe('missing')
@@ -978,6 +979,7 @@ describe('plugin registration', () => {
     expect(openResource).toHaveBeenCalledWith('dsh-resource://changes-review/session/child-session/5/3', { params: { index: 1 } })
     expect((registered as { title(address: string): string }).title('dsh-resource://changes-review/session/child-session/5/3')).toBe('Review · turn 3')
     const tabFace: ReviewInjected = tabEntry!.inject!(SessionId('child-session') as never) as Record<string, unknown> & ReviewInjected
+    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', { label: 'x', title: 'x', detail: 'x', body: 'x' })).toBe(false)
     fetcher.mockResolvedValueOnce(Response.json({ turn: 3, files: [], total: 0, added: 0, deleted: 0 }))
     await tabFace.loadChangesSummary(SessionId('child-session'), 6)
     expect(tabFace.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=6']).toEqual({ turn: 3, files: [], total: 0, added: 0, deleted: 0 })

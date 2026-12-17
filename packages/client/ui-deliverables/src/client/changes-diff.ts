@@ -2,6 +2,7 @@
 import type { SessionId } from '@ocean/ocean-session/types'
 import { changesDiffUrl, isChangesDiff, type ChangesDiff } from '../changes.ts'
 import { HostReadStore } from './host-read-store.ts'
+import { cacheDiff, cachedDiff } from './turn-cache.ts'
 
 /**
  * A comparison, `'missing'` once the Host no longer serves it, `'error'` for
@@ -11,6 +12,8 @@ export type ChangesDiffState = ChangesDiff | 'missing' | 'error' | 'loading'
 
 /** One browser plugin's comparison reads; a failed read is the one state a later request replaces. */
 export class ChangesDiffStore extends HostReadStore<ChangesDiffState> {
+  private readonly storage = typeof localStorage === 'undefined' ? undefined : localStorage
+
   constructor() {
     super({
       loading: 'loading',
@@ -32,7 +35,14 @@ export class ChangesDiffStore extends HostReadStore<ChangesDiffState> {
    * @param index - the file's index in the summary.
    * @returns after the state is published.
    */
-  load(sessionId: SessionId, seq: number, index: number): Promise<void> {
-    return this.loadUrl(changesDiffUrl(sessionId, seq, index))
+  async load(sessionId: SessionId, seq: number, index: number): Promise<void> {
+    const url = changesDiffUrl(sessionId, seq, index)
+    await this.loadUrl(url)
+    const state = this.state.getSnapshot()[url]
+    if (state !== undefined && state !== 'missing' && state !== 'error' && state !== 'loading') cacheDiff(this.storage, url, state)
+    else if (state === 'missing' || state === 'error') {
+      const cached = cachedDiff(this.storage, url)
+      if (cached !== undefined) this.state.update((next) => { next[url] = cached })
+    }
   }
 }

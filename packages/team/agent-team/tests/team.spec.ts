@@ -297,6 +297,32 @@ describe('Team task activation', () => {
     expect(adapter.requests).toHaveLength(0)
   })
 
+  it('starts independent ready tasks together and keeps their dependent task blocked', async () => {
+    const { ctx, lead } = await setup(['hang', 'hang'])
+    const first = await ctx.agentTeams.createTask(lead, { subject: 'first', description: 'inspect one' })
+    const second = await ctx.agentTeams.createTask(lead, { subject: 'second', description: 'inspect two' })
+    const dependent = await ctx.agentTeams.createTask(lead, {
+      subject: 'compare', description: 'compare both', blockedBy: [first.id, second.id],
+    })
+    const spec = {
+      provider: 'spawn', label: 'inspector', parent: lead, signal: SIGNAL, delivery: 'parent' as const,
+      prompt: content('inspect'),
+    }
+    const [left, right] = await Promise.all([
+      ctx.agentTeams.startTask(spec, first.id, first.revision),
+      ctx.agentTeams.startTask({ ...spec, label: 'second-inspector' }, second.id, second.revision),
+    ])
+    try {
+      expect(ctx.agentTeams.getTask(lead, first.id)).toMatchObject({ status: 'in_progress', ownerId: left.childId })
+      expect(ctx.agentTeams.getTask(lead, second.id)).toMatchObject({ status: 'in_progress', ownerId: right.childId })
+      expect(ctx.agentTeams.getTask(lead, dependent.id).ready).toBe(false)
+      await expect(ctx.agentTeams.startTask(spec, dependent.id, dependent.revision))
+        .rejects.toMatchObject({ code: 'TEAM_TASK_BLOCKED' })
+    } finally {
+      await Promise.all([left.dispose(), right.dispose()])
+    }
+  })
+
   it('does not pass local preparation to a one-shot backend', async () => {
     const { ctx, spec, task } = await fixture()
     const start = vi.fn(async () => { throw new Error('unexpected external execution') })

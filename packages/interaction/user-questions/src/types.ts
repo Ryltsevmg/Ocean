@@ -2,6 +2,7 @@
 
 import type { Scoped } from '@ocean/ocean-scope'
 import type { Agent } from '@ocean/ocean-agent/types'
+import type { Branded } from '@ocean/ocean-brand'
 import type { ToolCallId } from '@ocean/ocean-llm/brand'
 import type {} from '@ocean/ocean-session/types'
 import type {} from '@ocean/ocean-session-projection/types'
@@ -142,14 +143,21 @@ declare module '@ocean/ocean-session-projection/types' {
   }
 }
 
+/** Host-issued identity of a live blocking question deadline. */
+export type QuestionTimeoutId = Branded<'QuestionTimeoutId'>
+
+/** Initial time left on the Host, or confirmation that expiry was permanently disabled. */
+export type QuestionTimeoutEvent = { remainingMs: number } | { held: true }
+
 /** Client-safe payload declared for the user-question answerer waterfall. */
-export interface AskUserQuestionRequestEvent {
+export type AskUserQuestionRequestEvent = {
   /** Questions to display. */
   questions: AskUserQuestionItem[]
   /** Agent identity projected to the corresponding Client Context in transit. */
   agent?: Agent
   /** Cancellation lifetime of the pending request. */
   signal?: AbortSignal
+} & ({
   /**
    * Tool call the Client card is keyed by. Timed answerers attach to the
    * business wait stream before starting their local countdown.
@@ -160,7 +168,12 @@ export interface AskUserQuestionRequestEvent {
     /** True for a foreground wait that requires a Client claim; absent for indefinite waits. */
     timed?: boolean
   }
-}
+  timeout?: never
+} | {
+  wait?: never
+  /** Blocking deadline observed through `watchTimeout`. */
+  timeout: { readonly id: QuestionTimeoutId }
+})
 
 declare module '@deepseek-ai/cordis' {
   interface Events {

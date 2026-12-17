@@ -9,9 +9,9 @@
 <a id="remote-device-credentials"></a>
 ## 远程设备凭据
 
-[Connection 提供方](../../packages/client/connection/README.zh.md#browser-authentication-and-request-trust)通过凭据提供方串行化的 `modifyRecord` 操作拥有远程设备记录。`DeviceId` 是经过验证并带有 `DeviceId` 品牌的 UUID，标识一条已签发的设备记录，不同于账号设备标识或 Host 的持久标识。`DeviceMetadata` 只包含 `id: DeviceId`、`label: string` 和 `revoked: boolean`；管理清单不包含令牌散列或会话凭据。两个类型均由 `@ocean/ocean-client-connection` 导出。
+[Connection 提供方](../../packages/client/connection/README.zh.md#browser-authentication-and-request-trust)通过凭据提供方串行化的 `modifyRecord` 操作拥有远程设备记录。`DeviceId` 是经过验证并带有 `DeviceId` 品牌的 UUID，标识一条已签发的设备记录，不同于账号设备标识或 Host 的持久标识。`DeviceMetadata` 只包含 `id: DeviceId`、`label: string`、`revoked: boolean`，以及可选的 `scopes?: readonly DeviceScope[]`（权限范围出现之前创建的设备省略它，并因此持有全部权限）；管理清单不包含令牌散列或会话凭据。两个类型均由 `@ocean/ocean-client-connection` 导出。
 
-`ctx.deviceBootstrap.issue(label)` 返回已提交的设备标识及只展示一次的新持有者令牌。`ctx.deviceBootstrap.list()` 从凭据提供方的当前快照返回 `DeviceMetadata[]`。该本地服务不启动网络监听器，也不撤销或轮换活动会话。[部署指南](../cookbook/deploying-remote-host.zh.md)说明活动管理与凭据目录恢复。
+`ctx.deviceBootstrap.issue(label, scopes?)` 返回已提交的设备标识及只展示一次的新持有者令牌；省略 `scopes` 时授予全部权限。`ctx.deviceBootstrap.setPairingPassword(password)` 设置去除首尾空白后 8 至 256 个字符的配对密码，或传入 `null` 清除它。`ctx.deviceBootstrap.list()` 从凭据提供方的当前快照返回 `DeviceMetadata[]`。该本地服务不启动网络监听器，也不撤销或轮换活动会话。[部署指南](../cookbook/deploying-remote-host.zh.md)说明活动管理与凭据目录恢复。
 
 ## 标识
 

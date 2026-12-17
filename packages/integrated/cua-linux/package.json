@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-cua-linux",
   "description": "Experimental Linux AT-SPI semantic Computer Use without global input",
-  "version": "1.3.1",
+  "version": "1.4.0",
   "publishConfig": {
     "access": "public"
   },

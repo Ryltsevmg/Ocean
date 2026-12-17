@@ -46,4 +46,12 @@ Pour terminer TLS sur le serveur, passez `--tls-cert` et `--tls-key`. Chaque che
 
 L’URL affichée contient un jeton d’accès au processus. Communiquez-la uniquement aux utilisateurs concernés.
 
+<a id="serve-remote-devices-without-a-reverse-proxy"></a>
+
+## Servir des appareils distants sans proxy inverse
+
+`ocean serve` est le profil Host pour les appareils distants : il exécute le Host web sans ouvrir de navigateur ni surveiller la configuration, exige TLS sur un écouteur qui n’est pas sur l’interface de bouclage et authentifie les appareils avec des jetons par appareil au lieu du jeton de lancement du propriétaire. `--device-admin-socket` expose un socket Unix privé pour l’appairage, la rotation et la révocation des appareils avec `ocean remote-device`.
+
+Sur un réseau local de confiance, `--advertise-lan` permet à Desktop de découvrir le Host et d’émettre des invitations pour téléphone ; il exige un `--host` avec une adresse IPv4 privée RFC 1918, TLS direct sur les ports 443, 3080, 8443, 9443 ou 10443 et aucun `--public-url`. Le client doit faire confiance à un certificat couvrant cette adresse IP ; si la multidiffusion n’est pas disponible, connectez-vous par l’adresse HTTPS. Sur un tailnet avec MagicDNS et des certificats HTTPS, `--tailscale-serve` maintient l’écouteur sur l’interface de bouclage et le publie via `tailscale serve`. Le [guide du Host distant](../../cookbook/deploying-remote-host.md) décrit les identifiants des appareils, les liens d’appairage, le mot de passe d’appairage, les sauvegardes et le déploiement de Relay.
+
 La [référence de l’application web](../../../packages/bundle/web-app/README.md#public-deployments) documente les options de ligne de commande `--public-url`, `--trusted-host` et `--tls-cert`/`--tls-key`. Dans le profil web, `publicUrl` configure l’entrée `web-runtime`, `trustedHosts` configure l’[entrée de connexion](../../../packages/client/connection/README.md) et `tls` configure l’[entrée du serveur web](../../../docs/subsystems/web-server.md#config).

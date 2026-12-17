@@ -15,6 +15,8 @@ export interface TerminalInjected {
 /** The terminal screen follows the resolved application theme through a framework hook. */
 export interface TerminalBodyInjected extends TerminalInjected {
   readonly hooks: { readonly theme: HostObservable<ThemeSnapshot> }
+  /** Offer selected terminal text to the Session composer; false when no retained input accepts it. */
+  readonly quoteSelection: (text: string, title: string) => boolean
 }
 
 declare module '@ocean/ocean-client-ui-sidebar-right/client' {

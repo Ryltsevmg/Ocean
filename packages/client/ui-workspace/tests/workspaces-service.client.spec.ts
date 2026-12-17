@@ -694,6 +694,22 @@ describe('UiWorkspaceService', () => {
     await vi.waitFor(() => { expect(b.sessions.retain).toHaveBeenCalledWith(sid('blank'), expect.anything()) })
   })
 
+  it('applies a linked model to the opened Session and reports a refused selection', async () => {
+    const select = vi.fn(async (): Promise<{ ok: boolean }> => ({ ok: true }))
+    const b = bench({
+      sessions: sessionState([summary('blank', { blank: true, cwd: '/w/a' })]),
+      workspaces: workspaceState([workspace('a', [sid('blank')])]),
+    })
+    b.ctx.provide('modelDirectories', { directoryFor: vi.fn(() => ({ select })) } as never)
+    b.uiWorkspace.startSession(wid('a'), { prompt: 'linked', model: { provider: 'deepseek', model: 'chat' } })
+    await vi.waitFor(() => { expect(select).toHaveBeenCalledExactlyOnceWith({ provider: 'deepseek', model: 'chat' }) })
+    select.mockResolvedValueOnce({ ok: false })
+    b.uiWorkspace.startSession(wid('a'), { prompt: 'linked', model: { provider: 'missing', model: 'chat' } })
+    await vi.waitFor(() => {
+      expect(b.notify).toHaveBeenCalledWith({ kind: 'promptLink', message: en['promptLink.modelFailed'] })
+    })
+  })
+
   it('reuses any blank without a requested preset and only a matching blank with one', async () => {
     const b = bench({
       sessions: sessionState([

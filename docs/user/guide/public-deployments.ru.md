@@ -46,4 +46,12 @@ ocean --profile web --public-url https://app.example/ui/ --trusted-host app.exam
 
 Выведенный URL содержит токен доступа к процессу. Передавайте его только тем, кому нужен доступ.
 
+<a id="serve-remote-devices-without-a-reverse-proxy"></a>
+
+## Обслуживайте удалённые устройства без обратного прокси
+
+`ocean serve` — это профиль Host для удалённых устройств: он запускает Web Host без открытия браузера и отслеживания изменений конфигурации, требует TLS для прослушивателя не на loopback и аутентифицирует устройства токенами для каждого устройства вместо токена запуска владельца. `--device-admin-socket` открывает частный Unix-сокет для подключения, ротации и отзыва устройств с помощью `ocean remote-device`.
+
+В доверенной локальной сети `--advertise-lan` позволяет Desktop обнаруживать Host и выдавать приглашения для телефона; для него нужен частный IPv4-адрес RFC 1918 в `--host`, прямой TLS на портах 443, 3080, 8443, 9443 или 10443 и отсутствие `--public-url`. Клиент должен доверять сертификату, покрывающему этот IP-адрес; если многоадресная рассылка недоступна, подключайтесь по HTTPS-адресу. В tailnet с MagicDNS и HTTPS-сертификатами `--tailscale-serve` оставляет прослушиватель на loopback и публикует его через `tailscale serve`. [Руководство по удалённому Host](../../cookbook/deploying-remote-host.md) описывает учётные данные устройств, ссылки для подключения, пароль для подключения, резервное копирование и развёртывание Relay.
+
 В [справке по веб-приложению](../../../packages/bundle/web-app/README.md#public-deployments) описаны параметры `--public-url`, `--trusted-host` и `--tls-cert`/`--tls-key`. В веб-профиле `publicUrl` настраивает запись `web-runtime`, `trustedHosts` — [запись Connection](../../../packages/client/connection/README.md), а `tls` — [запись webserver](../../../docs/subsystems/web-server.md#config).

@@ -19,7 +19,7 @@ import type { ComposerChainProps } from '@ocean/ocean-client-ui-conversation/cli
 import type {} from '@ocean/ocean-client-ui-renderer/client'
 import type { PendingInteractionPublisher } from '@ocean/ocean-client-ui-session/client'
 import type { TypertClientEventListener } from '@ocean/ocean-typert-protocol'
-import type { AskUserQuestionItem, PendingUserQuestion, UserQuestionProjectionView } from '@ocean/ocean-user-questions/types'
+import type { AskUserQuestionItem, PendingUserQuestion, QuestionTimeoutId, UserQuestionProjectionView } from '@ocean/ocean-user-questions/types'
 // Type-only: pulls the locale plugin's Context merge (ctx.locale).
 import type {} from '@ocean/ocean-client-locale/client'
 import type { UserQuestionPanels, UserQuestionRecord } from '@ocean/ocean-client-ui-tool/client'
@@ -204,6 +204,60 @@ class QuestionCards {
   }
 }
 
+/** Observe a blocking deadline without claiming the wait or settling the answer locally. */
+async function watchTimeout(ctx: ClientContext, pending: PendingQuestion, id: QuestionTimeoutId, signal: AbortSignal): Promise<void> {
+  const { sessionId } = pending
+  let holding = false
+  const release = (): void => { holding = false }
+  // Set once the stream has failed and can no longer broadcast a hold.
+  let confirmHold: (() => void) | undefined
+  const hold = (): void => {
+    if (holding || signal.aborted) return
+    holding = true
+    // The stream confirms a hold while it lives. A failed RPC leaves the next gesture free to retry.
+    void ctx.remote.userQuestions.holdTimeout(sessionId, id).then((result) => {
+      release()
+      if (result.ok && result.value) confirmHold?.()
+    }, release)
+  }
+
+  const visible = (): boolean => (ctx.sessions.list.getSnapshot().byId[sessionId]?.retainedBy.mainView ?? 0) > 0
+  let wasVisible = visible()
+  const unsubscribe = ctx.sessions.list.subscribe(() => {
+    const active = visible()
+    if (active && !wasVisible) hold()
+    wasVisible = active
+  })
+
+  let timer: ReturnType<typeof setInterval> | undefined
+  try {
+    for await (const frame of ctx.remote.userQuestions.watchTimeout(sessionId, id, signal)) {
+      if ('held' in frame || signal.aborted) return
+      const deadline = Date.now() + frame.remainingMs
+      const tick = (): void => {
+        const remainingMs = Math.max(0, deadline - Date.now())
+        if (remainingMs === 0) clearInterval(timer)
+        pending.setAutoReject({ remainingMs, hold })
+      }
+      clearInterval(timer)
+      timer = setInterval(tick, 1000)
+      tick()
+    }
+  } catch (error) {
+    if (signal.aborted) return
+    ctx.logger.warn('question countdown stream failed: %s', error)
+    // An observed deadline never moves, so the countdown and its hold stay valid without the stream.
+    const ended = Promise.withResolvers<void>()
+    confirmHold = ended.resolve
+    signal.addEventListener('abort', () => { ended.resolve() }, { once: true })
+    await ended.promise
+  } finally {
+    clearInterval(timer)
+    unsubscribe()
+    pending.setAutoReject(undefined)
+  }
+}
+
 /** Present one forwarded request through its card until the waterfall settles. */
 async function answerQuestion(
   ctx: ClientContext,
@@ -233,6 +287,7 @@ async function answerQuestion(
       }
     }, 'ui-user-questions: foreground claim')
     : undefined
+  const observation = request.timeout === undefined ? undefined : watchTimeout(ctx, card.pending, request.timeout.id, claimSignal)
   const completed = Promise.withResolvers<void>()
   const finishRequest = card.trackRequest(completed.promise)
   try {
@@ -259,14 +314,17 @@ async function answerQuestion(
       return await (claimEnded === undefined ? waterfall.result : Promise.race([waterfall.result, claimEnded]))
     } catch (error) {
       if (waterfall.isDelegation(error)) {
+        if (observation !== undefined) claimLifetime.abort()
         await releaseClaim?.()
         return await next()
       }
       throw error
     }
   } finally {
-    if (releaseClaim === undefined) claimLifetime.abort()
-    else if (claimEnded === undefined) await releaseClaim()
+    if (releaseClaim === undefined) {
+      claimLifetime.abort()
+      if (observation !== undefined) await observation
+    } else if (claimEnded === undefined) await releaseClaim()
     else {
       // The Host closes the claim after accepting the waterfall outcome.
       // A local return precedes transmission and cannot release that claim.

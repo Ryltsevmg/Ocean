@@ -10,7 +10,7 @@ description: "在专用 macOS 和 Windows runner 上发布留存的 Desktop 安�
 
 在原打包机器上发布完整安装包，无需再次下载安装包。test 和 production 都先发布二进制文件，再更新 YAML。两种环境都需要 GitHub Environment 审批；只有 production 通过 GitHub App 创建 tag。真实 COS、CDN 和管理员权限仍需部署验收；本地 fixture 不证明这些权限可用。
 
-**对 Ocean 不生效：**本文描述的打包与发布工作流、自托管 runner 标签、COS bucket、下载 origin 与 GitHub App 设置属于上游部署；相关工作流定义不在本仓库中。Ocean 当前有效的打包路径是 [Ocean 认证说明](../../../../.github/AGENTS.md#ocean-qualification)中手动触发的未签名 Linux 工作流。本文仅作为上游流程的历史记录保留。
+**对 Ocean 不生效：**本文描述的打包与发布工作流、自托管 runner 标签、COS bucket、下载 origin 与 GitHub App 设置属于上游部署；相关工作流定义不在本仓库中。Ocean 当前有效的打包路径是 [Ocean 认证说明](../../../../.github/AGENTS.md#ocean-qualification)中手动触发的未签名 Linux 与 Windows 工作流以及 Microsoft Store 工作流。本文仅作为上游流程的历史记录保留。
 
 ## 目录
 

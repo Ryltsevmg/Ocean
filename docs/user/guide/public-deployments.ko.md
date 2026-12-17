@@ -46,4 +46,12 @@ OCEAN는 루프백, 리스너 자체의 바인드 주소, `--trusted-host`로 �
 
 시작 시 출력되는 URL에는 프로세스 자격 증명이 들어 있으므로 사용을 허용한 사람에게만 공유하세요.
 
+<a id="serve-remote-devices-without-a-reverse-proxy"></a>
+
+## 리버스 프록시 없이 원격 기기에 서비스 제공하기
+
+`ocean serve`는 원격 기기용 Host 프로필입니다. 브라우저를 열거나 구성을 감시하지 않으면서 Web Host를 실행하고, 루프백이 아닌 리스너에서는 TLS를 요구하며, 소유자 시작 토큰 대신 기기별 토큰으로 기기를 인증합니다. `--device-admin-socket`은 `ocean remote-device`로 기기 페어링, 토큰 교체, 기기 취소를 수행할 수 있는 비공개 Unix 소켓을 노출합니다.
+
+신뢰할 수 있는 로컬 네트워크에서 `--advertise-lan`은 Desktop이 Host를 검색하고 휴대폰 초대를 발급하도록 합니다. 이를 위해서는 RFC 1918 사설 IPv4 주소를 사용하는 `--host`, 포트 443, 3080, 8443, 9443, 10443에서 직접 제공하는 TLS가 필요하며 `--public-url`은 설정할 수 없습니다. 클라이언트는 해당 IP 주소를 포함하는 인증서를 신뢰해야 하며, 멀티캐스트를 사용할 수 없으면 HTTPS 주소로 연결하세요. MagicDNS와 HTTPS 인증서가 있는 tailnet에서는 `--tailscale-serve`가 리스너를 루프백에 유지하고 `tailscale serve`를 통해 공개합니다. [원격 Host 가이드](../../cookbook/deploying-remote-host.md)에서는 기기 자격 증명, 페어링 링크, 페어링 비밀번호, 백업, Relay 배포를 설명합니다.
+
 [Web 앱 참조 문서](../../../packages/bundle/web-app/README.md#public-deployments)에서 `--public-url`, `--trusted-host`, `--tls-cert`, `--tls-key` 명령줄 옵션을 확인할 수 있습니다. Web 프로필에서 `publicUrl`은 `web-runtime` 항목에, `trustedHosts`는 [Connection 항목](../../../packages/client/connection/README.md)에, `tls`는 [webserver 항목](../../../docs/subsystems/web-server.md#config)에 설정합니다.

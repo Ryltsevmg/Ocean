@@ -25,7 +25,7 @@ description: "使用系统安装的 .NET Framework 对比 Windows 截图方案�
 在交互式 x64 Windows 桌面上，从仓库根目录使用 Windows PowerShell 运行以下命令。演示创建两个临时窗口，测试可见的绿色目标，在遮挡后将其内容改为蓝色，然后将其最小化。完成后关闭两个窗口。
 
 ```powershell
-powershell -NoProfile -File packages/experimental/cua-windows/native/capture-probe/run.ps1
+powershell -NoProfile -File packages/integrated/cua-windows/native/capture-probe/run.ps1
 ```
 
 打印的输出目录包含 PNG 和 JSON 测量结果。脚本在唯一临时目录中编译，运行后删除可执行文件。每次运行必须使用新的输出目录。编译错误、窗口不可用和截图失败均产生非零退出状态。
@@ -33,7 +33,7 @@ powershell -NoProfile -File packages/experimental/cua-windows/native/capture-pro
 要对比自行选择的应用，传入其十进制顶层窗口 HWND 和新的输出目录。此模式捕获当前状态，不改变焦点、位置或可见性。可用窗口检查工具取得 HWND；PID 不是窗口句柄。
 
 ```powershell
-powershell -NoProfile -File packages/experimental/cua-windows/native/capture-probe/run.ps1 -WindowHandle 123456 -OutputDirectory C:\Temp\cua-capture-example
+powershell -NoProfile -File packages/integrated/cua-windows/native/capture-probe/run.ps1 -WindowHandle 123456 -OutputDirectory C:\Temp\cua-capture-example
 ```
 
 替换示例中的 HWND 和输出目录。在窗口被遮挡、内容变化和尺寸变化后重复运行。屏幕复制的图片包含相应屏幕坐标上实际显示的内容；当其他应用可能出现在该位置时，证据应保留在本地。

@@ -320,6 +320,22 @@ export interface PerformanceUsageInjected {
   }
 }
 
+/** Advertised USD-per-million prices for one model. */
+export interface ModelCost {
+  input: number
+  output: number
+  cacheRead?: number
+  cacheWrite?: number
+}
+
+/** Composer statistics additionally read advertised model prices for the USD estimate. */
+export interface UsageStatInjected extends PerformanceUsageInjected {
+  hooks: PerformanceUsageInjected['hooks'] & {
+    /** Advertised USD-per-million prices keyed by `provider/model`, when the Host discloses them. */
+    modelCosts: ObservableSnapshot<ReadonlyMap<string, ModelCost>>
+  }
+}
+
 /** Business callbacks injected into the Chat view. */
 export interface ChatViewInjected {
   /** File preparation and failure callbacks owned by the file-drag plugin. */

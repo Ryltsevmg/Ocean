@@ -46,4 +46,12 @@ Para terminar TLS en el servidor, pasa `--tls-cert` y `--tls-key`, cada uno con 
 
 La URL mostrada contiene una credencial del proceso; compártela solo con los usuarios previstos.
 
+<a id="serve-remote-devices-without-a-reverse-proxy"></a>
+
+## Servir dispositivos remotos sin proxy inverso
+
+`ocean serve` es el perfil de Host para dispositivos remotos: ejecuta el Host web sin abrir un navegador ni vigilar la configuración, exige TLS en un servidor que no sea loopback y autentica los dispositivos con tokens por dispositivo en lugar del token de inicio del propietario. `--device-admin-socket` expone un socket Unix privado para emparejar, rotar y revocar dispositivos con `ocean remote-device`.
+
+En una red local de confianza, `--advertise-lan` permite que Desktop descubra el Host y emita invitaciones para teléfono; requiere un `--host` con una dirección IPv4 privada RFC 1918, TLS directo en los puertos 443, 3080, 8443, 9443 o 10443 y sin `--public-url`. El cliente debe confiar en un certificado que cubra esa dirección IP; si la multidifusión no está disponible, conéctate por la dirección HTTPS. En un tailnet con MagicDNS y certificados HTTPS, `--tailscale-serve` mantiene el servidor de escucha en loopback y lo publica mediante `tailscale serve`. La [guía del Host remoto](../../cookbook/deploying-remote-host.md) cubre las credenciales de los dispositivos, los enlaces de emparejamiento, la contraseña de emparejamiento, las copias de seguridad y el despliegue de Relay.
+
 La [referencia de la aplicación web](../../../packages/bundle/web-app/README.md#public-deployments) documenta las opciones de línea de comandos `--public-url`, `--trusted-host` y `--tls-cert`/`--tls-key`. En el perfil Web, `publicUrl` configura la entrada `web-runtime`, `trustedHosts` configura la [entrada Connection](../../../packages/client/connection/README.md) y `tls` configura la [entrada webserver](../../../docs/subsystems/web-server.md#config).

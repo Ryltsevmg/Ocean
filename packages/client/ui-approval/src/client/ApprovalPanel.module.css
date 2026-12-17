@@ -62,6 +62,10 @@
 /* The tag supplies the fill; keep its larger button hit target transparent. */
 .heading .warningTrigger:active:not(:disabled) { background: transparent; }
 
+.reject {
+  font-variant-numeric: tabular-nums;
+}
+
 @media (hover: hover) {
   .heading .warningTrigger:hover:not(:disabled) { background: transparent; }
   .warningTrigger:hover:not(:disabled) .warningTag {

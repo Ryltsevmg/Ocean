@@ -21,8 +21,8 @@
   en: 2eff756820c6825c
   zh: df7fab103eeb9545
 /ocean-ocean-schedule/understand-the-implementation/configuration-and-management-api:
-  en: a6c4a96a67f160ab
-  zh: 2c2b538d3acecb23
+  en: 55195fef4233bc41
+  zh: 5348655d7fb22301
 /ocean-ocean-schedule/understand-the-implementation/storage-format-and-upgrades:
   en: 3362ee7034d481cd
   zh: fb34328212cc6af9
@@ -30,11 +30,11 @@
   en: 3d5b384bf86b55fb
   zh: 9a84d05ac2ed6bc7
 /ocean-ocean-schedule/understand-the-implementation/storage-format-and-upgrades/when-stored-tasks-upgrade:
-  en: 4e0bd1eb0660cc4c
-  zh: 23901324e4309a62
+  en: 4dee4e3a2311d790
+  zh: 41f521d8f493a772
 /ocean-ocean-schedule/understand-the-implementation/storage-format-and-upgrades/future-versions:
-  en: 9ab7d0055739270d
-  zh: 218cfcf203ed718c
+  en: 0ceebb1ea5271b3b
+  zh: 3e2bb616fd9da080
 /ocean-ocean-schedule/understand-the-implementation/dispatch-and-lifecycle:
   en: 2262ea6afbf3455a
   zh: a38b439b09c1abbd
@@ -102,8 +102,8 @@
   en: ded4518f433d2ed9
   zh: 8a9fb97f9926189c
 /ocean-ocean-schedule/known-limitations-and-deferred-work:
-  en: c970a18ec6fe8ffc
-  zh: beaf01920b8c8d2c
+  en: d7205383735305c6
+  zh: 58bc168425488301
 /ocean-ocean-schedule/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: e88aeb617ffb74ea

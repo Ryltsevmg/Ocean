@@ -7,7 +7,7 @@ import { createSnapshotStore } from '@ocean/ocean-client-store'
 import type { InboxWireState } from '@ocean/ocean-agent/types'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { ToolCallId } from '@ocean/ocean-llm'
-import type { PendingUserQuestion, UserQuestionProjectionView } from '@ocean/ocean-user-questions/types'
+import type { PendingUserQuestion, QuestionTimeoutEvent, QuestionTimeoutId, UserQuestionProjectionView } from '@ocean/ocean-user-questions/types'
 import { QuestionComposer } from '../src/client/QuestionComposer.tsx'
 import { PendingQuestion } from '../src/client/contract/slots.ts'
 import { createQuestionDraftStore } from '../src/client/draft-store.ts'
@@ -41,6 +41,7 @@ type QuestionRequest = {
   questions: PendingQuestion['questions']
   signal?: AbortSignal
   wait?: { callId: ToolCallId; timed?: boolean }
+  timeout?: { id: QuestionTimeoutId }
 }
 type QuestionAnswer = typeof ANSWER
 type QuestionNext = () => Promise<QuestionAnswer>
@@ -83,7 +84,7 @@ async function bench(
   const inbox = createSnapshotStore<InboxWireState | undefined>(initialInbox)
   const list = createSnapshotStore({
     ids: [SESSION_ID],
-    byId: { [SESSION_ID]: { id: SESSION_ID } },
+    byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: {} } },
     phase: 'ready',
     subagentsByParent: {},
     jobsBySession: {},
@@ -131,6 +132,14 @@ async function bench(
         }),
       }
     }),
+    watchTimeout: vi.fn((
+      _sessionId: SessionId, _id: QuestionTimeoutId, _signal: AbortSignal,
+    ): AsyncIterable<QuestionTimeoutEvent> => ({
+      [Symbol.asyncIterator]: async function* () {},
+    })),
+    holdTimeout: vi.fn(async (
+      _sessionId: SessionId, _id: QuestionTimeoutId,
+    ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
     answer: vi.fn(async (
       _sessionId: SessionId, _callId: string, _answer: QuestionAnswer,
     ): Promise<RemoteBooleanResult> => ({ ok: true, value: true })),
@@ -178,6 +187,51 @@ const timed = (): QuestionRequest => ({
   questions: QUESTIONS,
   wait: { callId: CALL, timed: true },
 })
+
+const TIMEOUT_ID = 'timeout-blocking' as QuestionTimeoutId
+const blocking = (): QuestionRequest => ({
+  questions: QUESTIONS,
+  timeout: { id: TIMEOUT_ID },
+})
+
+/** A push-driven Host timeout stream that ends when its request signal aborts. */
+function timeoutStream(signal: AbortSignal) {
+  const queue: QuestionTimeoutEvent[] = []
+  let done = signal.aborted
+  let wake: (() => void) | undefined
+  const notify = (): void => {
+    const resolve = wake
+    wake = undefined
+    resolve?.()
+  }
+  const onAbort = (): void => {
+    done = true
+    notify()
+  }
+  if (!signal.aborted) signal.addEventListener('abort', onAbort, { once: true })
+  async function* frames() {
+    try {
+      while (!signal.aborted) {
+        const frame = queue.shift()
+        if (frame !== undefined) {
+          yield frame
+          continue
+        }
+        if (done) return
+        await new Promise<void>((resolve) => { wake = resolve })
+      }
+    } finally {
+      signal.removeEventListener('abort', onAbort)
+    }
+  }
+  return {
+    push(frame: QuestionTimeoutEvent): void {
+      queue.push(frame)
+      notify()
+    },
+    [Symbol.asyncIterator]: frames,
+  }
+}
 
 describe('apply', () => {
   it('delegates an expired foreground wait and releases its claim stream', async () => {
@@ -347,13 +401,16 @@ describe('apply', () => {
     const other = 'session-unbound' as SessionId
     expect(b.pending.getSnapshot()).toEqual([])
 
-    b.list.set({ ...b.list.getSnapshot(), ids: [SESSION_ID, other], byId: { [SESSION_ID]: { id: SESSION_ID }, [other]: { id: other } } })
+    b.list.set({
+      ...b.list.getSnapshot(), ids: [SESSION_ID, other],
+      byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: {} }, [other]: { id: other, retainedBy: {} } },
+    })
     expect(b.binding).toHaveBeenCalledWith(other)
     b.projection.set(view([CONTINUED]))
     expect(b.pending.getSnapshot().map(card => card.key)).toEqual([`question:${SESSION_ID}:${CALL}`])
 
     // Unbinding the Session removes its cards and stops following its projection.
-    b.list.set({ ...b.list.getSnapshot(), ids: [other], byId: { [other]: { id: other } } })
+    b.list.set({ ...b.list.getSnapshot(), ids: [other], byId: { [other]: { id: other, retainedBy: {} } } })
     expect(b.pending.getSnapshot()).toEqual([])
     b.projection.set(view([{ ...CONTINUED, callId: ToolCallId('call-after-unbind') }]))
     expect(b.pending.getSnapshot()).toEqual([])
@@ -747,6 +804,256 @@ describe('apply', () => {
 
     b.projection.set(view([]))
     expect(b.pending.getSnapshot()).toEqual([])
+  })
+
+  it('observes a blocking timeout and streams countdown frames into the card', async () => {
+    vi.useFakeTimers()
+    const b = await bench()
+    let stream: ReturnType<typeof timeoutStream> | undefined
+    let observedSignal: AbortSignal | undefined
+    b.remoteQuestions.watchTimeout.mockImplementationOnce((_sessionId, _id, signal) => {
+      observedSignal = signal
+      stream = timeoutStream(signal)
+      return stream
+    })
+    try {
+      const result = b.invoke(b.agent, blocking(), async () => ANSWER)
+      expect(b.remoteQuestions.watchTimeout).toHaveBeenCalledWith(SESSION_ID, TIMEOUT_ID, expect.any(AbortSignal))
+      const card = b.pending.getSnapshot()[0]!
+      expect(card.snapshot().autoReject).toBeUndefined()
+
+      stream!.push({ remainingMs: 5_000 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(5_000)
+      expect(typeof card.snapshot().autoReject?.hold).toBe('function')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(4_000)
+
+      stream!.push({ remainingMs: 2_500 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(2_500)
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(0)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(0)
+
+      await card.answer(ANSWER)
+      await expect(result).resolves.toEqual(ANSWER)
+      expect(observedSignal?.aborted).toBe(true)
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      await b.fiber.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('holds a blocking timeout when its Session becomes visible again and ends on the held frame', async () => {
+    vi.useFakeTimers()
+    const b = await bench()
+    let stream: ReturnType<typeof timeoutStream> | undefined
+    b.remoteQuestions.watchTimeout.mockImplementationOnce((_sessionId, _id, signal) => {
+      stream = timeoutStream(signal)
+      return stream
+    })
+    const holdResult = Promise.withResolvers<RemoteBooleanResult>()
+    b.remoteQuestions.holdTimeout.mockReturnValueOnce(holdResult.promise)
+    try {
+      const result = b.invoke(b.agent, blocking(), async () => ANSWER)
+      const card = b.pending.getSnapshot()[0]!
+      stream!.push({ remainingMs: 5_000 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(5_000)
+      const hold = card.snapshot().autoReject!.hold
+      const snapshot = b.list.getSnapshot()
+
+      b.list.set({ ...snapshot, byId: {} })
+      expect(b.remoteQuestions.holdTimeout).not.toHaveBeenCalled()
+      b.list.set({
+        ...snapshot,
+        byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+      })
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledOnce()
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledWith(SESSION_ID, TIMEOUT_ID)
+
+      hold()
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledOnce()
+      holdResult.resolve({ ok: true, value: true })
+      await vi.advanceTimersByTimeAsync(0)
+
+      b.list.set({
+        ...snapshot,
+        byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 1 } } },
+      })
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledOnce()
+      b.list.set({
+        ...snapshot,
+        byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: {} } },
+      })
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledOnce()
+      b.list.set({
+        ...snapshot,
+        byId: { [SESSION_ID]: { id: SESSION_ID, retainedBy: { mainView: 2 } } },
+      })
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(0)
+
+      stream!.push({ held: true })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+
+      await card.answer(ANSWER)
+      await expect(result).resolves.toEqual(ANSWER)
+    } finally {
+      await b.fiber.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('retains the countdown after a stream failure, retries hold gestures, and clears on confirmed hold', async () => {
+    vi.useFakeTimers()
+    const b = await bench()
+    const warn = vi.spyOn(b.ctx.logger, 'warn').mockImplementation(() => {})
+    b.remoteQuestions.watchTimeout.mockImplementationOnce(() => ({
+      [Symbol.asyncIterator]: async function* () {
+        yield { remainingMs: 5_000 }
+        await Promise.resolve()
+        throw new Error('stream dropped')
+      },
+    }))
+    b.remoteQuestions.holdTimeout
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ ok: false, error: { message: 'denied' } })
+      .mockResolvedValueOnce({ ok: true, value: false })
+      .mockResolvedValueOnce({ ok: true, value: true })
+    try {
+      const result = b.invoke(b.agent, blocking(), async () => ANSWER)
+      const card = b.pending.getSnapshot()[0]!
+      await vi.advanceTimersByTimeAsync(0)
+      expect(warn).toHaveBeenCalledWith('question countdown stream failed: %s', expect.any(Error))
+      expect(card.snapshot().autoReject?.remainingMs).toBe(5_000)
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(4_000)
+
+      const hold = card.snapshot().autoReject!.hold
+      hold()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject).toBeDefined()
+      hold()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject).toBeDefined()
+      hold()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject).toBeDefined()
+      hold()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+
+      await card.answer(ANSWER)
+      await expect(result).resolves.toEqual(ANSWER)
+    } finally {
+      warn.mockRestore()
+      await b.fiber.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('clears a failed stream countdown on request abort and ignores later hold gestures', async () => {
+    vi.useFakeTimers()
+    const b = await bench()
+    b.remoteQuestions.watchTimeout.mockImplementationOnce(() => ({
+      [Symbol.asyncIterator]: async function* () {
+        yield { remainingMs: 5_000 }
+        await Promise.resolve()
+        throw new Error('stream dropped')
+      },
+    }))
+    const controller = new AbortController()
+    try {
+      const result = b.invoke(b.agent, { ...blocking(), signal: controller.signal }, async () => ANSWER)
+      const card = b.pending.getSnapshot()[0]!
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(5_000)
+      const hold = card.snapshot().autoReject!.hold
+
+      controller.abort()
+      await expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+
+      const calls = b.remoteQuestions.holdTimeout.mock.calls.length
+      hold()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(b.remoteQuestions.holdTimeout).toHaveBeenCalledTimes(calls)
+    } finally {
+      await b.fiber.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('ignores a countdown stream failure that races its request abort', async () => {
+    vi.useFakeTimers()
+    const b = await bench()
+    b.remoteQuestions.watchTimeout.mockImplementationOnce((_sessionId, _id, signal) => ({
+      [Symbol.asyncIterator]: async function* () {
+        yield { remainingMs: 5_000 }
+        await new Promise<void>((resolve) => {
+          if (signal.aborted) resolve()
+          else signal.addEventListener('abort', () => { resolve() }, { once: true })
+        })
+        throw new Error('aborted stream')
+      },
+    }))
+    const controller = new AbortController()
+    try {
+      const result = b.invoke(b.agent, { ...blocking(), signal: controller.signal }, async () => ANSWER)
+      const card = b.pending.getSnapshot()[0]!
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(5_000)
+
+      controller.abort()
+      await expect(result).rejects.toMatchObject({ code: 'ASK_ABORTED' })
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      await b.fiber.dispose()
+      vi.useRealTimers()
+    }
+  })
+
+  it('delegates an active blocking request and aborts its timeout observation', async () => {
+    vi.useFakeTimers()
+    const b = await bench()
+    let stream: ReturnType<typeof timeoutStream> | undefined
+    let observedSignal: AbortSignal | undefined
+    b.remoteQuestions.watchTimeout.mockImplementationOnce((_sessionId, _id, signal) => {
+      observedSignal = signal
+      stream = timeoutStream(signal)
+      return stream
+    })
+    const next = vi.fn(async () => {
+      expect(observedSignal?.aborted).toBe(true)
+      return ANSWER
+    })
+    try {
+      const result = b.invoke(b.agent, blocking(), next)
+      const card = b.pending.getSnapshot()[0]!
+      stream!.push({ remainingMs: 5_000 })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(card.snapshot().autoReject?.remainingMs).toBe(5_000)
+
+      card.delegate()
+      await expect(result).resolves.toEqual(ANSWER)
+      expect(next).toHaveBeenCalledOnce()
+      expect(observedSignal?.aborted).toBe(true)
+      expect(card.snapshot().autoReject).toBeUndefined()
+      expect(vi.getTimerCount()).toBe(0)
+    } finally {
+      await b.fiber.dispose()
+      vi.useRealTimers()
+    }
   })
 
   it('stops following the projection with the plugin lifetime', async () => {

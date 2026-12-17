@@ -9,7 +9,7 @@ English | [中文](README.zh.md)
 
 ## Summary
 
-The bundled catalogue supports Ocean 1.1 through 1.3. Release verification checks the candidate version against `engines.ocean`, including prereleases.
+The bundled catalogue supports Ocean 1.1 through 1.4. Release verification checks the candidate version against `engines.ocean`, including prereleases.
 
 Open Plugins → Catalogue in Ocean Web or Desktop to find bundles approved and published by the Ocean maintainers. Select Install to install and enable the listed version without entering a source. Installed is a separate view of the active profile, including packages not offered in the catalogue. This package adds no model tools.
 

@@ -387,6 +387,10 @@ export class PiAiAdapter extends LlmAdapter {
         id: model.id,
         name: model.name,
         inputModalities: [...model.input],
+        cost: {
+          input: model.cost.input, output: model.cost.output,
+          cacheRead: model.cost.cacheRead, cacheWrite: model.cost.cacheWrite,
+        },
       }))
     })
   }

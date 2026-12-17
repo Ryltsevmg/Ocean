@@ -20,5 +20,5 @@ Lead 工具 `team_plan_publish` 提供该操作。同一人类消息的重复返
 1. 在读取本发布写出的会话日志的代码中，将 `team/plan` 作为必需事件处理，并将 `tasks` 的每个成员像 `team/task` v2 事件一样折叠，然后再记录计划；跳过计划会丢失其任务。
 2. 将 `agentTeam` 检查点中 `ver: 20` 的行视为重建触发；解析带可选 `plans` 字段的 `ver: 21` 行。
 3. 将任务视图中的 `planId` 作为可选字段读取；计划之外创建的任务不携带它。
-4. 将使用 `team_task_create` 分解请求的 Lead 提示改为通过 `team_plan_publish` 发布一个计划，并逐字引用用户请求。
+4. 将使用 `team_task_create` 分解请求的 Lead 提示改为通过 `team_plan_publish` 发布一个计划，并匹配 NFC 与空白归一化后的用户请求。
 5. 运行 `pnpm run verify-upgrade-guides` 确认验收。

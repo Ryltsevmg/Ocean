@@ -9,14 +9,14 @@
   en: 2c79a7998397d677
   zh: 28649cc10bc19dd0
 /desktop-packaging/summary:
-  en: 37ffabd76ab5d850
-  zh: 9c914db81fe313d2
+  en: bb6398bcb54cd135
+  zh: 409d172d534c50ac
 /desktop-packaging/table-of-contents:
   en: 61aebbbd8fd726d3
   zh: 079a66b7200505c9
 /desktop-packaging/choose-a-build-path:
-  en: 34882b9f2bb4a4f4
-  zh: 50c73aac5a5b9fe1
+  en: 643f782e3ea5b9ff
+  zh: 1690de762e86f859
 /desktop-packaging/release-versions:
   en: f95407b3ca4008e9
   zh: 07fdb4b81b4f9fe3
@@ -24,11 +24,11 @@
   en: fc2cddb272e7978d
   zh: 7817219dcd63855b
 /desktop-packaging/windows-actions-packaging:
-  en: a2df6988f037ee74
-  zh: 9ebcbf1341666c3f
+  en: 21d85df3eb3053d8
+  zh: de8bf98c23a9f89e
 /desktop-packaging/macos-self-hosted-packaging:
-  en: 14938afaedba226d
-  zh: 224389b21327cbb5
+  en: dcf0963d1c2b21ef
+  zh: 4fe4219b9c90ff44
 /desktop-packaging/unsigned-windows-test-installer:
   en: aaa59a69736b5e67
   zh: 4bb8c6444d88d56a
@@ -48,11 +48,11 @@
   en: 784f59d7a8d00e6d
   zh: ac5cf9c4cca2e028
 /desktop-packaging/runtime-file-selection-and-installation-checks:
-  en: 6fbc6caa276eaaf2
-  zh: 580f57d0a9479bb1
+  en: 12ceeaba18e6d4b5
+  zh: cccf17cfefe635fd
 /desktop-packaging/desktop-runtime-preparation:
-  en: 35ffa3099479016c
-  zh: 1ffc142b42fb2c50
+  en: d769c2d2cd13fa74
+  zh: fed0f0f820d9f59b
 /desktop-packaging/installation-and-release-verification:
   en: 8d6edca89b2df893
   zh: 9ba3abe8fe2760bd

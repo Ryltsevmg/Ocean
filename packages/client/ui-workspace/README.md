@@ -41,6 +41,10 @@ Without hover, Workspace actions appear only while expanded, Session More button
 
 ### Reordering and view options
 
+Thread notifications follow the shared Session attention status: a newly waiting or finished Session can show a browser notification, play a two-frequency cue, and raise the favicon badge while the page is hidden. The General Settings row stores `off`, `notifications`, `sound`, or `both` per device in browser storage; the Session context menu mutes one Session without removing it from the Inbox. Permission denial leaves the favicon badge working.
+
+Opening a URL with `?prompt=` prepares a draft once the Workspace and Session lists are ready. Zero-width and bidi characters are removed and the prompt is capped at 8000 characters. When the main Session already has draft text, a browser confirmation asks whether to replace it; dismissing the confirmation keeps the draft and applies no linked prompt. The prompt and model parameters are removed from the address after consumption. A `model=provider/model` parameter selects that model after the Session exists; an invalid or unavailable selection keeps the default and shows a notice.
+
 Pinned Sessions lead ordinary Sessions in both grouped and flat views. **Last updated** sorts each partition strictly by the latest user prompt or steer time, newest first; pin time does not affect it. **Manual** uses the relative positions in one complete Session sequence, including hidden archives. Returning to Last updated discards the manual layout, and entering Manual again freezes the then-current chronological order. The browser defaults to Last updated and remembers the selected mode across reloads.
 
 Pinning moves the Session to the front of its complete saved sequence without changing the selected mode. It leads the pinned partition in Manual but need not lead it in Last updated. Unpinning leaves the saved position unchanged. Dragging either a pinned or ordinary row edits that same complete sequence and selects Manual; hidden archived members are retained. Missing pinned members prepend in pin-array order. New ordinary forks follow the same supplementation rule as other Sessions and do not inherit pin membership. Missing ordinary members append by recency with missing archives last; visible pins still lead ordinary rows. Supplementation stays in memory until a Session-order write records the complete result. Archive filtering alone changes neither saved positions nor account membership.
@@ -254,6 +258,8 @@ None; this package neither assembles nor sends a provider request.
 
 These limits cover search, navigation, archival, and folder selection.
 
+- **Thread notifications are device-local** — the mode and mute set live in browser storage, not Host settings, and browser Notifications degrade to the favicon badge when permission is unavailable.
+- **Prompt links confirm through the browser** — replacing a nonempty draft uses the browser confirmation dialog, not an in-app modal; a dismissed confirmation keeps the draft and skips the linked prompt.
 - **No fuzzy content search or event deep links** — the content backend uses literal token/phrase matching, and selecting a result opens the Session rather than the matching event.
 - **No Session deletion** — sessions can be archived but never deleted; archived rows stay recoverable in place through the archived view filter and the search results' unarchive action, and Workspace registration deletion does not delete Sessions.
 - **Pending user interaction is not aggregated into collapsed groups** — a waiting row inside a collapsed group lights no group-header indicator and becomes visible only after that group is expanded.

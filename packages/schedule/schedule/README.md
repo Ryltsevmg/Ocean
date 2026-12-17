@@ -57,6 +57,11 @@ The service requires `agents`, `sessions`, `storageDomain`, and `sessionPersiste
 | `deliveryHistoryDays` | `30` | Retain 1–3650 days of receipts, measured back from each appended delivery. |
 | `deliveryHistoryRecords` | `200` | Retain the newest 1–10,000 receipts per task. |
 | `newSessionIntervalSeconds` | `60` | Delivery floor for `new` targets, from 60 through 604,800 seconds. |
+| `webhooks` | `[]` | Optional `{ id, token, dedupeHeader? }` rows mounted at `/hooks/schedule/<id>`. |
+| `webhookMaxBodyBytes` | `1048576` | Largest accepted webhook body, 1 through 16,777,216 bytes. |
+| `webhookRatePerMinute` | `60` | Webhook admissions per task per minute, 1 through 6,000. |
+
+Each `webhooks` row mounts `POST /hooks/schedule/<id>`, requires the `x-ocean-webhook-token` header (or `token` query) matching the row token, and calls `run` without moving the schedule's occurrence. A configured `dedupeHeader` rejects a repeated key with 409; missing keys get 400, bodies over 1 MiB get 413, and more than 60 admissions per task per minute get 429. Set `hmacHeader` and `hmacSecret` to require a hex SHA-256 HMAC of the raw body (`sha256=` prefix accepted). Deduplication and rate windows live in Host memory and reset on restart.
 
 The [configuration catalog](../../../docs/config-catalog.md#oceanocean-schedule) defines all fields. Remote `deliveryLimits()` exposes the effective new-Session interval for UI hints.
 
@@ -153,12 +158,12 @@ For example, the Cron record in the envelope above can instead be an RRULE recor
 
 #### When stored tasks upgrade
 
-`compatibleVersions: [1, 2]` admits both earlier versions alongside v3, then the current task decoder validates and normalizes each row in memory. No separate migration command is needed. Unknown versions reject before tasks activate; invalid input does not change the saved bytes.
+`compatibleVersions: [1, 2, 3]` admits earlier versions alongside v4, then the current task decoder validates and normalizes each row in memory. No separate migration command is needed. Unknown versions reject before tasks activate; invalid input does not change the saved bytes.
 
 | Operation | Persistent effect |
 |---|---|
 | Open, catalog, or view | Decode once at Host open; later reads use normalized memory. No file write or Session activation. |
-| Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v3. Unchanged rows keep their saved fields. |
+| Save/edit, including an equivalent Save | Write the edited row in current format and atomically stamp the unit v4. Unchanged rows keep their saved fields. |
 | Fire or run now | Normal delivery commits write current task state, including destination reservations and receipts. No additional migration pass. |
 | Delete | Remove the row through the same durable API; a successful write uses the current unit version. |
 
@@ -166,9 +171,9 @@ Normalization walks the task and retained receipts; it neither enumerates missed
 
 #### Future versions
 
-Version 3 keeps the task decoder and stores outstanding deliveries in the same unit’s `admissions` table. Keep one task type and management API. No startup script or v1→v2→v3 conversion chain is required. A current unit stamp can contain untouched older rows, so retain their decoding until all affected rows are rewritten and validated. If the same saved fields acquire a different meaning, use an explicit discriminator or a recoverable complete upgrade. The storage domain has no incompatible-value migration runner today; Session-log migrations and SQLite physical-layout versions have separate owners. See the shared [domain version policy](../../../docs/subsystems/storage.md#domain-versioning).
+Version 4 keeps the task decoder, the `admissions` table, and the new `webhook_replays` table in one unit. Keep one task type and management API. No startup script or chained conversion is required. A current unit stamp can contain untouched older rows, so retain their decoding until all affected rows are rewritten and validated. If the same saved fields acquire a different meaning, use an explicit discriminator or a recoverable complete upgrade. The storage domain has no incompatible-value migration runner today; Session-log migrations and SQLite physical-layout versions have separate owners. See the shared [domain version policy](../../../docs/subsystems/storage.md#domain-versioning).
 
-A v1 or v2 binary refuses a store after its first v3 write. See the [upgrade guide](../../../docs/upgrade-guide/v1.1.4/schedule-admission-journal/guide.md). Invalid or ambiguous receipts reject rather than inventing their historical destination.
+A v1, v2, or v3 binary refuses a store after its first v4 write. See the [upgrade guide](../../../docs/upgrade-guide/v1.4.0/schedule-webhook-replay/guide.md). Invalid or ambiguous receipts reject rather than inventing their historical destination.
 
 ### Dispatch and lifecycle
 
@@ -276,6 +281,7 @@ Notices append at the next step boundary and preserve the existing request prefi
 
 <a id="known-limitations-and-deferred-work"></a>
 
+- Webhook admission state is memory-only: a Host restart clears replay keys and rate windows, and a configured token is a bearer secret rather than an HMAC of the body.
 - The Host must be running. Failed restore, creation, enqueue, or writes retain the task and warn; there is no retry loop. A later management change, wake, or restart can retry it.
 - Entries admitted before the v3 journal existed retain their historical delivery semantics. Graceful Agent disposal can discard queued input after a receipt was saved; receipts establish inbox persistence, not execution.
 - Deletion removes saved task history and stops future delivery, retaining Sessions and messages. Session-log reminders require explicit recreation; missing historical prompts and timestamps cannot be recovered.

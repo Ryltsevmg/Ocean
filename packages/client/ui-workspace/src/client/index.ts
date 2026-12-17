@@ -38,7 +38,7 @@ import type {} from '@ocean/ocean-client-locale/client'
 import type {} from '@ocean/ocean-client-ui-renderer/client'
 import type {} from '@ocean/ocean-client-ui-layout/client'
 // Type-only: pulls the Session root standard-hook merge.
-import type {} from '@ocean/ocean-client-ui-session/client'
+import type { SessionStatusSnapshot } from '@ocean/ocean-client-ui-session/client'
 import {
   type ArchiveSessionInjected, type ForkSessionInjected, menuOpenStateFactory, type PinSessionInjected,
   type SessionArchiveConfirmInjected, type SessionArchiveConfirmRequest,
@@ -48,6 +48,12 @@ import {
 import { createWorkspaceShortcutControls, installWorkspaceShortcuts } from './shortcuts.ts'
 import { UiWorkspaceService } from './navigation.ts'
 import { createWorkspaceViewStore } from './stores.ts'
+import { parsePromptLink, promptLinkOptions, withoutPromptLink } from './prompt-link.ts'
+import {
+  attentionCount, faviconHref, needsAttention, newlyAttention, readMutedSessions, readThreadNotificationMode,
+  writeMutedSessions, writeThreadNotificationMode, type ThreadNotificationMode,
+} from './thread-notifications.ts'
+import { ThreadNotificationsRow } from './ThreadNotificationsRow.tsx'
 import { WorkspaceBrowser } from './rows/WorkspaceBrowser.tsx'
 import { ArchiveSessionRowButton, SessionArchiveConfirmDialog } from './session-actions/ArchiveSession.tsx'
 import { derive } from './session-actions/derived.ts'
@@ -167,6 +173,118 @@ export function apply(ctx: Context): void {
     },
   })
   ctx.effect(() => ctx.locale.register(NS, { zh, en, ja, es, fr, de, ru, pt }), 'ui-workspace: dictionaries')
+  const link = typeof window === 'undefined' ? undefined : parsePromptLink(window.location.search)
+  if (link !== undefined) {
+    const linkT = ctx.locale.bind(NS)
+    let consumed = false
+    const consume = (): void => {
+      if (consumed || workspaces.list.getSnapshot().phase !== 'ready' || sessions.list.getSnapshot().phase !== 'ready') return
+      consumed = true
+      if (link.changed) notify({ kind: 'promptLink', message: linkT('promptLink.adjusted') })
+      const currentId = sessions.list.getSnapshot().ids.find(id => (sessions.list.getSnapshot().byId[id]?.retainedBy.mainView ?? 0) > 0)
+      const currentScope = currentId === undefined ? undefined : sessions.scope(currentId)
+      const currentConversation = currentScope?.get('conversation')
+      const currentDraft = currentScope === undefined || currentConversation === undefined
+        ? '' : currentConversation.input.for(currentScope).captureDraft().text.trim()
+      const handling = currentDraft === '' ? 'append' : window.confirm(linkT('promptLink.replaceDraft')) ? 'replace' : 'keep'
+      uiWorkspace.startSession(undefined, promptLinkOptions(link, handling))
+      window.history.replaceState(null, '', withoutPromptLink(window.location.href))
+    }
+    ctx.effect(() => {
+      const stop = workspaces.list.subscribe(consume)
+      consume()
+      return stop
+    }, 'ui-workspace: prompt link')
+  }
+  const deviceStorage = typeof localStorage === 'undefined' ? undefined : localStorage
+  const notificationMode = createSnapshotStore<ThreadNotificationMode>(readThreadNotificationMode(deviceStorage))
+  const mutedSessions = createSnapshotStore<ReadonlySet<SessionId>>(readMutedSessions(deviceStorage))
+  const notificationT = ctx.locale.bind(NS)
+  const statusSource = (ctx.uiSession as { sessionStatus?: HostObservable<SessionStatusSnapshot> }).sessionStatus
+  const notificationCtor = (globalThis as { Notification?: typeof Notification }).Notification
+  const audioCtor = (globalThis as { AudioContext?: typeof AudioContext }).AudioContext
+  let previousStatus: SessionStatusSnapshot | undefined
+  let originalIcon: string | null = null
+  const badge = (count: number): void => {
+    if (typeof document === 'undefined') return
+    const icon = document.querySelector<HTMLLinkElement>('link[rel~="icon"]')
+    if (icon === null) return
+    originalIcon ??= icon.href
+    icon.href = faviconHref(count) ?? originalIcon
+  }
+  const tone = (waiting: boolean): void => {
+    if (audioCtor === undefined) return
+    const audio = new audioCtor()
+    const oscillator = audio.createOscillator()
+    oscillator.frequency.value = waiting ? 660 : 440
+    oscillator.connect(audio.destination)
+    oscillator.start()
+    oscillator.stop(audio.currentTime + 0.12)
+    void audio.close()
+  }
+  const announce = (sessionId: SessionId): void => {
+    const status = statusSource?.getSnapshot().get(sessionId)
+    if (!needsAttention(status) || mutedSessions.getSnapshot().has(sessionId)) return
+    if (typeof document !== 'undefined' && document.visibilityState === 'visible') return
+    const mode = notificationMode.getSnapshot()
+    if (mode === 'off') return
+    const row = sessions.list.getSnapshot().byId[sessionId]
+    const title = row?.displayTitle ?? sessionId
+    const body = status?.pendingInteraction === undefined ? notificationT('notifications.finished') : notificationT('notifications.waiting')
+    if (mode === 'notifications' || mode === 'both') {
+      if (notificationCtor !== undefined && notificationCtor.permission === 'granted') {
+        const notification = new notificationCtor(title, { body, tag: String(sessionId) })
+        notification.onclick = () => {
+          window.focus()
+          uiWorkspace.openSession(sessionId)
+          notification.close()
+        }
+      }
+    }
+    if (mode === 'sound' || mode === 'both') tone(status?.pendingInteraction !== undefined)
+  }
+  const refreshNotifications = (): void => {
+    const statuses = statusSource?.getSnapshot()
+    if (statuses === undefined) return
+    badge(attentionCount(statuses))
+    for (const id of newlyAttention(previousStatus, statuses)) announce(id)
+    previousStatus = statuses
+  }
+  ctx.effect(() => {
+    const stopStatus = statusSource?.subscribe(refreshNotifications) ?? (() => {})
+    const stopSessions = sessions.list.subscribe(refreshNotifications)
+    refreshNotifications()
+    return () => { stopStatus(); stopSessions() }
+  }, 'ui-workspace: thread notifications')
+  ctx.slots.inject('settings.general.item', () => ctx.slots.register({
+    name: 'settings.general.item', id: 'thread-notifications', order: 20, locale: NS,
+    inject: () => ({
+      hooks: { mode: notificationMode },
+      setMode: (mode: ThreadNotificationMode) => {
+        notificationMode.set(mode)
+        writeThreadNotificationMode(deviceStorage, mode)
+        if (mode !== 'off' && notificationCtor?.permission === 'default') void notificationCtor.requestPermission()
+      },
+    }),
+  }, ThreadNotificationsRow))
+  ctx.effect(() => ctx.contextMenus.register({
+    id: 'session.thread-notifications', target: 'session', order: 550,
+    observe: () => [mutedSessions, ctx.locale],
+    resolve: (target) => {
+      const muted = mutedSessions.getSnapshot().has(target.sessionId)
+      return [{
+        id: 'notifications.mute', label: notificationT(muted ? 'notifications.unmute' : 'notifications.mute'),
+        separatorBefore: true,
+        run: () => {
+          const next = new Set(mutedSessions.getSnapshot())
+          if (muted) next.delete(target.sessionId)
+          else next.add(target.sessionId)
+          mutedSessions.set(next)
+          writeMutedSessions(deviceStorage, next)
+        },
+      }]
+    },
+  }), 'ui-workspace: notification menu')
   const shortcutControls = createWorkspaceShortcutControls()
 
   const searchSessions: WorkspaceBrowserInjected['searchSessions'] = async (query, signal) => {

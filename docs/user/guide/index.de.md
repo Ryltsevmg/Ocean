@@ -30,6 +30,12 @@ Starten Sie eine Sitzung und senden Sie:
 
 Der Agent kann Dateien im Arbeitsbereich lesen und bearbeiten, Befehle ausführen, Aufgaben delegieren und seinen Plan aktualisieren. Die Weboberfläche bittet vor Vorgängen um Ihre Zustimmung, wenn die aktive Berechtigungsrichtlinie das vorsieht.
 
+<a id="change-appearance-work-in-teams-and-connect-devices"></a>
+
+## Darstellung ändern, im Team arbeiten und Geräte verbinden
+
+Öffnen Sie **Einstellungen → Designs**, um ein Farbschema zu wählen, und **Einstellungen → Allgemein**, um zwischen den Darstellungen Hell, Dunkel und System zu wechseln und Schriftarten sowie Größen für Text, Code und Terminal festzulegen. Der Einstellungsbereich **Agent-Voreinstellungen** legt die Standardvoreinstellung für neue Chats und je Projekt eine Standardvoreinstellung für das Projekt, **Team einrichten** sowie bestätigte Projektnotizen fest. In einem Chat schaltet der Schalter **Agentenzusammenarbeit aktivieren** im Menü für Modell und Argumentationsstufe die gemeinsame Aufgabenübersicht ein. In Desktop verwalten **Geräte** in der Seitenleiste und **Mit einem entfernten Host verbinden** im Anwendungsmenü gespeicherte Hosts, **Telefon verbinden** und **Relay starten**; der [Leitfaden zum entfernten Host](../../cookbook/deploying-remote-host.md) beschreibt den Betrieb und die Verwaltung eines Hosts.
+
 <a id="continue"></a>
 
 ## Nächste Schritte

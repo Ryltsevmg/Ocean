@@ -66,6 +66,12 @@ export function registerToasts(
       }),
     }, ToastEntry<PropsRuntime<'workspace.toast', 'shortcutForkFailed'>>)
     yield ctx.slots.register({
+      name: 'workspace.toast', key: 'promptLink', locale: 'workspace',
+      inject: (): ToastDisplayInjected<'promptLink'> => ({
+        display: notice => ({ text: notice.message, tone: 'warning', holdMs: 6000 }),
+      }),
+    }, ToastEntry<PropsRuntime<'workspace.toast', 'promptLink'>>)
+    yield ctx.slots.register({
       name: 'workspace.toast', key: 'createFailed', locale: 'workspace',
       inject: (): ToastDisplayInjected<'createFailed'> => ({
         display: (notice, t) => ({ text: t('toast.createFailed', { message: notice.message }), tone: 'warning', holdMs: 6000 }),

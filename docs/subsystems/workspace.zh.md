@@ -2,7 +2,7 @@
 
 [English](workspace.md) | 中文
 
-工作区（workspace）是用户工作目录的持久记录：一个建立在规范路径之上的稳定 id、一个显示标题，以及归属于它的会话的有序账本。该子系统是单个包（package）（[ocean-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干，并且对模型不可见（没有工具、没有提示词文本、没有会话事件）。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并对照 [`SessionHeader.cwd`](persistence.zh.md#sessionheader--metadata-beside-the-log) 校验会话成员资格，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。
+工作区（workspace）是用户工作目录的持久记录：一个建立在规范路径之上的稳定 id、一个显示标题，以及归属于它的会话的有序账本。该子系统是单个包（package）（[ocean-workspace](../../packages/workspace/workspace)，`ctx.workspaceRegistry`）——一项宿主侧可选能力，不属于 agent loop（智能体循环）主干。该包自身不注册工具或提示词段落，但其项目团队设置、知识条目和团队对话预留由 Agent Teams 与 subagent 包暴露给模型。它通过[存储领域数据形式](storage.zh.md)存储自己的记录，并对照 [`SessionHeader.cwd`](persistence.zh.md#sessionheader--metadata-beside-the-log) 校验会话成员资格，因此 `storageDomain` 与 `sessionPersistence` 是必需的启动依赖：持久化这一依赖不可用时，插件保持 pending，而不是把这种不可用误当作空历史。
 
 源码：[`packages/workspace/workspace/src/types.ts`](../../packages/workspace/workspace/src/types.ts)
 
@@ -128,6 +128,10 @@ interface Workspace {
 ## 默认工作区初始化
 
 控制器的 `initializeDefault` 不接受请求参数：它拥有固定目录名 `default-workspace`，解析 Documents 位置，并请求注册表执行一次初始化。注册表接收目录解析器，以所请求目录（而非规范路径）的最后一段作为初始标题，并将登记与持久化身份一起提交。语言不会传到 Host——浏览器消费方通过控制器的 `workspaceDisplayTitle` 为仍保留该自动标题的工作区加标签，因此只有屏幕上的名称跟随读者语言。[首次使用行为与配置](../../packages/api/workspace-controller/README.zh.md#first-use-workspace)说明复用和失败处理。
+
+## 项目团队设置与知识
+
+Workspace 可在独立的 `workspace_team` 存储领域中携带项目团队策略与所有者确认的知识：`getTeamSettings` 与 `setTeamSettings` 按修订号存储经评审确认的策略，`getKnowledge` 与 `changeKnowledge` 编辑受限的决定、规则与发现记录，每次编辑都校验修订号并由 Host 记录时间戳，`reserveTeamChat` 在创建前存储稳定的协调员 Session id。Agent Teams 与 subagent 包读取这些记录：协调员提示词把匹配的项目记录作为 `teamwork:project-knowledge` 注入，项目委派参考团队策略。记录以持久的 Workspace 身份为键，因此在同一路径删除并重建 Workspace 不会继承旧策略或记录；移除策略会保留其预留对话。
 
 ## 会话置顶
 

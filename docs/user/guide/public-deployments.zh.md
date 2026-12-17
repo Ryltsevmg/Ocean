@@ -38,4 +38,10 @@ ocean --profile web --public-url https://app.example/ui/ --trusted-host app.exam
 
 打印的 URL 携带进程凭据，只应与预期用户分享。
 
+## 不经过反向代理直接服务远程设备
+
+`ocean serve` 是面向远程设备的 Host profile：它运行 Web Host 时不打开浏览器也不监听配置变更，非 loopback 监听器要求 TLS，并使用按设备签发的令牌而不是所有者启动令牌来认证设备。`--device-admin-socket` 暴露一个私有 Unix socket，供 `ocean remote-device` 配对、轮换和撤销设备。
+
+在受信任的本地网络中，`--advertise-lan` 让 Desktop 发现 Host 并签发手机邀请；它要求使用私有 RFC 1918 IPv4 地址的 `--host`、在端口 443、3080、8443、9443 或 10443 上直接提供 TLS，且不能设置 `--public-url`。客户端必须信任覆盖该 IP 地址的证书；多播不可用时，改用 HTTPS 地址连接。在启用了 MagicDNS 和 HTTPS 证书的 tailnet 上，`--tailscale-serve` 让监听器保持在 loopback 并通过 `tailscale serve` 发布它。[远程 Host 指南](../../cookbook/deploying-remote-host.zh.md)说明设备凭据、配对链接、配对密码、备份与 Relay 部署。
+
 [Web 应用参考](../../../packages/bundle/web-app/README.zh.md#public-deployments)说明 `--public-url`、`--trusted-host` 与 `--tls-cert`/`--tls-key` 命令行选项。在 Web profile 中，`publicUrl` 配置在 `web-runtime` 行，`trustedHosts` 配置在 [Connection 行](../../../packages/client/connection/README.zh.md)，`tls` 配置在 [webserver 行](../../../docs/subsystems/web-server.zh.md#config)。

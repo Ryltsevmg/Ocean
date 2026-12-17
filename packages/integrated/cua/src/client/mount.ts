@@ -10,6 +10,7 @@ import type {} from '@ocean/ocean-client-ui-plugin-manager/client'
 import type {} from '@ocean/ocean-client-ui-settings/client'
 import type { ComposerChainProps } from '@ocean/ocean-client-ui-conversation/client'
 import { ApplicationApproval, selectApplicationApproval } from './ApplicationApproval.tsx'
+import { FirstUseNotice, selectFirstUseNotice } from './FirstUseNotice.tsx'
 import { PermissionController } from './controller.ts'
 import { PermissionPanel, PermissionToast } from './PermissionPanel.tsx'
 import { en, ja, es, fr, de, ru, pt, NS, zh, type CuaPermissionLocaleKey } from './locales.ts'
@@ -41,6 +42,10 @@ export async function mountCuaPermissions(ctx: Context, contribution: TypertRemo
       select: ({ pendingInteraction }: ComposerChainProps) => selectApplicationApproval(pendingInteraction),
       inject: () => ({ resolveText: (text: { en: string; [locale: string]: string }) => ctx.locale.resolveText(text) }),
     }, ApplicationApproval))
+    ctx.slots.inject('conversation.composer', () => ctx.slots.register({
+      name: 'conversation.composer', priority: -1, locale: NS,
+      select: ({ pendingInteraction }: ComposerChainProps) => selectFirstUseNotice(pendingInteraction),
+    }, FirstUseNotice))
     const preset = ctx.configForms.get<{ default: string; selectedDefault?: string }>('agent-preset-registry')
     const settings = {
       ...face,

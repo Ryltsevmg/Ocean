@@ -45,6 +45,8 @@ kind: "package-reference"
 <a id="understand-the-implementation"></a>
 ## 了解实现
 
+计划中的 Git seam 与将 Team writer worktree 统一到本服务的迁移记录在 [ADR-0004](../../../docs/adr/0004-git-capability-seam.md)。在迁移落地前，本包仍是保留 checkout 的唯一所有者，Team 仍自行创建 writer checkout。
+
 <details>
 <summary>实现细节——点击展开</summary>
 

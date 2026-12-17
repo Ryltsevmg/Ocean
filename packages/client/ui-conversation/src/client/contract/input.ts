@@ -12,7 +12,7 @@ import type { InboxState } from '@ocean/ocean-agent/types'
 import type { ObservableSnapshot, SnapshotStore } from '@ocean/ocean-client-store'
 import type { Branded } from '@ocean/ocean-brand'
 import type { QuoteSummary } from '@ocean/ocean-client-ui-primitives'
-import type { ArbitrateKey, ArbitrateOutcome, DraftQuote, Occurrence, ReferenceInsert, TokenSpan } from './draft-editor.ts'
+import type { ArbitrateKey, ArbitrateOutcome, DraftInput, DraftQuote, Occurrence, ReferenceInsert, TokenSpan } from './draft-editor.ts'
 import type { InputSubmitMode, MessageSubmission } from './composer-submission.ts'
 
 /** Attachment payload passed to a claimed command submission. */
@@ -198,8 +198,10 @@ export interface SessionInput extends InputTarget {
    */
   insertQuote(text: string, summary?: QuoteSummary): boolean
 
-  /** Replace the whole draft with plain text, removing inline reference chips. */
-  setDraft(text: string): void
+  /** Replace the whole draft; a snapshot restores its chips, quotes, command, and text. */
+  setDraft(draft: DraftInput): void
+  /** Capture the complete editable document for later restoration. */
+  captureDraft(): import('./draft-editor.ts').DraftSnapshot
   /** Append ordered browser-owned attachment ids; busy admission phases refuse. */
   addAttachments(ids: readonly DraftAttachmentId[]): boolean
   /** Remove one browser-owned attachment id; busy admission phases refuse. @returns whether the id was removed. */

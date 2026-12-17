@@ -263,7 +263,7 @@ interface TeamDraftFacts {
 
 The root records the Team-level pause as the required `team/pause` v1 fact `{ version: 1; paused: boolean; note?: string }`; the optional intention note stays within 16384 UTF-16 code units. `setPaused` — or the protected `setPausedForTool` behind the `team_pause` tool — is root-only, runs outside the task queue, and works independently of the enabled selection: the pause holds while the board is off, and enabling the board never clears it. A repeat of the exact stored value flushes without a duplicate event; an unconfirmed flush reports `TEAM_PAUSE_PERSISTENCE_UNCONFIRMED` while the appended value already acts, with the same honesty level as `setEnabled` — no strict checkpoint is used or promised.
 
-The pause gates only new spawn assignments: an admission guard reads `isPaused` before starting a child, the teamwork coordinator's `teamwork_spawn` guard is one consumer, running children finish, and task mutations never consult the pause. The fact acts on append, before persistence resolves. Forks filter pause facts inside the inherited prefix, so a fork starts unpaused; an area without a pause fact reads false.
+The pause gates new spawn assignments and writer-task operations: an admission guard reads `isPaused` before starting a child, the teamwork coordinator's `teamwork_spawn` guard is one consumer, running children finish, and board reads and ordinary task mutations continue while writer replacement, owner start and writer-task reopen refuse with `TEAM_PAUSED`. The fact acts on append, before persistence resolves. Forks filter pause facts inside the inherited prefix, so a fork starts unpaused; an area without a pause fact reads false.
 
 ## User relay
 
@@ -348,7 +348,7 @@ interface TeamProjection {
 
 ## Replay
 
-The `agentTeam` projection replays task, draft, pause, mode, and relay records; task, draft, and relay records are selected by `TeamId`, while mode and pause selections belong to the Session itself. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
+The `agentTeam` projection replays task, plan, draft, pause, mode, and relay records; task, plan, draft, and relay records are selected by `TeamId`, while mode and pause selections belong to the Session itself. Subagent discovery owns current tree membership and ignores inherited catalog authority. Session event `seq` and `time` own ordering and timing. Committed durable generations are preserved. The [package README](../../packages/team/agent-team/README.md) defines task operations and limits.
 
 <!-- BEGIN GENERATED cordis-surface (gen-cordis-catalog.ts) — do not edit between markers -->
 

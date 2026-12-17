@@ -27,6 +27,7 @@ interface ForkCardProps {
   title: string
   kind: string
   useTabInfo: () => { tab: FakeTab }
+  parentSessionId: SessionId
   fork: () => Promise<SessionId>
   t: (key: string) => string
 }
@@ -42,7 +43,7 @@ function setup() {
   let definition: SidebarRightTabDefinition | undefined
   const registrations: { options: Record<string, unknown>; component: unknown }[] = []
   const list = {
-    getSnapshot: () => ({ ids: [], byId: {}, phase: 'ready', projectionsBySession: {}, jobsBySession: {} }),
+    getSnapshot: () => ({ ids: [PARENT], byId: { [PARENT]: { displayTitle: 'Parent' } }, phase: 'ready', projectionsBySession: {}, jobsBySession: {} }),
     subscribe: () => () => {},
   }
   const ctx = {
@@ -58,14 +59,14 @@ function setup() {
     },
     effect: (install: () => unknown) => { install(); return () => {} },
   } as unknown as Context
-  const t = vi.fn((key: string) => key === 'sidebar.chat' ? 'Chat' : key === 'sidebar.fork' ? 'Fork' : key === 'sidebar.failed' ? 'Failed' : key)
-  registerSidebarChat(ctx, t)
+  const t = vi.fn((key: string, params?: Record<string, string>) => key === 'sidebar.chat' ? 'Chat' : key === 'sidebar.fork' ? 'Fork' : key === 'sidebar.failed' ? 'Failed' : key === 'sidebar.forkParent' ? `${params?.parent ?? ''} · Fork` : key)
+  registerSidebarChat(ctx, t as never)
   return { ctx, providers, definition, registrations, sessionsFork, released, t, reference, retain }
 }
 
 function guideEntry(registrations: ReturnType<typeof setup>['registrations']) {
   const entry = registrations.find(item => item.options.name === 'sidebar.right.tab.guide.entry')!
-  const inject = entry.options.inject as (sessionId: SessionId) => { fork: () => Promise<SessionId> }
+  const inject = entry.options.inject as (sessionId: SessionId) => { parentSessionId: SessionId; fork: () => Promise<SessionId> }
   return { entry, inject }
 }
 
@@ -80,6 +81,11 @@ describe('Sidebar chat fork addresses', () => {
     const { definition } = setup()
     expect(definition?.title(address)).toBe(expected)
     expect(definition?.canOpen?.(address)).toBe(expected === 'Fork')
+  })
+
+  it('titles a parent-scoped fork with its parent name', () => {
+    const { definition } = setup()
+    expect(definition?.title(FORK_ADDRESS + '?parent=' + encodeURIComponent(PARENT))).toBe('Parent · Fork')
   })
 
   it('opens a valid canonical fork and releases it after the tab aborts', async () => {
@@ -121,8 +127,9 @@ describe('ForkCard', () => {
       title="Fork chat"
       kind="fork"
       useTabInfo={() => ({ tab })}
+      parentSessionId={PARENT}
       fork={fork}
-      t={(key: string) => key === 'sidebar.failed' ? 'Fork failed' : key}
+      t={(key: string, params?: Record<string, string>) => key === 'sidebar.failed' ? 'Fork failed' : params?.parent ?? key}
     />)
     return { tab }
   }
@@ -137,7 +144,7 @@ describe('ForkCard', () => {
     expect(button).toHaveProperty('disabled', true)
     pending.resolve(CHILD)
     await waitFor(() => { expect(tab.actions.openResource).toHaveBeenCalledExactlyOnceWith(
-      PREFIX + encodeURIComponent(CHILD), { replaceTab: true },
+      PREFIX + encodeURIComponent(CHILD) + '?parent=' + encodeURIComponent(PARENT), { replaceTab: true },
     ) })
     expect(tab.actions.close).toHaveBeenCalledOnce()
   })
@@ -182,6 +189,7 @@ describe('ForkCard', () => {
     const { registrations, sessionsFork, definition } = setup()
     const { inject } = guideEntry(registrations)
     const actions = inject(PARENT)
+    expect(actions.parentSessionId).toBe(PARENT)
     expect(await actions.fork()).toBe(CHILD)
     expect(sessionsFork).toHaveBeenCalledExactlyOnceWith({ sessionId: PARENT, allowMigration: false })
     expect(definition?.guide?.[0]?.title()).toBe('Fork')

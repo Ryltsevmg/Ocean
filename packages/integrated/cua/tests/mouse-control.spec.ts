@@ -12,7 +12,7 @@ const id = 'cua-mouse-control'
 const approve = applicationAccessDisplay.approve.en
 const approved: AskUserQuestionAnswer = { answers: [{ id, selected: [approve] }] }
 
-async function setup(requireApproval = true, mountQuestions = true) {
+async function setup(requireApproval = true, mountQuestions = true, approvalTimeoutMs?: number) {
   const ctx = new Context()
   onTestFinished(() => ctx.fiber.dispose())
   await mountAgentLoopTestDependencies(ctx)
@@ -20,7 +20,7 @@ async function setup(requireApproval = true, mountQuestions = true) {
   const questions = mountQuestions ? await ctx.plugin(UserQuestions) : undefined
   const handle = await ctx.agents.create({ sessionId: SessionId('mouse-control') })
   const ask = questions ? vi.spyOn(ctx.userQuestions, 'ask') : undefined
-  return { ctx, questions, handle, agent: handle.agent, ask, control: new MouseControl(ctx, requireApproval) }
+  return { ctx, questions, handle, agent: handle.agent, ask, control: new MouseControl(ctx, requireApproval, approvalTimeoutMs) }
 }
 
 function prepare(f: Awaited<ReturnType<typeof setup>>, signal = new AbortController().signal) {
@@ -130,4 +130,21 @@ it('rejects an already aborted preparation and clears a decision aborted while a
   f.ask!.mockResolvedValueOnce(approved)
   await prepare(f)
   expect(f.ask).toHaveBeenCalledTimes(2)
+})
+
+it('passes approvalTimeoutMs and maps ASK_TIMED_OUT without caching a refusal', async () => {
+  const f = await setup(true, true, 20)
+  f.ask!.mockRejectedValueOnce(new UserQuestionError('timed out', 'ASK_TIMED_OUT'))
+  await expect(prepare(f)).rejects.toMatchObject({ code: 'MOUSE_APPROVAL_TIMED_OUT' })
+  expect(f.ask!.mock.calls[0]![0]).toMatchObject({ timeoutMs: 20 })
+  f.ask!.mockResolvedValueOnce(approved)
+  await prepare(f)
+  expect(f.ask).toHaveBeenCalledTimes(2)
+})
+
+it('omits timeoutMs when no approval timeout is configured', async () => {
+  const f = await setup()
+  f.ask!.mockResolvedValueOnce(approved)
+  await prepare(f)
+  expect(f.ask!.mock.calls[0]![0]).not.toHaveProperty('timeoutMs')
 })

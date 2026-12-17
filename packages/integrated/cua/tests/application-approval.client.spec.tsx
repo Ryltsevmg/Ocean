@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /** Fixed decisions retain the caller's answer labels and pending-question lifetime. */
-import { cleanup, render } from '@testing-library/react'
+import { act, cleanup, render } from '@testing-library/react'
 import { makeTranslate } from '@ocean/ocean-client-test-runtime'
 import { afterEach, expect, it, vi } from 'vitest'
 import type { ApprovalCardInput } from '@ocean/ocean-client-ui-approval/client'
@@ -100,4 +100,23 @@ it('shows the mouse interruption and expiry with only session approval and refus
   expect(card).toMatchObject({ title: display.question.zh, description: display.detail.zh, allowLabel: display.approve.zh })
   expect(card.onAlways).toBeUndefined()
   expect(card.warning).toBeUndefined()
+})
+
+it('forwards the blocking approval countdown and its hold action', () => {
+  const item: AskUserQuestionItem = { id: 'cua-app-access', question: 'Allow?',
+    intent: { kind: 'approval', approve: 'Allow', reject: 'Deny' } }
+  const pending = new PendingQuestion('s1' as SessionId, [item])
+  const hold = vi.fn()
+  const factory = vi.fn((_name: string, _input: ApprovalCardInput) => null)
+  const props = { matched: selectApplicationApproval(pending)!, renderFactorySlot: factory,
+    t: makeTranslate(en), resolveText: text => text.en } as ApplicationApprovalProps
+  render(<ApplicationApproval {...props} />)
+  expect(factory.mock.calls.at(-1)?.[1]).not.toHaveProperty('rejectCountdown')
+  act(() => { pending.setAutoReject({ remainingMs: 29_400, hold }) })
+  const countdownCard = factory.mock.calls.at(-1)![1]
+  expect(countdownCard.rejectCountdown).toEqual({ remainingMs: 29_400, onClear: hold })
+  countdownCard.rejectCountdown?.onClear()
+  expect(hold).toHaveBeenCalledOnce()
+  act(() => { pending.setAutoReject(undefined) })
+  expect(factory.mock.calls.at(-1)?.[1]).not.toHaveProperty('rejectCountdown')
 })

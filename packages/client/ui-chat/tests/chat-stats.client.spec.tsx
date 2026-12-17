@@ -9,7 +9,7 @@ import { bindSnapshotSelector, makeTranslate } from '@ocean/ocean-client-test-ru
 import { en as commonEn } from '@ocean/ocean-client-locale/src/locales/en.ts'
 import { zh as commonZh } from '@ocean/ocean-client-locale/src/locales/zh.ts'
 import { PartialArguments } from '@ocean/ocean-util-values'
-import { ActivityPill, UsagePill, deriveStats, formatDuration, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
+import { ActivityPill, UsagePill, deriveStats, estimatedCost, formatDuration, type StatPillProps } from '../src/client/chat/StatsPills.tsx'
 import { formatTokens } from '../src/client/chat/token-format.ts'
 import { en, zh } from '../src/client/locale.ts'
 import { chatSnapshotFixture } from './chat-snapshot-fixture.client.ts'
@@ -158,7 +158,11 @@ describe('composer stats pills', () => {
     source: { getSnapshot(): ChatSnapshot; subscribe(fn: () => void): () => void },
     values: Record<string, unknown> = { tokenUsage: USAGE },
   ): StatPillProps {
-    return { usePerformanceUsage: selector => selector('detailed'), useChat: bindSnapshotSelector(source), useProjection: projections(values), t: tEn }
+    return {
+      usePerformanceUsage: selector => selector('detailed'),
+      useModelCosts: selector => selector(new Map()),
+      useChat: bindSnapshotSelector(source), useProjection: projections(values), t: tEn,
+    }
   }
 
   function tokenUsage(cacheReadTokens: number, uncachedInputTokens: number) {
@@ -169,6 +173,14 @@ describe('composer stats pills', () => {
   const timedStep = (): AssistantMessageNode => ({
     ...assistant(1, 1, { outputTokens: 60 }),
     timing: { stepStartTime: 1_000, firstTokenTime: 1_800, completedTime: 4_800 },
+  })
+
+  it('estimates USD only when the current model advertises prices', () => {
+    expect(estimatedCost(USAGE, undefined, new Map())).toBeNull()
+    expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map())).toBeNull()
+    expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map([['p/m', { input: 10, output: 20 }]]))).toBeCloseTo(0.0011)
+    expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map([['p/m', { input: 0, output: 0 }]]))).toBe(0)
+    expect(estimatedCost(USAGE, { next: { provider: 'p', model: 'm' }, lastUsed: null }, new Map([['p/m', { input: 10, output: 20, cacheRead: 1, cacheWrite: 0.5 }]]))).toBeCloseTo(0.00029)
   })
 
   it('compact keeps only speed and cache hit, with no interactive statistics', () => {
