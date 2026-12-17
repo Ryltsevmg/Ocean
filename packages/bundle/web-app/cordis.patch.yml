@@ -429,7 +429,7 @@
     - id: ui-chat
       name: '@ocean/ocean-client-ui-chat'
 
-    # Official occupants for the sidebar brand slots and the home whale frame layer.
+    # Official occupants for the sidebar brand slots and the home logo frame layer.
     - id: ui-brand-official
       name: '@ocean/ocean-client-ui-brand-official'
 
