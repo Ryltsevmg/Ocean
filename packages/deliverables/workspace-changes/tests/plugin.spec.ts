@@ -85,7 +85,7 @@ describe('workspace-changes in a repository', () => {
     await settle(ctx, session)
 
     const events = session.snapshotEvents().filter(event => event.type === 'workspace/changes')
-    expect(events.map(event => event.data)).toEqual([{ turn: 1 }])
+    expect(events.map(event => event.data)).toMatchObject([{ turn: 1 }])
     const [recorded, ...rest] = changes(ctx, session)
     expect(rest).toEqual([])
     expect(recorded).toMatchObject({ turn: 1, cwd, total: 5, added: 7, deleted: 1 })
@@ -103,7 +103,6 @@ describe('workspace-changes in a repository', () => {
     ])
     // Snapshot objects live in the recorder's temporary directory; the repository's own store is untouched.
     expect(looseObjects(cwd)).toBe(repositoryObjects)
-    // Summaries are served by session and event sequence only while the Session lives.
     const seq = events[0]!.seq
     expect(ctx.workspaceChanges.summary(session.id, seq)).toBe(recorded)
     expect(ctx.workspaceChanges.summary(session.id, seq + 1)).toBeUndefined()

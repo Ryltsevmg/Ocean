@@ -119,7 +119,7 @@ interface WorkspaceChanges {
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
    * @param seq - the event's sequence number.
-   * @returns the summary, or undefined once its Session was disposed or when this Host never recorded it.
+   * @returns the summary from the live recorder or the Session log, or undefined when this Host never recorded it.
    */
   summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
   /**
@@ -128,7 +128,8 @@ interface WorkspaceChanges {
    * @param seq - the event's sequence number.
    * @param index - the file's index in the summary's `files`.
    * @param signal - cancels the reads.
-   * @returns the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.
+   * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host
+   * never recorded it or no file has that index.
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
@@ -273,7 +274,7 @@ Serves the summaries and file comparisons the recorder keeps for live Sessions.
  * The summary announced by one `workspace/changes` event.
  * @param sessionId - the Session that appended the event.
  * @param seq - the event's sequence number.
- * @returns the summary, or undefined once its Session was disposed or when this Host never recorded it.
+ * @returns the summary from the live recorder or the Session log, or undefined when this Host never recorded it.
  */
 summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
 
@@ -283,7 +284,7 @@ summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
  * @param seq - the event's sequence number.
  * @param index - the file's index in the summary's `files`.
  * @param signal - cancels the reads.
- * @returns the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.
+ * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host never recorded it or no file has that index.
  * @throws when a snapshot read fails for a live Session.
  */
 diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>

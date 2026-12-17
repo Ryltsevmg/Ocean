@@ -81,7 +81,7 @@ export interface WorkspaceChanges {
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
    * @param seq - the event's sequence number.
-   * @returns the summary, or undefined once its Session was disposed or when this Host never recorded it.
+   * @returns the summary from the live recorder or the Session log, or undefined when this Host never recorded it.
    */
   summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
   /**
@@ -90,7 +90,8 @@ export interface WorkspaceChanges {
    * @param seq - the event's sequence number.
    * @param index - the file's index in the summary's `files`.
    * @param signal - cancels the reads.
-   * @returns the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.
+   * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host
+   * never recorded it or no file has that index.
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
@@ -104,6 +105,13 @@ declare module '@ocean/ocean-session/types' {
      * The latest event for one turn replaces earlier ones.
      */
     'workspace/changes': { turn: number; summary?: WorkspaceChangesSummary }
+    /** One comparison was computed and is retained in the Session log for a restarted Host. */
+    'workspace/diff': {
+      turn: number
+      seq: number
+      index: number
+      diff: WorkspaceFileDiff
+    }
   }
 }
 

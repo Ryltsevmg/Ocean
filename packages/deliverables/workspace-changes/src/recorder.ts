@@ -116,6 +116,7 @@ export class TurnRecorder {
   private scratch: Promise<string> | undefined
   /** Records by the sequence of the event that announced them. */
   private readonly records = new Map<number, TurnRecord>()
+  private readonly persistedDiffs = new Set<string>()
   private readonly lifetime = new AbortController()
 
   constructor(
@@ -218,22 +219,40 @@ export class TurnRecorder {
    */
   async diff(seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined> {
     const record = this.records.get(seq)
-    const file = record?.summary.files[index]
-    const sources = record?.sources[index]
+    if (record === undefined) return undefined
+    const file = record.summary.files[index]
+    const sources = record.sources[index]
     if (file === undefined || sources === undefined) return undefined
     const { path, display } = file
-    if (sources.refusal !== undefined) return { kind: sources.refusal, path, display }
+    if (sources.refusal !== undefined) {
+      const diff: WorkspaceFileDiff = { kind: sources.refusal, path, display }
+      this.rememberDiff(seq, index, record.summary.turn, diff)
+      return diff
+    }
     const combined = AbortSignal.any([signal, this.lifetime.signal])
     try {
       const [before, after] = await Promise.all([this.readSide(sources.before, combined), this.readSide(sources.after, combined)])
-      if (before === OVERSIZED || after === OVERSIZED) return { kind: 'oversized', path, display }
+      if (before === OVERSIZED || after === OVERSIZED) {
+        const diff: WorkspaceFileDiff = { kind: 'oversized', path, display }
+        this.rememberDiff(seq, index, record.summary.turn, diff)
+        return diff
+      }
       const { hunks, coarse } = compareText(before, after, this.env.diffTimeoutMs)
-      return { kind: 'text', path, display, before: before !== null, after: after !== null, hunks, coarse }
+      const diff: WorkspaceFileDiff = { kind: 'text', path, display, before: before !== null, after: after !== null, hunks, coarse }
+      this.rememberDiff(seq, index, record.summary.turn, diff)
+      return diff
     } catch (error: unknown) {
       // Disposal removes the temporary directory under a running read; the Session is gone either way.
       if (this.lifetime.signal.aborted) return undefined
       throw error
     }
+  }
+
+  private rememberDiff(seq: number, index: number, turn: number, diff: WorkspaceFileDiff): void {
+    const key = `${seq}:${index}`
+    if (this.persistedDiffs.has(key)) return
+    this.persistedDiffs.add(key)
+    this.session.append('workspace/diff', { turn, seq, index, diff })
   }
 
   /**

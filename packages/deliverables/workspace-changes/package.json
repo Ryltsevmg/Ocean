@@ -51,7 +51,8 @@
     "@ocean/ocean-subprocess": "workspace:*",
     "@ocean/ocean-tools": "workspace:*",
     "@ocean/ocean-fs": "workspace:*",
-    "@ocean/ocean-sandbox": "workspace:*"
+    "@ocean/ocean-sandbox": "workspace:*",
+    "@ocean/ocean-session-query": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -74,6 +75,7 @@
     "@ocean/ocean-tool-testkit": "workspace:*",
     "@ocean/ocean-tool-str-replace-editor": "workspace:*",
     "@ocean/ocean-fs-observation-policy": "workspace:*",
-    "@ocean/ocean-system-prompt": "workspace:*"
+    "@ocean/ocean-system-prompt": "workspace:*",
+    "@ocean/ocean-session-query": "workspace:*"
   }
 }

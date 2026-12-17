@@ -66,6 +66,7 @@ it.each(['write', 'edit', 'str_replace_editor'] as const)('captures the resolved
   expect(summary).toMatchObject({ cwd: origin, total: 1, files: [{ path: 'current/witness.txt', added: 1, deleted: 1 }] })
   expect(summary!.snapshot).toBeUndefined()
   expect(await ctx.workspaceChanges.diff(agent.id, announcement!.seq, 0, new AbortController().signal)).toMatchObject({ kind: 'text', hunks: [{ lines: ['-before', '+after'] }] })
+  expect(agent.session.snapshotEvents().findLast(event => event.type === 'workspace/diff')?.data).toMatchObject({ turn: 1, seq: announcement!.seq, index: 0, diff: { kind: 'text' } })
 })
 
 it('delegates filesystem intents without a recorded tool actor and preserves a rejecting policy', async () => {

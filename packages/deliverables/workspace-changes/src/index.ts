@@ -15,12 +15,13 @@ import type {} from '@ocean/ocean-agent'
 import type { Session, SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-subprocess'
 import type {} from '@ocean/ocean-sandbox'
+import type {} from '@ocean/ocean-session-query'
 import type {} from '@ocean/ocean-tools'
 import type { FsTarget } from '@ocean/ocean-fs'
 import { GitRunner } from './git.ts'
 import { resolveGit } from './provider.ts'
 import { TurnRecorder } from './recorder.ts'
-import type { WorkspaceChanges } from './types.ts'
+import type { WorkspaceChanges, WorkspaceFileDiff } from './types.ts'
 
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
@@ -67,6 +68,19 @@ function eligible(session: Session): string | undefined {
   return origin === 'subagent' || (delegationDepth ?? 0) > 0 ? undefined : cwd
 }
 
+async function persistedDiff(ctx: Context, sessionId: SessionId, seq: number, index: number): Promise<WorkspaceFileDiff | undefined> {
+  const query = ctx.get('sessionQuery')
+  if (query === undefined) return undefined
+  const snapshot = await query.readSession(sessionId)
+  const event = snapshot.events.findLast((row) => {
+    if (row.type !== 'workspace/diff') return false
+    const data = row.data as { seq?: number; index?: number }
+    return data.seq === seq && data.index === index
+  })
+  if (event?.type !== 'workspace/diff') return undefined
+  return (event.data as { diff?: WorkspaceFileDiff }).diff
+}
+
 /**
  * Observe top-level turns of every Session with a working directory, capture
  * file-tool edits, announce change summaries, and serve them with their
@@ -97,7 +111,10 @@ export function apply(ctx: Context, config: Config): void {
   })
   const service: WorkspaceChanges = {
     summary: (sessionId, seq) => byId.get(sessionId)?.summary(seq),
-    diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
+    diff: async (sessionId, seq, index, signal) => {
+      const live = await byId.get(sessionId)?.diff(seq, index, signal)
+      return live ?? await persistedDiff(ctx, sessionId, seq, index)
+    },
   }
   ctx.provide('workspaceChanges', service)
   // Taken while the context is active: the cached git runner promise can settle after the plugin's disposal.

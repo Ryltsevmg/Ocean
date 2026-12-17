@@ -8492,6 +8492,9 @@ importers:
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
+      '@ocean/ocean-session-query':
+        specifier: workspace:*
+        version: link:../../session-query/session-query
       '@ocean/ocean-subprocess':
         specifier: workspace:*
         version: link:../../subprocess/subprocess
