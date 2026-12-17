@@ -25,6 +25,14 @@ The first migration moves Team's writer checkout and commit caller; `workspace-c
 
 Approval is per operation: a worktree creation grant does not grant `.git` writes, a commit approval does not grant push, and a push approval names the remote and branch it may publish. Cancellation and Host shutdown stop child processes; cleanup remains non-force and retains a checkout whose removal Git refuses.
 
+## Implementation status
+
+The `ctx.git` provider is implemented in `workspace-changes` with `status`, `stage`, `unstage`, `commit`, `push`, `hooksInfo`, and `worktrees`, plus a porcelain status parser. Its tests cover command construction, approval refusal, status parsing, worktree parsing, and hook lookup.
+
+The Team migration has not happened. `team-worktree.ts` still creates writer checkouts, pins `GIT_DIR` for a writer that may replace its `.git` file, rejects filters and partial indexes, and builds a private-index commit with branch compare-and-swap. `ctx.git` deliberately accepts no caller-provided environment, index, or object directory, so moving that flow requires explicit seam operations for a scoped administrative directory and a scratch index; exposing a caller-owned environment would defeat the scrub boundary. The review is also that `ctx.worktrees` is an optional experimental service, while Team must work in every profile that mounts the Team plugin.
+
+The ADR therefore remains proposed. The next migration slice is a seam-owned scratch-index commit that keeps the resolved executable, bounded output, cancellation, and hook policy, then Team's checkout creation moves to a provider that is mounted wherever Team is. Until both slices land, two Git implementations and two worktree owners remain.
+
 ## Alternatives considered
 
 - A model-facing `git` tool over `ctx.shell` keeps no typed approval or cancellation contract and would let each caller choose its own flags.
