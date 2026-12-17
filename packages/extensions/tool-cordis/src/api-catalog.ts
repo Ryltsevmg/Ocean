@@ -1995,14 +1995,14 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'the new commit and its tree before any ref moves.',
       },
       {
-        signature: 'async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal): Promise<void>',
+        signature: 'async updateRef( cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal, sandbox?: GitSandboxScope, ): Promise<void>',
         description: 'Move one ref with compare-and-swap.',
-        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'ref', description: 'full ref name.' }, { name: 'newSha', description: 'target commit.' }, { name: 'expectedSha', description: 'current commit the update expects.' }, { name: 'signal', description: 'caller lifetime.' }],
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'ref', description: 'full ref name.' }, { name: 'newSha', description: 'target commit.' }, { name: 'expectedSha', description: 'current commit the update expects.' }, { name: 'signal', description: 'caller lifetime.' }, { name: 'sandbox', description: 'optional caller-session confinement scope.' }],
       },
       {
-        signature: 'async syncIndex(cwd: string, previous: string, next: string, signal: AbortSignal): Promise<void>',
+        signature: 'async syncIndex( cwd: string, previous: string, next: string, signal: AbortSignal, sandbox?: GitSandboxScope, ): Promise<void>',
         description: 'Synchronize the repository index from one committed base to a new commit without touching the work tree.',
-        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'previous', description: 'previous commit.' }, { name: 'next', description: 'new commit.' }, { name: 'signal', description: 'caller lifetime.' }],
+        parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'previous', description: 'previous commit.' }, { name: 'next', description: 'new commit.' }, { name: 'signal', description: 'caller lifetime.' }, { name: 'sandbox', description: 'optional caller-session confinement scope.' }],
       },
     ],
   },
@@ -7449,8 +7449,12 @@ export const TYPE_API: readonly TypeApiEntry[] = [
     declaration: 'export interface GenericResultView {\n    card: \'generic\';\n    title?: string;\n    content?: ContentBlock[];\n}',
   },
   {
+    name: 'GitSandboxScope',
+    declaration: 'export interface GitSandboxScope {\n    readonly sessionId: SessionId;\n    readonly workspaceRoot: string;\n    readonly administrativeDir?: string;\n    readonly workTree?: string;\n}',
+  },
+  {
     name: 'GitScratchCommitRequest',
-    declaration: 'export interface GitScratchCommitRequest {\n    readonly expectedHead: string;\n    readonly files: readonly string[];\n    readonly writeScopes: readonly string[];\n    readonly message: string;\n}',
+    declaration: 'export interface GitScratchCommitRequest {\n    readonly expectedHead: string;\n    readonly files: readonly string[];\n    readonly writeScopes: readonly string[];\n    readonly message: string;\n    readonly sandbox?: GitSandboxScope | undefined;\n}',
   },
   {
     name: 'GitScratchCommitResult',

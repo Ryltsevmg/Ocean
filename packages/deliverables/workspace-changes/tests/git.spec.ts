@@ -45,6 +45,30 @@ describe('GitRunner', () => {
     }
   })
 
+  it('confines a scoped command and pins its administrative directory', async () => {
+    const cwd = await scratchDir('ocean-git-sandbox-', cleanups)
+    git(cwd, 'init', '-q')
+    const confine = vi.fn(async (argv: readonly string[], _policy: unknown) => ({
+      argv: [...argv], enforcement: 'full' as const, workspaceOutsideTemp: true, denialSignatures: [],
+      runnerFailures: [],
+    }))
+    const ctx = new Context()
+    cleanups.push(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(LocalSubprocessRuntime)
+    const scoped = new GitRunner(
+      ctx.subprocess, await ctx.subprocess.resolveExecutable('git'), { timeoutMs: 30_000, outputMaxBytes: 1024 },
+      { confine } as never,
+    )
+    const result = await scoped.run(['--version'], {
+      cwd, signal,
+      sandbox: { sessionId: SessionId('s'), workspaceRoot: cwd, administrativeDir: join(cwd, '.git'), workTree: cwd },
+    })
+    expect(result.exitCode, result.stderr).toBe(0)
+    expect(confine).toHaveBeenCalledOnce()
+    expect(confine.mock.calls[0]?.[1]).toMatchObject({ mode: 'workspace-write', workspaceRoot: cwd, sessionId: 's' })
+  })
+
   it('reports timeouts and external aborts as failures', async () => {
     const cwd = await scratchDir('ocean-git-runner-', cleanups)
     const { git: slow } = await runner({ timeoutMs: 1, outputMaxBytes: 1024 })

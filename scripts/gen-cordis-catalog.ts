@@ -337,6 +337,7 @@ export const LINK_MAP: Readonly<Record<string, string>> = {
   GitWorktreeInfo: 'deliverables.md',
   GitScratchCommitRequest: 'deliverables.md',
   GitScratchCommitResult: 'deliverables.md',
+  GitSandboxScope: 'deliverables.md',
   Reload: 'boot.md',
   ProfileReconciliation: 'boot.md',
   PluginInfo: 'boot.md',

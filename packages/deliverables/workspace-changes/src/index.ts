@@ -14,6 +14,7 @@ import z from '@deepseek-ai/schemastery'
 import type {} from '@ocean/ocean-agent'
 import type { Session, SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-subprocess'
+import type {} from '@ocean/ocean-sandbox'
 import type {} from '@ocean/ocean-tools'
 import type { FsTarget } from '@ocean/ocean-fs'
 import { GitRunner } from './git.ts'
@@ -131,6 +132,7 @@ export function apply(ctx: Context, config: Config): void {
   // Taken while the context is active: the cached git runner promise can settle after the plugin's disposal.
   const logger = ctx.logger
   const subprocess = ctx.subprocess
+  const sandbox = ctx.get('sandbox')
   let runner: Promise<GitRunner | null> | undefined
   const gitRunner = (): Promise<GitRunner | null> => {
     runner ??= resolveGit(ctx, lifetime.signal).then((executable) => {
@@ -138,7 +140,7 @@ export function apply(ctx: Context, config: Config): void {
         logger.info('workspace-changes: git is unavailable; only file-tool edits are summarized')
         return null
       }
-      return new GitRunner(subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes })
+      return new GitRunner(subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes }, sandbox)
     })
     return runner
   }

@@ -1,7 +1,7 @@
 /** Consumer-facing Git operations over one bounded runner. */
 import { mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
-import type { GitRunOptions, GitRunResult } from './git.ts'
+import type { GitRunOptions, GitRunResult, GitSandboxScope } from './git.ts'
 
 const scratchChange = /^:(?:100644|100755|000000) (?:100644|100755|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/u
 
@@ -86,6 +86,8 @@ export interface GitScratchCommitRequest {
   readonly writeScopes: readonly string[]
   /** Nonempty commit message. */
   readonly message: string
+  /** Confine every command under this caller-session scope. */
+  readonly sandbox?: GitSandboxScope | undefined
 }
 
 /** Facts produced before a scratch commit is attached to a branch. */
@@ -237,14 +239,14 @@ export class GitFacade {
         throw new Error('git scratch commit files must be unique relative paths inside the write scopes')
       }
     }
-    const gitDir = (await this.run(['rev-parse', '--absolute-git-dir'], cwd, signal)).stdout.trim()
+    const gitDir = (await this.run(['rev-parse', '--absolute-git-dir'], cwd, signal, undefined, undefined, request.sandbox)).stdout.trim()
     const scratch = await mkdtemp(join(gitDir, 'ocean-git-'))
     try {
       const index = join(scratch, 'index')
       const env = { GIT_INDEX_FILE: index }
-      await this.run(['read-tree', request.expectedHead], cwd, signal, env)
-      await this.run(['add', '--', ...request.files], cwd, signal, env)
-      const changes = (await this.run(['diff-index', '--cached', '--raw', '--no-renames', '-z', request.expectedHead, '--'], cwd, signal, env)).stdout
+      await this.run(['read-tree', request.expectedHead], cwd, signal, env, undefined, request.sandbox)
+      await this.run(['add', '--', ...request.files], cwd, signal, env, undefined, request.sandbox)
+      const changes = (await this.run(['diff-index', '--cached', '--raw', '--no-renames', '-z', request.expectedHead, '--'], cwd, signal, env, undefined, request.sandbox)).stdout
       if (changes === '') throw new Error('git scratch commit has no changes')
       const records = changes.slice(0, -1).split('\0')
       for (const [at, entry] of records.entries()) {
@@ -252,8 +254,8 @@ export class GitFacade {
           throw new Error('git scratch commit may change only selected regular files')
         }
       }
-      const tree = (await this.run(['write-tree'], cwd, signal, env)).stdout.trim()
-      const headSha = (await this.run(['commit-tree', tree, '-p', request.expectedHead, '-F', '-'], cwd, signal, undefined, request.message)).stdout.trim()
+      const tree = (await this.run(['write-tree'], cwd, signal, env, undefined, request.sandbox)).stdout.trim()
+      const headSha = (await this.run(['commit-tree', tree, '-p', request.expectedHead, '-F', '-'], cwd, signal, undefined, request.message, request.sandbox)).stdout.trim()
       if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(headSha)) throw new Error('git scratch commit returned no full commit id')
       return { headSha, tree }
     } finally {
@@ -268,11 +270,14 @@ export class GitFacade {
    * @param newSha - target commit.
    * @param expectedSha - current commit the update expects.
    * @param signal - caller lifetime.
+   * @param sandbox - optional caller-session confinement scope.
    */
-  async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal): Promise<void> {
+  async updateRef(
+    cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal, sandbox?: GitSandboxScope,
+  ): Promise<void> {
     if (!ref.startsWith('refs/')) throw new Error('git updateRef requires a full ref')
     if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(newSha) || !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(expectedSha)) throw new Error('git updateRef requires full commit ids')
-    await this.run(['update-ref', '--no-deref', ref, newSha, expectedSha], cwd, signal)
+    await this.run(['update-ref', '--no-deref', ref, newSha, expectedSha], cwd, signal, undefined, undefined, sandbox)
   }
 
   /**
@@ -281,19 +286,25 @@ export class GitFacade {
    * @param previous - previous commit.
    * @param next - new commit.
    * @param signal - caller lifetime.
+   * @param sandbox - optional caller-session confinement scope.
    */
-  async syncIndex(cwd: string, previous: string, next: string, signal: AbortSignal): Promise<void> {
+  async syncIndex(
+    cwd: string, previous: string, next: string, signal: AbortSignal, sandbox?: GitSandboxScope,
+  ): Promise<void> {
     if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(previous) || !/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(next)) throw new Error('git syncIndex requires full commit ids')
-    await this.run(['read-tree', '-i', '-m', previous, next], cwd, signal)
+    await this.run(['read-tree', '-i', '-m', previous, next], cwd, signal, undefined, undefined, sandbox)
   }
 
   private async run(
     args: readonly string[], cwd: string, signal: AbortSignal,
-    env?: Readonly<Record<string, string>>, stdin?: string,
+    env?: Readonly<Record<string, string>>, stdin?: string, sandbox?: GitSandboxScope,
   ): Promise<GitRunResult> {
     const runner = await this.runner()
     if (runner === null) throw new Error('git is unavailable')
-    const result = await runner.run(args, { cwd, signal, ...env === undefined ? {} : { env }, ...stdin === undefined ? {} : { stdin } })
+    const result = await runner.run(args, {
+      cwd, signal, ...env === undefined ? {} : { env }, ...stdin === undefined ? {} : { stdin },
+      ...sandbox === undefined ? {} : { sandbox },
+    })
     if (result.exitCode !== 0) throw new GitCommandError(args, result)
     if (result.truncated) throw new Error(`git ${args.join(' ')} output was truncated`)
     return result

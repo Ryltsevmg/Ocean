@@ -46,7 +46,8 @@
     "@ocean/ocean-session": "workspace:*",
     "@ocean/ocean-subprocess": "workspace:*",
     "@ocean/ocean-tools": "workspace:*",
-    "@ocean/ocean-fs": "workspace:*"
+    "@ocean/ocean-fs": "workspace:*",
+    "@ocean/ocean-sandbox": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -60,6 +61,7 @@
     "@ocean/ocean-llm": "workspace:*",
     "@ocean/ocean-fs": "workspace:*",
     "@ocean/ocean-fs-local": "workspace:*",
+    "@ocean/ocean-sandbox": "workspace:*",
     "@ocean/ocean-agent-loop-testkit": "workspace:*",
     "@ocean/ocean-agent-loop": "workspace:*",
     "@ocean/ocean-working-directory": "workspace:*",

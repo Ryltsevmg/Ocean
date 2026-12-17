@@ -227,8 +227,9 @@ async commitScratch(cwd: string, request: GitScratchCommitRequest, signal: Abort
  * @param newSha - target commit.
  * @param expectedSha - current commit the update expects.
  * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
  */
-async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal): Promise<void>
+async updateRef( cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal, sandbox?: GitSandboxScope, ): Promise<void>
 
 /**
  * Synchronize the repository index from one committed base to a new commit without touching the work tree.
@@ -236,8 +237,9 @@ async updateRef(cwd: string, ref: string, newSha: string, expectedSha: string, s
  * @param previous - previous commit.
  * @param next - new commit.
  * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
  */
-async syncIndex(cwd: string, previous: string, next: string, signal: AbortSignal): Promise<void>
+async syncIndex( cwd: string, previous: string, next: string, signal: AbortSignal, sandbox?: GitSandboxScope, ): Promise<void>
 ```
 
 Source: [`packages/deliverables/workspace-changes/src/git-facade.ts`](../../packages/deliverables/workspace-changes/src/git-facade.ts)
