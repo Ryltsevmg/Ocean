@@ -89,7 +89,9 @@ export class GitRunner {
       scoped = {
         ...scope.administrativeDir === undefined ? {} : { GIT_DIR: scope.administrativeDir },
         ...scope.workTree === undefined ? {} : { GIT_WORK_TREE: scope.workTree },
-        GIT_COMMON_DIR: '', GIT_CONFIG: '',
+        GIT_AUTHOR_NAME: 'Ocean', GIT_COMMITTER_NAME: 'Ocean',
+        GIT_AUTHOR_EMAIL: 'ocean@example.invalid', GIT_COMMITTER_EMAIL: 'ocean@example.invalid',
+        GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
       }
     }
     const handle = this.subprocess.spawn({

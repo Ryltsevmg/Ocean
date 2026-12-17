@@ -10,6 +10,7 @@ import type {} from '@ocean/ocean-sandbox-policy'
 import type {} from '@ocean/ocean-sandbox'
 import type {} from '@ocean/ocean-subprocess'
 import type {} from '@ocean/ocean-working-directory'
+import type {} from '@ocean/ocean-workspace-changes'
 import { TeamError } from './error.ts'
 import type { TeamCheckout, TeamTaskSnapshot } from './types.ts'
 
@@ -28,7 +29,6 @@ interface TeamRepository {
 }
 
 const filterKey = /^filter\..+\.(?:clean|smudge|process)$/iu
-const regularChange = /^:(?:100644|100755|000000) (?:100644|100755|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/u
 const commitPattern = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/u
 
 /** Resolve the primary checkout on the execution Host and confine every Git invocation to its workspace. */
@@ -262,7 +262,7 @@ async function checkedWriter(
   if (!identity || !commitPattern.test(expectedSha) || checkout.headSha !== expectedSha || !commitPattern.test(checkout.baseSha)) {
     throw new TeamError('read the current writer commit again', 'TEAM_COMMIT_STALE_SHA')
   }
-  return withTeamRepository(ctx, { parent, signal }, limits, branch, async ({ repository, gitDir, paths, git, run }) => {
+  return withTeamRepository(ctx, { parent, signal }, limits, branch, async ({ repository, gitDir, paths, git }) => {
     const name = 'ocean-team-' + identity
     const metadata = paths.join(gitDir, 'worktrees', name)
     const ref = 'refs/heads/' + branch
@@ -332,35 +332,30 @@ async function checkedWriter(
         await checkPath(current, i === parts.length - 1 ? 'file' : 'directory', true)
       }
     }
+    const facade = ctx.get('git')
+    if (facade === undefined) throw new TeamError('team commits require the git capability', 'TEAM_WORKTREE_UNAVAILABLE')
     const index = paths.join(metadata, 'ocean-index-' + randomUUID())
-    const stage = (...args: string[]) => run(path, args, index)
     const target = await fs.resolve(index, { signal })
     if (paths.relative(index, fs.processPath(target))) throw new TeamError('check writer index location', 'TEAM_COMMIT_PATH')
-    await stage('read-tree', expectedSha)
-    let tree: string
-    try {
-      await stage('add', '--', ...requested)
-      const changes = await stage('diff-index', '--cached', '--raw', '--no-renames', '-z', expectedSha, '--')
-      const entries = changes.slice(0, -1).split('\0')
-      if (!changes) throw new TeamError('the selected files are unchanged', 'TEAM_COMMIT_EMPTY')
-      for (const [i, entry] of entries.entries()) {
-        if (i % 2 ? !requested.has(entry) : !regularChange.test(entry)) {
-          throw new TeamError('only the selected regular files may change', 'TEAM_COMMIT_PATH')
+    const sandbox = { sessionId: parent.id, workspaceRoot: gitDir, administrativeDir: metadata, workTree: path }
+    const result = await facade.commitScratch(path, { expectedHead: expectedSha, files, writeScopes, message, sandbox }, signal)
+      .catch((error: unknown) => {
+        const text = error instanceof Error ? error.message : ''
+        if (text.includes('no changes')) throw new TeamError('the selected files are unchanged', 'TEAM_COMMIT_EMPTY', { cause: error })
+        if (text.includes('may change only') || text.includes('selected regular files')) {
+          throw new TeamError('only the selected regular files may change', 'TEAM_COMMIT_PATH', { cause: error })
         }
-      }
-      tree = await stage('write-tree')
-    } finally {
-      await fs.deleteFile(target, undefined, undefined, { mode: 'workspace-write', workspaceRoot: metadata, sessionId: parent.id })
-    }
-    const headSha = await run(path, ['commit-tree', tree, '-p', expectedSha, '-F', '-'], undefined, message)
-    if (!commitPattern.test(headSha)) throw new TeamError('Git did not return a full commit id', 'TEAM_WORKTREE_GIT')
+        throw new TeamError('Git did not build the writer commit', 'TEAM_WORKTREE_GIT', { cause: error })
+      })
     await check(expectedSha)
-    await beforeCommit(headSha)
+    await beforeCommit(result.headSha)
     await check(expectedSha)
-    await git(path, 'update-ref', '--no-deref', ref, headSha, expectedSha)
+    await facade.updateRef(path, ref, result.headSha, expectedSha, signal, sandbox)
+      .catch((error: unknown) => { throw new TeamError('move the writer branch after confirmation', 'TEAM_WORKTREE_GIT', { cause: error }) })
     // A two-tree merge leaves concurrent staging intact or fails on conflicts.
-    await git(path, 'read-tree', '-i', '-m', expectedSha, headSha)
-    await check(headSha)
-    return { ...checkout, headSha }
+    await facade.syncIndex(path, expectedSha, result.headSha, signal, sandbox)
+      .catch((error: unknown) => { throw new TeamError('synchronize the writer index', 'TEAM_WORKTREE_GIT', { cause: error }) })
+    await check(result.headSha)
+    return { ...checkout, headSha: result.headSha }
   }, 'ocean-team-' + identity)
 }

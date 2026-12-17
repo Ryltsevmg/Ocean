@@ -12,6 +12,7 @@ import SandboxPolicyService from '@ocean/ocean-sandbox-policy'
 import { SessionId } from '@ocean/ocean-session'
 import type { SubagentActivationSpec } from '@ocean/ocean-subagent'
 import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
+import * as WorkspaceGit from '@ocean/ocean-workspace-changes/startup'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { MockAdapter } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -54,6 +55,7 @@ async function fixture() {
   await ctx.plugin(LocalFileSystem, { cwd: root })
   if (process.platform === 'darwin') await ctx.plugin(LocalSandboxProvider)
   else await ctx.plugin(GitFixtureSandbox)
+  await ctx.plugin(WorkspaceGit, { timeoutMs: 30_000, outputMaxBytes: 8 * 1024 * 1024 })
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
   const parent = await ctx.agentLoop.create(SessionId('verification'), { provider: 'mock', model: 'mock' }, { cwd: root })

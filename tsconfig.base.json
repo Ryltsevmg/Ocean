@@ -590,7 +590,8 @@
       "@ocean/ocean-workflow-ptc": ["./packages/workflow/workflow-ptc/src"],
       "@ocean/ocean-working-directory": ["./packages/session/working-directory/src"],
       "@ocean/ocean-workspace": ["./packages/workspace/workspace/src"],
-      "@ocean/ocean-workspace-changes": ["./packages/deliverables/workspace-changes/src"]
+      "@ocean/ocean-workspace-changes": ["./packages/deliverables/workspace-changes/src"],
+      "@ocean/ocean-workspace-changes/startup": ["./packages/deliverables/workspace-changes/src/startup.ts"]
       // END generated package aliases
     }
   }

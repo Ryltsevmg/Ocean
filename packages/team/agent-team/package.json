@@ -76,7 +76,8 @@
     "@ocean/ocean-subprocess": "workspace:*",
     "@ocean/ocean-subprocess-local": "workspace:*",
     "@ocean/ocean-typert-protocol": "workspace:*",
-    "@ocean/ocean-working-directory": "workspace:*"
+    "@ocean/ocean-working-directory": "workspace:*",
+    "@ocean/ocean-workspace-changes": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -104,7 +105,8 @@
     "@ocean/ocean-subprocess": "workspace:*",
     "@ocean/ocean-subprocess-local": "workspace:*",
     "@ocean/ocean-typert-protocol": "workspace:*",
-    "@ocean/ocean-working-directory": "workspace:*"
+    "@ocean/ocean-working-directory": "workspace:*",
+    "@ocean/ocean-workspace-changes": "workspace:*"
   },
   "peerDependenciesMeta": {
     "@ocean/ocean-fs": {
