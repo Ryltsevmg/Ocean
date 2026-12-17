@@ -14,6 +14,8 @@ flowchart LR
   cfg --> plugin_ocean_base_plugin_manager
   plugin_ocean_base_timer["timer<br/>@deepseek-ai/cordis-plugin-timer"]
   cfg --> plugin_ocean_base_timer
+  plugin_ocean_base_git["git<br/>@ocean/ocean-workspace-changes/startup"]
+  cfg --> plugin_ocean_base_git
   plugin_ocean_base_hmr["hmr<br/>@ocean/ocean-hmr"]
   cfg --> plugin_ocean_base_hmr
   plugin_ocean_base_llm["llm<br/>@ocean/ocean-llm"]
@@ -124,6 +126,8 @@ flowchart LR
   cfg --> plugin_ocean_base_commands
   plugin_ocean_base_command_feedback["command-feedback<br/>@ocean/ocean-command-feedback"]
   cfg --> plugin_ocean_base_command_feedback
+  plugin_ocean_base_command_side["command-side<br/>@ocean/ocean-command-side"]
+  cfg --> plugin_ocean_base_command_side
   plugin_ocean_base_goal["goal<br/>@ocean/ocean-goal"]
   cfg --> plugin_ocean_base_goal
   plugin_ocean_base_goal_round_driver["goal-round-driver<br/>@ocean/ocean-goal-round-driver"]
@@ -215,6 +219,7 @@ flowchart LR
 | `tool-plugin-manager` | `@ocean/ocean-plugin-manager/tools` |
 | `plugin-manager` | `@ocean/ocean-plugin-manager` |
 | `timer` | `@deepseek-ai/cordis-plugin-timer` |
+| `git` | `@ocean/ocean-workspace-changes/startup` |
 | `hmr` | `@ocean/ocean-hmr` |
 | `llm` | `@ocean/ocean-llm` |
 | `deepseek-llm-api-extensions` | `@ocean/ocean-deepseek-llm-api-extensions` |
@@ -270,6 +275,7 @@ flowchart LR
 | `tool-skill` | `@ocean/ocean-tool-skill` |
 | `commands` | `@ocean/ocean-commands` |
 | `command-feedback` | `@ocean/ocean-command-feedback` |
+| `command-side` | `@ocean/ocean-command-side` |
 | `goal` | `@ocean/ocean-goal` |
 | `goal-round-driver` | `@ocean/ocean-goal-round-driver` |
 | `command-goal` | `@ocean/ocean-command-goal` |

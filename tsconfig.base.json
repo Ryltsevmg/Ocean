@@ -261,6 +261,8 @@
       "@ocean/ocean-client-ui-conversation/client": ["./packages/client/ui-conversation/src/client/index.ts"],
       "@ocean/ocean-client-ui-tool": ["./packages/client/ui-tool/src"],
       "@ocean/ocean-tool-present/types": ["./packages/deliverables/tool-present/src/types.ts"],
+      "@ocean/ocean-tool-agent-team/teamwork": ["./packages/team/tool-agent-team/src/teamwork.ts"],
+      "@ocean/ocean-workspace-changes/startup": ["./packages/deliverables/workspace-changes/src/startup.ts"],
       "@ocean/ocean-workspace-changes/types": ["./packages/deliverables/workspace-changes/src/types.ts"],
       "@ocean/ocean-client-ui-deliverables": ["./packages/client/ui-deliverables/src"],
       "@ocean/ocean-client-ui-workflow-run": ["./packages/client/ui-workflow-run/src"],
@@ -551,7 +553,6 @@
       "@ocean/ocean-tmux-context": ["./packages/context/tmux-context/src"],
       "@ocean/ocean-token-meter": ["./packages/llm/token-meter/src"],
       "@ocean/ocean-tool-agent-team": ["./packages/team/tool-agent-team/src"],
-      "@ocean/ocean-tool-agent-team/teamwork": ["./packages/team/tool-agent-team/src/teamwork.ts"],
       "@ocean/ocean-tool-ask-user": ["./packages/interaction/tool-ask-user/src"],
       "@ocean/ocean-tool-bash": ["./packages/shell/tool-bash/src"],
       "@ocean/ocean-tool-bash-persistent": ["./packages/shell/tool-bash-persistent/src"],
@@ -592,8 +593,7 @@
       "@ocean/ocean-workflow-ptc": ["./packages/workflow/workflow-ptc/src"],
       "@ocean/ocean-working-directory": ["./packages/session/working-directory/src"],
       "@ocean/ocean-workspace": ["./packages/workspace/workspace/src"],
-      "@ocean/ocean-workspace-changes": ["./packages/deliverables/workspace-changes/src"],
-      "@ocean/ocean-workspace-changes/startup": ["./packages/deliverables/workspace-changes/src/startup.ts"]
+      "@ocean/ocean-workspace-changes": ["./packages/deliverables/workspace-changes/src"]
       // END generated package aliases
     }
   }

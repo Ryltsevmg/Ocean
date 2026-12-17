@@ -110,6 +110,8 @@ flowchart LR
   pkg_api_workspace_files["api-workspace-files"]
   svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
   pkg_workspace_changes["workspace-changes"]
+  svc_git["ctx.git<br/>Bounded Host Git operations"]
+  pkg_agent_team["agent-team"]
   svc_workspaceChanges["ctx.workspaceChanges<br/>Host per-turn changed-file summaries"]
   pkg_api_terminal_controller["api-terminal-controller"]
   svc_terminalController["ctx.terminalController<br/>Session interactive terminal Remote controller"]
@@ -257,7 +259,6 @@ flowchart LR
   pkg_subagent_fork_in_process["subagent-fork-in-process"]
   pkg_subagent_ocean_sdk["subagent-ocean-sdk"]
   pkg_tool_subagent_control["tool-subagent-control"]
-  pkg_agent_team["agent-team"]
   svc_agentTeams["ctx.agentTeams<br/>Agent Teams coordination domain"]
   pkg_tool_agent_team["tool-agent-team"]
   pkg_jobs["jobs"]
@@ -448,6 +449,7 @@ flowchart LR
   pkg_workflow_ptc --> svc_workflowEngine
   pkg_working_directory --> svc_workingDirectory
   pkg_workspace --> svc_workspaceRegistry
+  pkg_workspace_changes --> svc_git
   pkg_workspace_changes --> svc_workspaceChanges
   svc_agentDefaultModel --> pkg_api_session_controller
   svc_agentDefaultModel --> pkg_headless
@@ -488,6 +490,7 @@ flowchart LR
   svc_forge --> pkg_experimental_forge_session
   svc_forgeSession --> pkg_experimental_client_ui_forge
   svc_fs --> pkg_tool_fs
+  svc_git --> pkg_agent_team
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
   svc_jobs --> pkg_api_job_controller
@@ -638,7 +641,8 @@ flowchart LR
 | `ctx.modelOAuthController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 通过私有流交换登录提示与回复，授权凭据保存在 Host。 |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | 把用户设置 seam 投影到生成的 Remote namespace：读取一律脱敏，所有拒绝在这里分类，而不在 seam Definition 上。 |
 | `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | 为会话工作区根内的文件提供 stat、分页文本、字节窗口、目录列举与变更流，经 lstat、包含关系与 stat 重检限定。 |
-| `ctx.workspaceChanges` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | - | - | 按 Session 和事件序号提供每个 workspace/changes 事件公布的摘要，以及各列出文件的轮次开始与结束对比，直到该 Session 被销毁；日志仅携带轮次。 |
+| `ctx.git` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | [`agent-team`](../packages/team/agent-team) | - | 在配置的沙箱中为团队工作树运行 Git，并限制执行时间和输出大小。 |
+| `ctx.workspaceChanges` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | - | - | 按 Session 和事件序号提供每轮的摘要与对比。日志保留摘要和已请求的仓库文件对比，不保存被忽略文件的捕获副本。 |
 | `ctx.terminalController` | `core` | [`api-terminal-controller`](../packages/api/terminal-controller) | - | - | - | 通过子进程提供方与类型化 Remote 传输管理用户终端进程、解析默认 shell，并恢复有界终端屏幕。 |
 | `ctx.portForwardController` | `core` | [`api-port-forward-controller`](../packages/api/port-forward-controller) | - | - | - | 每个 Remote 流承载一个到 Host 自身回环地址端口的 TCP 连接；Client 只给出端口，从不给出地址。 |
 | `ctx.workspaceController` | `core` | [`api-workspace-controller`](../packages/api/workspace-controller) | - | - | - | 通过生成的 Remote namespace 负责 Workspace 命令和可在重连后收敛的 Workspace 状态投递。 |
