@@ -9,9 +9,22 @@ afterEach(() => {
   Reflect.deleteProperty(document, 'hidden')
 })
 
+/** One client rect as a DOMRectList, which has no constructor. */
+function clientRects(width: number, height: number): DOMRectList {
+  const rect = new DOMRect(0, 0, width, height)
+  return Object.assign([rect], { item: (index: number) => index === 0 ? rect : null })
+}
+
+/** A keyboard event whose composed path is fixed; jsdom computes none. */
+function pathEvent(...path: EventTarget[]): Event {
+  const event = new Event('keydown')
+  event.composedPath = () => path
+  return event
+}
+
 /** Give an element a non-empty client rect so visibility checks pass. */
 function show(element: HTMLElement): HTMLElement {
-  vi.spyOn(element, 'getClientRects').mockReturnValue([{ width: 10, height: 10 }] as unknown as DOMRectList)
+  vi.spyOn(element, 'getClientRects').mockReturnValue(clientRects(10, 10))
   return element
 }
 
@@ -75,9 +88,9 @@ describe('dictationBlocked', () => {
 
     const regular = document.createElement('span')
     document.body.append(regular)
-    expect(dictationBlocked(document, { composedPath: () => [regular] } as unknown as Event)).toBe(false)
-    expect(dictationBlocked(document, { composedPath: () => [regular, terminal] } as unknown as Event)).toBe(true)
-    expect(dictationBlocked(document, { composedPath: () => [] } as unknown as Event)).toBe(false)
+    expect(dictationBlocked(document, pathEvent(regular))).toBe(false)
+    expect(dictationBlocked(document, pathEvent(regular, terminal))).toBe(true)
+    expect(dictationBlocked(document, pathEvent())).toBe(false)
   })
 
   it('blocks behind a visible modal but not behind a hidden one', () => {
@@ -103,7 +116,7 @@ describe('createDictation', () => {
     const detached = show(document.createElement('div'))
     const zero = document.createElement('div')
     document.body.append(zero)
-    vi.spyOn(zero, 'getClientRects').mockReturnValue([{ width: 0, height: 10 }] as unknown as DOMRectList)
+    vi.spyOn(zero, 'getClientRects').mockReturnValue(clientRects(0, 10))
     const noRect = document.createElement('div')
     document.body.append(noRect)
     const visibility = visible()

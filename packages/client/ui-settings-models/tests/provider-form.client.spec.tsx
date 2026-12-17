@@ -83,6 +83,9 @@ const REFUSALS: { [Code in RefusalCode]: (message: string) => RemoteError<Code> 
 function remoteFail(message: string, code: RefusalCode = 'credential/rejected') {
   return { ok: false as const, error: REFUSALS[code](message) }
 }
+/** The OAuth face `createModelsOperations` binds, as the scripted Host answers it. */
+type OauthApi = NonNullable<ModelsOperations['oauth']>
+type StatusResult = Awaited<ReturnType<OauthApi['status']>>
 
 function piAiNamespace(
   providers: Record<string, JsonValue>,
@@ -140,7 +143,10 @@ function scriptedFace(options: {
       ))),
       discoverModels: discover,
     },
-    modelOAuth: { status: vi.fn(() => Promise.resolve(remoteOk('signed-out'))) },
+    modelOAuth: {
+      status: vi.fn<OauthApi['status']>(() => Promise.resolve(remoteOk('signed-out'))),
+      signOut: vi.fn<OauthApi['signOut']>(() => Promise.resolve(remoteOk(undefined))),
+    },
     settings: {
       describe: vi.fn(() => Promise.resolve(remoteOk({ writable: true, namespaces: [namespace] }))),
       mutate,
@@ -2143,16 +2149,16 @@ describe('provider editor account and backing branches', () => {
     expect(mutate).not.toHaveBeenCalled()
   })
 
-  it.each([
+  it.each<[string, StatusResult, boolean]>([
     ['signed-out', remoteOk('signed-out'), true],
     ['unavailable', remoteOk('unavailable'), false],
     ['status failure', { ok: false, error: new RemoteError('gateway/internal', 'status failed', {}) }, false],
-  ] as const)('handles OAuth account removal with %s status', async (_label, statusResult, succeeds) => {
+  ])('handles OAuth account removal with %s status', async (_label, statusResult, succeeds) => {
     const { face, mutate } = await mountSection({
       nativeAuth: { env: [], oauth: true },
       providers: { openai: { activeAccount: account, accounts: { [account]: { displayName: 'Work', method: 'oauth' } } } },
     })
-    const oauth = (face as unknown as { modelOAuth: { status: ReturnType<typeof vi.fn> } }).modelOAuth
+    const oauth = face.modelOAuth
     oauth.status.mockResolvedValue(statusResult)
     openEditor('openai')
     fireEvent.click(buttonNamed(en.accountRemove))
@@ -2173,12 +2179,9 @@ describe('provider editor account and backing branches', () => {
       nativeAuth: { env: [], oauth: true },
       providers: { openai: { activeAccount: account, accounts: { [account]: { displayName: 'Work', method: 'oauth' } } } },
     })
-    const oauth = face.modelOAuth as unknown as {
-      status: ReturnType<typeof vi.fn>
-      signOut: ReturnType<typeof vi.fn>
-    }
+    const oauth = face.modelOAuth
     oauth.status.mockResolvedValue(remoteOk('signed-in'))
-    oauth.signOut = vi.fn(async () => signOutResult)
+    oauth.signOut.mockResolvedValue(signOutResult)
     openEditor('openai')
     fireEvent.click(buttonNamed(en.accountRemove))
     fireEvent.click(buttonNamed(en.apply))
@@ -2196,7 +2199,7 @@ describe('provider editor account and backing branches', () => {
       nativeAuth: { env: [], oauth: true },
       providers: { 'openai-codex': {} },
     })
-    ;(face.modelOAuth as unknown as { status: ReturnType<typeof vi.fn> }).status.mockResolvedValue(remoteOk('signed-out'))
+    face.modelOAuth.status.mockResolvedValue(remoteOk('signed-out'))
     openEditor('openai-codex')
     await screen.findByText(en.chatgptLogin)
     fireEvent.change(screen.getByLabelText(en.providerAccount), { target: { value: 'oauth' } })

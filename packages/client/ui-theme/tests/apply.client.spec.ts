@@ -14,6 +14,7 @@ import { THEME_SETTINGS_NAMESPACE, ThemeSettingsSchema, type ThemeSettings } fro
 import { AppearanceRow } from '../src/client/AppearanceRow.tsx'
 import type { createAppearanceRowStore, createFontRowStore } from '../src/client/settings-store.ts'
 import { FontSettingsGroup } from '../src/client/FontSettingsGroup.tsx'
+import type { createPalettePicker } from '../src/client/ThemeSection.tsx'
 import type { Shortcuts, ShortcutContext, ShortcutFixedInput, ShortcutGesture, ShortcutPlatform } from '@ocean/ocean-client-shortcuts/client'
 import { bindingKey, normalizeBinding, presentBinding } from '@ocean/ocean-client-shortcuts/protocol'
 import { ShortcutRegistry } from '../../shortcuts/src/client/registry.ts'
@@ -487,7 +488,7 @@ it('restores the picker palette without the bundle and exposes Themes after pres
   expect(active.tokens['--dsw-alias-bg-base']).toBe(active.colorScheme === 'dark' ? '#091013' : '#F2F7F8')
   const themes = b.slots.entries('settings.section').find(entry => entry.options.id === 'themes')!
   expect(resolveSlotLabel(themes.options.label)).toBe('主题')
-  const injected = (themes.inject as unknown as () => { picker: { get: () => unknown } })()
+  const injected = themes.inject!() as { picker: ReturnType<typeof createPalettePicker> }
   expect(injected.picker.get()).toBeDefined()
   expect(b.slots.entries('settings.section').map(entry => entry.options.id)).toContain('themes')
 })

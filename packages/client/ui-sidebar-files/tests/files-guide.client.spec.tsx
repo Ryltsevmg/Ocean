@@ -2,11 +2,17 @@
 import { act, cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionId } from '@ocean/ocean-session/types'
+import type { PaneId, TabId } from '@ocean/ocean-client-ui-dockkit'
+import { RemoteError } from '@ocean/ocean-client-test-runtime'
 import { sessionFileAddress } from '@ocean/ocean-util-workspace-path'
 import { FilesGuide } from '../src/client/FilesGuide.tsx'
 import { en } from '../src/client/locales.ts'
 
 const SESSION = 'guide-session' as SessionId
+type Props = Parameters<typeof FilesGuide>[0]
+/** The props FilesGuide reads; the standing seats it never calls stay off the double. */
+type Double = Pick<Props, 'useTabInfo' | 'useSessions' | 'sessionId' | 'useBrowser' | 'useCanOpen' | 'find' | 't' | 'title' | 'kind'>
+type SessionList = Parameters<Parameters<Props['useSessions']>[0]>[0]
 const t = (key: string, params?: Record<string, unknown>): string => {
   const template = (en as Record<string, string>)[key] ?? key
   return params === undefined ? template : template.replace(/\{(\w+)\}/g, (_match, name: string) => String(params[name]))
@@ -21,28 +27,41 @@ afterEach(() => {
 function mount(options: {
   browser?: boolean
   cwd?: string | undefined
-  find?: ReturnType<typeof vi.fn>
+  find?: Props['find']
   canOpen?: (address: string) => boolean
 } = {}) {
-  const actions = { openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() }
+  const actions = { bindCommands: vi.fn(() => () => {}), openResource: vi.fn(), openTab: vi.fn(), close: vi.fn() }
   const cwd = 'cwd' in options ? options.cwd : '/repo'
   const find = options.find ?? vi.fn(async () => ({
     ok: true as const, value: { matches: [], truncated: false, incomplete: false },
   }))
   const canOpen = vi.fn(options.canOpen ?? (() => true))
-  const props = {
-    useTabInfo: () => ({ tab: { id: 'guide', actions } }),
-    useSessions: (select: (state: { byId: Record<string, { cwd?: string }> }) => unknown) =>
-      select({ byId: { [SESSION]: cwd === undefined ? {} : { cwd } } }),
+  const sessions: SessionList = {
+    ids: [SESSION],
+    byId: { [SESSION]: {
+      id: SESSION, displayTitle: 'Workspace', ...cwd === undefined ? {} : { cwd }, running: false, retainedBy: {}, blank: false, updatedAt: 0,
+    } },
+    phase: 'ready', projectionsBySession: {},
+  }
+  const props: Double = {
+    useTabInfo: () => ({
+      sidebar: { expanded: true, fullscreen: false },
+      panel: { id: 'pane-1' as PaneId, isFloating: false },
+      tab: {
+        id: 'guide' as TabId, kind: 'guide', contentId: 'guide', title: 'Workspace files', visible: true,
+        navigation: { address: 'guide', params: undefined, revision: 0 }, signal: new AbortController().signal, actions,
+      },
+    }),
+    useSessions: select => select(sessions),
     sessionId: SESSION,
-    useBrowser: (select: (value: boolean) => unknown) => select(options.browser ?? false),
-    useCanOpen: (select: (value: (address: string) => boolean) => unknown) => select(canOpen),
+    useBrowser: select => select(options.browser ?? false),
+    useCanOpen: select => select(canOpen),
     find,
     t,
     title: 'Workspace files',
     kind: 'files',
   }
-  const view = render(<FilesGuide {...(props as unknown as Parameters<typeof FilesGuide>[0])} />)
+  const view = render(<FilesGuide {...(props as Props)} />)
   return { view, actions, find, canOpen }
 }
 
@@ -162,7 +181,7 @@ describe('FilesGuide search', () => {
 
   it('reports refused and thrown searches, and skips searching without a cwd', async () => {
     vi.useFakeTimers()
-    const refused = vi.fn(async () => ({ ok: false as const, error: { code: 'gateway/internal', message: 'boom' } }))
+    const refused = vi.fn(async () => ({ ok: false as const, error: new RemoteError('gateway/internal', 'boom', {}) }))
     const first = mount({ find: refused })
     const input = first.view.getByRole('searchbox', { name: en['search.placeholder'] })
     fireEvent.change(input, { target: { value: 'x' } })
@@ -196,7 +215,7 @@ describe('FilesGuide search', () => {
   it('drops a late answer after the query changes and stops its timer on unmount', async () => {
     vi.useFakeTimers()
     const first = Promise.withResolvers<{ ok: true; value: { matches: { path: string; type: 'file' }[]; truncated: boolean; incomplete: boolean } }>()
-    const find = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce({
+    const find = vi.fn<Props['find']>().mockReturnValueOnce(first.promise).mockResolvedValueOnce({
       ok: true, value: { matches: [], truncated: false, incomplete: false },
     })
     const { view, find: spy } = mount({ find })
@@ -222,7 +241,7 @@ describe('FilesGuide search', () => {
 it('ignores a rejected search after the query changes', async () => {
   vi.useFakeTimers()
   const late = Promise.withResolvers<never>()
-  const find = vi.fn()
+  const find = vi.fn<Props['find']>()
     .mockReturnValueOnce(late.promise)
     .mockResolvedValueOnce({ ok: true, value: { matches: [], truncated: false, incomplete: false } })
   const { view } = mount({ find })

@@ -14,7 +14,7 @@ vi.mock('../src/client/browser/view/BrowserSettings.module.css', () => ({
 
 const LEASE = 'lease-1' as DesktopBrowserLeaseId
 const t = (key: string) => (en as Record<string, string>)[key] ?? key
-const desktop = {
+const desktop: DesktopBrowserBridge = {
   acquire: async () => ({ lease: LEASE, partition: 'persist:test' }),
   release: async () => {},
   runProfile: async (_lease: DesktopBrowserLeaseId, request: { action: string; operation?: string }) => {
@@ -23,7 +23,7 @@ const desktop = {
     return { status: 'ok' }
   },
   onOpenRequested: vi.fn(), onHandoff: vi.fn(), bindAgent: vi.fn(), resumeAgent: vi.fn(), unbindAgent: vi.fn(),
-} as unknown as DesktopBrowserBridge
+}
 
 afterEach(() => {
   cleanup()

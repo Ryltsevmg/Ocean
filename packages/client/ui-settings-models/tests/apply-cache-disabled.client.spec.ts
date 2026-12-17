@@ -8,6 +8,7 @@ import { remoteDefaultResponses } from '@ocean/ocean-client-test-runtime/src/ass
 import { RemoteMock } from '@ocean/ocean-remote-mock'
 import { apply as settingsApply, inject as settingsInject } from '@ocean/ocean-client-ui-settings/client'
 import { apply, inject } from '../src/client/index.ts'
+import type { ModelsSectionInjected } from '../src/client/ModelsSection.tsx'
 import { ONBOARDING_CONFIG_GLOBAL } from '../src/onboarding-config.ts'
 
 const mocks = vi.hoisted(() => ({
@@ -54,8 +55,8 @@ describe('ui-settings-models apply without catalog refresh', () => {
     } as never, () => null)
     await ctx.plugin({ inject: [...inject], apply }).await()
     const entry = ctx.slots.entries('settings.section').find(candidate => candidate.options.id === 'models')!
-    const injected = (entry.inject as unknown as () => import('../src/client/ModelsSection.tsx').ModelsSectionInjected)()
-    await expect(injected.operations.discoverModels('llm-pi-ai', { provider: 'openai' }))
+    const operations = entry.inject!()['operations'] as ModelsSectionInjected['operations']
+    await expect(operations.discoverModels('llm-pi-ai', { provider: 'openai' }))
       .resolves.toEqual({ kind: 'found', models: [] })
     expect(mocks.discover).not.toHaveBeenCalled()
     expect(mocks.warm).not.toHaveBeenCalled()

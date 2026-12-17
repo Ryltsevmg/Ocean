@@ -1,5 +1,5 @@
 /** Host operation callbacks bind directly to the Remote namespaces the plugin injects. */
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it, vi } from 'vitest'
 import { createModelsOperations } from '../src/client/operations.ts'
 
@@ -11,9 +11,9 @@ describe('createModelsOperations', () => {
     const status = vi.fn(async () => ({ ok: true, value: 'signed-in' }))
     const login = vi.fn(() => ({ dispose: vi.fn(), end: vi.fn(), send: vi.fn(), async *[Symbol.asyncIterator]() {} }))
     const signOut = vi.fn(async () => ({ ok: true, value: undefined }))
-    const ctx = {
+    const ctx = Object.assign(new Context(), {
       remote: { modelLimits: { remaining }, modelOAuth: { status, login, signOut } },
-    } as unknown as Context
+    })
     const operations = createModelsOperations(ctx, key => key)
 
     await expect(operations.readKeyLimit!('openrouter')).resolves.toEqual({ remaining: 12, limit: 20 })
