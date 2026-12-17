@@ -5,8 +5,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
-import Loader from '@deepseek-ai/cordis-plugin-loader'
+import Loader, { type ModuleLoaderV2 } from '@deepseek-ai/cordis-plugin-loader'
 import Include from '@deepseek-ai/cordis-plugin-include'
+import { unsupportedInbox, unsupportedModel } from '@ocean/ocean-agent-loop-testkit'
 import type { Agent } from '@ocean/ocean-agent'
 import CommandRuntime from '@ocean/ocean-commands'
 import { Session, SessionId } from '@ocean/ocean-session'
@@ -25,6 +26,16 @@ afterEach(async () => {
   root = undefined
 })
 
+/** A registered-command Agent double: the command plane reads its Session and Context alone. */
+function commandAgent(ctx: Context, session: Session): Agent {
+  return {
+    id: session.id, session, ctx, options: {}, status: 'idle',
+    model: unsupportedModel(), inbox: unsupportedInbox(),
+    send: () => {}, followup: () => {}, steer: () => {}, inject: () => {}, cancel: () => {},
+    runMaintenance: task => task(new AbortController().signal), whenIdle: () => Promise.resolve(),
+  }
+}
+
 describe('command-side real Loader composition', () => {
   it('discovers /side and starts a side chat through the assembled command plane', async () => {
     root = await mkdtemp(join(tmpdir(), 'ocean-command-side-loader-'))
@@ -39,22 +50,27 @@ describe('command-side real Loader composition', () => {
       ['@ocean/ocean-commands', CommandRuntime],
       ['@ocean/ocean-command-side', commandSide],
     ])
-    context.loader.internal = {
+    // Only the two composed rows resolve; every other member stays unused in this composition.
+    const internal: ModuleLoaderV2 = {
       version: 'v2',
+      loadCache: new Map(),
       async import(specifier: string) {
         if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
         return modules.get(specifier)
       },
-    } as unknown as NonNullable<typeof context.loader.internal>
+      register: vi.fn(),
+      getOrCreateModuleJob: vi.fn(),
+      resolveSync: vi.fn(),
+      load: vi.fn(),
+    }
+    context.loader.internal = internal
     await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
     await context.loader.await()
     const controller = { fork: vi.fn(async () => ({ sessionId: CHILD })), prompt: vi.fn(async () => ({ accepted: true })) }
     context.provide('sessionController', controller)
 
-    const session = Session.create(SOURCE)
-    const agent = {
-      session, status: 'idle', options: {}, ctx: context, reserveTurnAdmission: () => () => undefined,
-    } as unknown as Agent
+    const agent = commandAgent(context, Session.create(SOURCE))
+    const session = agent.session
     expect(context.commands.list(agent)).toEqual([expect.objectContaining({
       definitionId: '@ocean/ocean-command-side', name: 'side', description: 'Start a side chat from this conversation',
     })])

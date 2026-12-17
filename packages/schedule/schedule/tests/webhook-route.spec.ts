@@ -1,6 +1,6 @@
 /** The configured webhook route authenticates, admits once, and persists its replay key. */
-import { Readable } from 'node:stream'
-import type { IncomingMessage, ServerResponse } from 'node:http'
+import { IncomingMessage as HttpIncomingMessage, ServerResponse as HttpServerResponse, type IncomingMessage, type ServerResponse } from 'node:http'
+import { Socket } from 'node:net'
 import { describe, expect, it } from 'vitest'
 import { MemoryMediaPool } from '../../../storage/storage-domain/tests/helpers/memory-backend.ts'
 import { harness } from './harness.ts'
@@ -11,21 +11,24 @@ interface Route {
   handler: (request: IncomingMessage, response: ServerResponse) => void
 }
 
+/** A POST request over an unconnected socket; the route reads no payload from it. */
 function request(id: string, dedupe: string): IncomingMessage {
-  const stream = Readable.from([])
-  return Object.assign(stream, {
-    method: 'POST', url: `/hooks/schedule/${id}`,
-    headers: { 'x-ocean-webhook-token': 'secret', 'idempotency-key': dedupe, 'content-length': '0' },
-  }) as unknown as IncomingMessage
+  const req = new HttpIncomingMessage(new Socket())
+  req.method = 'POST'
+  req.url = `/hooks/schedule/${id}`
+  req.headers = { 'x-ocean-webhook-token': 'secret', 'idempotency-key': dedupe, 'content-length': '0' }
+  return req
 }
 
-function response(done: (status: number) => void): ServerResponse {
-  const res = {
-    statusCode: 200,
-    setHeader: () => undefined,
-    end: () => { done(res.statusCode) },
-  }
-  return res as unknown as ServerResponse
+/** The real response class over the request double; `end` reports the status instead of writing to a socket. */
+function response(req: IncomingMessage, done: (status: number) => void): ServerResponse {
+  const res = new HttpServerResponse(req)
+  return Object.assign(res, {
+    end() {
+      done(res.statusCode)
+      return res
+    },
+  })
 }
 
 describe('schedule webhook route', () => {
@@ -36,10 +39,8 @@ describe('schedule webhook route', () => {
       onContext: (ctx) => { ctx.provide('webserver', { register: (route: Route) => { routes.push(route); return () => {} } } as never) },
     })
     const route = routes.find(entry => entry.path === '/hooks/schedule')
-    const malformed = Object.assign(Readable.from([]), {
-      method: 'POST', url: '/hooks/schedule/%E0%A4%A', headers: { 'x-ocean-webhook-token': 'secret', 'content-length': '0' },
-    }) as unknown as IncomingMessage
-    await expect(new Promise<number>((resolve) => { route?.handler(malformed, response(resolve)) })).resolves.toBe(400)
+    await expect(new Promise<number>((resolve) => { route?.handler(request('%E0%A4%A', 'malformed'), response(request('%E0%A4%A', 'malformed'), resolve)) }))
+      .resolves.toBe(400)
     await app.fiber.dispose()
   })
 
@@ -52,7 +53,7 @@ describe('schedule webhook route', () => {
       onContext: (ctx) => { ctx.provide('webserver', { register: (route: Route) => { firstRoutes.push(route); return () => {} } } as never) },
     })
     const firstRoute = firstRoutes.find(entry => entry.path === '/hooks/schedule')
-    const accepted = await new Promise<number>((resolve) => { firstRoute?.handler(request('webhook-task', 'restart'), response(resolve)) })
+    const accepted = await new Promise<number>((resolve) => { firstRoute?.handler(request('webhook-task', 'restart'), response(request('webhook-task', 'restart'), resolve)) })
     expect(accepted).not.toBe(401)
     await first.fiber.dispose()
     const secondRoutes: Route[] = []
@@ -62,7 +63,7 @@ describe('schedule webhook route', () => {
       onContext: (ctx) => { ctx.provide('webserver', { register: (route: Route) => { secondRoutes.push(route); return () => {} } } as never) },
     })
     const secondRoute = secondRoutes.find(entry => entry.path === '/hooks/schedule')
-    const duplicate = await new Promise<number>((resolve) => { secondRoute?.handler(request('webhook-task', 'restart'), response(resolve)) })
+    const duplicate = await new Promise<number>((resolve) => { secondRoute?.handler(request('webhook-task', 'restart'), response(request('webhook-task', 'restart'), resolve)) })
     expect(duplicate).toBe(409)
     await second.fiber.dispose()
   })
@@ -78,12 +79,12 @@ describe('schedule webhook route', () => {
     const unauthorized = await new Promise<number>((resolve) => {
       const req = request('webhook-task', 'one')
       ;(req.headers as Record<string, string>)['x-ocean-webhook-token'] = 'wrong'
-      route?.handler(req, response(resolve))
+      route?.handler(req, response(req, resolve))
     })
     expect(unauthorized).toBe(401)
-    const first = await new Promise<number>((resolve) => { route?.handler(request('webhook-task', 'one'), response(resolve)) })
+    const first = await new Promise<number>((resolve) => { route?.handler(request('webhook-task', 'one'), response(request('webhook-task', 'one'), resolve)) })
     expect(first).not.toBe(401)
-    const duplicate = await new Promise<number>((resolve) => { route?.handler(request('webhook-task', 'one'), response(resolve)) })
+    const duplicate = await new Promise<number>((resolve) => { route?.handler(request('webhook-task', 'one'), response(request('webhook-task', 'one'), resolve)) })
     expect(duplicate).toBe(409)
     await test.fiber.dispose()
   })

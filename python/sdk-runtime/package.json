@@ -80,6 +80,7 @@
     "@ocean/ocean-plan-mode": "workspace:*",
     "@ocean/ocean-plugin-manager": "workspace:*",
     "@ocean/ocean-plugin-package-inventory-deepseek": "workspace:*",
+    "@ocean/ocean-progress-updates": "workspace:*",
     "@ocean/ocean-ptc-runtime": "workspace:*",
     "@ocean/ocean-ptc-runtime-node": "workspace:*",
     "@ocean/ocean-pwsh-local": "workspace:*",

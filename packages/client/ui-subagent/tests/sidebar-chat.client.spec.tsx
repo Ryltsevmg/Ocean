@@ -21,6 +21,7 @@ import { SideChatHeaderAction } from '../src/client/sidebar-chat/SideChatHeaderA
 
 const PARENT = 'parent/a' as SessionId
 const CHILD = 'child#1' as SessionId
+const UNRELATED = 'unrelated' as SessionId
 const ADDRESS: SubagentAddress = {
   parentSessionId: PARENT,
   childSessionId: CHILD,
@@ -147,7 +148,7 @@ describe('Sidebar chat registration', () => {
 })
 
 describe('Sidebar chat components', () => {
-  const emptyList = { byId: {}, order: [] } as unknown as SessionListState
+  const emptyList: SessionListState = { ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }
 
   it('forks with the selected text from the header action', () => {
     const open = vi.fn(async () => {})
@@ -156,7 +157,7 @@ describe('Sidebar chat components', () => {
       sessionId: PARENT, open, openChat: vi.fn(),
       useSessions: ((selector: (state: SessionListState) => unknown) => selector(emptyList)) as never,
       t: (key: string) => key,
-    } as unknown as import('react').ComponentProps<typeof SideChatHeaderAction>
+    } as import('react').ComponentProps<typeof SideChatHeaderAction>
     const view = render(<SideChatHeaderAction {...props} />)
     fireEvent.click(view.getByRole('button', { name: 'header.sideChat' }))
     expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, 'selected text')
@@ -167,23 +168,24 @@ describe('Sidebar chat components', () => {
 
   it('lists the Session’s side chats and reopens one in its tab', () => {
     const openChat = vi.fn()
-    const list = {
+    const list: SessionListState = {
       ...emptyList,
+      ids: [PARENT, CHILD, UNRELATED],
       byId: {
         [PARENT]: { id: PARENT, displayTitle: 'Root', running: false, blank: false, updatedAt: 0, retainedBy: {} },
         [CHILD]: {
           id: CHILD, displayTitle: 'Pricing question', running: true, blank: false, updatedAt: 1, parentId: PARENT, origin: 'side-chat', retainedBy: {},
         },
-        unrelated: {
-          id: 'unrelated', displayTitle: 'Other', running: false, blank: false, updatedAt: 2, parentId: PARENT, origin: 'subagent', retainedBy: {},
+        [UNRELATED]: {
+          id: UNRELATED, displayTitle: 'Other', running: false, blank: false, updatedAt: 2, parentId: PARENT, origin: 'subagent', retainedBy: {},
         },
       },
-    } as unknown as SessionListState
+    }
     const props = {
       sessionId: PARENT, open: vi.fn(async () => {}), openChat,
       useSessions: ((selector: (state: SessionListState) => unknown) => selector(list)) as never,
       t: (key: string, args?: Record<string, string>) => args?.count === undefined ? key : `${key}:${args.count}`,
-    } as unknown as import('react').ComponentProps<typeof SideChatHeaderAction>
+    } as import('react').ComponentProps<typeof SideChatHeaderAction>
     const view = render(<SideChatHeaderAction {...props} />)
     fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
     fireEvent.click(view.getByText('Pricing question'))
@@ -201,7 +203,7 @@ describe('Sidebar chat components', () => {
       SessionProvider,
       renderSlot,
       t: (key: string) => key,
-    } as unknown as SidebarChatTabProps
+    } as SidebarChatTabProps
     const view = render(<SidebarChatTab {...props} />)
     expect(view.container.textContent).toBe('')
 
@@ -223,7 +225,7 @@ describe('Sidebar chat components', () => {
       childQuote: () => 'the answer',
       inputActions: { insertQuote },
       t: (key: string) => key,
-    } as unknown as SidebarChatTabProps
+    } as SidebarChatTabProps
     const view = render(<SidebarChatTab {...props} />)
     fireEvent.click(view.getByRole('button', { name: 'sidebar.addToParent' }))
     expect(insertQuote).toHaveBeenCalledExactlyOnceWith('## Side chat\n\nthe answer')

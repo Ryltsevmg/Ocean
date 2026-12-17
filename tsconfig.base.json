@@ -551,6 +551,7 @@
       "@ocean/ocean-tmux-context": ["./packages/context/tmux-context/src"],
       "@ocean/ocean-token-meter": ["./packages/llm/token-meter/src"],
       "@ocean/ocean-tool-agent-team": ["./packages/team/tool-agent-team/src"],
+      "@ocean/ocean-tool-agent-team/teamwork": ["./packages/team/tool-agent-team/src/teamwork.ts"],
       "@ocean/ocean-tool-ask-user": ["./packages/interaction/tool-ask-user/src"],
       "@ocean/ocean-tool-bash": ["./packages/shell/tool-bash/src"],
       "@ocean/ocean-tool-bash-persistent": ["./packages/shell/tool-bash-persistent/src"],

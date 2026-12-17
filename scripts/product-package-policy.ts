@@ -17,7 +17,6 @@ export interface ProductPackagePolicy {
  */
 export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolicy>> = {
   'packages/core/agent-tool-presentation': { category: 'optional', reason: 'Deprecated selector retained for existing executor configurations.' },
-  'packages/computer-use/computer-use': { category: 'optional', reason: 'Service definition used by explicitly selected computer providers.' },
   'packages/lsp/lsp': { category: 'optional', reason: 'Service definition for deployment-configured language servers.' },
   'packages/lsp/lsp-stdio': { category: 'optional', reason: 'Requires an explicit server list and language-server executables.' },
   'packages/lsp/tool-lsp': { category: 'optional', reason: 'Model tools selected together with a configured LSP provider.' },
@@ -26,6 +25,9 @@ export const PRODUCT_PACKAGE_POLICY: Readonly<Record<string, ProductPackagePolic
   'packages/ssh/fs-ssh': { category: 'optional', reason: 'Remote filesystem provider selected in an SSH composition.' },
   'packages/ssh/sandbox-ssh': { category: 'optional', reason: 'Remote confinement provider selected in an SSH composition.' },
   'packages/ssh/subprocess-ssh': { category: 'optional', reason: 'Remote process provider selected in an SSH composition.' },
+  // Session-log upload is off by default and runs only where a deployment enables it; its settings section configures that upload.
+  'packages/session/session-log-deepseek': { category: 'optional', reason: 'Session-log upload provider that a deployment enables explicitly against the DeepSeek API.' },
+  'packages/client/ui-settings-session-log': { category: 'optional', reason: 'Settings section for the explicitly enabled DeepSeek session-log upload.' },
   'packages/session/session-telemetry': { category: 'optional', reason: 'Reporting seam for explicitly configured session telemetry backends; Ocean disables session feedback export by default.' },
   'packages/session/session-telemetry-otel': { category: 'optional', reason: 'Session record export requires an explicitly selected backend and exporter endpoint; Ocean disables the default backend row.' },
   'packages/storage/storage-sqlite': { category: 'optional', reason: 'Persistent storage requires an explicit database path and backend selection.' },

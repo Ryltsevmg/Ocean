@@ -16858,6 +16858,9 @@ importers:
       '@ocean/ocean-plugin-package-inventory-deepseek':
         specifier: workspace:*
         version: link:../../packages/llm/plugin-package-inventory-deepseek
+      '@ocean/ocean-progress-updates':
+        specifier: workspace:*
+        version: link:../../packages/context/progress-updates
       '@ocean/ocean-ptc-runtime':
         specifier: workspace:*
         version: link:../../packages/ptc-runtime/ptc-runtime

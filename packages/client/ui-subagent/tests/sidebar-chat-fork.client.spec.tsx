@@ -2,8 +2,7 @@
 import type { ComponentType } from 'react'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@deepseek-ai/cordis'
-import type { ISessions, SessionReference } from '@ocean/ocean-api-session-controller/client'
+import { Context } from '@deepseek-ai/cordis'
 import type { SidebarRightTabDefinition } from '@ocean/ocean-client-ui-sidebar-right/client'
 import type { SessionId } from '@ocean/ocean-session/types'
 import { registerSidebarChat } from '../src/client/sidebar-chat/index.tsx'
@@ -34,9 +33,8 @@ interface ForkCardProps {
 
 function setup() {
   const released = vi.fn()
-  const reference = {
-    sessionId: CHILD, ready: Promise.resolve(undefined), release: released, [Symbol.dispose]: released,
-  } as unknown as SessionReference
+  // The registration reads a retained reference by id and releases it; the binding is never touched here.
+  const reference = { sessionId: CHILD, ready: Promise.resolve(undefined), release: released, [Symbol.dispose]: released }
   const retain = vi.fn(() => reference)
   const sessionsFork = vi.fn(async () => CHILD)
   const providers: unknown[] = []
@@ -46,8 +44,8 @@ function setup() {
     getSnapshot: () => ({ ids: [PARENT], byId: { [PARENT]: { displayTitle: 'Parent' } }, phase: 'ready', projectionsBySession: {}, jobsBySession: {} }),
     subscribe: () => () => {},
   }
-  const ctx = {
-    sessions: { retain, fork: sessionsFork, refreshProjections: vi.fn(), list } as unknown as ISessions,
+  const ctx = Object.assign(new Context(), {
+    sessions: { retain, fork: sessionsFork, refreshProjections: vi.fn(), list },
     resources: { register: (value: unknown) => { providers.push(value); return () => {} } },
     sidebarRightTabs: { register: (value: SidebarRightTabDefinition) => { definition = value; return () => {} } },
     slots: {
@@ -58,7 +56,7 @@ function setup() {
       },
     },
     effect: (install: () => unknown) => { install(); return () => {} },
-  } as unknown as Context
+  })
   const t = vi.fn((key: string, params?: Record<string, string>) => key === 'sidebar.chat' ? 'Chat' : key === 'sidebar.fork' ? 'Fork' : key === 'sidebar.failed' ? 'Failed' : key === 'sidebar.forkParent' ? `${params?.parent ?? ''} · Fork` : key)
   registerSidebarChat(ctx, t as never)
   return { ctx, providers, definition, registrations, sessionsFork, released, t, reference, retain }

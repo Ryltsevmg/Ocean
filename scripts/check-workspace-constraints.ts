@@ -229,6 +229,25 @@ const packageFileExtras: Readonly<Record<string, readonly string[]>> = {
   '@ocean/ocean-headless': ['lib/json-stream-*.js'],
   // The package entry and its startup row share the Git facade through a hashed tsdown chunk.
   '@ocean/ocean-workspace-changes': ['lib/git-facade-*.js'],
+  // Optional bundles ship their own Loader patch beside the package.
+  '@ocean/ocean-auto-review': ['cordis.patch.yml'],
+  '@ocean/ocean-experimental-tool-worktree': ['cordis.patch.yml'],
+  // The computer-use family ships native drivers, their build sources and licences, and the shared guide.
+  '@ocean/ocean-cua': [
+    'assets/computer-use.md', 'lib/remote-types.js', 'lib/api.js', 'lib/bridge.js', 'lib/native-client.js', 'lib/protocol.js',
+    'lib/config.js', 'lib/native-schema.js', 'lib/native-build.js', 'lib/guidance.js', 'lib/types/**/*.js',
+  ],
+  '@ocean/ocean-cua-linux': ['native/*.py'],
+  '@ocean/ocean-experimental-cua-macos': [
+    'native/Package.swift', 'native/Info.plist', 'native/OceanComputerUse.icns', 'native/build_app.py', 'native/Sources',
+    'native/tests/swift', 'native/tests/test_swift.py', 'native/LICENSE.cua-driver', 'native/LICENSE.computer-use-icon',
+    'native/upstream.json', 'native/README.md', 'native/README.zh.md', 'native/protocol.schema.json',
+  ],
+  '@ocean/ocean-cua-windows': ['native/bin'],
+  // The inspector ships its DevTools bundle, worker, and hashed client chunks.
+  '@ocean/ocean-experimental-inspector': ['lib/client.*.js', 'lib/worker.js', 'lib/devtools/**'],
+  // The local recognizer ships its runtime asset manifest.
+  '@ocean/ocean-experimental-speech-to-text-sensevoice': ['runtime/assets.json'],
 }
 
 function sameStringList(actual: readonly string[] | undefined, expected: readonly string[]): boolean {
