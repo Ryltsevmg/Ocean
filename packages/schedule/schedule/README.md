@@ -57,11 +57,11 @@ The service requires `agents`, `sessions`, `storageDomain`, and `sessionPersiste
 | `deliveryHistoryDays` | `30` | Retain 1–3650 days of receipts, measured back from each appended delivery. |
 | `deliveryHistoryRecords` | `200` | Retain the newest 1–10,000 receipts per task. |
 | `newSessionIntervalSeconds` | `60` | Delivery floor for `new` targets, from 60 through 604,800 seconds. |
-| `webhooks` | `[]` | Optional `{ id, token, dedupeHeader? }` rows mounted at `/hooks/schedule/<id>`. |
+| `webhooks` | `[]` | Optional `{ id, token, dedupeHeader?, hmacHeader?, hmacSecret? }` rows mounted at `/hooks/schedule/<id>`. |
 | `webhookMaxBodyBytes` | `1048576` | Largest accepted webhook body, 1 through 16,777,216 bytes. |
 | `webhookRatePerMinute` | `60` | Webhook admissions per task per minute, 1 through 6,000. |
 
-Each `webhooks` row mounts `POST /hooks/schedule/<id>`, requires the `x-ocean-webhook-token` header (or `token` query) matching the row token, and calls `run` without moving the schedule's occurrence. A configured `dedupeHeader` rejects a repeated key with 409; missing keys get 400, bodies over 1 MiB get 413, and more than 60 admissions per task per minute get 429. Set `hmacHeader` and `hmacSecret` to require a hex SHA-256 HMAC of the raw body (`sha256=` prefix accepted). Deduplication and rate windows live in Host memory and reset on restart.
+Each `webhooks` row mounts `POST /hooks/schedule/<id>`, requires the `x-ocean-webhook-token` header (or `token` query) matching the row token, and calls `run` without moving the schedule's occurrence. A configured `dedupeHeader` rejects a repeated key with 409; missing keys get 400, bodies over 1 MiB get 413, and more than 60 admissions per task per minute get 429. Set `hmacHeader` and `hmacSecret` to require a hex SHA-256 HMAC of the raw body (`sha256=` prefix accepted). Replay keys are stored in the Schedule unit's `webhook_replays` table and refuse a repeat for ten minutes after its first admission, across a Host restart; rate windows live in Host memory and reset on restart. A malformed task id answers 400, and a failed admission or run answers 500 and is logged without the token.
 
 The [configuration catalog](../../../docs/config-catalog.md#oceanocean-schedule) defines all fields. Remote `deliveryLimits()` exposes the effective new-Session interval for UI hints.
 
@@ -281,7 +281,7 @@ Notices append at the next step boundary and preserve the existing request prefi
 
 <a id="known-limitations-and-deferred-work"></a>
 
-- Webhook admission state is memory-only: a Host restart clears replay keys and rate windows, and a configured token is a bearer secret rather than an HMAC of the body.
+- Webhook rate windows are memory-only: a Host restart clears them, while replay keys persist for ten minutes. The `token` query parameter lets a provider that cannot set headers authenticate, so a request URL can carry the bearer secret; prefer the header and keep request URLs out of proxy logs. Set `hmacHeader` and `hmacSecret` to verify the body.
 - The Host must be running. Failed restore, creation, enqueue, or writes retain the task and warn; there is no retry loop. A later management change, wake, or restart can retry it.
 - Entries admitted before the v3 journal existed retain their historical delivery semantics. Graceful Agent disposal can discard queued input after a receipt was saved; receipts establish inbox persistence, not execution.
 - Deletion removes saved task history and stops future delivery, retaining Sessions and messages. Session-log reminders require explicit recreation; missing historical prompts and timestamps cannot be recovered.

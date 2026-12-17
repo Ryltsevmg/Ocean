@@ -29,6 +29,20 @@ function response(done: (status: number) => void): ServerResponse {
 }
 
 describe('schedule webhook route', () => {
+  it('answers a malformed task id with 400 instead of escaping the route', async () => {
+    const routes: Route[] = []
+    const app = await harness({
+      config: { webhooks: [{ id: 'webhook-task', token: 'secret' }] },
+      onContext: (ctx) => { ctx.provide('webserver', { register: (route: Route) => { routes.push(route); return () => {} } } as never) },
+    })
+    const route = routes.find(entry => entry.path === '/hooks/schedule')
+    const malformed = Object.assign(Readable.from([]), {
+      method: 'POST', url: '/hooks/schedule/%E0%A4%A', headers: { 'x-ocean-webhook-token': 'secret', 'content-length': '0' },
+    }) as unknown as IncomingMessage
+    await expect(new Promise<number>((resolve) => { route?.handler(malformed, response(resolve)) })).resolves.toBe(400)
+    await app.fiber.dispose()
+  })
+
   it('keeps a replay key across a Host restart', async () => {
     const pool = new MemoryMediaPool()
     const firstRoutes: Route[] = []
