@@ -84,6 +84,16 @@ export class GitPushApprovalError extends Error {
   }
 }
 
+/** Inputs for creating one linked worktree. */
+export interface GitWorktreeCreateRequest {
+  /** Absolute checkout path. */
+  readonly path: string
+  /** Full commit the checkout starts from. */
+  readonly base: string
+  /** New branch name; omitted creates a detached checkout. */
+  readonly branch?: string
+}
+
 /** Inputs for a commit built in a seam-owned scratch index. */
 export interface GitScratchCommitRequest {
   /** Full commit id the scratch index starts from. */
@@ -152,6 +162,33 @@ export class GitFacade {
   async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]> {
     const result = await this.run(['status', '--porcelain=v1', '-z'], cwd, signal)
     return parseGitStatus(result.stdout)
+  }
+
+  /**
+   * Create one linked worktree at a full commit.
+   * @param cwd - source repository working directory.
+   * @param request - checkout path, base commit, and optional new branch.
+   * @param signal - caller lifetime.
+   * @param sandbox - optional caller-session confinement scope.
+   */
+  async addWorktree(cwd: string, request: GitWorktreeCreateRequest, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void> {
+    if (!/^[0-9a-f]{40}$|^[0-9a-f]{64}$/u.test(request.base)) throw new Error('git worktree add requires a full base commit')
+    if (request.branch !== undefined && (request.branch.trim() === '' || request.branch.startsWith('-'))) throw new Error('git worktree add requires a branch name')
+    await this.run([
+      '-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--quiet',
+      ...request.branch === undefined ? ['--detach'] : ['-b', request.branch], '--', request.path, request.base,
+    ], cwd, signal, undefined, undefined, sandbox)
+  }
+
+  /**
+   * Remove one clean linked worktree without touching its branch.
+   * @param cwd - source repository working directory.
+   * @param path - checkout path.
+   * @param signal - caller lifetime.
+   * @param sandbox - optional caller-session confinement scope.
+   */
+  async removeWorktree(cwd: string, path: string, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void> {
+    await this.run(['worktree', 'remove', '--', path], cwd, signal, undefined, undefined, sandbox)
   }
 
   /**

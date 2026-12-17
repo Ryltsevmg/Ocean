@@ -163,6 +163,24 @@ Status, staging, commits, pushes, worktrees, and hook facts for one repository p
 async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]>
 
 /**
+ * Create one linked worktree at a full commit.
+ * @param cwd - source repository working directory.
+ * @param request - checkout path, base commit, and optional new branch.
+ * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
+ */
+async addWorktree(cwd: string, request: GitWorktreeCreateRequest, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void>
+
+/**
+ * Remove one clean linked worktree without touching its branch.
+ * @param cwd - source repository working directory.
+ * @param path - checkout path.
+ * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
+ */
+async removeWorktree(cwd: string, path: string, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void>
+
+/**
  * List registered worktrees.
  * @param cwd - repository working directory.
  * @param signal - caller lifetime.

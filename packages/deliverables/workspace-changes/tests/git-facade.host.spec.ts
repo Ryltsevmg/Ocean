@@ -95,6 +95,19 @@ describe('git facade', () => {
     await rm(root, { recursive: true, force: true })
   })
 
+  it('creates and removes linked worktrees at full commits', async () => {
+    const b = facade()
+    const signal = new AbortController().signal
+    await b.git.addWorktree('/repo', { path: '/repo/.git/wt', base: 'a'.repeat(40), branch: 'codex/team-task' }, signal)
+    await b.git.addWorktree('/repo', { path: '/repo/.git/review', base: 'b'.repeat(40) }, signal)
+    await b.git.removeWorktree('/repo', '/repo/.git/wt', signal)
+    expect(b.calls.map(call => call.args)).toEqual([
+      ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--quiet', '-b', 'codex/team-task', '--', '/repo/.git/wt', 'a'.repeat(40)],
+      ['-c', 'core.hooksPath=/dev/null', 'worktree', 'add', '--quiet', '--detach', '--', '/repo/.git/review', 'b'.repeat(40)],
+      ['worktree', 'remove', '--', '/repo/.git/wt'],
+    ])
+  })
+
   it('refuses unapproved pushes and reports command failures', async () => {
     const b = facade(args => args[0] === 'status' ? { exitCode: 1, stdout: '', stderr: 'boom', truncated: false } : ok())
     await expect(b.git.push('/repo', { approved: false }, new AbortController().signal)).rejects.toBeInstanceOf(GitPushApprovalError)

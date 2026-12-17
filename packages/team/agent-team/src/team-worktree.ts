@@ -123,7 +123,11 @@ export async function prepareTeamWorktree(
   const branch = `codex/team-${identity}`
   return withTeamRepository(ctx, spec, limits, branch, async ({ repository, gitDir, baseSha, paths, git }) => {
     const path = paths.join(gitDir, `ocean-team-${identity}`)
-    await git(repository, 'worktree', 'add', '--quiet', '-b', branch, '--', path, baseSha)
+    const facade = ctx.get('git')
+    if (facade === undefined) throw new TeamError('team checkouts require the git capability', 'TEAM_WORKTREE_UNAVAILABLE')
+    await facade.addWorktree(repository, { path, base: baseSha, branch }, spec.signal, {
+      sessionId: spec.parent.id, workspaceRoot: repository,
+    })
     const verified = await git(path, 'rev-parse', '--show-toplevel', '--symbolic-full-name', 'HEAD')
     const headSha = await git(path, 'rev-parse', '--verify', 'HEAD^{commit}')
     if (headSha !== baseSha || verified.replaceAll('\r\n', '\n') !== `${path.replaceAll(paths.sep, '/')}\nrefs/heads/${branch}`) {
@@ -170,7 +174,11 @@ export async function prepareTeamReviewWorktree(
     await verify(source, writerRef)
     await git(repository, 'merge-base', '--is-ancestor', checkout.baseSha, expectedSha)
     const path = paths.join(gitDir, name)
-    await git(repository, 'worktree', 'add', '--quiet', '--detach', '--', path, expectedSha)
+    const facade = ctx.get('git')
+    if (facade === undefined) throw new TeamError('team checkouts require the git capability', 'TEAM_WORKTREE_UNAVAILABLE')
+    await facade.addWorktree(repository, { path, base: expectedSha }, spec.signal, {
+      sessionId: spec.parent.id, workspaceRoot: repository,
+    })
     await verify(path, 'HEAD')
     await verify(source, writerRef)
     return path

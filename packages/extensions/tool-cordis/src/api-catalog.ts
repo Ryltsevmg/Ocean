@@ -1956,6 +1956,16 @@ export const SERVICE_API: readonly ServiceApiEntry[] = [
         returns: 'parsed porcelain entries.',
       },
       {
+        signature: 'async addWorktree(cwd: string, request: GitWorktreeCreateRequest, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void>',
+        description: 'Create one linked worktree at a full commit.',
+        parameters: [{ name: 'cwd', description: 'source repository working directory.' }, { name: 'request', description: 'checkout path, base commit, and optional new branch.' }, { name: 'signal', description: 'caller lifetime.' }, { name: 'sandbox', description: 'optional caller-session confinement scope.' }],
+      },
+      {
+        signature: 'async removeWorktree(cwd: string, path: string, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void>',
+        description: 'Remove one clean linked worktree without touching its branch.',
+        parameters: [{ name: 'cwd', description: 'source repository working directory.' }, { name: 'path', description: 'checkout path.' }, { name: 'signal', description: 'caller lifetime.' }, { name: 'sandbox', description: 'optional caller-session confinement scope.' }],
+      },
+      {
         signature: 'async worktrees(cwd: string, signal: AbortSignal): Promise<GitWorktreeInfo[]>',
         description: 'List registered worktrees.',
         parameters: [{ name: 'cwd', description: 'repository working directory.' }, { name: 'signal', description: 'caller lifetime.' }],
@@ -7463,6 +7473,10 @@ export const TYPE_API: readonly TypeApiEntry[] = [
   {
     name: 'GitStatusEntry',
     declaration: 'export interface GitStatusEntry {\n    readonly index: string;\n    readonly worktree: string;\n    readonly path: string;\n    readonly origPath?: string;\n}',
+  },
+  {
+    name: 'GitWorktreeCreateRequest',
+    declaration: 'export interface GitWorktreeCreateRequest {\n    readonly path: string;\n    readonly base: string;\n    readonly branch?: string;\n}',
   },
   {
     name: 'GitWorktreeInfo',
