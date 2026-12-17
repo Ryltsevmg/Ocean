@@ -553,7 +553,16 @@ export class ScheduleService extends TypertRemoteService {
     const dedupeHeader = row.dedupeHeader === undefined ? undefined : request.headers[row.dedupeHeader.toLowerCase()]
     const dedupe = Array.isArray(dedupeHeader) ? dedupeHeader[0] : dedupeHeader
     if (row.dedupeHeader !== undefined && dedupe === undefined) { response.statusCode = 400; response.end(); return }
-    const admission = gate.admit(id, dedupe)
+    if (dedupe !== undefined) {
+      const domain = await this.getDomain()
+      const replays = domain.table('webhook_replays')
+      const previous = replays.get(`${id}\0${dedupe}`)
+      if (previous !== undefined && Date.now() - previous.at < 600_000) {
+        response.statusCode = 409; response.end(); return
+      }
+      await replays.put(`${id}\0${dedupe}`, { at: Date.now() })
+    }
+    const admission = gate.admit(id, undefined)
     if (admission === 'duplicate') { response.statusCode = 409; response.end(); return }
     if (admission === 'rate-limited') { response.statusCode = 429; response.end(); return }
     try {

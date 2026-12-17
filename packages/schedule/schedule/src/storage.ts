@@ -154,9 +154,10 @@ export type ScheduleAdmission = z.infer<typeof admissionSchema>
 
 /** Authoritative Host tasks and pending admissions share their routed storage unit; v3 reads untouched v1 and v2 tasks. */
 export const scheduleDomain = defineDomain({
-  name: 'schedule', version: 3, compatibleVersions: [1, 2],
+  name: 'schedule', version: 4, compatibleVersions: [1, 2, 3],
   tables: {
     tasks: domainTable<ScheduleId, ScheduleTask>(scheduleTaskSchema),
     admissions: domainTable<MessageId, ScheduleAdmission>(admissionSchema),
+    webhook_replays: domainTable<string, { readonly at: number }>(z.object({ at: z.number() })),
   },
 })
