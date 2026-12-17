@@ -5,6 +5,14 @@ import type { GitRunOptions, GitRunResult, GitSandboxScope } from './git.ts'
 
 const scratchChange = /^:(?:100644|100755|000000) (?:100644|100755|000000) [a-f0-9]+ [a-f0-9]+ [AMD]$/u
 
+/** Status, staging, commits, pushes, worktrees, and hook facts for one repository path. */
+declare module '@deepseek-ai/cordis' {
+  interface Context {
+    /** Bounded Git capability used by repository-aware Host plugins. */
+    git: GitFacade
+  }
+}
+
 /** One porcelain-v1 status entry. */
 export interface GitStatusEntry {
   /** Index-side status letter. */

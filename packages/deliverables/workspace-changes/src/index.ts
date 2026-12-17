@@ -8,7 +8,7 @@
  * service until the Session is disposed. Outside a git repository, or without
  * git, the summary lists file-tool edits only.
  */
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@ocean/ocean-agent'
@@ -18,7 +18,7 @@ import type {} from '@ocean/ocean-sandbox'
 import type {} from '@ocean/ocean-tools'
 import type { FsTarget } from '@ocean/ocean-fs'
 import { GitRunner } from './git.ts'
-import { GitFacade } from './git-facade.ts'
+import { resolveGit } from './provider.ts'
 import { TurnRecorder } from './recorder.ts'
 import type { WorkspaceChanges } from './types.ts'
 
@@ -27,13 +27,6 @@ export type {
 } from './types.ts'
 export { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from './git-facade.ts'
 export type { GitScratchCommitRequest, GitScratchCommitResult, GitStatusEntry, GitWorktreeInfo } from './git-facade.ts'
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** Bounded Git capability used by repository-aware Host plugins. */
-    git: GitFacade
-  }
-}
 
 /** Stable Loader identity. */
 export const name = 'workspace-changes'
@@ -70,30 +63,6 @@ export const Config: z<Config> = z.object({
 function eligible(session: Session): string | undefined {
   const { cwd, origin, delegationDepth } = session.header
   return origin === 'subagent' || (delegationDepth ?? 0) > 0 ? undefined : cwd
-}
-
-/**
- * Resolve the git executable once. On macOS the Xcode stub at `/usr/bin/git`
- * opens an installer dialog instead of running, so it counts as absent until
- * developer tools are selected.
- * @param ctx - subprocess capability.
- * @param signal - plugin lifetime.
- * @returns the executable path, or null when git is unavailable.
- */
-async function resolveGit(ctx: Context, signal: AbortSignal): Promise<string | null> {
-  let executable: string
-  try {
-    executable = await ctx.subprocess.resolveExecutable('git', undefined, signal)
-  } catch {
-    return null
-  }
-  if (process.platform !== 'darwin' || executable !== '/usr/bin/git') return executable
-  const probe = ctx.subprocess.spawn({
-    argv: ['/usr/bin/xcode-select', '-p'], cwd: homedir(),
-    stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } }, graceMs: 1_000, signal,
-  })
-  const outcome = await probe.done.catch(() => ({ exitCode: null }))
-  return outcome.exitCode === 0 ? executable : null
 }
 
 /**
@@ -144,8 +113,6 @@ export function apply(ctx: Context, config: Config): void {
     })
     return runner
   }
-  const git = new GitFacade(gitRunner)
-  ctx.provide('git', git)
   const recorderFor = (session: Session, cwd: string): TurnRecorder => {
     let recorder = recorders.get(session)
     if (recorder === undefined) {

@@ -23,6 +23,10 @@
       "default": "./lib/types/types.js"
     },
     "./src/*": "./src/*",
+    "./startup": {
+      "types": "./lib/types/startup.d.ts",
+      "default": "./lib/startup.js"
+    },
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },

@@ -2579,6 +2579,9 @@ importers:
       '@ocean/ocean-working-directory':
         specifier: workspace:*
         version: link:../../session/working-directory
+      '@ocean/ocean-workspace-changes':
+        specifier: workspace:*
+        version: link:../../deliverables/workspace-changes
     devDependencies:
       '@deepseek-ai/cordis':
         specifier: workspace:~

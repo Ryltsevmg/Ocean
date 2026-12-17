@@ -136,7 +136,8 @@
     "@ocean/ocean-web-fetch-http": "workspace:*",
     "@ocean/ocean-web-search-deepseek": "workspace:*",
     "@ocean/ocean-workflow-ptc": "workspace:*",
-    "@ocean/ocean-working-directory": "workspace:*"
+    "@ocean/ocean-working-directory": "workspace:*",
+    "@ocean/ocean-workspace-changes": "workspace:*"
   },
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~"
