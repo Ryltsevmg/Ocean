@@ -344,7 +344,10 @@ export function apply(ctx: Context, config: Config = Config({})): void {
       return () => { stopShortcut.set([]); dispose() }
     }, 'ui-conversation: fixed stop reference')
     scope.effect(() => registerQueueHotkeys(scope.shortcuts, t, {
-      mainSessionId,
+      mainSessionId: () => {
+        const id = mainSessionId()
+        return id !== undefined && inputHub.hasQueuedMessage(id) ? id : undefined
+      },
       steerOldest: (sessionId) => { void inputHub.steerOldest(sessionId) },
       requestEdit: (request) => { queueEditRequest.set(request) },
     }), 'ui-conversation: queue hotkeys')

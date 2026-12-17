@@ -57,7 +57,9 @@ it('steers only the oldest queued row and converges silent queue failures', asyn
   const notify = vi.spyOn(shell, 'notify')
   const updateQueue = vi.spyOn(binding.session, 'updateQueue')
   const projections = binding.session.projections as typeof binding.session.projections & { set: (key: string, value: unknown) => void }
+  expect(hub.hasQueuedMessage(SessionId('missing'))).toBe(false)
   projections.set('inbox', { 'next-turn': [{ id: 'first' }, { id: 'second' }] })
+  expect(hub.hasQueuedMessage(id)).toBe(true)
   updateQueue.mockResolvedValue({ ok: true, value: { accepted: true } })
   await hub.steerOldest(id)
   expect(updateQueue).toHaveBeenCalledExactlyOnceWith('first', { kind: 'steer' })
@@ -73,6 +75,7 @@ it('steers only the oldest queued row and converges silent queue failures', asyn
 
   await hub.steerOldest(SessionId('missing'))
   projections.set('inbox', { 'next-turn': [] })
+  expect(hub.hasQueuedMessage(id)).toBe(false)
   updateQueue.mockClear()
   await hub.steerOldest(id)
   expect(updateQueue).not.toHaveBeenCalled()

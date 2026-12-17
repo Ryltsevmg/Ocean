@@ -447,6 +447,17 @@ export class InputHub implements SessionInputResolver {
    * @param shell - the resident shell (notice outlet).
    */
   /**
+   * Check whether a queue shortcut has a target before consuming the keystroke.
+   * @param sessionId - main Session addressed by the shortcut.
+   * @returns whether the current inbox contains a next-turn message.
+   */
+  hasQueuedMessage(sessionId: SessionId): boolean {
+    const binding = this.sessions().binding(sessionId)
+    const inbox = binding?.session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
+    return (inbox?.['next-turn'].length ?? 0) > 0
+  }
+
+  /**
    * Steer the oldest queued message, matching the queue dock's first-row action.
    * @param sessionId - session whose queue is addressed.
    */
