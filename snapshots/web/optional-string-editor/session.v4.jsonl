@@ -24,5 +24,5 @@
 {"type":"step/start","data":{"turn":1,"step":2}}
 {"type":"assistant/message","data":{"turn":1,"step":2,"message":{"role":"assistant","content":[{"type":"text","text":"DONE"}],"source":{"kind":"model","provider":"deepseek-official","model":"deepseek-v4-flash"},"id":"{{message:8}}"},"usage":{"inputTokens":10,"outputTokens":4},"stream":[{"type":"chunk","time":1794196382362,"chunk":{"type":"block-start","index":0,"blockType":"text"}},{"type":"chunk","time":1794196382362,"chunk":{"type":"block-end","index":0,"block":{"type":"text","text":"DONE"}}},{"type":"chunk","time":1794196382362,"chunk":{"type":"usage","usage":{"inputTokens":10,"outputTokens":4}}},{"type":"chunk","time":1794196382362,"chunk":{"type":"finish","reason":{"kind":"stop"}}}]},"surfaceOp":"append"}
 {"type":"step/end","data":{"turn":1,"step":2}}
-{"type":"workspace/changes","data":{"turn":1}}
+{"type":"workspace/changes","data":{"turn":1,"summary":{"turn":1,"cwd":"{{cwd}}","files":[{"path":"edited.txt","display":"edited.txt","added":1,"deleted":0,"origin":"agent"}],"total":1,"added":1,"deleted":0}}}
 {"type":"turn/end","data":{"turn":1,"reason":{"kind":"completed"}}}
