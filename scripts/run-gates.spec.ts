@@ -415,8 +415,8 @@ describe('gate graph validation', () => {
     const ids = withPnpmEntrypoint(() => gatesForMode('doc-sync').map(subject => subject.id))
 
     expect(ids.slice(0, 11)).toEqual([
-      'doc-typecheck', 'docs-site-build', 'doc-graphs', 'cli-help', 'markdown-links', 'type-equivalence',
-      'cordis-catalog', 'cordis-inspect-catalog', 'workflow-guest', 'mermaid', 'translation-pairing',
+      'doc-typecheck', 'docs-site-build', 'doc-graphs', 'module-graph', 'cli-help', 'markdown-links',
+      'type-equivalence', 'cordis-catalog', 'cordis-inspect-catalog', 'workflow-guest', 'mermaid',
     ])
   })
 
