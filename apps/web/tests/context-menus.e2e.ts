@@ -80,7 +80,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     // The thread notifications row ships without an icon; every other Session row carries one.
     expect(await menu.getByRole('menuitem', { name: 'Mute session notifications', exact: true }).count()).toBe(1)
     expect(await menu.getByRole('menuitem').evaluateAll(rows => rows
-      .filter(row => row.textContent?.includes('session notifications') !== true)
+      .filter(row => !row.textContent?.includes('session notifications'))
       .every(row => row.querySelector('svg[data-icon]')))).toBe(true)
     expect(await menu.getByRole('separator').count()).toBe(3)
     expect(await menu.getByRole('menuitem', { name: 'Archive session', exact: true }).evaluate(row =>
