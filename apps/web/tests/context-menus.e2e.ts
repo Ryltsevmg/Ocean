@@ -122,6 +122,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     try {
       await other.goto(scaffold.authenticatedUrl)
       await other.getByRole('button', { name: 'Search sessions', exact: true }).waitFor()
+      await page.bringToFront()
       const background = page.locator('[data-row-key="session:context-menu-other"]')
       await background.click({ button: 'right' })
       const item = page.getByRole('menuitem', { name: 'Rename', exact: true })
