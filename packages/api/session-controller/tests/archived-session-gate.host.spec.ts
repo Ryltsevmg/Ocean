@@ -55,6 +55,11 @@ const proposed = (ctx: Context, agent: Agent) => ctx.waterfall(
   () => Promise.resolve({ kind: 'enter' as const, messages: [] }),
 )
 
+/** The side-chat activity the admission owner reports for one Session. */
+const activity = (ctx: Context, sessionId: SessionId) => ctx.waterfall(
+  'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
+)
+
 describe('Archived-session gate', () => {
   it('rejects a proposed step for an archived session and lets others through', async () => {
     const { ctx, archived } = await harness()
@@ -123,13 +128,33 @@ describe('Archived-session gate', () => {
     const idle = await liveAgent(ctx, ctx.sessions.create(SessionId('idle-side-chat'), {
       meta: { parentSession: source.id, origin: 'side-chat' },
     }))
-    const activity = (sessionId: SessionId) => ctx.waterfall(
-      'workspace/session-activity', { sessionId }, () => Promise.resolve([]),
-    )
-    expect(await activity(source.id)).toEqual([{ kind: 'side-chat', items: [{ id: running.id, label: 'Pricing question' }] }])
-    expect(await activity(idle.id)).toEqual([])
+    expect(await activity(ctx, source.id)).toEqual([{ kind: 'side-chat', items: [{ id: running.id, label: 'Pricing question' }] }])
+    expect(await activity(ctx, idle.id)).toEqual([])
     await ctx.parallel('workspace/session-stop', { sessionId: source.id })
     expect(cancel).toHaveBeenCalledExactlyOnceWith({ kind: 'parent' })
+  })
+
+  it('reports a running side chat without a title, follows its ancestry only through live Sessions, and survives a refused cancel', async () => {
+    const { ctx } = await harness()
+    const source = await liveAgent(ctx, ctx.sessions.create(SessionId('titled-source')))
+    const gone = SessionId('released-source')
+    const noTitle = await liveAgent(ctx, ctx.sessions.create(SessionId('untitled-side-chat'), {
+      meta: { parentSession: source.id, origin: 'side-chat' },
+    }))
+    // The released source is not resident, so its own side-chat ancestry cannot be followed further.
+    const orphan = await liveAgent(ctx, ctx.sessions.create(SessionId('orphan-side-chat'), {
+      meta: { parentSession: gone, origin: 'side-chat' },
+    }))
+    const cancel = vi.fn(() => { throw new Error('cancel refused') })
+    Object.assign(noTitle, { status: 'running' })
+    Object.assign(orphan, { status: 'running', cancel })
+    expect(await activity(ctx, source.id)).toEqual([{ kind: 'side-chat', items: [{ id: noTitle.id }] }])
+    expect(await activity(ctx, gone)).toEqual([{ kind: 'side-chat', items: [{ id: orphan.id }] }])
+    const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => undefined)
+    await ctx.parallel('workspace/session-stop', { sessionId: gone })
+    expect(cancel).toHaveBeenCalledExactlyOnceWith({ kind: 'parent' })
+    expect(warn.mock.calls.map(call => String(call[0])).filter(message => message.includes('orphan-side-chat'))).toHaveLength(1)
+    expect(warn.mock.calls[0]![0]).toContain('cancel refused')
   })
 
   it('terminates on a damaged lineage that loops', async () => {

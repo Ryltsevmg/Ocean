@@ -136,9 +136,10 @@ export function parseGitStatus(output: string): GitStatusEntry[] {
     const worktree = record.charAt(1)
     const path = record.slice(3)
     if (index === 'R' || index === 'C' || worktree === 'R' || worktree === 'C') {
-      const origPath = records[at + 1]
+      // `split` yields the record after a rename's path even when it is empty.
+      const [origPath = ''] = records.slice(at + 1, at + 2)
       at += 1
-      entries.push({ index, worktree, path, ...origPath === undefined ? {} : { origPath } })
+      entries.push({ index, worktree, path, origPath })
     } else {
       entries.push({ index, worktree, path })
     }

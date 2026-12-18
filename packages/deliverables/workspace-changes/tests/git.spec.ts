@@ -72,6 +72,11 @@ describe('GitRunner', () => {
     expect(result.exitCode, result.stderr).toBe(0)
     expect(confine).toHaveBeenCalledOnce()
     expect(confine.mock.calls[0]?.[1]).toMatchObject({ mode: 'workspace-write', workspaceRoot: cwd, sessionId: 's' })
+    confine.mockClear()
+    // A scope that names neither an administrative directory nor a work tree passes no Git directory variables.
+    const bare = await scoped.run(['--version'], { cwd, signal, sandbox: { sessionId: SessionId('s'), workspaceRoot: cwd } })
+    expect(bare.exitCode, bare.stderr).toBe(0)
+    expect(confine).toHaveBeenCalledOnce()
   })
 
   it('spawns the confined argv with pinned identity, administrative directory, and no global configuration', async () => {

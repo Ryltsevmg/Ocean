@@ -237,6 +237,7 @@ export class TurnRecorder {
       const [before, after] = await Promise.all([this.readSide(sources.before, combined), this.readSide(sources.after, combined)])
       if (before === OVERSIZED || after === OVERSIZED) {
         const diff: WorkspaceFileDiff = { kind: 'oversized', path, display }
+        /* v8 ignore next -- only a snapshot side reads OVERSIZED, and a snapshot pair always retains its comparison. */
         if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
         return diff
       }

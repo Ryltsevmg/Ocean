@@ -8,6 +8,7 @@ import type {} from '@ocean/ocean-agent'
 import SessionStore, { SessionId, type Session } from '@ocean/ocean-session'
 import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
 import LocalFileSystem from '@ocean/ocean-fs-local'
+import { SessionQueryEngine } from '@ocean/ocean-session-query'
 import * as WorkspaceChanges from '../src/index.ts'
 import { changes, endTurn, git, mutate, scratchDir, settle, startTurn, toolCall } from './support.ts'
 
@@ -331,6 +332,48 @@ describe('workspace-changes in a repository', () => {
     await ctx.plugin(LocalFileSystem)
     await expect(ctx.plugin(WorkspaceChanges, { maxFiles: 0 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer maxFiles')
     await expect(ctx.plugin(WorkspaceChanges, { diffTimeoutMs: 1.5 } as WorkspaceChanges.Config)).rejects.toThrow('positive integer diffTimeoutMs')
+  })
+})
+
+/** A query engine that only reads the live log, as the Host does for an open Session. */
+class LiveLogQuery extends SessionQueryEngine {
+  async searchSessions(): Promise<never> { throw new Error('not used') }
+  async searchEvents(): Promise<never> { throw new Error('not used') }
+}
+
+describe('workspace-changes comparisons after the recorder is gone', () => {
+  it('serves a retained comparison from the Session log once the Session is disposed', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    await ctx.plugin(LiveLogQuery)
+    const session = ctx.sessions.create(SessionId('retained'), { meta: { cwd } })
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await writeFile(join(cwd, 'a.txt'), 'l1\nl2 model\nl3\n')
+    toolCall(session, 1, 'bash', { command: 'x' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    const seq = announcedSeq(session)
+    const live = await ctx.workspaceChanges.diff(session.id, seq, 0, signal)
+    expect(live).toMatchObject({ kind: 'text', path: 'a.txt', hunks: [{ lines: [' l1', '-l2', '+l2 model', ' l3'] }] })
+    // A repeated comparison of the same retained file is answered again and logged once.
+    expect(await ctx.workspaceChanges.diff(session.id, seq, 0, signal)).toEqual(live)
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace/diff')).toHaveLength(1)
+    ctx.emit('session/disposed', session)
+    await vi.waitFor(async () => { expect(ctx.workspaceChanges.summary(session.id, seq)).toBeUndefined() })
+    expect(await ctx.workspaceChanges.diff(session.id, seq, 0, signal)).toEqual(live)
+    // A comparison never served while the recorder lived is unknown afterwards.
+    expect(await ctx.workspaceChanges.diff(session.id, seq, 1, signal)).toBeUndefined()
+  })
+
+  it('answers unknown for a Session the log does not carry once its recorder is gone', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    await ctx.plugin(LiveLogQuery)
+    const session = ctx.sessions.create(SessionId('unknown-seq'), { meta: { cwd } })
+    ctx.emit('session/disposed', session)
+    await settle(ctx, session)
+    expect(await ctx.workspaceChanges.diff(session.id, 0, 0, signal)).toBeUndefined()
   })
 })
 
