@@ -5,4 +5,6 @@
   - separator
   - menuitem "Copy Session ID"
   - separator
+  - menuitem "Mute session notifications"
+  - separator
   - menuitem "Archive session"
