@@ -88,7 +88,8 @@ it('offers one coordinator, initializes a blank board once and isolates speciali
       await page.getByRole('button', { name: 'Teamwork', exact: true }).waitFor()
       await connectFreshWorkspace(page, scaffold.workspaceCwd)
       const lead = ctx.agents.list()[0]!
-      expect(ctx.agentPresets.composedPreset(lead.ctx)).toBe(coordinator)
+      // Selecting the preset in the composer reaches the lead Session asynchronously on a slower Host.
+      await expect.poll(() => ctx.agentPresets.composedPreset(lead.ctx)).toBe(coordinator)
       expect(ctx.agentTeams.isEnabled(lead)).toBe(true)
       const workspace = ctx.workspaceRegistry.list().find(candidate => candidate.sessionIds.includes(lead.id))!
       await ctx.workspaceRegistry.setTeamSettings(workspace.id, null, {
