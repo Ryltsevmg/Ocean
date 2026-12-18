@@ -18,7 +18,11 @@ const hostExternal = [
   '@ocean/ocean-tools',
   'zod',
 ]
-const clientExternal = ['react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/cordis']
+// The browser half requests the shell-seeded React and the static Client libraries it renders with.
+const clientExternal = [
+  'react', 'react/jsx-runtime', 'react-dom', '@deepseek-ai/cordis',
+  '@ocean/ocean-client-store', '@ocean/ocean-client-ui-primitives',
+]
 const root = dirname(fileURLToPath(import.meta.url))
 
 const configurations = [
