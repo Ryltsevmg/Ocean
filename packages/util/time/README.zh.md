@@ -3,7 +3,7 @@ description: "为拥有时间行为的调用方提供严格时刻与时区解析
 kind: "package-library"
 ---
 
-# ocean-util-time
+# @ocean/ocean-util-time
 
 [English](README.md) | 中文
 
