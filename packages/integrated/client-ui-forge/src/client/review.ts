@@ -1,7 +1,9 @@
 /** Frozen line selections shared by the diff UI, composer references, and review submission. */
 
-import type { QuoteSummary } from '@ocean/ocean-client-ui-primitives'
+import { formatReviewComment as formatComment } from '@ocean/ocean-client-ui-primitives'
 import type { ForgeCommitRange, ForgeDiffFile } from '../types.ts'
+
+export { reviewRange, reviewQuoteSummary } from '@ocean/ocean-client-ui-primitives'
 
 /** A comment on consecutive lines of one side of one displayed hunk. */
 export interface ReviewComment {
@@ -70,25 +72,6 @@ export function selectReviewLines(file: ForgeDiffFile, side: 'L' | 'R', from: nu
 }
 
 /**
- * Name a comment's side and lines, such as `R12` or `L3–5`.
- * @param comment - the commented range.
- * @returns the range label shown beside comments and in composer quotes.
- */
-export function reviewRange(comment: ReviewComment): string {
-  return `${comment.side}${comment.startLine}${comment.endLine === comment.startLine ? '' : `–${comment.endLine}`}`
-}
-
-/**
- * Describe a composer quote of a comment by its file, range, and text instead of the whole message reference.
- * @param comment - the quoted comment.
- * @returns the composer's display of the quote.
- */
-export function reviewQuoteSummary(comment: ReviewComment): QuoteSummary {
-  const range = reviewRange(comment)
-  return { label: `${comment.path.slice(comment.path.lastIndexOf('/') + 1)} ${range}`, title: comment.path, detail: range, body: comment.body }
-}
-
-/**
  * Format a frozen reference for the ordinary, logged user message.
  * @param selection - source, range, displayed patch, and user comment.
  * @param index - one-based reference number in the composer.
@@ -96,14 +79,11 @@ export function reviewQuoteSummary(comment: ReviewComment): QuoteSummary {
  */
 export function formatReviewComment(selection: ReviewSelection, index: number): string {
   const { source, comment } = selection
-  const range = comment.startLine === comment.endLine ? String(comment.startLine) : `${comment.startLine}-${comment.endLine}`
-  // A longer fence keeps code containing Markdown fences inside the quoted hunk.
-  const fence = '`'.repeat(Math.max(3, ...Array.from(comment.hunk.matchAll(/`+/g), match => match[0].length + 1)))
   const commits = source.commits === null ? ''
     : `\nCommits: ${source.commits.from === source.commits.to ? source.commits.from : `${source.commits.from}^..${source.commits.to}`}`
   const origin = source.kind === 'change' ? `Source: ${source.url}\nCommit: ${source.headSha}${commits}`
     : `Source: Local (${source.scope})${source.base === null ? '' : `\nBase: ${source.base}`}${commits}`
-  return `## User Comment ${index}\nFile: ${comment.path}\nSide: ${comment.side}\nLines: ${range}\n${origin}\nDiff hunk:\n${fence}diff\n${comment.hunk}\n${fence}\nComment:\n${comment.body}`
+  return formatComment(comment, index, origin)
 }
 
 /**
