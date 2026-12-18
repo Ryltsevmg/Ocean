@@ -287,14 +287,14 @@ export class ScheduleService extends TypertRemoteService {
     const webhookMaxBodyBytes = config.webhookMaxBodyBytes ?? 1_048_576
     if (webhookGate.rows.length > 0) {
       ctx.inject(['webserver'], (webCtx) => {
+        // The injection scope runs only once the service exists, so the lookup names its register method.
         const server = webCtx.get('webserver') as {
           register(route: {
             kind: 'prefix'
             path: string
             handler: (request: IncomingMessage, response: ServerResponse) => void
           }): () => void
-        } | undefined
-        if (server === undefined) return
+        }
         webCtx.effect(() => server.register({
           kind: 'prefix', path: '/hooks/schedule',
           handler: (request, response) => { void this.handleWebhook(request, response, webhookGate, webhookMaxBodyBytes) },
@@ -575,9 +575,8 @@ export class ScheduleService extends TypertRemoteService {
       }
       await replays.put(`${id}\0${dedupe}`, { at: Date.now() })
     }
-    const admission = gate.admit(id, undefined)
-    if (admission === 'duplicate') { response.statusCode = 409; response.end(); return }
-    if (admission === 'rate-limited') { response.statusCode = 429; response.end(); return }
+    // The durable replay table above already answered repeated keys, so the gate only spends a rate slot here.
+    if (gate.admit(id, undefined) === 'rate-limited') { response.statusCode = 429; response.end(); return }
     try {
       const result = await this.run({ id: id as ScheduleRunRequest['id'] })
       response.statusCode = 'code' in result ? (result.code === 'schedule_not_found' ? 404 : 202) : 200

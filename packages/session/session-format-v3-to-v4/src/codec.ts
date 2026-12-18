@@ -14,9 +14,9 @@ import { assertReleasedV4Header } from './validation.ts'
 /** The one header value v4 adds to the released v2 physical header. */
 const SIDE_CHAT_ORIGIN = 'side-chat'
 
-/** Read the origin of one physical header row; absent when the row carries none. */
-function originOf(value: unknown): unknown {
-  return isSessionFormatJsonObject(value) ? value['origin'] : undefined
+/** Read the origin of one physical header row; every caller has already checked that the row is an object. */
+function originOf(value: Readonly<Record<string, unknown>>): unknown {
+  return value['origin']
 }
 
 /** Refuse a row that is not a v4 physical header. */
@@ -54,8 +54,7 @@ export const releasedV4SessionFormatCodec = Object.freeze({
   decodeHeader(value) {
     assertPhysicalV4(value)
     const row = value as Readonly<Record<string, unknown>>
-    const origin = v4Origin(originOf(value))
-    return { ...releasedV2SessionFormatCodec.decodeHeader(physicalV2(row)), version: 4, ...origin }
+    return { ...releasedV2SessionFormatCodec.decodeHeader(physicalV2(row)), version: 4, ...v4Origin(originOf(row)) }
   },
   createDecoder(value, recovery) {
     assertPhysicalV4(value)
@@ -63,7 +62,7 @@ export const releasedV4SessionFormatCodec = Object.freeze({
     const decoder = releasedV2SessionFormatCodec.createDecoder(physicalV2(row), recovery)
     return {
       ...decoder,
-      header: { ...decoder.header, version: 4, ...v4Origin(originOf(value)) },
+      header: { ...decoder.header, version: 4, ...v4Origin(originOf(row)) },
       decodeRow(row, context) {
         assertV4RowAdmission(row)
         decoder.decodeRow(row, {
@@ -76,7 +75,7 @@ export const releasedV4SessionFormatCodec = Object.freeze({
   encodeHeader(header, inheritedEventCount) {
     assertReleasedV4Header(header)
     const encoded = releasedV2SessionFormatCodec.encodeHeader(physicalV2({ ...header, version: 2 }), inheritedEventCount)
-    return { ...encoded, version: 4, ...v4Origin(originOf(header)) }
+    return { ...encoded, version: 4, ...v4Origin(originOf({ ...header })) }
   },
   encodeEvent(event: SessionFormatEvent) {
     if (event.type === 'developer/message' && event['ignorable'] === true) {

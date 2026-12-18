@@ -41,4 +41,12 @@ describe('schedule webhook admission', () => {
     expect(gate.admit('task', undefined, 1_001)).toBe('ok')
     expect(gate.admit('missing', undefined, 1_002)).toBe('unauthorized')
   })
+
+  it('forgets replay keys and rate slots once their windows pass', () => {
+    const gate = new WebhookAdmissionGate([{ id: 'task', token: 'secret', dedupeHeader: 'Idempotency-Key' }])
+    expect(gate.admit('task', 'one', 1_000)).toBe('ok')
+    expect(gate.admit('task', undefined, 2_000)).toBe('ok')
+    // Both the replay key and the minute slot are older than their windows, so the next admission forgets them.
+    expect(gate.admit('task', 'one', 1_000 + 10 * 60_000 + 1)).toBe('ok')
+  })
 })
