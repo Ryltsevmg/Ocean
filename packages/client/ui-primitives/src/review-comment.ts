@@ -39,7 +39,8 @@ export function reviewQuoteSummary(comment: ReviewCommentText): QuoteSummary {
  * Format a comment as the Markdown reference inserted into the composer.
  * @param comment - the comment with the displayed hunk captured when its lines were selected.
  * @param index - one-based reference number in the composer.
- * @param source - the `Source:` line and any provenance lines after it, such as `Source: Review · turn 7`, placed before the diff hunk.
+ * @param source - the `Source:` line and the origin lines after it, such as `Source: Review · turn 7`
+ * or the commit and base of a forge change, placed before the diff hunk.
  * @returns Markdown content for the quote.
  */
 export function formatReviewComment(comment: ReviewCommentText & { readonly hunk: string }, index: number, source: string): string {
