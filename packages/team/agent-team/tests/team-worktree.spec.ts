@@ -171,13 +171,19 @@ it('journals the exact candidate before publishing only selected changes and pre
 })
 
 it('rejects invalid paths, directories, symlinks, unchanged files, staged work and executable filters', testTimeout, async () => {
-  const { root, checkout, commit } = await fixture()
+  const { ctx, root, checkout, commit } = await fixture()
   for (const file of ['../result', '/result', ':(glob)*', 'result/.git/config', 'outside']) {
     await expect(commit([file])).rejects.toMatchObject({ code: 'TEAM_COMMIT_INVALID' })
   }
   await expect(commit()).rejects.toMatchObject({ code: 'TEAM_COMMIT_EMPTY' })
   mkdirSync(join(checkout.path, 'folder'))
   await expect(commit(['folder'], undefined, ['folder'])).rejects.toMatchObject({ code: 'TEAM_COMMIT_PATH' })
+  // A refusal outside the recognized Git messages still reports a writer commit that was not built.
+  const facade = ctx.get('git')
+  if (facade === undefined) throw new Error('the fixture must mount the shared git capability')
+  const scratch = vi.spyOn(facade, 'commitScratch').mockRejectedValue('not an Error')
+  try { await expect(commit()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_GIT', message: 'Git did not build the writer commit' }) }
+  finally { scratch.mockRestore() }
   symlinkSync(root, join(checkout.path, 'alias'), 'junction')
   await expect(commit(['alias/result'], undefined, ['alias'])).rejects.toMatchObject({ code: 'TEAM_COMMIT_PATH' })
   writeFileSync(join(checkout.path, 'other'), 'staged')

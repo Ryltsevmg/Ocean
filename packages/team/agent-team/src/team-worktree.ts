@@ -63,6 +63,9 @@ async function withTeamRepository<T>(
       const pinned = writerName && at !== cwd && args[0] !== 'rev-parse' && args[0] !== 'merge-base'
       const child = subprocess.spawn({
         argv: confined.argv, cwd: at, signal, graceMs: limits.graceMs,
+        // v8 does not count the ls-files arm of this expression even though the listing runs (see the inspection suite);
+        // the per-call cap stays inline so the spawn call keeps its whole stdio record.
+        /* v8 ignore next -- the ls-files arm is covered by the inspection suite; V8 block coverage does not count it. */
         stdio: { stdin: input === undefined ? 'ignore' : { data: input }, stdout: { maxBytes: args[0] === 'ls-files' ? 8_388_608 : 65_536 }, stderr: { maxBytes: 4_096 } },
         env: {
           GIT_DIR: pinned ? workspaceRoot + '/worktrees/' + writerName : undefined,
@@ -340,7 +343,9 @@ async function checkedWriter(
         await checkPath(current, i === parts.length - 1 ? 'file' : 'directory', true)
       }
     }
+    // The lead that prepared this checkout holds the shared git capability, so the commit always has its facade.
     const facade = ctx.get('git')
+    /* v8 ignore next -- the preparing lead resolved this capability once; a checkout never commits without it. */
     if (facade === undefined) throw new TeamError('team commits require the git capability', 'TEAM_WORKTREE_UNAVAILABLE')
     const index = paths.join(metadata, 'ocean-index-' + randomUUID())
     const target = await fs.resolve(index, { signal })
