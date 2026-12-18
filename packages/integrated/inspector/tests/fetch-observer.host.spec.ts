@@ -423,6 +423,31 @@ describe('full fetch observer', () => {
     expect(records.filter(record => record.topic === 'fetch/error').at(-1)?.payload)
       .toMatchObject({ canceled: false })
   })
+
+  it('reports a stopped observer for a response that arrives later, even when its clone refuses cancellation', async () => {
+    const records: InspectorRecordInput[] = []
+    let respond: (response: Response) => void = () => {}
+    Object.defineProperty(globalThis, 'fetch', {
+      value: vi.fn(() => new Promise<Response>((resolve) => { respond = resolve })),
+      writable: true,
+      configurable: true,
+    })
+    const reader = { cancel: vi.fn(() => Promise.reject(new Error('cancel failed'))) }
+    vi.spyOn(Response.prototype, 'clone').mockReturnValueOnce(new Response(new ReadableStream<Uint8Array>(reader)))
+    observer = installFetchObserver({
+      publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
+        records.push({ topic, payload, monotonicMs })
+      },
+    }, { maxRequestBodyBytes: 1_024, maxResponseBodyBytes: 1_024, maxChunkBytes: 4 })
+
+    const pending = fetch('https://example.test/late-response')
+    await observer.stop()
+    respond(new Response('caller response'))
+    expect(await (await pending).text()).toBe('caller response')
+    await vi.waitFor(() => { expect(records.some(record => record.topic === 'fetch/end')).toBe(true) })
+    expect(reader.cancel).toHaveBeenCalled()
+    expect(payload(records, 'fetch/end')).toMatchObject({ responseCaptureError: 'inspector stopped during body capture' })
+  })
 })
 
 /**

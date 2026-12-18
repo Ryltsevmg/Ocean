@@ -6,12 +6,13 @@ import {
 } from 'node:http'
 import { Socket } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Domain } from '@ocean/ocean-storage-domain'
-import type { scheduleDomain } from '../src/storage.ts'
+import { scheduleDomain } from '../src/storage.ts'
 import { agentFor, harness } from './harness.ts'
+import { ScheduleId } from '../src/domain.ts'
 
-/** The storage domain of the schedule service; only the replay table is read here. */
-type ScheduleDomain = Domain<typeof scheduleDomain>
+/** Identity of the configured webhook row; tasks and results name it. */
+const taskId = ScheduleId('webhook-task')
+
 
 const once = 'DTSTART:20990916T010000Z\nRRULE:FREQ=DAILY;COUNT=1'
 
@@ -171,8 +172,8 @@ describe('schedule webhook route admission', () => {
     }
     // A row without a configured replay header never reads the durable table, so the first request spends the minute's slot.
     const run = vi.spyOn(app.service, 'run')
-      .mockResolvedValueOnce({ id: 'webhook-task' as never, code: 'schedule_execution_pending' })
-      .mockResolvedValue({ id: 'webhook-task' as never, code: 'schedule_not_found' })
+      .mockResolvedValueOnce({ id: taskId, code: 'schedule_execution_pending' })
+      .mockResolvedValue({ id: taskId, code: 'schedule_not_found' })
     const pending = await send()
     expect(pending.status).toBe(202)
     expect((await send()).status).toBe(429)
@@ -189,8 +190,9 @@ describe('schedule webhook route admission', () => {
     const route = routes.find(entry => entry.path === '/hooks/schedule')
     const run = vi.spyOn(app.service, 'run')
     const warn = vi.spyOn(app.ctx.logger, 'warn').mockImplementation(() => undefined)
-    // The service opens its storage domain before it registers the route; the replay read fails once it is open.
-    const domain = await (app.service as { ready: Promise<ScheduleDomain> }).ready
+    // The service opens its storage domain before it registers the route, so the facility already holds it.
+    const domain = app.ctx.storageDomain.get(scheduleDomain.name)
+    if (domain === undefined) throw new Error('Schedule domain not initialized')
     const replays = domain.table('webhook_replays')
     vi.spyOn(replays, 'get').mockImplementation(() => { throw new Error('storage offline') })
     const req = request({ headers: { 'x-ocean-webhook-token': 'secret', 'idempotency-key': 'k', 'content-length': '0' } })
@@ -227,15 +229,22 @@ describe('schedule webhook route admission', () => {
       onContext: (ctx) => { ctx.provide('webserver', { register: (route: Route) => { routes.push(route); return () => {} } }) },
     })
     const route = routes.find(entry => entry.path === '/hooks/schedule')
+    // A stored task gives the run a real entry to return; the route answers it with the task catalog entry.
     const target = agentFor(app.ctx, 'delivered-target')
     app.resolve.mockResolvedValue({ agent: target })
-    const run = vi.spyOn(app.service, 'run').mockResolvedValue({ id: 'webhook-task' as never })
+    const created = await app.service.create({
+      title: 'Hook', prompt: 'Run', timing: { kind: 'rrule', rrule: once },
+      target: { kind: 'session', sessionId: target.session.id },
+    })
+    const entry = await app.service.view({ id: created.id })
+    if ('code' in entry) throw new Error('the created task must read back as an entry')
+    const run = vi.spyOn(app.service, 'run').mockResolvedValue({ ...entry, id: taskId })
     const req = request({ headers: { 'x-ocean-webhook-token': 'secret', 'content-length': '0' } })
     const { reply, res } = response(req)
     route?.handler(req, res)
     const delivered = await reply
     expect(delivered.status).toBe(200)
-    expect(delivered.body).toBe(JSON.stringify({ id: 'webhook-task' }))
+    expect(JSON.parse(delivered.body)).toMatchObject({ id: taskId, status: 'active' })
     expect(run).toHaveBeenCalledOnce()
     await app.fiber.dispose()
   })

@@ -36,36 +36,43 @@ function commandAgent(ctx: Context, session: Session): Agent {
   }
 }
 
+/** Boot the two-row composition through the real Loader; the caller provides Host services afterwards. */
+async function compose(): Promise<Context> {
+  root = await mkdtemp(join(tmpdir(), 'ocean-command-side-loader-'))
+  const configPath = join(root, 'cordis.yml')
+  await writeFile(configPath, ["- name: '@ocean/ocean-commands'", "- name: '@ocean/ocean-command-side'", ''].join('\n'))
+
+  const ctx = new Context()
+  ctx.baseUrl = pathToFileURL(root).href + '/'
+  await ctx.plugin(Loader)
+  ctx.loader.builtins.include = Include
+  const modules = new Map<string, unknown>([
+    ['@ocean/ocean-commands', CommandRuntime],
+    ['@ocean/ocean-command-side', commandSide],
+  ])
+  // Only the two composed rows resolve; every other member stays unused in this composition.
+  const internal: ModuleLoaderV2 = {
+    version: 'v2',
+    loadCache: new Map(),
+    async import(specifier: string) {
+      if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
+      return modules.get(specifier)
+    },
+    register: vi.fn(),
+    getOrCreateModuleJob: vi.fn(),
+    resolveSync: vi.fn(),
+    load: vi.fn(),
+  }
+  ctx.loader.internal = internal
+  await ctx.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
+  await ctx.loader.await()
+  context = ctx
+  return ctx
+}
+
 describe('command-side real Loader composition', () => {
   it('discovers /side and starts a side chat through the assembled command plane', async () => {
-    root = await mkdtemp(join(tmpdir(), 'ocean-command-side-loader-'))
-    const configPath = join(root, 'cordis.yml')
-    await writeFile(configPath, ["- name: '@ocean/ocean-commands'", "- name: '@ocean/ocean-command-side'", ''].join('\n'))
-
-    context = new Context()
-    context.baseUrl = pathToFileURL(root).href + '/'
-    await context.plugin(Loader)
-    context.loader.builtins.include = Include
-    const modules = new Map<string, unknown>([
-      ['@ocean/ocean-commands', CommandRuntime],
-      ['@ocean/ocean-command-side', commandSide],
-    ])
-    // Only the two composed rows resolve; every other member stays unused in this composition.
-    const internal: ModuleLoaderV2 = {
-      version: 'v2',
-      loadCache: new Map(),
-      async import(specifier: string) {
-        if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
-        return modules.get(specifier)
-      },
-      register: vi.fn(),
-      getOrCreateModuleJob: vi.fn(),
-      resolveSync: vi.fn(),
-      load: vi.fn(),
-    }
-    context.loader.internal = internal
-    await context.loader.create({ name: 'cordis:include', config: { path: pathToFileURL(configPath).href } })
-    await context.loader.await()
+    const context = await compose()
     const controller = { fork: vi.fn(async () => ({ sessionId: CHILD })), prompt: vi.fn(async () => ({ accepted: true })) }
     context.provide('sessionController', controller)
 
@@ -88,8 +95,19 @@ describe('command-side real Loader composition', () => {
     controller.prompt.mockRejectedValueOnce(new Error('queue failed'))
     const failed = await context.commands.execute(agent, '/side why?', [], new AbortController().signal)
     expect(failed?.result).toEqual({ kind: 'error', text: 'Could not start the side chat: queue failed' })
+    // A failure that is not an Error still reaches the composer as text.
+    controller.prompt.mockRejectedValueOnce('plain refusal')
+    const odd = await context.commands.execute(agent, '/side why?', [], new AbortController().signal)
+    expect(odd?.result).toEqual({ kind: 'error', text: 'Could not start the side chat: plain refusal' })
 
     const usage = await context.commands.execute(agent, '/side   ', [], new AbortController().signal)
     expect(usage?.result).toEqual({ kind: 'error', text: 'Usage: /side <question>' })
+  })
+
+  it('refuses the command on a Host without an interactive session controller', async () => {
+    const context = await compose()
+    const agent = commandAgent(context, Session.create(SOURCE))
+    const refused = await context.commands.execute(agent, '/side why?', [], new AbortController().signal)
+    expect(refused?.result).toEqual({ kind: 'error', text: 'Side chats require an interactive Host.' })
   })
 })

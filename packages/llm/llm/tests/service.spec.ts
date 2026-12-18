@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import { AttachmentId } from '@ocean/ocean-attachment'
 import LlmRuntime, {
@@ -10,6 +10,8 @@ import LlmRuntime, {
   LlmAdapter,
   LlmError,
   ProviderRequestId,
+  fileHandleText,
+  LlmKeyLimit,
   ReasoningEffortId,
   resolveRetryPolicy,
   StreamChunk,
@@ -299,13 +301,13 @@ describe('LlmRuntime', () => {
       {
         name: 'native tools under read-only permission receive the mapped read path',
         attachments: { fileHostPath: () => '/host/notes.txt' },
-        fs: { processPathFromHostPath: () => '/sandbox/notes.txt' },
+        fs: { processPathFromHostPath: (_hostPath: string) => '/sandbox/notes.txt' },
         expected: '"/sandbox/notes.txt"',
       },
       {
         name: 'Code Mode under workspace-write permission receives the same mapped read path',
         attachments: { fileHostPath: () => '/host/notes.txt' },
-        fs: { processPathFromHostPath: () => '/code-sandbox/notes.txt' },
+        fs: { processPathFromHostPath: (_hostPath: string) => '/code-sandbox/notes.txt' },
         expected: '"/code-sandbox/notes.txt"',
       },
       {
@@ -350,6 +352,8 @@ describe('LlmRuntime', () => {
       expect(projected, fixture.name).toMatchObject({ type: 'text' })
       if (projected?.type !== 'text') throw new Error(`expected projected text for ${fixture.name}`)
       expect(projected.text, fixture.name).toContain(fixture.expected)
+      // One durable occurrence contributes the same handle text to every provider request.
+      expect(ctx.llm.fileRequestText(attachment), fixture.name).toBe(fileHandleText(attachment, fixture.fs?.processPathFromHostPath('/host/notes.txt')))
       if (fixture.fs !== undefined) {
         expect(projected.text, fixture.name).toContain('include this saved path in the delegation prompt')
       }
@@ -715,6 +719,22 @@ describe('LlmRuntime', () => {
     expect(first?.badge).not.toBe(translated)
     expect(first?.badge?.text).not.toBe(translated.text)
     expect(second?.badge).toEqual(literal)
+  })
+
+  it('detaches advertised prices with only the cache fields the provider disclosed', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const read = { input: 1, output: 2, cacheRead: 0.1 }
+    const write = { input: 3, output: 4, cacheWrite: 0.2 }
+    ctx.llm.registerAdapter(['catalog'], new CatalogAdapter({ id: 'catalog', name: 'Catalog' }, [
+      { provider: 'catalog', id: 'read', name: 'Read', cost: read },
+      { provider: 'catalog', id: 'write', name: 'Write', cost: write },
+    ]))
+    await expect(ctx.llm.listModels('catalog')).resolves.toEqual([
+      { provider: 'catalog', id: 'read', name: 'Read', cost: read },
+      { provider: 'catalog', id: 'write', name: 'Write', cost: write },
+    ])
+    await ctx.fiber.dispose()
   })
 
   it('defaults adapters to their route name and an empty advisory model list', async () => {
@@ -1505,6 +1525,46 @@ describe('LlmRuntime', () => {
     expect(assistant.source.replayState).toEqual({ private: 'state' })
   })
 
+  it('reads the saved route account limit through its registered adapter alone', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    const signal = new AbortController().signal
+    const limit: LlmKeyLimit = { plan: 'Scale', windows: [{ label: 'Day', usedPercent: 40, limit: 1000, remaining: 600 }], remaining: null }
+    class LimitedAdapter extends ScriptedAdapter {
+      override remainingKeyCredits = vi.fn(async () => limit)
+    }
+    ctx.llm.registerAdapter(['limited', 'alias'], new LimitedAdapter([]))
+    ctx.llm.registerAdapter(['plain'], new ScriptedAdapter([]))
+    await expect(ctx.modelLimitsController.remaining('limited', signal)).resolves.toBe(limit)
+    await expect(ctx.modelLimitsController.remaining('alias', signal)).resolves.toBe(limit)
+    await expect(ctx.modelLimitsController.remaining('plain', signal))
+      .rejects.toMatchObject({ code: 'gateway/bad-request', message: 'Key limit unavailable for this route' })
+    class FailingAdapter extends ScriptedAdapter {
+      override remainingKeyCredits = vi.fn(async () => { throw new Error('Authorization: Bearer secret') })
+    }
+    ctx.llm.registerAdapter(['failing'], new FailingAdapter([]))
+    await expect(ctx.modelLimitsController.remaining('failing', signal))
+      .rejects.toMatchObject({ code: 'gateway/internal', message: 'Could not read the API key limit' })
+    await ctx.fiber.dispose()
+  })
+
+  it('passes an assistant message without replay state through to another adapter untouched', async () => {
+    const ctx = new Context()
+    await ctx.plugin(LlmRuntime)
+    ctx.llm.registerAdapter(['historical'], new RecordingAdapter(SCRIPT))
+    const target = new RecordingAdapter(SCRIPT)
+    ctx.llm.registerAdapter(['target'], target)
+    const assistant = createMessage({
+      role: 'assistant',
+      content: [{ type: 'text', text: 'old response' }],
+      source: { kind: 'model', provider: 'historical', model: 'old-model' },
+    })
+    for await (const _chunk of ctx.llm.stream({
+      provider: 'target', model: 'new-model', messages: [assistant],
+    })) { /* drain */ }
+    expect(target.lastOptions?.messages[0]).toEqual(assistant)
+  })
+
   it('keeps replay state when historical and target providers belong to the same adapter instance', async () => {
     const ctx = new Context()
     await ctx.plugin(LlmRuntime)
@@ -1605,6 +1665,7 @@ describe('LlmRuntime', () => {
     expect(() => new LlmError(1 as never, 'RATE_LIMIT')).toThrow(/message/)
     expect(() => new LlmError('busy', 1 as never)).toThrow(/code/)
     expect(() => new LlmError('busy', 'RATE_LIMIT', { requestId: 1 as never })).toThrow(/requestId/)
+    expect(new LlmError('too many images', 'IMAGE_OFFLOAD_REQUIRED', { offloadImages: 1 }).failure.offloadImages).toBe(1)
   })
 
   it('LlmError extends the shared HarnessError base', async () => {

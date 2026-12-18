@@ -30,6 +30,7 @@ import { Deliverables, DeliverablesTail, selectDeliverables, type DeliverablesIn
 import type { ReviewInjected } from '../src/client/ReviewTab.tsx'
 import { ChangesDiffStore } from '../src/client/changes-diff.ts'
 import { ChangesSummaryStore } from '../src/client/changes-summary.ts'
+import { cacheSummary } from '../src/client/turn-cache.ts'
 import { changesSummaryUrl, type ChangesSummary } from '../src/changes.ts'
 import { PresentedOpenController } from '../src/client/present-open.ts'
 import {
@@ -904,6 +905,7 @@ describe('plugin registration', () => {
         'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
         'tool.call.toolview': { kind: 'keyed', scope: 'session' },
         'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
+        'settings.general.item': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const registerTab = vi.fn(() => () => { registered = undefined })
@@ -923,7 +925,7 @@ describe('plugin registration', () => {
     ctx.provide('remote.session', session as never)
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
     const insertNumberedQuote = vi.fn<SessionInputResolver['insertNumberedQuote']>(() => true)
-    ctx.provide('conversation', { input: { insertNumberedQuote } })
+    const withdrawConversation = ctx.provide('conversation', { input: { insertNumberedQuote } })
     await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
 
     const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -935,6 +937,16 @@ describe('plugin registration', () => {
     expect(registered).toMatchObject({ kind: 'changes-review', patterns: ['dsh-resource://changes-review/**'] })
     const [tabEntry] = ctx.slots.entries('sidebar.right.pane.tab')
     expect(tabEntry?.options.key).toBe('@ocean/ocean-client-ui-deliverables')
+    // The General Settings row clears the browser cache the stores keep for a restarted Host.
+    const clearEntry = ctx.slots.entries('settings.general.item').find(row => row.options.id === 'clear-cached-reviews')
+    expect(clearEntry?.options).toMatchObject({ id: 'clear-cached-reviews', order: 40 })
+    cacheSummary(localStorage, 'cached/1/summary', { turn: 1, total: 0, added: 0, deleted: 0, files: [] })
+    ;(clearEntry!.inject!() as { clear: () => void }).clear()
+    expect(localStorage.getItem('ocean.turn-diffs.v1')).toBeNull()
+    // Without browser storage the row still clears without failing.
+    vi.stubGlobal('localStorage', undefined)
+    try { (clearEntry!.inject!() as { clear: () => void }).clear() } finally { vi.unstubAllGlobals() }
+    expect(localStorage.getItem('ocean.turn-diffs.v1')).toBeNull()
 
     // The prose face is live while the plugin is: a produced turn yields a
     // resolver whose matches open through the owner-supplied opener.
@@ -1005,6 +1017,9 @@ describe('plugin registration', () => {
     expect(insertNumberedQuote.mock.calls[0]![2](3)).toEqual({ text: '## User Comment 3', summary: comment })
     insertNumberedQuote.mockReturnValueOnce(false)
     expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', comment)).toBe(false)
+    // Without a composer service the quote is refused rather than reported as inserted.
+    withdrawConversation()
+    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', comment)).toBe(false)
     fetcher.mockResolvedValueOnce(Response.json({ turn: 3, files: [], total: 0, added: 0, deleted: 0 }))
     await tabFace.loadChangesSummary(SessionId('child-session'), 6)
     expect(tabFace.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=6']).toEqual({ turn: 3, files: [], total: 0, added: 0, deleted: 0 })
@@ -1038,6 +1053,7 @@ describe('plugin registration', () => {
     expect(ctx.slots.entries('conversation.chat.turnTail')).toHaveLength(0)
     expect(ctx.slots.entries('tool.call.toolview')).toHaveLength(0)
     expect(ctx.slots.entries('sidebar.right.pane.tab')).toHaveLength(0)
+    expect(ctx.slots.entries('settings.general.item').some(row => row.options.id === 'clear-cached-reviews')).toBe(false)
     expect(registered).toBeUndefined()
     // Fiber teardown retracts the service: the consumer's ctx.get sees the off state.
     expect((ctx as { get(name: string): unknown }).get('chatFileMentions')).toBeUndefined()

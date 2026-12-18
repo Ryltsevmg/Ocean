@@ -4,8 +4,9 @@ import { createSnapshotStore } from '@ocean/ocean-client-store'
 import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { act, fireEvent, render } from '@testing-library/react'
 import { useRef } from 'react'
+import type { Context } from '@deepseek-ai/cordis'
 import {
-  SlotTestRuntime, stubConfigForm, usePinnedBrowserLanguages,
+  RemoteError, SlotTestRuntime, stubConfigForm, usePinnedBrowserLanguages,
 } from '@ocean/ocean-client-test-runtime'
 import { LocaleRuntime } from '@ocean/ocean-client-locale/client'
 import { resolveSlotLabel } from '@ocean/ocean-client-ui-slots'
@@ -26,6 +27,7 @@ import type {
   ChatFlowInjected, ChatNodeInjected, ChatSnapshot, TranscriptViewRowInjected, UseChatNodeTurnData, UseDisclosure,
 } from '@ocean/ocean-client-ui-chat/client'
 import type { QuotaNoticeInjected } from '@ocean/ocean-client-ui-chat/client'
+import type { ModelCost, UsageStatInjected } from '../src/client/contract/slots.ts'
 import type { PerformanceUsageRowInjected } from '../src/client/settings/PerformanceUsageRow.tsx'
 import { CHAT_SETTINGS_NAMESPACE, type ChatSettings } from '../src/chat-settings.ts'
 import { ActivityPill, UsagePill } from '../src/client/chat/StatsPills.tsx'
@@ -43,7 +45,9 @@ usePinnedBrowserLanguages('zh-CN')
 
 const SID = 'session-1' as SessionId
 
-async function bench() {
+type ModelCatalog = NonNullable<Context['remote']['session']>['modelCatalog']
+
+async function bench(options: { modelCatalog?: ModelCatalog } = {}) {
   const runtime = await SlotTestRuntime.create()
   runtime.ctx.provide('fileDrag', { actions: { prepare: async () => ({ start: () => true, release: () => {} }), reportFailure: () => {} }, read: () => undefined } satisfies import('@deepseek-ai/cordis').Context['fileDrag'])
   const chatSettings = stubConfigForm<ChatSettings>()
@@ -71,7 +75,10 @@ async function bench() {
     openSession,
   } as never)
   runtime.remote.provideNamespaces({
-    session: { openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })) },
+    session: {
+      openWorkspacePath: vi.fn(async () => ({ ok: true, value: { opened: true } })),
+      ...options.modelCatalog === undefined ? {} : { modelCatalog: options.modelCatalog },
+    },
   })
   const locale = new LocaleRuntime(runtime.ctx)
   runtime.ctx.provide('locale', locale)
@@ -196,6 +203,35 @@ describe('Chat apply wiring', () => {
     expect(b.runtime.slots.spec('conversation.chat.message.images')).toBeUndefined()
     expect(b.runtime.slots.spec('conversation.chat.user.images')).toBeUndefined()
     expect(() => b.runtime.factoryOf('conversation.chat.user.content')).toThrow('no definition')
+  })
+
+  it('publishes advertised model prices to the usage pill and reads them again after a connection reset', async () => {
+    const catalog = vi.fn<ModelCatalog>(async () => ({ ok: false, error: new RemoteError('gateway/internal', 'catalog offline', {}) }))
+    const b = await bench({ modelCatalog: catalog })
+    onTestFinished(() => b.runtime.dispose())
+    const usage = b.runtime.slots.entries('conversation.composer.dock').find(entry => entry.options.id === 'usage')
+    if (usage?.inject === undefined) throw new Error('no usage pill')
+    const costs = (): ReadonlyMap<string, ModelCost> => (usage.inject!().hooks as UsageStatInjected['hooks']).modelCosts.getSnapshot()
+    // A catalog the Host cannot read leaves the pill with its token reading alone.
+    catalog.mockResolvedValueOnce({ ok: false, error: new RemoteError('gateway/internal', 'catalog offline', {}) })
+    b.runtime.ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(catalog).toHaveBeenCalledTimes(2) })
+    expect(costs().size).toBe(0)
+    catalog.mockResolvedValueOnce({ ok: true, value: {
+      default: { provider: 'deepseek', model: 'chat' }, routableProviders: ['deepseek'], failures: [],
+      groups: [{ id: 'deepseek', name: 'DeepSeek', models: [
+        { id: 'chat', name: 'Chat', cost: { input: 1, output: 2, cacheRead: 0.5 } },
+        { id: 'free', name: 'Free' },
+      ] }],
+    } })
+    b.runtime.ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(costs().get('deepseek/chat')).toEqual({ input: 1, output: 2, cacheRead: 0.5 }) })
+    expect(costs().has('deepseek/free')).toBe(false)
+    // A failed re-read keeps the last known prices instead of failing the pill.
+    catalog.mockRejectedValueOnce(new Error('offline'))
+    b.runtime.ctx.emit('connection/reset')
+    await vi.waitFor(() => { expect(catalog).toHaveBeenCalledTimes(4) })
+    expect(costs().get('deepseek/chat')).toEqual({ input: 1, output: 2, cacheRead: 0.5 })
   })
 
   it('lets another registrant replace one composer stats pill by id', async () => {

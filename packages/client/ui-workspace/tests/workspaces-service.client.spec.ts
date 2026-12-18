@@ -700,7 +700,8 @@ describe('UiWorkspaceService', () => {
       sessions: sessionState([summary('blank', { blank: true, cwd: '/w/a' })]),
       workspaces: workspaceState([workspace('a', [sid('blank')])]),
     })
-    b.ctx.provide('modelDirectories', { directoryFor: vi.fn(() => ({ select })) } as never)
+    const directoryFor = vi.fn(() => ({ select }))
+    b.ctx.provide('modelDirectories', { directoryFor } as never)
     b.uiWorkspace.startSession(wid('a'), { prompt: 'linked', model: { provider: 'deepseek', model: 'chat' } })
     await vi.waitFor(() => { expect(select).toHaveBeenCalledExactlyOnceWith({ provider: 'deepseek', model: 'chat' }) })
     select.mockResolvedValueOnce({ ok: false })
@@ -708,6 +709,19 @@ describe('UiWorkspaceService', () => {
     await vi.waitFor(() => {
       expect(b.notify).toHaveBeenCalledWith({ kind: 'promptLink', message: en['promptLink.modelFailed'] })
     })
+    // A directory that refuses on the spot reports the same failure.
+    directoryFor.mockImplementationOnce(() => { throw new Error('directory detached') })
+    b.notify.mockClear()
+    b.uiWorkspace.startSession(wid('a'), { prompt: 'linked', model: { provider: 'detached', model: 'chat' } })
+    await vi.waitFor(() => { expect(b.notify).toHaveBeenCalledExactlyOnceWith({ kind: 'promptLink', message: en['promptLink.modelFailed'] }) })
+    // A Host without model directories opens the Session with the link left untouched.
+    const c = bench({
+      sessions: sessionState([summary('blank', { blank: true, cwd: '/w/a' })]),
+      workspaces: workspaceState([workspace('a', [sid('blank')])]),
+    })
+    c.uiWorkspace.startSession(wid('a'), { prompt: 'linked', model: { provider: 'deepseek', model: 'chat' } })
+    await vi.waitFor(() => { expect(c.sessions.retain).toHaveBeenCalledWith(sid('blank'), expect.anything()) })
+    expect(c.notify).not.toHaveBeenCalled()
   })
 
   it('reuses any blank without a requested preset and only a matching blank with one', async () => {

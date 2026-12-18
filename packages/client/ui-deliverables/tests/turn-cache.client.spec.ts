@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it, onTestFinished, vi } from 'vitest'
 import { SessionId } from '@ocean/ocean-session/types'
-import { changesSummaryUrl } from '../src/changes.ts'
+import { changesDiffUrl, changesSummaryUrl, type ChangesSummary } from '../src/changes.ts'
+import { ChangesDiffStore } from '../src/client/changes-diff.ts'
 import { ChangesSummaryStore } from '../src/client/changes-summary.ts'
 import {
   cacheDiff, cacheSummary, cachedDiff, cachedSummary, clearTurnCache, diffCacheKey, readTurnCache, summaryCacheKey,
@@ -39,6 +40,26 @@ describe('turn cache', () => {
     expect(cachedDiff(store, 'big')).toBeUndefined()
   })
 
+  it('drops non-object payloads, non-object members, entries without content, and mistimed entries', () => {
+    const store = storage()
+    for (const raw of ['null', '"text"', '7']) {
+      store.setItem('ocean.turn-diffs.v1', raw)
+      expect(readTurnCache(store)).toEqual({})
+    }
+    store.setItem('ocean.turn-diffs.v1', JSON.stringify({
+      scalar: 1, nullish: null, empty: { at: 1_000 }, mistimed: { at: 'soon', diff },
+      expired: { at: 1_000 - 8 * 24 * 60 * 60 * 1_000, diff }, kept: { at: 1_000, diff },
+    }))
+    expect(readTurnCache(store, 1_000)).toEqual({ kept: { diff, at: 1_000 } })
+  })
+
+  it('keeps an oversized summary out of the cache', () => {
+    const store = storage()
+    const huge: ChangesSummary = { turn: 1, total: 1, added: 0, deleted: 0, files: [{ path: 'a'.repeat(40_000), display: 'a', added: 0, deleted: 0 }] }
+    cacheSummary(store, 's', huge, 1_000)
+    expect(readTurnCache(store, 1_000)).toEqual({})
+  })
+
   it('serves a cached summary when the Host no longer has it', async () => {
     const store = storage()
     vi.stubGlobal('localStorage', store)
@@ -57,6 +78,23 @@ describe('turn cache', () => {
     cacheSummary(store, 's', summary, 1_000)
     clearTurnCache(store)
     expect(readTurnCache(store)).toEqual({})
+  })
+
+  it('answers missing and failed reads without browser storage', async () => {
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    vi.stubGlobal('fetch', fetcher)
+    onTestFinished(() => { vi.unstubAllGlobals() })
+    const session = SessionId('storageless')
+    fetcher.mockResolvedValueOnce(new Response(null, { status: 404 }))
+    const summaries = new ChangesSummaryStore()
+    await summaries.load(session, 1)
+    expect(summaries.state.getSnapshot()[changesSummaryUrl(session, 1)]).toBe('missing')
+    const diffs = new ChangesDiffStore()
+    for (const status of [404, 500]) {
+      fetcher.mockResolvedValueOnce(new Response(null, { status }))
+      await diffs.load(session, 1, status)
+      expect(diffs.state.getSnapshot()[changesDiffUrl(session, 1, status)]).toBe(status === 404 ? 'missing' : 'error')
+    }
   })
 
   it('keys summaries and comparisons by Session, sequence, and file', () => {
