@@ -37,38 +37,24 @@
   "icon": "./icon.svg",
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/schemastery": "workspace:~",
-    "@ocean/ocean-agent": "workspace:*",
-    "@ocean/ocean-brand": "workspace:*",
-    "@ocean/ocean-client-locale": "workspace:*",
-    "@ocean/ocean-client-store": "workspace:*",
-    "@ocean/ocean-client-ui-primitives": "workspace:*",
-    "@ocean/ocean-client-ui-slots": "workspace:*",
-    "@ocean/ocean-config-editor": "workspace:*",
-    "@ocean/ocean-error": "workspace:*",
-    "@ocean/ocean-mcp-client": "workspace:*",
-    "@ocean/ocean-system-prompt": "workspace:*",
-    "@ocean/ocean-tools": "workspace:*",
-    "react": "^18.2.0",
-    "react-dom": "^18.2.0"
+    "@ocean/ocean-error": "workspace:*"
   },
   "dependencies": {
     "zod": "4.6.6",
-    "@ocean/ocean-browser-use": "workspace:*"
+    "@ocean/ocean-browser-use": "workspace:*",
+    "@deepseek-ai/schemastery": "workspace:~",
+    "@ocean/ocean-brand": "workspace:*",
+    "@ocean/ocean-mcp-client": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
-    "@deepseek-ai/schemastery": "workspace:~",
     "@ocean/ocean-agent": "workspace:*",
-    "@ocean/ocean-brand": "workspace:*",
-    "@ocean/ocean-browser-use": "workspace:*",
     "@ocean/ocean-client-locale": "workspace:*",
     "@ocean/ocean-client-store": "workspace:*",
     "@ocean/ocean-client-ui-primitives": "workspace:*",
     "@ocean/ocean-client-ui-slots": "workspace:*",
     "@ocean/ocean-config-editor": "workspace:*",
     "@ocean/ocean-error": "workspace:*",
-    "@ocean/ocean-mcp-client": "workspace:*",
     "@ocean/ocean-system-prompt": "workspace:*",
     "@ocean/ocean-tools": "workspace:*",
     "@ocean/ocean-util-values": "workspace:*",
@@ -76,7 +62,9 @@
     "react": "18.3.1",
     "react-dom": "18.3.1",
     "jsdom": "29.1.1",
-    "@testing-library/react": "16.3.3"
+    "@testing-library/react": "16.3.3",
+    "@ocean/ocean-api-remotes": "workspace:*",
+    "@ocean/ocean-client-ui-settings": "workspace:*"
   },
   "ocean": {
     "client": {
