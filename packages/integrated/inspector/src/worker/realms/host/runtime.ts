@@ -231,13 +231,13 @@ export class HostRuntimeBackend implements RuntimeBackend {
   async remoteObject(value: unknown): Promise<RuntimeRemoteObject<RuntimeBackendObjectHandle>> {
     const record = requireNativeRecord(value, 'Host Runtime RemoteObject')
     if (typeof record.type !== 'string') throw new Error('Host Runtime returned an invalid RemoteObject')
-    const descriptor = { ...record }
+    const descriptor = { ...record, type: record.type as RuntimeRemoteObjectDescriptor['type'] }
     Reflect.deleteProperty(descriptor, 'objectId')
     if (!isJsonValue(descriptor)) throw new Error('Host Runtime returned a non-JSON RemoteObject descriptor')
     const objectId = typeof record.objectId === 'string' ? record.objectId : undefined
     const semanticReference = objectId === undefined ? undefined : await this.identifyObject(objectId)
     return {
-      descriptor: descriptor as unknown as RuntimeRemoteObjectDescriptor,
+      descriptor,
       ...(objectId === undefined ? {} : { object: { handle: backendHandle(objectId) } }),
       ...(semanticReference === undefined ? {} : { semanticReference }),
     }

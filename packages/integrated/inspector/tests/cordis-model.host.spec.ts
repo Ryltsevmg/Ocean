@@ -9,7 +9,7 @@ import {
 } from '../src/shared/cordis/object-registry.ts'
 import { parseInspectorObjectReference } from '../src/shared/cordis/object-reference.ts'
 import { projectCordisRuntimeTree } from '../src/shared/cordis/projector.ts'
-import { parseCordisTreeSnapshot, type CordisTreeSnapshot } from '../src/shared/cordis/snapshot.ts'
+import { parseCordisTreeSnapshot } from '../src/shared/cordis/snapshot.ts'
 
 describe('Cordis runtime tree model', () => {
   it('parses connected and disconnected realms and rejects duplicate source identities', () => {
@@ -117,10 +117,10 @@ describe('Cordis runtime projection', () => {
       clients: [{
         source: { sourceId: 'client-1', kind: 'client', label: 'Client' },
         connection: { state: 'disconnected', reason: 'offline' },
-        snapshot: routedSnapshot(routedContext('root', [
+        snapshot: parseCordisTreeSnapshot(routedSnapshot(routedContext('root', [
           routedContext('nested'),
           routedFiber(1, 'fiber', routedContext('owned')),
-        ])) as unknown as CordisTreeSnapshot,
+        ])), 10),
       }],
     })
 

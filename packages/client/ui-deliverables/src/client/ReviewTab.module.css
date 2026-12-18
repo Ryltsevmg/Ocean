@@ -29,6 +29,6 @@
 .commentPanel { display: flex; flex-direction: column; gap: 8px; padding: 10px 12px; border-bottom: 0.5px solid var(--dsw-alias-border-l1); background: var(--dsw-alias-bg-layer-1); }
 .commentTitle { color: var(--dsw-alias-label-secondary); font-size: 12px; }
 .commentInput { box-sizing: border-box; width: 100%; padding: 8px; border: 0.5px solid var(--dsw-alias-border-l1); border-radius: var(--dsw-radius-sm); background: var(--dsw-alias-bg-base); color: var(--dsw-alias-label-primary); font: inherit; resize: vertical; }
-.commentInput:focus-visible { outline: 2px solid var(--dsw-alias-border-focus); outline-offset: -1px; }
+.commentInput:focus-visible { outline: var(--dsw-focus-ring-width) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary)); outline-offset: -1px; }
 .commentError { margin: 0; color: var(--dsw-alias-state-error-primary); font-size: 12px; }
 .commentActions { display: flex; justify-content: flex-end; gap: 6px; }

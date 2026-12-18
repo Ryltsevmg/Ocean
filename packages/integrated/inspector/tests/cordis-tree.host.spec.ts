@@ -253,7 +253,7 @@ describe('Cordis tree inspection', () => {
     const innerFiber = outerFiber.ctx.isolate('nested').plugin({ name: 'inner', apply() {} })
     await innerFiber.await()
     const nestedComplete = new CordisTreeCollector(nestedRoot, { maxNodes: 100, maxBytes: 64 * 1_024 })
-    const nestedBytes = jsonByteLength(nestedComplete.snapshot() as unknown as InspectorJsonValue)
+    const nestedBytes = jsonByteLength(nestedComplete.snapshot())
     nestedComplete.close()
     const nestedBound = new CordisTreeCollector(nestedRoot, { maxNodes: 100, maxBytes: nestedBytes - 1 })
     const nestedSnapshot = nestedBound.snapshot()
@@ -325,7 +325,7 @@ describe('Cordis tree inspection', () => {
     const snapshot = collector.snapshot()
     const store = new CordisTreeStore({ maxNodes: 100, maxDisconnectedTrees: 1 })
     const first = source('client-a', 'generation-1')
-    store.replace(first, [{ sequence: 1, monotonicMs: 1, topic: 'cordis/tree', payload: asJson(snapshot) }])
+    store.replace(first, [{ sequence: 1, monotonicMs: 1, topic: 'cordis/tree', payload: snapshot }])
 
     const object = snapshot.root
     expect(store.resolveObject(first, {
@@ -344,7 +344,7 @@ describe('Cordis tree inspection', () => {
       sequence: 1,
       monotonicMs: 2,
       topic: 'cordis/tree',
-      payload: asJson({ ...snapshot, revision: snapshot.revision + 1 }),
+      payload: { ...snapshot, revision: snapshot.revision + 1 },
     }])
     expect(store.snapshots()).toEqual([
       expect.objectContaining({ source: reconnected, connection: { state: 'connected' } }),
@@ -352,7 +352,7 @@ describe('Cordis tree inspection', () => {
 
     store.close(reconnected, 'transport closed again')
     const other = source('client-b', 'generation-1')
-    store.replace(other, [{ sequence: 1, monotonicMs: 3, topic: 'cordis/tree', payload: asJson(snapshot) }])
+    store.replace(other, [{ sequence: 1, monotonicMs: 3, topic: 'cordis/tree', payload: snapshot }])
     store.close(other, 'other transport closed')
     const retained = store.snapshots()
     expect(retained).toHaveLength(1)
@@ -1197,8 +1197,4 @@ function rawText(data: RawData): string {
   if (Array.isArray(data)) return Buffer.concat(data).toString('utf8')
   if (data instanceof ArrayBuffer) return Buffer.from(data).toString('utf8')
   return Buffer.from(data).toString('utf8')
-}
-
-function asJson(value: object): InspectorJsonValue {
-  return value as unknown as InspectorJsonValue
 }

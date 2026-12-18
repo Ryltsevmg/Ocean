@@ -117,8 +117,10 @@ Creates retained Git worktrees under the mounted filesystem and sandbox provider
  * Existing branches or checkout paths fail. Uncommitted files stay in the source checkout.
  * Checkout disables configured clean, smudge, and process filters without changing Git config.
  * Repository-local replacement refs still apply; baseCommit reports the resolved object name.
- * The new checkout becomes current only after Git setup succeeds. Failures may retain newly
- * allocated Git/filesystem artifacts; no branch or checkout is removed automatically.
+ * The new checkout becomes current only after Git setup succeeds, and the
+ * creation is appended to the Session log as a `worktree/created` event
+ * once it is. Failures may retain newly allocated Git/filesystem artifacts;
+ * no branch or checkout is removed automatically.
  * @param agent - caller whose current directory selects the source repository and file policy.
  * @param request - optional new name and local revision; defaults are generated name and HEAD.
  * @param signal - cancellation of lookup, creation, and working-directory publication.
@@ -151,9 +153,22 @@ async restore( agent: Agent, request: RestoreWorktreeRequest, signal?: AbortSign
  * @returns the attempt state, or null when none exists, the revision was superseded, or the service is stopping.
  */
 async cleanupOf(session: Session, revision: number | null): Promise<WorktreeCleanup | null>
+
+/**
+ * Build the branch and checkout name {@link WorktreeService.create} generates
+ * for a Session when its request omits `name`: the prefix, the first eight
+ * hexadecimal digits of the first UUID in the Session id, a hyphen, and four
+ * random hexadecimal digits. A caller that shows the name before creation
+ * passes it back as `name`; a different result on a later call is expected,
+ * because the digits are random.
+ * @param sessionId - id of the Session the worktree is created for.
+ * @param prefix - name prefix; defaults to this service's `namePrefix`.
+ * @returns the generated name; it is unique only with high probability, so creation still rejects an existing branch.
+ */
+generatedName(sessionId: SessionId, prefix: string = this.config.namePrefix): string
 ```
 
-Types: [Agent](core.zh.md) · [Session](session.zh.md)
+Types: [Agent](core.zh.md) · [Session](session.zh.md) · [SessionId](core.zh.md)
 
 Source: [`packages/integrated/worktree/src/index.ts`](../../packages/integrated/worktree/src/index.ts)
 

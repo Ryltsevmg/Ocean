@@ -7,7 +7,7 @@ supersedes: []
 superseded-by: []
 ---
 
-# ADR-0001: Owned JSON records
+# ADR-0006: Owned JSON records
 
 ## Context
 

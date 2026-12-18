@@ -12,6 +12,7 @@ import SandboxPolicyService from '@ocean/ocean-sandbox-policy'
 import { SessionId } from '@ocean/ocean-session'
 import type { SubagentActivationSpec } from '@ocean/ocean-subagent'
 import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
+import * as WorkspaceGit from '@ocean/ocean-workspace-changes/startup'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { outsideTempWorkspaceParent } from '../../../../scripts/snapshot-workspace-parent.ts'
 import { MockAdapter } from '../../../core/agent-loop/tests/mock-adapter.ts'
@@ -54,6 +55,7 @@ async function fixture() {
   await ctx.plugin(LocalFileSystem, { cwd: root })
   if (process.platform === 'darwin') await ctx.plugin(LocalSandboxProvider)
   else await ctx.plugin(GitFixtureSandbox)
+  await ctx.plugin(WorkspaceGit, { timeoutMs: 30_000, outputMaxBytes: 8 * 1024 * 1024 })
   await ctx.plugin(AgentLoop, { agents: [] })
   ctx.llm.registerAdapter(['mock'], new MockAdapter([]))
   const parent = await ctx.agentLoop.create(SessionId('verification'), { provider: 'mock', model: 'mock' }, { cwd: root })
@@ -123,6 +125,35 @@ it('verifies a retired handoff checkout without changing it', testTimeout, async
   await expect(verifyTeamHandoffWorktree(ctx, spec, checkout, limits)).resolves.toEqual(checkout)
 })
 
+it('refuses to confirm a Git answer whose collected output lost its head', testTimeout, async () => {
+  const { ctx, commit } = await fixture()
+  const spawn = ctx.subprocess.spawn.bind(ctx.subprocess)
+  // Every non-ls-files answer keeps only 65 536 bytes, so a pathspec listing above that cap loses its head.
+  const flooded = vi.spyOn(ctx.subprocess, 'spawn').mockImplementation((request) => {
+    if (request.argv[1] !== 'ls-files' && request.argv[1] !== 'commit' && request.argv[1] !== 'rev-parse'
+      && request.argv[1] !== 'config' && request.argv[1] !== 'merge-base' && request.argv[1] !== 'symbolic-ref'
+      && request.argv[1] !== 'update-ref' && request.argv[1] !== 'read-tree' && request.argv[1] !== 'diff-index') {
+      return spawn({ ...request, stdio: { ...request.stdio, stdout: { maxBytes: 8 } } })
+    }
+    return spawn(request)
+  })
+  try {
+    await expect(commit()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_GIT' })
+  } finally { flooded.mockRestore() }
+})
+
+it('wraps a failed index synchronization as the writer staying unsynchronized', testTimeout, async () => {
+  const { ctx, checkout, commit } = await fixture()
+  const facade = ctx.get('git')
+  if (facade === undefined) throw new Error('the fixture must mount the shared git capability')
+  // An edit gives the candidate commit content, and the sync refusal is the only failure this case isolates.
+  writeFileSync(join(checkout.path, 'result'), 'synced draft')
+  const sync = vi.spyOn(facade, 'syncIndex').mockRejectedValue(new Error('index write refused'))
+  try {
+    await expect(commit()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_GIT', message: 'synchronize the writer index' })
+  } finally { sync.mockRestore() }
+})
+
 it('journals the exact candidate before publishing only selected changes and preserves unrelated edits', testTimeout, async () => {
   const { root, checkout, commit } = await fixture()
   writeFileSync(join(root, 'result'), 'local edit')
@@ -140,13 +171,19 @@ it('journals the exact candidate before publishing only selected changes and pre
 })
 
 it('rejects invalid paths, directories, symlinks, unchanged files, staged work and executable filters', testTimeout, async () => {
-  const { root, checkout, commit } = await fixture()
+  const { ctx, root, checkout, commit } = await fixture()
   for (const file of ['../result', '/result', ':(glob)*', 'result/.git/config', 'outside']) {
     await expect(commit([file])).rejects.toMatchObject({ code: 'TEAM_COMMIT_INVALID' })
   }
   await expect(commit()).rejects.toMatchObject({ code: 'TEAM_COMMIT_EMPTY' })
   mkdirSync(join(checkout.path, 'folder'))
   await expect(commit(['folder'], undefined, ['folder'])).rejects.toMatchObject({ code: 'TEAM_COMMIT_PATH' })
+  // A refusal outside the recognized Git messages still reports a writer commit that was not built.
+  const facade = ctx.get('git')
+  if (facade === undefined) throw new Error('the fixture must mount the shared git capability')
+  const scratch = vi.spyOn(facade, 'commitScratch').mockRejectedValue('not an Error')
+  try { await expect(commit()).rejects.toMatchObject({ code: 'TEAM_WORKTREE_GIT', message: 'Git did not build the writer commit' }) }
+  finally { scratch.mockRestore() }
   symlinkSync(root, join(checkout.path, 'alias'), 'junction')
   await expect(commit(['alias/result'], undefined, ['alias'])).rejects.toMatchObject({ code: 'TEAM_COMMIT_PATH' })
   writeFileSync(join(checkout.path, 'other'), 'staged')
@@ -193,6 +230,22 @@ it('checks provider availability, recorded identity and resolved index path befo
   onTestFinished(() => bare.fiber.dispose())
   await expect(prepareTeamReviewWorktree(bare, spec, checkout, checkout.headSha, limits))
     .rejects.toMatchObject({ code: 'TEAM_WORKTREE_UNAVAILABLE' })
+  // A Host with no shared git capability cannot prepare or review a checkout once the runner resolved its executable.
+  const withoutGit = new Context()
+  onTestFinished(() => withoutGit.fiber.dispose())
+  await mountAgentLoopTestDependencies(withoutGit)
+  await mountWorkingDirectoryFixture(withoutGit)
+  await withoutGit.plugin(SandboxPolicyService, { mode: 'workspace-write', workspaceRoot: root })
+  await withoutGit.plugin(LocalSubprocessRuntime)
+  await withoutGit.plugin(LocalFileSystem, { cwd: root })
+  if (process.platform === 'darwin') await withoutGit.plugin(LocalSandboxProvider)
+  else await withoutGit.plugin(GitFixtureSandbox)
+  await withoutGit.plugin(AgentLoop, { agents: [] })
+  withoutGit.llm.registerAdapter(['mock'], new MockAdapter([]))
+  await expect(prepareTeamWorktree(withoutGit, spec, { id: TeamTaskId('task-3'), status: 'pending', revision: 1, subject: 'test', description: 'edit', blockedBy: [], writeScopes: ['result'] }, limits))
+    .rejects.toMatchObject({ code: 'TEAM_WORKTREE_UNAVAILABLE', message: 'team checkouts require the git capability' })
+  await expect(prepareTeamReviewWorktree(withoutGit, spec, checkout, checkout.headSha, limits))
+    .rejects.toMatchObject({ code: 'TEAM_WORKTREE_UNAVAILABLE', message: 'team checkouts require the git capability' })
   const submit = (world: Context, saved = checkout) => commitTeamWorktree(
     world, spec.parent, spec.signal, saved, checkout.headSha, ['result'], ['result'], 'fix', limits, vi.fn(),
   )

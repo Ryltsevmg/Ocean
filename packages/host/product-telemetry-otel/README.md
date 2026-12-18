@@ -36,7 +36,7 @@ Mount the plugin in a Cordis composition with the application identity; explicit
 - name: '@ocean/ocean-host-product-telemetry-otel'
   config:
     endpoint: http://127.0.0.1:4318/v1/logs # example collector, not a default
-    serviceName: deepseek-harness
+    serviceName: ocean
     serviceVersion: !!js process.env.OCEAN_APP_VERSION
     compression: gzip
     scheduledDelayMillis: 30000

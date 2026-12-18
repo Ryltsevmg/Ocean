@@ -3,23 +3,23 @@
 # After editing either side, bring the other along and re-record with:
 #   pnpm run verify-translation-pairing --write packages/deliverables/workspace-changes/README.md
 /:
-  en: 961e566f4c0c9b31
+  en: 32bb3ca026d38a26
   zh: 368dabdd8c4d53ec
 /ocean-ocean-workspace-changes:
   en: ce4c206aaeb66978
   zh: 20b02fd02cff858d
 /ocean-ocean-workspace-changes/summary:
-  en: 61639e7f0185b4d9
-  zh: 7c559b2863f073f9
+  en: 06303233553d9e5c
+  zh: 4d1b4e6dc8688692
 /ocean-ocean-workspace-changes/table-of-contents:
   en: d152484eb41ac6b4
   zh: 09388d293f9be9cb
 /ocean-ocean-workspace-changes/use-this-package:
-  en: 0ab7680d831598aa
-  zh: 2594f3c8c99cef24
+  en: fc573f7f0f20e8e1
+  zh: b8625bf63341bce0
 /ocean-ocean-workspace-changes/understand-the-implementation:
-  en: fa92af0b8d2095ce
-  zh: 90fc49f115f211a9
+  en: f38be774d47f0152
+  zh: 8591cb058093567d
 /ocean-ocean-workspace-changes/further-exploration:
   en: 0414d7dd27ff04da
   zh: 7330e568103d8108
@@ -30,8 +30,8 @@
   en: e7ba08477bf22c4e
   zh: f365439c69beb722
 /ocean-ocean-workspace-changes/known-limitations-and-deferred-work:
-  en: c7091685e5065a40
-  zh: 1e9b85962ea04187
+  en: 97525b55379ed694
+  zh: 94887ca0b93e517c
 /ocean-ocean-workspace-changes/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import ForgeService, { changeRequestKey } from '../src/index.ts'
+import ForgeService from '../src/index.ts'
+import { changeRequestKey } from '../src/keys.ts'
 import type { ForgeReviewData, ForgeReviewWrite, ForgeThreadId } from '../src/types.ts'
 import { demo, FakeProvider, forgeContext, provide, ref, snapshot } from './fake-provider.ts'
 
@@ -255,11 +256,13 @@ describe('forge registry', () => {
     expect(ctx.forge.repositoryFromRemote('fake://fake.test/Octo/Demo')).toBeUndefined()
   })
 
-  it('builds case-insensitive keys from forge, host, owner, name, and number', () => {
+  it('builds case-insensitive keys from forge, host, owner, name, and number, as the service hands them to providers', async () => {
+    ctx = await forgeContext()
     const upper = changeRequestKey(ref(9, { forge: 'fake', host: 'FAKE.test', owner: 'OCTO', name: 'DEMO' }))
 
     expect(upper).toBe('fake:fake.test/octo/demo#9')
     expect(changeRequestKey(ref(9))).toBe(upper)
+    expect(ctx.forge.changeRequestKey(ref(9, { forge: 'fake', host: 'FAKE.test', owner: 'OCTO', name: 'DEMO' }))).toBe(upper)
   })
 
   it.each([

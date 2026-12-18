@@ -345,6 +345,20 @@ describe('sessions.fork', () => {
     await ctx.fiber.dispose()
   })
 
+  it('records a side chat of its source in the child header alone', async () => {
+    const ctx = await composed()
+    const source = await liveAgent(ctx, 'session-source', 2)
+    const response = await (await remote(ctx)).fork(request({ sessionId: source.id, atSeq: 2, origin: 'side-chat' }))
+    expect(response.ok ? null : response.error).toBeNull()
+    if (!response.ok) return
+    const child = ctx.sessions.get(response.value.sessionId)
+    expect(child?.header).toMatchObject({ origin: 'side-chat', parentSession: source.id, isSeeded: true })
+    expect(child?.header.delegationDepth).toBeUndefined()
+    expect(source.header).toMatchObject({ id: source.id })
+    expect(source.header.origin).toBeUndefined()
+    await ctx.fiber.dispose()
+  })
+
   it('attaches a subagent fork to its nearest workspace-owning ancestor', async () => {
     const accounted: SessionId[] = []
     const attachSession = vi.fn<(sessionId: SessionId) => Promise<void>>()

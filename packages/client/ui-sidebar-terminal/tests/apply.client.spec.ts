@@ -12,6 +12,7 @@ import type { WebTerminalId, WebTerminalInfo } from '@ocean/ocean-api-terminal-c
 import { SidebarRightTabRegistry } from '@ocean/ocean-client-ui-sidebar-right/src/client/tab-registry.ts'
 import type { SidebarRightCloseHandler } from '@ocean/ocean-client-ui-sidebar-right/client'
 import type { SidebarRightOpenTab } from '@ocean/ocean-client-ui-sidebar-right/client'
+import type { QuoteInsert } from '@ocean/ocean-client-ui-conversation/client'
 import { apply, inject } from '../src/client/index.ts'
 import { apply as hostApply } from '../src/index.ts'
 import { TerminalGuide, type TerminalGuideInjected } from '../src/client/TerminalGuide.tsx'
@@ -29,7 +30,7 @@ vi.mock('../src/client/terminal.tsx', () => ({ TerminalBody: renderedTerminal })
 
 afterEach(() => { cleanup(); renderedTerminal.mockClear() })
 
-async function mountPlugin(options: { sessions?: boolean } = {}) {
+async function mountPlugin(options: { conversation?: boolean } = {}) {
   const ctx = new Context()
   const tabs = new SidebarRightTabRegistry(ctx)
   ctx.provide('sidebarRightTabs', tabs)
@@ -72,12 +73,14 @@ async function mountPlugin(options: { sessions?: boolean } = {}) {
   const openTabs = createSnapshotStore<readonly SidebarRightOpenTab[]>([])
   const commandTarget = vi.fn(), openTabFromTarget = vi.fn()
   const commands: ShortcutCommand[] = []
-  const quoteInsert = vi.fn(() => true)
-  const draft = { value: '' }
-  const input = { state: { getSnapshot: () => ({ draft: draft.value }) }, insertQuote: quoteInsert, focus: vi.fn() }
-  const conversation = { input: { for: vi.fn(() => input) } }
-  const scope = vi.fn(() => ({ get: (name: string) => name === 'conversation' ? conversation : undefined }))
-  if (options.sessions !== false) ctx.provide('sessions', { scope } as never)
+  // The conversation service numbers the heading; the fake hands the plugin the next index in turn.
+  const built: QuoteInsert[] = []
+  let accepted = true
+  const insertNumberedQuote = vi.fn((_sessionId: SessionId, _label: string, quote: (index: number) => QuoteInsert) => {
+    built.push(quote(built.length + 1))
+    return accepted
+  })
+  if (options.conversation !== false) ctx.provide('conversation', { input: { insertNumberedQuote } })
   ctx.provide('webTerminals', terminals as never)
   ctx.provide('sidebarRight', {
     tabDomain: { occurrence }, openTabIn, tabsIn, closeIn, openTabs, commandTarget, openTabFromTarget,
@@ -100,8 +103,9 @@ async function mountPlugin(options: { sessions?: boolean } = {}) {
   const fiber = await ctx.plugin({ inject, apply })
   return {
     tabs, entries, dictionaries, terminals, model, occurrence, openTabIn, tabsIn, closeIn, sidebarTabs, openTabs, theme,
-    commandTarget, openTabFromTarget, commands, represented, rosterListeners, releaseRoster, input, quoteInsert, scope, draft,
+    commandTarget, openTabFromTarget, commands, represented, rosterListeners, releaseRoster, built, insertNumberedQuote,
     setAdopted(next: boolean) { adopted = next },
+    setAccepted(next: boolean) { accepted = next },
     emitTheme() { ctx.emit('theme/change', theme) },
     get closeHandler() { return closeHandler },
     setParams(next: typeof params) { params = next },
@@ -272,37 +276,36 @@ it('closes the tabs of a terminal that leaves the roster in Agent control and ke
     await h.dispose()
   }
 })
-it('quotes selected terminal output into the retained Session input', async () => {
+it('quotes selected terminal output as the next numbered Terminal heading through the conversation service', async () => {
   const h = await mountPlugin()
   try {
     const entry = h.entries.find(item => item.name === 'sidebar.right.pane.tab')!
     const injected = entry.inject('session' as SessionId) as TerminalBodyInjected
     expect(injected.quoteSelection('npm test', 'bash')).toBe(true)
-    expect(h.quoteInsert).toHaveBeenCalledWith(
-      '## Terminal 1\nShell: bash\nSelection:\n```\nnpm test\n```',
-      expect.objectContaining({ title: 'bash', body: 'npm test' }),
-    )
-    expect(h.input.focus).toHaveBeenCalledOnce()
-    h.draft.value = '## Terminal 1\n'
+    expect(h.insertNumberedQuote).toHaveBeenCalledExactlyOnceWith('session', 'Terminal', expect.any(Function))
+    expect(h.built).toEqual([{
+      text: '## Terminal 1\nShell: bash\nSelection:\n```\nnpm test\n```',
+      summary: { label: 'quoteLabel', title: 'bash', detail: 'quoteDetail', body: 'npm test' },
+    }])
+    // A longer fence keeps backticks inside the selection within the quoted block.
     expect(injected.quoteSelection('a ``` b', 'bash')).toBe(true)
-    expect(h.quoteInsert).toHaveBeenLastCalledWith(
-      '## Terminal 2\nShell: bash\nSelection:\n````\na ``` b\n````',
-      expect.objectContaining({ body: 'a ``` b' }),
-    )
-    h.quoteInsert.mockReturnValueOnce(false)
-    expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
-    h.scope.mockReturnValueOnce(undefined as never)
+    expect(h.built[1]).toEqual({
+      text: '## Terminal 2\nShell: bash\nSelection:\n````\na ``` b\n````',
+      summary: { label: 'quoteLabel', title: 'bash', detail: 'quoteDetail', body: 'a ``` b' },
+    })
+    h.setAccepted(false)
     expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
   } finally {
     await h.dispose()
   }
 })
-it('refuses a terminal quote without a retained Session or composer', async () => {
-  const h = await mountPlugin({ sessions: false })
+it('refuses a terminal quote without the conversation service', async () => {
+  const h = await mountPlugin({ conversation: false })
   try {
     const entry = h.entries.find(item => item.name === 'sidebar.right.pane.tab')!
     const injected = entry.inject('session' as SessionId) as TerminalBodyInjected
     expect(injected.quoteSelection('npm test', 'bash')).toBe(false)
+    expect(h.built).toEqual([])
   } finally {
     await h.dispose()
   }

@@ -3,7 +3,7 @@ description: "仅限 Desktop 的 Agent 浏览器工具，作用于会话共享�
 kind: "package-reference"
 ---
 
-# @ocean/ocean-browser-use-desktop
+# @ocean/ocean-tool-browser-desktop
 
 [English](README.md) | 中文
 

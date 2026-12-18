@@ -1,10 +1,10 @@
 // @vitest-environment jsdom
 import type { ReactNode } from 'react'
-import { cleanup, render } from '@testing-library/react'
+import { cleanup, fireEvent, render } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Context } from '@deepseek-ai/cordis'
+import { Context } from '@deepseek-ai/cordis'
 import type {
-  ISessions, SessionListState, SessionReference, SessionSnapshot,
+  SessionListState, SessionReference, SessionSnapshot,
 } from '@ocean/ocean-api-session-controller/client'
 import type { ResourceProvider } from '@ocean/ocean-client-resources/client'
 import { sessionSnapshot } from '@ocean/ocean-client-test-runtime'
@@ -14,12 +14,16 @@ import type { SessionId } from '@ocean/ocean-session/types'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import {
   ConversationSlotPanel, FixedChatConversationView, parseSubagentChatAddress,
-  registerSidebarChat, subagentChatAddress, SUBAGENT_CHAT_ID, type SidebarChatTabProps,
+  registerSidebarChat, subagentChatAddress, SUBAGENT_CHAT_ID, type ConversationSlotPanelProps, type SidebarChatTabProps,
 } from '../src/client/sidebar-chat/index.tsx'
 import { SidebarChatTab } from '../src/client/sidebar-chat/index.tsx'
+import { setPendingQuote, takePendingQuote } from '../src/client/sidebar-chat/pending-quote.ts'
+import { SideChatHeaderAction } from '../src/client/sidebar-chat/SideChatHeaderAction.tsx'
+import { SideChatSelectionAction } from '../src/client/sidebar-chat/SideChatSelectionAction.tsx'
 
 const PARENT = 'parent/a' as SessionId
 const CHILD = 'child#1' as SessionId
+const UNRELATED = 'unrelated' as SessionId
 const ADDRESS: SubagentAddress = {
   parentSessionId: PARENT,
   childSessionId: CHILD,
@@ -85,10 +89,19 @@ describe('Sidebar chat registration', () => {
     let provider: ResourceProvider<'subagentchat'> | undefined
     let definition: SidebarRightTabDefinition | undefined
     const registrations: { options: Record<string, unknown>; component: unknown }[] = []
-    const ctx = {
-      sessions: { retain, refreshProjections, list } as unknown as ISessions,
+    const fork = vi.fn(async () => CHILD)
+    const binding = vi.fn(
+      (): { eventSource: { getSnapshot(): { entries: unknown[] } } } | undefined => ({ eventSource: { getSnapshot: () => ({ entries }) } }),
+    )
+    const openResource = vi.fn()
+    const entries: unknown[] = []
+    const registeredInteractions: { onInteraction: (event: unknown) => void }[] = []
+    const handlers: ((parent: SessionId, name: string, result: { kind: string; createdSessionId?: SessionId }) => void)[] = []
+    const ctx = Object.assign(new Context(), {
+      sessions: { retain, refreshProjections, list, fork, binding },
       resources: { register: (value: ResourceProvider<'subagentchat'>) => { provider = value; return () => {} } },
       sidebarRightTabs: { register: (value: SidebarRightTabDefinition) => { definition = value; return () => {} } },
+      sidebarRight: { openResource },
       slots: {
         inject: (_name: string, install: () => () => void) => install(),
         register: (options: Record<string, unknown>, component: unknown) => {
@@ -96,8 +109,22 @@ describe('Sidebar chat registration', () => {
           return () => {}
         },
       },
+      uiConversation: {
+        interactions: {
+          register: (value: { onInteraction: (event: unknown) => void }) => { registeredInteractions.push(value); return () => {} },
+        },
+      },
       effect: (install: () => unknown) => { install(); return () => {} },
-    } as unknown as Context
+      on: (_event: 'command/executed', listener: (parent: SessionId, name: string, result: { kind: string; createdSessionId?: SessionId }) => void) => {
+        handlers.push(listener)
+        return () => {}
+      },
+    })
+    const injected = (name: string): Record<string, unknown> => {
+      const found = registrations.find(entry => entry.options.name === name)
+      if (found === undefined) throw new Error(`no ${name} registration`)
+      return (found.options.inject as () => Record<string, unknown>)()
+    }
 
     registerSidebarChat(ctx, (key: string) => key === 'sidebar.chat' ? 'Chat' : key)
 
@@ -110,6 +137,8 @@ describe('Sidebar chat registration', () => {
     expect(definition?.title('invalid')).toBe('Chat')
     expect(registrations.map(entry => entry.options.name)).toEqual([
       'sidebar.right.tab.guide.entry',
+      'conversation.session.header.actions',
+      'conversation.chat.text-interaction',
       'sidebar.right.pane.tab',
       'sidebar.chat.conversation',
     ])
@@ -141,10 +170,129 @@ describe('Sidebar chat registration', () => {
 
     const invalid = provider!.open('invalid', { signal: new AbortController().signal })[Symbol.asyncIterator]()
     await expect(invalid.next()).rejects.toThrow('invalid chat resource address')
+
+    // The header action forks a side chat and carries the selected text as the child's pending draft.
+    const header = injected('conversation.session.header.actions') as {
+      open: (parent: SessionId, quote: string | undefined) => Promise<void>
+      openChat: (parent: SessionId, child: SessionId) => void
+    }
+    await header.open(PARENT, 'selected text')
+    expect(fork).toHaveBeenCalledExactlyOnceWith({ sessionId: PARENT, allowMigration: false, origin: 'side-chat' })
+    expect(openResource).toHaveBeenLastCalledWith(`dsh-resource://forkchat/session/${encodeURIComponent(CHILD)}?parent=${encodeURIComponent(PARENT)}`)
+    expect(takePendingQuote(CHILD)).toBe('selected text')
+    await header.open(PARENT, undefined)
+    expect(takePendingQuote(CHILD)).toBeUndefined()
+    // A completed `/side` command reveals the child it created; other outcomes change nothing.
+    handlers[0]!(PARENT, 'other', { kind: 'success', createdSessionId: CHILD })
+    handlers[0]!(PARENT, 'side', { kind: 'error' })
+    handlers[0]!(PARENT, 'side', { kind: 'success' })
+    expect(openResource).toHaveBeenCalledTimes(2)
+    handlers[0]!(PARENT, 'side', { kind: 'success', createdSessionId: CHILD })
+    expect(openResource).toHaveBeenCalledTimes(3)
+    // The selection gesture opens only for a selection, and its action shares the header's opener.
+    const open = vi.fn()
+    registeredInteractions[0]!.onInteraction({ trigger: 'contextmenu', hasSelection: true, open })
+    registeredInteractions[0]!.onInteraction({ trigger: 'selection', hasSelection: false, open })
+    expect(open).not.toHaveBeenCalled()
+    registeredInteractions[0]!.onInteraction({ trigger: 'selection', hasSelection: true, open })
+    expect(open).toHaveBeenCalledOnce()
+    expect(injected('conversation.chat.text-interaction').open).toBe(header.open)
+    // The tab body quotes the child's last assistant reply, skipping entries without text.
+    const childQuote = injected('sidebar.right.pane.tab').childQuote as (sessionId: SessionId) => string | undefined
+    expect(childQuote(CHILD)).toBeUndefined()
+    entries.push(
+      { type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: ' earlier ' }, { type: 'text', text: 'answer' }] } } } },
+      undefined,
+      { type: 'other', event: { type: 'assistant/message', data: { message: { content: [{ type: 'text', text: 'ignored' }] } } } },
+      { type: 'event', event: { type: 'user/message', data: {} } },
+      { type: 'event', event: { type: 'assistant/message', data: {} } },
+      { type: 'event', event: { type: 'assistant/message', data: { message: { content: [{ type: 'tool', text: 'ignored' }, { type: 'text' }] } } } },
+    )
+    expect(childQuote(CHILD)).toBe('earlier \nanswer')
+    // Every later reply without text leaves nothing to quote, and neither does an unbound Session.
+    entries.splice(0, entries.length, { type: 'event', event: { type: 'assistant/message', data: {} } })
+    expect(childQuote(CHILD)).toBeUndefined()
+    binding.mockReturnValueOnce(undefined)
+    expect(childQuote(CHILD)).toBeUndefined()
   })
 })
 
 describe('Sidebar chat components', () => {
+  const emptyList: SessionListState = { ids: [], byId: {}, phase: 'ready', projectionsBySession: {} }
+  const sideChats: SessionListState = {
+    ...emptyList,
+    ids: [PARENT, CHILD, UNRELATED],
+    byId: {
+      [PARENT]: { id: PARENT, displayTitle: 'Root', running: false, blank: false, updatedAt: 0, retainedBy: {} },
+      [CHILD]: {
+        id: CHILD, displayTitle: 'Pricing question', running: true, blank: false, updatedAt: 1, parentId: PARENT, origin: 'side-chat', retainedBy: {},
+      },
+      [UNRELATED]: {
+        id: UNRELATED, displayTitle: 'Other', running: false, blank: false, updatedAt: 2, parentId: PARENT, origin: 'subagent', retainedBy: {},
+      },
+    },
+  }
+
+  it('starts a side chat from the selection surface with the selected text and clears the selection', () => {
+    const open = vi.fn(async () => {})
+    const dismiss = vi.fn()
+    const clearSelection = vi.fn()
+    const props = {
+      sessionId: PARENT, open, dismiss, clearSelection, readText: () => ' selected text ', t: (key: string) => key,
+    } as import('react').ComponentProps<typeof SideChatSelectionAction>
+    const view = render(<SideChatSelectionAction {...props} />)
+    fireEvent.click(view.getByRole('button', { name: 'header.askInSideChat' }))
+    expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, 'selected text')
+    expect(clearSelection).toHaveBeenCalledOnce()
+    expect(dismiss).toHaveBeenCalledOnce()
+  })
+
+  it('starts a side chat without a quote when the selection surface has no text', () => {
+    const open = vi.fn(async () => {})
+    for (const readText of [() => undefined, () => '   ']) {
+      const props = {
+        sessionId: PARENT, open, dismiss: vi.fn(), clearSelection: vi.fn(), readText, t: (key: string) => key,
+      } as import('react').ComponentProps<typeof SideChatSelectionAction>
+      const view = render(<SideChatSelectionAction {...props} />)
+      fireEvent.click(view.getByRole('button', { name: 'header.askInSideChat' }))
+      view.unmount()
+    }
+    expect(open.mock.calls).toEqual([[PARENT, undefined], [PARENT, undefined]])
+  })
+
+  it('renders no header action without side chats, then lists them with a new side chat first', () => {
+    const open = vi.fn(async () => {})
+    const openChat = vi.fn()
+    const t = (key: string, args?: Record<string, string>) => args?.count === undefined ? key : `${key}:${args.count}`
+    const headerProps = (state: SessionListState) => ({
+      sessionId: PARENT, open, openChat, t,
+      useSessions: ((selector: (state: SessionListState) => unknown) => selector(state)) as never,
+    } as import('react').ComponentProps<typeof SideChatHeaderAction>)
+    expect(render(<SideChatHeaderAction {...headerProps(emptyList)} />).container.textContent).toBe('')
+    const view = render(<SideChatHeaderAction {...headerProps(sideChats)} />)
+    fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
+    fireEvent.click(view.getByText('header.sideChat'))
+    expect(open).toHaveBeenCalledExactlyOnceWith(PARENT, undefined)
+    fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
+    fireEvent.click(view.getByText('Pricing question'))
+    expect(openChat).toHaveBeenCalledExactlyOnceWith(PARENT, CHILD)
+    // Escape closes the list without opening anything; a settled side chat is marked idle.
+    fireEvent.click(view.getByRole('button', { name: 'header.sideChats:1' }))
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+    expect(view.getByRole('button', { name: 'header.sideChats:1' }).getAttribute('aria-expanded')).toBe('false')
+    expect(open).toHaveBeenCalledOnce()
+    view.unmount()
+    const settled: SessionListState = {
+      ...sideChats,
+      byId: { ...sideChats.byId, [CHILD]: { ...sideChats.byId[CHILD]!, running: false } },
+    }
+    const idle = render(<SideChatHeaderAction {...headerProps(settled)} />)
+    fireEvent.click(idle.getByRole('button', { name: 'header.sideChats:1' }))
+    expect(document.querySelector('[data-state="idle"]')).not.toBeNull()
+    expect(document.querySelector('[data-state="ongoing"]')).toBeNull()
+    idle.unmount()
+  })
+
   it('binds a live resource reference around the child Session slot', () => {
     const reference = { sessionId: CHILD } as SessionReference
     let snapshot = { status: 'loading', value: undefined, failure: undefined } as const
@@ -155,7 +303,8 @@ describe('Sidebar chat components', () => {
       useResource: () => snapshot,
       SessionProvider,
       renderSlot,
-    } as unknown as SidebarChatTabProps
+      t: (key: string) => key,
+    } as SidebarChatTabProps
     const view = render(<SidebarChatTab {...props} />)
     expect(view.container.textContent).toBe('')
 
@@ -164,6 +313,40 @@ describe('Sidebar chat components', () => {
     expect(view.getByText('child conversation')).toBeTruthy()
     expect(SessionProvider).toHaveBeenCalledWith(expect.objectContaining({ session: reference }), {})
     expect(renderSlot).toHaveBeenCalledWith('sidebar.chat.conversation', {})
+  })
+
+  it('quotes the last assistant reply into the parent composer', () => {
+    const reference = { sessionId: CHILD } as SessionReference
+    const insertQuote = vi.fn(() => true)
+    const props = {
+      useTabInfo: () => ({ tab: { contentId: subagentChatAddress(ADDRESS) } }),
+      useResource: () => ({ status: 'live', value: { address: ADDRESS, reference }, failure: undefined }),
+      SessionProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
+      renderSlot: () => <span>child conversation</span>,
+      childQuote: () => 'the answer',
+      inputActions: { insertQuote },
+      t: (key: string) => key,
+    } as SidebarChatTabProps
+    const view = render(<SidebarChatTab {...props} />)
+    fireEvent.click(view.getByRole('button', { name: 'sidebar.addToParent' }))
+    expect(insertQuote).toHaveBeenCalledExactlyOnceWith('## Side chat\n\nthe answer')
+  })
+
+  it('seeds the child composer with the pending selection once its conversation mounts, and only once', () => {
+    setPendingQuote(CHILD, 'queued question')
+    const insertQuote = vi.fn(() => true)
+    const panel = () => render(<ConversationSlotPanel {...({
+      sessionId: CHILD,
+      useSession: (select: (value: SessionSnapshot) => unknown) => select(sessionSnapshot(CHILD)),
+      useConversation: (select: (value: { activeTargets: ReadonlySet<string> }) => unknown) => select({ activeTargets: new Set() }),
+      useSessions: (select: (value: SessionListState) => unknown) => select(emptyList),
+      renderFactorySlot: () => null,
+      inputActions: { insertQuote },
+    } as ConversationSlotPanelProps)} />)
+    panel().unmount()
+    expect(insertQuote).toHaveBeenCalledExactlyOnceWith('## Side chat\n\nqueued question')
+    panel().unmount()
+    expect(insertQuote).toHaveBeenCalledOnce()
   })
 
   it.each([

@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { makeTranslate } from '@ocean/ocean-client-test-runtime'
 import { SessionId } from '@ocean/ocean-session/types'
+import type { WorkspaceChangedFile } from '@ocean/ocean-workspace-changes/types'
 import { ChangedFiles } from '../src/client/ChangedFiles.tsx'
 import { ChangesDiffStore } from '../src/client/changes-diff.ts'
 import { changesDiffUrl } from '../src/changes.ts'
@@ -16,19 +17,28 @@ afterEach(() => { cleanup(); vi.useRealTimers() })
 const sessionId = SessionId('hover-session')
 const files = ['main.ts', 'second.ts'].map(path => ({ path, display: path, added: 1, deleted: 1 }))
 
-function mount(fileCount = 2) {
+function mount(fileCount = 2, rows: WorkspaceChangedFile[] = files.slice(0, fileCount)) {
   const diffs = new ChangesDiffStore()
   const loadChangesDiff = vi.fn<ChangesDiffStore['load']>().mockResolvedValue(undefined)
   const openReview = vi.fn()
   const subscribe = diffs.state.subscribe.bind(diffs.state)
   const getSnapshot = diffs.state.getSnapshot.bind(diffs.state)
-  const changes = { seq: 5, files: files.slice(0, fileCount), total: fileCount, added: fileCount, deleted: fileCount }
+  const changes = { seq: 5, files: rows, total: rows.length, added: rows.length, deleted: rows.length }
   const view = render(<ChangedFiles changes={changes}
     cwd="/workspace" sessionId={sessionId} t={makeTranslate(en)} openReview={openReview}
     loadChangesDiff={loadChangesDiff}
     useChangesDiff={select => select(useSyncExternalStore(subscribe, getSnapshot))} />)
   return { view, diffs, loadChangesDiff, openReview, row: screen.getByRole('button', { name: 'View changes to main.ts' }) }
 }
+
+it('marks rows the agent and an external tool each changed with their origin', () => {
+  mount(2, [
+    { path: 'main.ts', display: 'main.ts', added: 1, deleted: 1, origin: 'agent' },
+    { path: 'second.ts', display: 'second.ts', added: 1, deleted: 1, origin: 'external' },
+  ])
+  expect([...document.querySelectorAll('[data-origin]')].map(badge => [badge.getAttribute('data-origin'), badge.textContent]))
+    .toEqual([['agent', 'Agent'], ['external', 'External']])
+})
 
 it.each([1, 2])('reads only after 500ms and renders the selected comparison with %i files', (fileCount) => {
   const { row, diffs, loadChangesDiff, openReview } = mount(fileCount)

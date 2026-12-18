@@ -3,7 +3,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { CORDIS_TREE_TOPIC } from '../bridge/messages/cordis.ts'
 import type { InspectorStatePublisher } from '../bridge/publisher.ts'
-import type { InspectorJsonValue } from '../json.ts'
 import type { CordisTreeLimits } from './collector.ts'
 import { observeCordisTree } from './observer.ts'
 
@@ -20,6 +19,6 @@ export function publishCordisTree(
   limits: CordisTreeLimits,
 ): () => void {
   return observeCordisTree(ctx, (snapshot) => {
-    publisher.setState(CORDIS_TREE_TOPIC, snapshot as unknown as InspectorJsonValue)
+    publisher.setState(CORDIS_TREE_TOPIC, snapshot)
   }, limits)
 }

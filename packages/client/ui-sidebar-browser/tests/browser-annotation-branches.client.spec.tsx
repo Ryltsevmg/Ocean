@@ -37,11 +37,17 @@ function mount(overrides: {
   return { view, close, inputActions }
 }
 
+/** Narrow a React prop value to the click handler the component attached. */
+function isClickHandler(value: unknown): value is () => void {
+  return typeof value === 'function'
+}
+
 function reactClick(element: HTMLElement): void {
   const key = Object.keys(element).find(entry => entry.startsWith('__reactProps$'))
   if (key === undefined) throw new Error('no React props on element')
-  const handler = (element as unknown as Record<string, { onClick?: () => void }>)[key]?.onClick
-  act(() => { handler?.() })
+  const props: unknown = Reflect.get(element, key)
+  const onClick: unknown = typeof props === 'object' && props !== null && 'onClick' in props ? Reflect.get(props, 'onClick') : undefined
+  act(() => { if (isClickHandler(onClick)) onClick() })
 }
 
 describe('BrowserAnnotation branches', () => {

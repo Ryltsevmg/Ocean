@@ -1,4 +1,4 @@
-/** Browser-safe panel state, the worktree request record, Remote error codes, and Host configuration of the forge panel. */
+/** Browser-safe panel state, the worktree event payload, Remote error codes, and Host configuration of the forge panel. */
 
 import type {} from '@ocean/ocean-typert-protocol'
 import type { ChangeRequestSnapshot, ForgeCommit, ForgeReadiness, ForgeRepository } from '@ocean/ocean-experimental-forge/types'
@@ -41,7 +41,7 @@ export interface ForgeSessionWorktree {
   readonly repositoryRoot: string
 }
 
-/** Payload of the `plugin:client-ui-forge/worktree` record. */
+/** Payload of the `forge-panel/worktree` event, and of the `plugin:client-ui-forge/worktree` record that earlier builds wrote. */
 export type WorktreeRecord =
   /** Create a worktree before the Session's first step, starting from `from`, or from HEAD when it is null. */
   | { readonly action: 'request'; readonly from: string | null }
@@ -490,9 +490,18 @@ declare module '@ocean/ocean-typert-protocol' {
 }
 
 declare module '@ocean/ocean-session/types' {
-  interface PluginRecordMap {
-    /** A request, withdrawal, or creation of the worktree a Session starts in. */
-    'plugin:client-ui-forge/worktree': WorktreeRecord
+  interface SessionEventMap {
+    /**
+     * One worktree action the forge panel takes on the Session before its
+     * first step: a request, its withdrawal, the created worktree, or the
+     * start and end of a restoration. Required on read: the `forgeWorktree`
+     * projection keeps the request, the created worktree, and an unfinished
+     * restoration from these events, and a reader that skipped one would let
+     * a message start in the wrong checkout. Earlier builds wrote the same
+     * payload as the ignorable `plugin:client-ui-forge/worktree` record,
+     * which the projection still folds.
+     */
+    'forge-panel/worktree': WorktreeRecord
   }
 }
 

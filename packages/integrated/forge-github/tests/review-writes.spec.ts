@@ -1,6 +1,7 @@
 /** GitHub review thread and pending review writes check the head first, send JSON on stdin, and never retry. */
 import { describe, expect, it } from 'vitest'
 import type { ForgeCommentId, ForgeReviewId, ForgeReviewWrite, ForgeThreadId } from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import { GhTimeoutError, GhUnavailableError, type GhOutput, type GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import {
@@ -53,7 +54,7 @@ function fakeGh(check: GhOutput, ...mutations: Array<GhOutput | Thrown>): { run:
 }
 
 function provider(run: GhRunner): GitHubProvider {
-  return new GitHubProvider(run, ['github.com'], { maxOutputBytes: 8_388_608, maxReviewThreads: 1_000, maxCommits: 250, maxViewedFiles: 3_000 })
+  return new GitHubProvider(run, ['github.com'], { maxOutputBytes: 8_388_608, maxReviewThreads: 1_000, maxCommits: 250, maxViewedFiles: 3_000 }, changeRequestKey)
 }
 
 function payload(field: string, value: unknown = { id: 'x' }): GhOutput {

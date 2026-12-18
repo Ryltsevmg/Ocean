@@ -1,6 +1,7 @@
 /** GitHub review mutations preserve explicit sides and commits and never retry ambiguous writes. */
 import { describe, expect, it, vi } from 'vitest'
 import type { ForgeReviewRequest } from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import { GhTimeoutError, GhUnavailableError, type GhRunner } from '../src/gh.ts'
 
@@ -12,7 +13,7 @@ const single: ForgeReviewRequest = { kind: 'comment', headSha: head, comment }
 const success = { exitCode: 0, stdout: JSON.stringify({ html_url: 'https://github.com/octo/demo/pull/7#discussion_r1' }), stderr: '' }
 function fixture() {
   const gh = vi.fn<GhRunner>().mockResolvedValueOnce({ exitCode: 0, stdout: JSON.stringify({ head: { sha: head }, state: 'open' }), stderr: '' }).mockResolvedValue(success)
-  return { gh, provider: new GitHubProvider(gh, ['github.com'], LIMITS), signal: new AbortController().signal }
+  return { gh, provider: new GitHubProvider(gh, ['github.com'], LIMITS, changeRequestKey), signal: new AbortController().signal }
 }
 
 describe('review submission', () => {
@@ -92,7 +93,7 @@ describe('review submission', () => {
   })
   it('rejects a host outside the provider configuration without invoking gh', async () => {
     const { gh, signal } = fixture()
-    expect(await new GitHubProvider(gh, ['enterprise.test'], LIMITS).submitReview(ref, single, signal)).toMatchObject({ ok: false, code: 'failed' })
+    expect(await new GitHubProvider(gh, ['enterprise.test'], LIMITS, changeRequestKey).submitReview(ref, single, signal)).toMatchObject({ ok: false, code: 'failed' })
     expect(gh).not.toHaveBeenCalled()
   })
 })

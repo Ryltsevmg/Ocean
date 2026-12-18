@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import { GhOutputLimitError, type GhOutput, type GhRunner } from '../src/gh.ts'
 import { GitHubProvider } from '../src/provider.ts'
 import type { GitHubLimits } from '../src/provider.ts'
@@ -21,7 +22,7 @@ function fakeGh(handler: (args: readonly string[]) => GhOutput): { run: GhRunner
 }
 
 function provider(run: GhRunner, limits: Partial<GitHubLimits> = {}): GitHubProvider {
-  return new GitHubProvider(run, ['github.com'], { maxOutputBytes: 8_388_608, maxReviewThreads: 1_000, maxCommits: 250, maxViewedFiles: 3_000, ...limits })
+  return new GitHubProvider(run, ['github.com'], { maxOutputBytes: 8_388_608, maxReviewThreads: 1_000, maxCommits: 250, maxViewedFiles: 3_000, ...limits }, changeRequestKey)
 }
 
 function page(nodes: readonly unknown[], next: string | null = null): Record<string, unknown> {

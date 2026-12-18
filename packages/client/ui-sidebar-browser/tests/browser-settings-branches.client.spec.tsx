@@ -23,10 +23,10 @@ function stubDesktop(handler: Handler) {
   const runProfile = vi.fn((_lease: DesktopBrowserLeaseId, request: DesktopBrowserProfileRequest) => handler(request))
   const release = vi.fn(async () => {})
   const acquire = vi.fn(async () => ({ lease: LEASE, partition: 'persist:test' }))
-  const desktop = {
+  const desktop: DesktopBrowserBridge = {
     acquire, release, runProfile,
     onOpenRequested: vi.fn(), onHandoff: vi.fn(), bindAgent: vi.fn(), resumeAgent: vi.fn(), unbindAgent: vi.fn(),
-  } as unknown as DesktopBrowserBridge
+  }
   return { desktop, acquire, release, runProfile }
 }
 

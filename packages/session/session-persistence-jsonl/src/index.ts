@@ -1285,7 +1285,7 @@ class JsonlSessionPersistence extends SessionPersistence {
     readonly cwd?: string
     readonly parentSession?: string
     readonly isSeeded: boolean
-    readonly origin?: 'subagent'
+    readonly origin?: 'subagent' | 'side-chat'
     readonly delegationDepth: number
     readonly agentPreset?: string
   }): SessionHeader {

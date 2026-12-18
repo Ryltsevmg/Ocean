@@ -7,8 +7,7 @@ import type {} from '@ocean/ocean-fs'
 import type { SandboxExecutionPolicy } from '@ocean/ocean-sandbox'
 import type {} from '@ocean/ocean-sandbox-policy'
 import type {} from '@ocean/ocean-settings'
-import { appendPluginRecord } from '@ocean/ocean-session'
-import type { Session } from '@ocean/ocean-session'
+import type { Session, SessionId } from '@ocean/ocean-session'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import type {} from '@ocean/ocean-working-directory'
 import { MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
@@ -17,7 +16,7 @@ import { PREPARE_DIRECTORY } from './directory.ts'
 import { generatedWorktreeName } from './name.ts'
 import { runCommand, scanCommand } from './process.ts'
 import type { ProcessConfig } from './process.ts'
-import { CREATED_RECORD, worktreeProjection } from './projection.ts'
+import { worktreeProjection } from './projection.ts'
 import type { WorktreeProjectionState } from './projection.ts'
 import { checkoutIdentity, registration, removeCheckout } from './removal.ts'
 import type { GitScan } from './removal.ts'
@@ -28,8 +27,6 @@ import type {
 export type {
   CreatedWorktree, CreateWorktreePhase, CreateWorktreeRequest, RestoredWorktree, RestoreWorktreeRequest, WorktreeCleanup, WorktreeCreation,
 } from './types.ts'
-export { generatedWorktreeName } from './name.ts'
-export { CREATED_RECORD, createdWorktreeSchema, worktreeProjection } from './projection.ts'
 export type { WorktreeProjectionState } from './projection.ts'
 
 /** Worktree location, generated names, executables, subprocess resource limits, and the archive cleanup switch. */
@@ -148,8 +145,10 @@ export class WorktreeService extends Service {
    * Existing branches or checkout paths fail. Uncommitted files stay in the source checkout.
    * Checkout disables configured clean, smudge, and process filters without changing Git config.
    * Repository-local replacement refs still apply; baseCommit reports the resolved object name.
-   * The new checkout becomes current only after Git setup succeeds. Failures may retain newly
-   * allocated Git/filesystem artifacts; no branch or checkout is removed automatically.
+   * The new checkout becomes current only after Git setup succeeds, and the
+   * creation is appended to the Session log as a `worktree/created` event
+   * once it is. Failures may retain newly allocated Git/filesystem artifacts;
+   * no branch or checkout is removed automatically.
    * @param agent - caller whose current directory selects the source repository and file policy.
    * @param request - optional new name and local revision; defaults are generated name and HEAD.
    * @param signal - cancellation of lookup, creation, and working-directory publication.
@@ -216,6 +215,21 @@ export class WorktreeService extends Service {
   }
 
   /**
+   * Build the branch and checkout name {@link WorktreeService.create} generates
+   * for a Session when its request omits `name`: the prefix, the first eight
+   * hexadecimal digits of the first UUID in the Session id, a hyphen, and four
+   * random hexadecimal digits. A caller that shows the name before creation
+   * passes it back as `name`; a different result on a later call is expected,
+   * because the digits are random.
+   * @param sessionId - id of the Session the worktree is created for.
+   * @param prefix - name prefix; defaults to this service's `namePrefix`.
+   * @returns the generated name; it is unique only with high probability, so creation still rejects an existing branch.
+   */
+  generatedName(sessionId: SessionId, prefix: string = this.config.namePrefix): string {
+    return generatedWorktreeName(prefix, sessionId)
+  }
+
+  /**
    * Inspect a recorded checkout under the Session's policy and, when eligible
    * and admitted, remove it and its registration without force or branch
    * deletion. A rejection can leave a partial directory; the branch stays.
@@ -241,7 +255,7 @@ export class WorktreeService extends Service {
   }
 
   private resolve(agent: Agent, request: CreateWorktreeRequest): WorktreeSpec {
-    const branch = request.name ?? generatedWorktreeName(this.config.namePrefix, agent.session.id)
+    const branch = request.name ?? this.generatedName(agent.session.id)
     if (!relativePath(branch) || branch.startsWith('-')) throw new Error('worktree name must be a relative Git branch name')
     const revision = request.from ?? 'HEAD'
     if (revision.length === 0) throw new Error('worktree from must name a local commit, branch, or tag')
@@ -279,7 +293,7 @@ export class WorktreeService extends Service {
       await run(path, ['--work-tree', path, 'reset', '--hard', '--no-recurse-submodules', baseCommit], undefined, overrides)
       const canonicalPath = await this.ctx.workingDirectory.set(agent, path, signal)
       const created: CreatedWorktree = { path: canonicalPath, branch, baseCommit, repositoryRoot }
-      appendPluginRecord(agent.session, CREATED_RECORD, created)
+      agent.session.append('worktree/created', created)
       return created
     } catch (error) {
       throw new Error(`Could not finish worktree ${branch} at ${path}. Any created checkout and branch are retained. ${error instanceof Error ? error.message : String(error)}`, { cause: error })

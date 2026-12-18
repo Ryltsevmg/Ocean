@@ -1,6 +1,5 @@
 /** GitHub implementation of the forge provider contract. */
 
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
 import type {
   BranchUpdateRequest, ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeCommitList, ForgeFailure,
   ForgeProvider, ForgeReadiness, ForgeRepository, ForgeRerunRequest, ForgeReviewData, ForgeReviewerCandidate, ForgeReviewersRequest,
@@ -85,16 +84,19 @@ export class GitHubProvider implements ForgeProvider {
 
   private readonly gh: GhRunner
   private readonly limits: GitHubLimits
+  private readonly keyOf: (ref: ChangeRequestRef) => ChangeRequestKey
 
   /**
    * @param gh - runner that executes `gh` on the host.
    * @param hosts - host names this provider serves, such as `github.com` and Enterprise hosts.
    * @param limits - bounds on retained check and review bytes, counted and read review threads, listed commits, and listed
    * viewed files.
+   * @param keyOf - the forge registry's `changeRequestKey`, which keys every `fetch` result by its change request.
    */
-  constructor(gh: GhRunner, hosts: readonly string[], limits: GitHubLimits) {
+  constructor(gh: GhRunner, hosts: readonly string[], limits: GitHubLimits, keyOf: (ref: ChangeRequestRef) => ChangeRequestKey) {
     this.gh = gh
     this.limits = limits
+    this.keyOf = keyOf
     this.hosts = new Set(hosts.map(host => host.toLowerCase()))
   }
 
@@ -124,7 +126,7 @@ export class GitHubProvider implements ForgeProvider {
     for (const ref of refs) {
       const failure = this.hostFailure(ref.repository.host)
       if (failure !== undefined) {
-        results.set(changeRequestKey(ref), failure)
+        results.set(this.keyOf(ref), failure)
         continue
       }
       const group = byHost.get(ref.repository.host)
@@ -143,7 +145,7 @@ export class GitHubProvider implements ForgeProvider {
     try {
       const results = await this.fetchHost(ref.repository.host, [ref], signal, true)
       // oxlint-disable-next-line typescript/no-non-null-assertion -- fetchHost returns one result for each requested ref.
-      return results.get(changeRequestKey(ref))!
+      return results.get(this.keyOf(ref))!
     } catch (error) {
       if (signal.aborted) throw signal.reason
       return processFailure(error)
@@ -454,14 +456,14 @@ export class GitHubProvider implements ForgeProvider {
     }
     const threads: SnapshotPages['threads'] = async (id, cursor, first) => await continuation(
       ['-f', `query=${THREADS_QUERY}`, '-f', `id=${id}`, '-f', `cursor=${cursor}`, '-F', `first=${first}`], mapThreadPageResponse)
-    if (!completeChecks && hasGraphqlFields(body)) return await mapSnapshotResponse(body, query, { threads })
-    if (bytes > this.limits.maxOutputBytes) return new Map([...query.targets.values()].map(ref => [changeRequestKey(ref), tooLarge]))
+    if (!completeChecks && hasGraphqlFields(body)) return await mapSnapshotResponse(body, query, { threads }, this.keyOf)
+    if (bytes > this.limits.maxOutputBytes) return new Map([...query.targets.values()].map(ref => [this.keyOf(ref), tooLarge]))
     if (hasGraphqlFields(body)) {
       return await mapSnapshotResponse(body, query, { threads, checks: async (id, cursor) => await continuation(
-        ['-f', `query=${CHECKS_QUERY}`, '-f', `id=${id}`, '-f', `cursor=${cursor}`], mapCheckPageResponse) })
+        ['-f', `query=${CHECKS_QUERY}`, '-f', `id=${id}`, '-f', `cursor=${cursor}`], mapCheckPageResponse) }, this.keyOf)
     }
     const failure = responseFailure(output, body)
-    return new Map([...query.targets.values()].map(ref => [changeRequestKey(ref), failure] as const))
+    return new Map([...query.targets.values()].map(ref => [this.keyOf(ref), failure] as const))
   }
 
   /**

@@ -4,6 +4,7 @@ import type { InputTriggerCandidate } from '@ocean/ocean-client-ui-input-trigger
 import {
   IconCompactOutlineRegular, IconDownloadOutlineRegular,
   IconGoalOutlineRegular, IconPaperPlaneOutlineRegular, IconPlanOutlineRegular,
+  IconNewChatOutlineRegular,
   PermissionIconFullAccessRegular,
 } from '@ocean/ocean-client-ui-primitives'
 import type { IconProps } from '@ocean/ocean-client-ui-primitives'
@@ -45,6 +46,7 @@ const HOST_FACES: ReadonlyMap<BuiltinCommandName, HostFace> = new Map([
   hostFace('compact', IconCompactOutlineRegular),
   hostFace('permission', PermissionIconFullAccessRegular),
   hostFace('export', IconDownloadOutlineRegular),
+  hostFace('side', IconNewChatOutlineRegular),
 ])
 
 /**

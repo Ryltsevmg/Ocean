@@ -1,0 +1,41 @@
+{
+  "formatVersion": 2,
+  "roots": [
+    {"key":"event:forge-panel/worktree","kind":"event","event":"forge-panel/worktree","surface":false,"digest":"9b0df5d414b5d04568d798cfc45084c10ae1c6aa2822ef27161cfc6275fa2cfe"},
+    {"key":"event:forge-session/binding","kind":"event","event":"forge-session/binding","surface":false,"digest":"02c7371ea24accfe51b6e9c01e7bc277b78d434fa9556e28cb01118275e83243"},
+    {"key":"event:worktree/created","kind":"event","event":"worktree/created","surface":false,"digest":"28bc5781dd576bc2e70e1294a4b76b74eac1e6525df93422f9b263317b68ad6d"}
+  ],
+  "types": [],
+  "nodes": {
+    "02c7371ea24accfe": {"kind":"object","properties":[{"name":"data","type":"a831c779defe62cd","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"797ca38f0a0df683","optional":false}],"indices":[]},
+    "0657d3ca5ac4e7bf": {"kind":"primitive","type":"number"},
+    "201a07c8b7eeb004": {"kind":"union","types":["880ea8a672c51cf0","bd121f78e36328a7","cc33a158d1afd390","f5bbfc0db6452a78"]},
+    "24a64fd1f79a66cf": {"kind":"literal","value":"restored"},
+    "27e9b87148a76e90": {"kind":"literal","value":"created"},
+    "28bc5781dd576bc2": {"kind":"object","properties":[{"name":"data","type":"81a45e7cb1203bf8","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"37ea8f1e761b5d15","optional":false}],"indices":[]},
+    "298e0473982b7dc5": {"kind":"object","properties":[{"name":"action","type":"27e9b87148a76e90","optional":false},{"name":"worktree","type":"5d1c304a91532d34","optional":false}],"indices":[]},
+    "37ea8f1e761b5d15": {"kind":"literal","value":"worktree/created"},
+    "4b8a42fbafc0e837": {"kind":"object","properties":[{"name":"action","type":"4e7937aa6e19df6c","optional":false},{"name":"from","type":"799231ac91869a66","optional":false}],"indices":[]},
+    "4cd48f3e5108bd6e": {"kind":"primitive","type":"string"},
+    "4e7937aa6e19df6c": {"kind":"literal","value":"request"},
+    "5ae1eaad2f4f1f1b": {"kind":"object","properties":[{"name":"action","type":"db837502ca1003dc","optional":false}],"indices":[]},
+    "5d1c304a91532d34": {"kind":"object","properties":[{"name":"baseCommit","type":"4cd48f3e5108bd6e","optional":false},{"name":"branch","type":"4cd48f3e5108bd6e","optional":false},{"name":"from","type":"799231ac91869a66","optional":false},{"name":"path","type":"4cd48f3e5108bd6e","optional":false},{"name":"repositoryRoot","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "797ca38f0a0df683": {"kind":"literal","value":"forge-session/binding"},
+    "799231ac91869a66": {"kind":"union","types":["4cd48f3e5108bd6e","938f7c7357bc403e"]},
+    "81a45e7cb1203bf8": {"kind":"object","properties":[{"name":"baseCommit","type":"4cd48f3e5108bd6e","optional":false},{"name":"branch","type":"4cd48f3e5108bd6e","optional":false},{"name":"path","type":"4cd48f3e5108bd6e","optional":false},{"name":"repositoryRoot","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "873c7b6764749279": {"kind":"object","properties":[{"name":"action","type":"a201c0ea1efbb718","optional":false}],"indices":[]},
+    "880ea8a672c51cf0": {"kind":"literal","value":"dismiss"},
+    "938f7c7357bc403e": {"kind":"primitive","type":"null"},
+    "9b0df5d414b5d045": {"kind":"object","properties":[{"name":"data","type":"f2fb647addc237f5","optional":false},{"name":"ignorable","type":"dacf3d5f3e4ff619","optional":true},{"name":"seq","type":"0657d3ca5ac4e7bf","optional":false},{"name":"time","type":"0657d3ca5ac4e7bf","optional":false},{"name":"type","type":"b27042548e013da0","optional":false}],"indices":[]},
+    "a201c0ea1efbb718": {"kind":"literal","value":"cancel"},
+    "a831c779defe62cd": {"kind":"object","properties":[{"name":"action","type":"201a07c8b7eeb004","optional":false},{"name":"url","type":"4cd48f3e5108bd6e","optional":false}],"indices":[]},
+    "b27042548e013da0": {"kind":"literal","value":"forge-panel/worktree"},
+    "bd121f78e36328a7": {"kind":"literal","value":"discover"},
+    "cb41b52f7ebd65e8": {"kind":"object","properties":[{"name":"action","type":"24a64fd1f79a66cf","optional":false}],"indices":[]},
+    "cc33a158d1afd390": {"kind":"literal","value":"track"},
+    "dacf3d5f3e4ff619": {"kind":"literal","value":true},
+    "db837502ca1003dc": {"kind":"literal","value":"restoring"},
+    "f2fb647addc237f5": {"kind":"union","types":["298e0473982b7dc5","4b8a42fbafc0e837","5ae1eaad2f4f1f1b","873c7b6764749279","cb41b52f7ebd65e8"]},
+    "f5bbfc0db6452a78": {"kind":"literal","value":"reference"}
+  }
+}

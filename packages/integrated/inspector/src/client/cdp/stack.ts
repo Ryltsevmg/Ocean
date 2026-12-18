@@ -28,7 +28,7 @@ export function clientErrorStack(
   if (typeof value !== 'object' || value === null) return undefined
   let stack: unknown
   try {
-    stack = Reflect.get(value, 'stack') as unknown
+    stack = Reflect.get(value, 'stack')
   } catch {
     // A thrown proxy or stack getter cannot replace the original JavaScript exception.
     return undefined

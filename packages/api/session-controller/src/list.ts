@@ -5,7 +5,7 @@ import { scheduler } from 'node:timers/promises'
 import type { Context } from '@deepseek-ai/cordis'
 import type {} from '@ocean/ocean-agent-preset-registry'
 import type { ImageAttachmentLimits } from '@ocean/ocean-attachment'
-import type { Session, SessionEvent, SessionHeader, SessionId } from '@ocean/ocean-session'
+import type { Session, SessionEvent, SessionHeader, SessionId, SessionOrigin } from '@ocean/ocean-session'
 import type { ProjectionHandle, ProjectionSnapshot } from '@ocean/ocean-session-projection'
 import type {} from '@ocean/ocean-session-projection-cache'
 import { SessionQueryError, type SessionRecord, type SessionSearchCursor } from '@ocean/ocean-session-query'
@@ -371,7 +371,7 @@ function updatedAt(header: SessionHeader, metadata: SessionListMetadata | undefi
 
 function listFields(header: SessionHeader): {
   readonly parentSessionId?: SessionId
-  readonly origin?: 'subagent'
+  readonly origin?: SessionOrigin
   readonly cwd?: string
 } {
   return {

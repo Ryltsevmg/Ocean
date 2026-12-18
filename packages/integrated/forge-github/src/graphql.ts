@@ -1,7 +1,6 @@
 /** GitHub GraphQL documents and their mapping into provider-neutral results. */
 
 import type { Branded } from '@ocean/ocean-brand'
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
 import type {
   ChangeRequestCheck, ChangeRequestKey, ChangeRequestRef, ChangeRequestReviewer, ChangeRequestSnapshot, CheckState, ChecksRollup,
   ForgeCheckId, ForgeFailure, ForgeRepository, Mergeability, MergeMethod, ReviewDecision, ReviewVerdict,
@@ -327,16 +326,17 @@ fragment ChangeRequestFields on PullRequest { ${pullRequestFields(Math.min(PAGE_
  * @param body - parsed JSON printed by `gh api graphql`.
  * @param query - the query that produced the response.
  * @param pages - continuation reads of review threads and, for a detail read, of checks on the same commit.
+ * @param keyOf - the forge registry's `changeRequestKey`, which keys every result by its change request.
  * @returns a snapshot with its check and thread truncation flags, or a failure, for every target.
  */
 export async function mapSnapshotResponse(
-  body: unknown, query: SnapshotQuery, pages: SnapshotPages,
+  body: unknown, query: SnapshotQuery, pages: SnapshotPages, keyOf: (ref: ChangeRequestRef) => ChangeRequestKey,
 ): Promise<Map<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>> {
   const results = new Map<ChangeRequestKey, ChangeRequestSnapshot | ForgeFailure>()
   const parsed = responseSchema.safeParse(body)
   const repositories = new Set([...query.targets.keys()].map(alias => alias.split('.')[0]))
   for (const [alias, ref] of query.targets) {
-    const key = changeRequestKey(ref)
+    const key = keyOf(ref)
     if (!parsed.success) {
       results.set(key, { code: 'unavailable', message: 'unexpected GitHub response' })
       continue

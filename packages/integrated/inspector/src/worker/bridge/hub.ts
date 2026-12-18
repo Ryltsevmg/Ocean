@@ -1,6 +1,6 @@
 /** Worker-owned source generations, observation dispatch, and extension transport. */
 
-import { jsonByteLength, type InspectorJsonValue } from '../../shared/json.ts'
+import { jsonByteLength } from '../../shared/json.ts'
 import {
   INSPECTOR_PROTOCOL_VERSION,
   parseSourceFrame,
@@ -94,7 +94,7 @@ export class InspectorSourceRegistry {
   receive(connection: SourceConnection, value: unknown): void {
     try {
       const frame = parseSourceFrame(value, this.maxRecordsPerFrame)
-      if (jsonByteLength(frame as unknown as InspectorJsonValue) > this.maxFrameBytes) {
+      if (jsonByteLength(frame) > this.maxFrameBytes) {
         throw new Error(`inspector protocol: source frame exceeds ${String(this.maxFrameBytes)} bytes`)
       }
       this.apply(connection, frame)
@@ -166,7 +166,7 @@ export class InspectorSourceRegistry {
   send(source: InspectorSourceDescriptor, frame: WorkerToSourceFrame): boolean {
     const state = this.sources.get(source.sourceId)
     if (state === undefined || state.source.generation !== source.generation) return false
-    if (jsonByteLength(frame as unknown as InspectorJsonValue) > this.maxFrameBytes) {
+    if (jsonByteLength(frame) > this.maxFrameBytes) {
       throw new Error(`inspector protocol: Worker source frame exceeds ${String(this.maxFrameBytes)} bytes`)
     }
     state.connection.send(frame)

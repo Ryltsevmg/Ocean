@@ -2,9 +2,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { PhoneNavigation } from '../src/client/HeaderLeadingControls.tsx'
+import type { MainPanelId } from '@ocean/ocean-client-ui-layout/client'
 import type { SidebarPanelMetadata } from '../src/client/contract/slots.ts'
 
 type Props = Parameters<typeof PhoneNavigation>[0]
+/** The props PhoneNavigation reads; the standing seats it never calls stay off the double. */
+type Double = Pick<Props, 'usePanels' | 'usePanelInfo' | 'useRemoteAccess' | 'toggleSidebar' | 'startSession' | 'selectPanel' | 'showChat' | 't'>
 
 const COPY: Record<string, string> = {
   'navigation.label': 'Navigation',
@@ -25,20 +28,20 @@ function mount({
   panels = [],
   active = null,
   canStart = true,
-}: { coarse?: boolean; panels?: readonly SidebarPanelMetadata[]; active?: string | null; canStart?: boolean } = {}) {
+}: { coarse?: boolean; panels?: readonly SidebarPanelMetadata[]; active?: MainPanelId | null; canStart?: boolean } = {}) {
   vi.stubGlobal('matchMedia', vi.fn(() => ({ matches: coarse })))
   const toggleSidebar = vi.fn()
   const startSession = vi.fn()
   const selectPanel = vi.fn()
   const showChat = vi.fn()
-  const props = {
-    usePanels: (select: (rows: readonly SidebarPanelMetadata[]) => unknown) => select(panels),
-    usePanelInfo: (select: (info: { activePanelId: string | null }) => unknown) => select({ activePanelId: active }),
+  const props: Double = {
+    usePanels: select => select(panels),
+    usePanelInfo: select => select({ activePanelId: active }),
     useRemoteAccess: () => canStart,
     toggleSidebar, startSession, selectPanel, showChat,
-    t: (key: string) => COPY[key] ?? key,
-  } as unknown as Props
-  render(<PhoneNavigation {...props} />)
+    t: key => COPY[key] ?? key,
+  }
+  render(<PhoneNavigation {...(props as Props)} />)
   return { toggleSidebar, startSession, selectPanel, showChat }
 }
 
@@ -71,7 +74,7 @@ describe('PhoneNavigation', () => {
   })
 
   it('routes the chats control to showChat and marks the active schedules panel', () => {
-    const b = mount({ panels: [schedule], active: 'schedules' })
+    const b = mount({ panels: [schedule], active: schedule.id })
     const chats = screen.getByRole('button', { name: 'Chats' })
     expect(chats.getAttribute('aria-current')).toBeNull()
     fireEvent.click(chats)

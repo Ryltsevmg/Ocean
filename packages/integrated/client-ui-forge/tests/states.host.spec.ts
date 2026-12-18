@@ -1,6 +1,6 @@
 /** The Host's last known state of every change request that a listed Session binds. */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import type { ChangeRequestListener, ChangeRequestRef, ChangeRequestSnapshot } from '@ocean/ocean-experimental-forge/types'
 import { SessionId } from '@ocean/ocean-session/types'
 import { ChangeRequestStates, storedKey, type ChangeRequestStateSources, type ListedSession, type StoredStates } from '../src/states.ts'

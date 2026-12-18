@@ -11,7 +11,7 @@ import type { EncodedImageAttachment, FileAttachmentRef, ImageAttachmentRef } fr
 import type { FileBlock, ImageBlock } from '@ocean/ocean-llm'
 import { NamedEntries, ScopedLayers } from '@ocean/ocean-scope'
 import type { ScopeKey, ScopeLayer } from '@ocean/ocean-scope'
-import { SessionSeq } from '@ocean/ocean-session'
+import { SessionId, SessionSeq } from '@ocean/ocean-session'
 import type { Session, SessionEvent, SessionEventMap } from '@ocean/ocean-session'
 import { TypertRemoteService, Remote } from '@ocean/ocean-typert-protocol'
 import { CommandId } from './brand.ts'
@@ -229,10 +229,14 @@ function normalizeResult(command: string, value: unknown): CommandResult {
   if (typeof value !== 'object' || value === null || !('kind' in value)) {
     throw new TypeError(`command "${command}" handler must return a CommandResult`)
   }
-  const result = value as { kind?: unknown; text?: unknown; sourceEventSeq?: unknown }
+  const result = value as { kind?: unknown; text?: unknown; sourceEventSeq?: unknown; createdSessionId?: unknown }
   if (result.kind === 'success') {
     if (result.text !== undefined && typeof result.text !== 'string') {
       throw new TypeError(`command "${command}" success text must be a string when supplied`)
+    }
+    const { createdSessionId } = result
+    if (createdSessionId !== undefined && (typeof createdSessionId !== 'string' || !createdSessionId.trim())) {
+      throw new TypeError(`command "${command}" success createdSessionId must be a non-empty string when supplied`)
     }
     if (result.sourceEventSeq !== undefined
       && (!Number.isSafeInteger(result.sourceEventSeq)
@@ -243,6 +247,7 @@ function normalizeResult(command: string, value: unknown): CommandResult {
     return Object.freeze({
       kind: 'success',
       ...result.text === undefined ? {} : { text: result.text },
+      ...createdSessionId === undefined ? {} : { createdSessionId: SessionId(createdSessionId) },
       ...result.sourceEventSeq === undefined ? {} : { sourceEventSeq: SessionSeq(result.sourceEventSeq as number) },
     })
   }

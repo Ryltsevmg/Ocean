@@ -35,6 +35,7 @@
     "@ocean/ocean-client-file-upload": "workspace:*",
     "@ocean/ocean-cmdline": "workspace:*",
     "@ocean/ocean-command-compact": "workspace:*",
+    "@ocean/ocean-command-side": "workspace:*",
     "@ocean/ocean-command-feedback": "workspace:*",
     "@ocean/ocean-command-goal": "workspace:*",
     "@ocean/ocean-commands": "workspace:*",
@@ -79,6 +80,7 @@
     "@ocean/ocean-plan-mode": "workspace:*",
     "@ocean/ocean-plugin-manager": "workspace:*",
     "@ocean/ocean-plugin-package-inventory-deepseek": "workspace:*",
+    "@ocean/ocean-progress-updates": "workspace:*",
     "@ocean/ocean-ptc-runtime": "workspace:*",
     "@ocean/ocean-ptc-runtime-node": "workspace:*",
     "@ocean/ocean-pwsh-local": "workspace:*",
@@ -163,6 +165,7 @@
     "@ocean/ocean-workflow-ptc": "workspace:*",
     "@ocean/ocean-working-directory": "workspace:*",
     "@ocean/ocean-workspace": "workspace:*",
+    "@ocean/ocean-workspace-changes": "workspace:*",
     "@deepseek-ai/schemastery": "workspace:~"
   }
 }

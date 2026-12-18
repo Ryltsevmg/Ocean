@@ -19,7 +19,7 @@ import {
 import type {
   ConversationLocationDataSource, ConversationLocationDataStore, ConversationMatch, ConversationNodeDefinition,
   ConversationStartMatch, ConversationTimelineSnapshot, ConversationTurnDataMap, ConversationViewDefinition,
-  ConversationViewNode, TurnLocation,
+  ConversationViewNode, SessionInputResolver, TurnLocation,
 } from '@ocean/ocean-client-ui-conversation/client'
 import { SlotRegistry } from '@ocean/ocean-client-ui-renderer/client'
 import type { GlobalStandardProps, SessionStandardProps } from '@ocean/ocean-client-ui-slots'
@@ -30,11 +30,12 @@ import { Deliverables, DeliverablesTail, selectDeliverables, type DeliverablesIn
 import type { ReviewInjected } from '../src/client/ReviewTab.tsx'
 import { ChangesDiffStore } from '../src/client/changes-diff.ts'
 import { ChangesSummaryStore } from '../src/client/changes-summary.ts'
+import { cacheSummary } from '../src/client/turn-cache.ts'
 import { changesSummaryUrl, type ChangesSummary } from '../src/changes.ts'
 import { PresentedOpenController } from '../src/client/present-open.ts'
 import {
   basename, changesForClosing, deliverablesDefinition, presentedForClosing, producedFileMentions, producedForClosing,
-  selectProducedFiles, type DeliverablesTurnData,
+  selectProducedFiles, type ChangesTurnData, type DeliverablesTurnData,
 } from '../src/client/turn-deliverables.ts'
 import { apply, inject } from '../src/client/index.ts'
 import { en, zh } from '../src/client/locales.ts'
@@ -580,6 +581,16 @@ describe('announced changes Turn data', () => {
     expect(changesForClosing(tailOwner(undefined, 8))).toBeNull()
   })
 
+  it('carries an announced summary for a restarted Host', () => {
+    const summary = { turn: 1, files: [changedFile('src/a.ts')], total: 1, added: 1, deleted: 0 }
+    const value = assembler([
+      at(1, 'turn/start', { turn: 1 }),
+      at(2, 'workspace/changes', { turn: 1, summary }),
+      at(3, 'turn/end', { turn: 1, reason: { kind: 'completed' } }),
+    ])
+    expect(changesForClosing(tailOwner(deliverablesOf(value), 3))).toEqual({ seq: 2, summary })
+  })
+
   it('preserves Turn data identity across unrelated appends', () => {
     const value = assembler([at(1, 'turn/start', { turn: 1 }), changesEvent(2)])
     const first = deliverablesOf(value)
@@ -595,7 +606,7 @@ describe('ChangedFiles card', () => {
     changedFile('config/launch-plan.yaml', 654, 9), changedFile('src/index.ts', 393, 274),
     changedFile('~/.zshrc', 0, 0, { binary: true, path: '/home/u/.zshrc' }),
   ]
-  const changes = { seq: 5 }
+  const changes: ChangesTurnData = { seq: 5 }
   const served: ChangesSummary = { turn: 1, files, total: 11, added: 1232, deleted: 326 }
 
   /** A store already holding the summary the Host served for the announced sequence. */
@@ -687,6 +698,14 @@ describe('ChangedFiles card', () => {
     await summaries.dispose()
     await summaries.load(SessionId('child-session'), 9)
     expect(summaries.state.getSnapshot()[changesSummaryUrl(SessionId('child-session'), 9)]).toBeUndefined()
+  })
+
+  it('renders the announced summary when the restarted Host no longer serves it', () => {
+    const summaries = new ChangesSummaryStore()
+    const { view } = renderCard(new PresentedOpenController(), en, {
+      changes: { seq: 5, summary: served }, presented: [] as never[],
+    }, summaries)
+    expect(view.getByText('Edited 11 files')).toBeTruthy()
   })
 
   it('sums the header from the Host totals, not from the capped list', () => {
@@ -886,6 +905,7 @@ describe('plugin registration', () => {
         'conversation.chat.turnTail': { kind: 'list', scope: 'session' },
         'tool.call.toolview': { kind: 'keyed', scope: 'session' },
         'sidebar.right.pane.tab': { kind: 'keyed', scope: 'session' },
+        'settings.general.item': { kind: 'list', scope: 'root' },
       },
     } as never, () => null)
     const registerTab = vi.fn(() => () => { registered = undefined })
@@ -904,6 +924,8 @@ describe('plugin registration', () => {
     } as never)
     ctx.provide('remote.session', session as never)
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+    const insertNumberedQuote = vi.fn<SessionInputResolver['insertNumberedQuote']>(() => true)
+    const withdrawConversation = ctx.provide('conversation', { input: { insertNumberedQuote } })
     await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
 
     const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -915,6 +937,16 @@ describe('plugin registration', () => {
     expect(registered).toMatchObject({ kind: 'changes-review', patterns: ['dsh-resource://changes-review/**'] })
     const [tabEntry] = ctx.slots.entries('sidebar.right.pane.tab')
     expect(tabEntry?.options.key).toBe('@ocean/ocean-client-ui-deliverables')
+    // The General Settings row clears the browser cache the stores keep for a restarted Host.
+    const clearEntry = ctx.slots.entries('settings.general.item').find(row => row.options.id === 'clear-cached-reviews')
+    expect(clearEntry?.options).toMatchObject({ id: 'clear-cached-reviews', order: 40 })
+    cacheSummary(localStorage, 'cached/1/summary', { turn: 1, total: 0, added: 0, deleted: 0, files: [] })
+    ;(clearEntry!.inject!() as { clear: () => void }).clear()
+    expect(localStorage.getItem('ocean.turn-diffs.v1')).toBeNull()
+    // Without browser storage the row still clears without failing.
+    vi.stubGlobal('localStorage', undefined)
+    try { (clearEntry!.inject!() as { clear: () => void }).clear() } finally { vi.unstubAllGlobals() }
+    expect(localStorage.getItem('ocean.turn-diffs.v1')).toBeNull()
 
     // The prose face is live while the plugin is: a produced turn yields a
     // resolver whose matches open through the owner-supplied opener.
@@ -979,7 +1011,15 @@ describe('plugin registration', () => {
     expect(openResource).toHaveBeenCalledWith('dsh-resource://changes-review/session/child-session/5/3', { params: { index: 1 } })
     expect((registered as { title(address: string): string }).title('dsh-resource://changes-review/session/child-session/5/3')).toBe('Review · turn 3')
     const tabFace: ReviewInjected = tabEntry!.inject!(SessionId('child-session') as never) as Record<string, unknown> & ReviewInjected
-    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', { label: 'x', title: 'x', detail: 'x', body: 'x' })).toBe(false)
+    const comment = { label: 'x', title: 'x', detail: 'x', body: 'x' }
+    expect(tabFace.addToInput(SessionId('child-session'), index => `## User Comment ${index}`, comment)).toBe(true)
+    expect(insertNumberedQuote).toHaveBeenCalledExactlyOnceWith('child-session', 'User Comment', expect.any(Function))
+    expect(insertNumberedQuote.mock.calls[0]![2](3)).toEqual({ text: '## User Comment 3', summary: comment })
+    insertNumberedQuote.mockReturnValueOnce(false)
+    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', comment)).toBe(false)
+    // Without a composer service the quote is refused rather than reported as inserted.
+    withdrawConversation()
+    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', comment)).toBe(false)
     fetcher.mockResolvedValueOnce(Response.json({ turn: 3, files: [], total: 0, added: 0, deleted: 0 }))
     await tabFace.loadChangesSummary(SessionId('child-session'), 6)
     expect(tabFace.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=6']).toEqual({ turn: 3, files: [], total: 0, added: 0, deleted: 0 })
@@ -1013,6 +1053,7 @@ describe('plugin registration', () => {
     expect(ctx.slots.entries('conversation.chat.turnTail')).toHaveLength(0)
     expect(ctx.slots.entries('tool.call.toolview')).toHaveLength(0)
     expect(ctx.slots.entries('sidebar.right.pane.tab')).toHaveLength(0)
+    expect(ctx.slots.entries('settings.general.item').some(row => row.options.id === 'clear-cached-reviews')).toBe(false)
     expect(registered).toBeUndefined()
     // Fiber teardown retracts the service: the consumer's ctx.get sees the off state.
     expect((ctx as { get(name: string): unknown }).get('chatFileMentions')).toBeUndefined()

@@ -57,8 +57,8 @@ type ContentSource =
  * turn was recorded, or the two sides to read and compare when asked for.
  */
 type FileSources =
-  | { refusal: 'binary' | 'oversized' }
-  | { refusal?: undefined; before: ContentSource; after: ContentSource }
+  | { refusal: 'binary' | 'oversized'; retain: boolean }
+  | { refusal?: undefined; before: ContentSource; after: ContentSource; retain: boolean }
 
 /** A served summary with the content sources of its listed files, index-aligned with `summary.files`. */
 interface TurnRecord {
@@ -116,6 +116,7 @@ export class TurnRecorder {
   private scratch: Promise<string> | undefined
   /** Records by the sequence of the event that announced them. */
   private readonly records = new Map<number, TurnRecord>()
+  private readonly persistedDiffs = new Set<string>()
   private readonly lifetime = new AbortController()
 
   constructor(
@@ -218,22 +219,44 @@ export class TurnRecorder {
    */
   async diff(seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined> {
     const record = this.records.get(seq)
-    const file = record?.summary.files[index]
-    const sources = record?.sources[index]
+    if (record === undefined) return undefined
+    const file = record.summary.files[index]
+    const sources = record.sources[index]
     if (file === undefined || sources === undefined) return undefined
     const { path, display } = file
-    if (sources.refusal !== undefined) return { kind: sources.refusal, path, display }
+    // Only content the repository itself carries enters the Session log; an ignored or out-of-work-tree file
+    // stays on the Host.
+    const retain = sources.retain
+    if (sources.refusal !== undefined) {
+      const diff: WorkspaceFileDiff = { kind: sources.refusal, path, display }
+      if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
+      return diff
+    }
     const combined = AbortSignal.any([signal, this.lifetime.signal])
     try {
       const [before, after] = await Promise.all([this.readSide(sources.before, combined), this.readSide(sources.after, combined)])
-      if (before === OVERSIZED || after === OVERSIZED) return { kind: 'oversized', path, display }
+      if (before === OVERSIZED || after === OVERSIZED) {
+        const diff: WorkspaceFileDiff = { kind: 'oversized', path, display }
+        /* v8 ignore next -- only a snapshot side reads OVERSIZED, and a snapshot pair always retains its comparison. */
+        if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
+        return diff
+      }
       const { hunks, coarse } = compareText(before, after, this.env.diffTimeoutMs)
-      return { kind: 'text', path, display, before: before !== null, after: after !== null, hunks, coarse }
+      const diff: WorkspaceFileDiff = { kind: 'text', path, display, before: before !== null, after: after !== null, hunks, coarse }
+      if (retain) this.rememberDiff(seq, index, record.summary.turn, diff)
+      return diff
     } catch (error: unknown) {
       // Disposal removes the temporary directory under a running read; the Session is gone either way.
       if (this.lifetime.signal.aborted) return undefined
       throw error
     }
+  }
+
+  private rememberDiff(seq: number, index: number, turn: number, diff: WorkspaceFileDiff): void {
+    const key = `${seq}:${index}`
+    if (this.persistedDiffs.has(key)) return
+    this.persistedDiffs.add(key)
+    this.session.append('workspace/diff', { turn, seq, index, diff })
   }
 
   /**
@@ -313,10 +336,12 @@ export class TurnRecorder {
       for (const entry of await diffTrees(baseline.git, baseline.workspace, baseline.tree, after, signal)) {
         const absolute = resolve(root, entry.path)
         listed.set(absolute, {
-          file: changedFile(paths, root, absolute, entry),
-          sources: entry.binary ? { refusal: 'binary' } : {
+          file: changedFile(paths, root, absolute, entry, state.captures.has(absolute) ? 'agent' : 'external'),
+          // A snapshot holds what `git add --all` admits, so its content is the repository's own.
+          sources: entry.binary ? { refusal: 'binary', retain: true } : {
             before: { kind: 'snapshot', repository, tree: baseline.tree, path: entry.oldPath ?? entry.path },
             after: { kind: 'snapshot', repository, tree: after, path: entry.path },
+            retain: true,
           },
         })
       }
@@ -343,25 +368,24 @@ export class TurnRecorder {
       const before = state.captures.get(absolute) as Capture
       const after = await captureFile(absolute, join(await this.scratchDir(), 'captures'), this.env.maxFileBytes)
       if (after === undefined || sameCapture(before, after)) continue
-      listed.set(absolute, await this.compared(paths, root, absolute, before, after))
+      const entry = await this.compared(paths, root, absolute, before, after)
+      listed.set(absolute, { ...entry, file: { ...entry.file, origin: 'agent' } })
     }
     const sorted = [...listed.values()].sort((a, b) => compareDisplay(a.file, b.file))
     // An empty list after an earlier in-turn record supersedes that record.
     if (sorted.length === 0 && state.recordedAfterSeq < 0) return
-    const event = this.session.append('workspace/changes', { turn: state.turn })
     const kept = sorted.slice(0, this.env.maxFiles)
-    this.records.set(event.seq, {
-      summary: {
-        turn: state.turn,
-        cwd: this.cwd,
-        files: kept.map(entry => entry.file),
-        total: sorted.length,
-        added: sorted.reduce((sum, entry) => sum + entry.file.added, 0),
-        deleted: sorted.reduce((sum, entry) => sum + entry.file.deleted, 0),
-        ...snapshot === undefined ? {} : { snapshot },
-      },
-      sources: kept.map(entry => entry.sources),
-    })
+    const summary: WorkspaceChangesSummary = {
+      turn: state.turn,
+      cwd: this.cwd,
+      files: kept.map(entry => entry.file),
+      total: sorted.length,
+      added: sorted.reduce((sum, entry) => sum + entry.file.added, 0),
+      deleted: sorted.reduce((sum, entry) => sum + entry.file.deleted, 0),
+      ...snapshot === undefined ? {} : { snapshot },
+    }
+    const event = this.session.append('workspace/changes', { turn: state.turn, summary })
+    this.records.set(event.seq, { summary, sources: kept.map(entry => entry.sources) })
     state.recordedAfterSeq = event.seq
   }
 
@@ -371,14 +395,20 @@ export class TurnRecorder {
    * sides carry the counts of their line comparison.
    */
   private async compared(paths: Paths, root: string, absolute: string, before: Capture, after: Capture): Promise<Listed> {
-    const list = (counts: Counts, sources: FileSources): Listed => ({ file: changedFile(paths, root, absolute, counts), sources })
+    // A captured pair exists only for a path the snapshot left out — git-ignored inside the work tree, or outside
+    // it — so its content is never written into the Session log.
+    const list = (counts: Counts, sources: FileSources): Listed => (
+      { file: changedFile(paths, root, absolute, counts, 'agent'), sources }
+    )
     if (before.kind === 'oversized' || after.kind === 'oversized') {
-      return list({ added: 0, deleted: 0, binary: false, oversized: true }, { refusal: 'oversized' })
+      return list({ added: 0, deleted: 0, binary: false, oversized: true }, { refusal: 'oversized', retain: false })
     }
-    if (isBinary(before) || isBinary(after)) return list({ added: 0, deleted: 0, binary: true }, { refusal: 'binary' })
+    if (isBinary(before) || isBinary(after)) {
+      return list({ added: 0, deleted: 0, binary: true }, { refusal: 'binary', retain: false })
+    }
     const text = async (side: typeof before): Promise<string | null> => side.kind === 'file' ? readFile(side.file, 'utf8') : null
     const { added, deleted } = compareText(await text(before), await text(after), this.env.diffTimeoutMs)
-    return list({ added, deleted, binary: false }, { before, after })
+    return list({ added, deleted, binary: false }, { before, after, retain: false })
   }
 }
 
@@ -389,12 +419,13 @@ function isBinary(capture: Capture): boolean {
 
 interface Counts { added: number; deleted: number; binary: boolean; oversized?: boolean }
 
-function changedFile({ cwd, home }: Paths, root: string, absolute: string, counts: Counts): WorkspaceChangedFile {
+function changedFile({ cwd, home }: Paths, root: string, absolute: string, counts: Counts, origin: 'agent' | 'external'): WorkspaceChangedFile {
   return {
     path: durablePathOf(absolute, cwd),
     display: displayPathOf(absolute, cwd, root, home),
     added: counts.added,
     deleted: counts.deleted,
+    origin,
     ...counts.binary ? { binary: true as const } : {},
     ...counts.oversized === true ? { oversized: true as const } : {},
   }

@@ -2,14 +2,14 @@
 import { resolve } from 'node:path'
 import { PassThrough } from 'node:stream'
 import { Context } from '@deepseek-ai/cordis'
-import { installCua } from '@ocean/ocean-cua'
+import { installCua } from '@ocean/ocean-cua/provider'
 import type { NativeChannel } from '@ocean/ocean-cua/native-client'
 import { expect, it, onTestFinished, vi } from 'vitest'
 import { apply, Config } from '../src/index.ts'
 import { createSharedNativeChannel } from '../src/shared-native.ts'
 
-vi.mock('@ocean/ocean-cua', async importOriginal => ({
-  ...await importOriginal<typeof import('@ocean/ocean-cua')>(),
+vi.mock('@ocean/ocean-cua/provider', async importOriginal => ({
+  ...await importOriginal<typeof import('@ocean/ocean-cua/provider')>(),
   installCua: vi.fn(),
 }))
 vi.mock('../src/shared-native.ts', () => ({ createSharedNativeChannel: vi.fn() }))

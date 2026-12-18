@@ -19,6 +19,8 @@ export interface WorkspaceChangedFile {
   binary?: true
   /** Present when a captured side exceeded the plugin's `maxFileBytes`; the file is listed without counts or comparison. */
   oversized?: true
+  /** Who produced the change: a file-tool edit by the agent, or anything outside those edits. */
+  origin?: 'agent' | 'external'
 }
 
 /** Files changed during one top-level turn, kept on the Host until its Session is disposed. */
@@ -81,7 +83,7 @@ export interface WorkspaceChanges {
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
    * @param seq - the event's sequence number.
-   * @returns the summary, or undefined once its Session was disposed or when this Host never recorded it.
+   * @returns the summary from the live recorder or the Session log, or undefined when this Host never recorded it.
    */
   summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
   /**
@@ -90,7 +92,8 @@ export interface WorkspaceChanges {
    * @param seq - the event's sequence number.
    * @param index - the file's index in the summary's `files`.
    * @param signal - cancels the reads.
-   * @returns the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.
+   * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host
+   * never recorded it or no file has that index.
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
@@ -99,11 +102,18 @@ export interface WorkspaceChanges {
 declare module '@ocean/ocean-session/types' {
   interface SessionEventMap {
     /**
-     * A completed top-level turn's changed files were summarized; the summary itself stays on the
-     * Host and is served by `workspaceChanges.summary` for the event's sequence while the Session
-     * lives. The latest event for one turn replaces earlier ones.
+     * A completed top-level turn's changed files were summarized. The summary travels with the event
+     * so a restarted Host can render it from the Session log; per-file comparisons stay on the Host.
+     * The latest event for one turn replaces earlier ones.
      */
-    'workspace/changes': { turn: number }
+    'workspace/changes': { turn: number; summary?: WorkspaceChangesSummary }
+    /** One comparison was computed and is retained in the Session log for a restarted Host. */
+    'workspace/diff': {
+      turn: number
+      seq: number
+      index: number
+      diff: WorkspaceFileDiff
+    }
   }
 }
 

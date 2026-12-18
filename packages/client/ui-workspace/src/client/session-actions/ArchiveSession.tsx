@@ -6,6 +6,7 @@ import type {} from '@ocean/ocean-agent/types'
 import type {} from '@ocean/ocean-jobs/view'
 import type {} from '@ocean/ocean-schedule/client'
 import type {} from '@ocean/ocean-subagent/client'
+import type {} from '@ocean/ocean-api-session-controller/types'
 import {
   Button, IconArchiveOutlineRegular, IconUnarchiveOutlineRegular, Modal, Tooltip,
 } from '@ocean/ocean-client-ui-primitives'
@@ -135,6 +136,7 @@ function activityLine(entry: SessionActivity, t: SessionArchiveConfirmProps['t']
   switch (entry.kind) {
     case 'turn': return t('archive.confirm.turn')
     case 'subagent': return t(`archive.confirm.subagents.${plural}`, { n, names })
+    case 'side-chat': return t(`archive.confirm.sideChats.${plural}`, { n, names })
     case 'job': return t(`archive.confirm.jobs.${plural}`, { n, names })
     case 'schedule': return t(`archive.confirm.schedules.${plural}`, { n, names })
     default: return t(`archive.confirm.other.${plural}`, { kind: entry.kind, n })

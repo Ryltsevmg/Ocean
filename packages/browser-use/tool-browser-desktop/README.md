@@ -3,7 +3,7 @@ description: "Desktop-only Agent browser tools over the Session-shared Sidebar w
 kind: "package-reference"
 ---
 
-# @ocean/ocean-browser-use-desktop
+# @ocean/ocean-tool-browser-desktop
 
 English | [中文](README.zh.md)
 

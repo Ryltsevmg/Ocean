@@ -461,6 +461,18 @@ describe('JsonlSessionPersistence: format helpers', () => {
     expect(scan.inheritedEventCount).toBe(3)
   })
 
+  it('round-trips a side-chat header line', () => {
+    const sideChat: SessionHeader = {
+      version: SESSION_FORMAT_VERSION, id: SessionId('side-chat'), createdAt: 6, parentSession: SessionId('source'),
+      isSeeded: true, origin: 'side-chat', delegationDepth: 0,
+    }
+    const events = [{ type: 'session/end-seed', seq: 0, time: 7, data: { inherited: true } }]
+    const scan = scanLog(Buffer.from(
+      `${[toHeaderLine(sideChat, SessionLogOffset(0)), ...events].map(value => JSON.stringify(value)).join('\n')}\n`,
+    ))
+    expect(scan.meta).toEqual(sideChat)
+  })
+
   it.each([
     ['unseeded', false, 0],
     ['empty-seed', true, 0],

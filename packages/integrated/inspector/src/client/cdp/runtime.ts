@@ -339,7 +339,7 @@ class ClientRuntimeSession {
   ): Promise<ClientRuntimeCompletion> {
     let value: unknown
     try {
-      value = globalThis.eval(command.expression) as unknown
+      value = globalThis.eval(command.expression)
       if (command.awaitPromise === true) value = await awaitWithCancellation(value, signal, command.timeoutMs)
     } catch (error) {
       if (error instanceof ClientRuntimeExecutionError) throw error

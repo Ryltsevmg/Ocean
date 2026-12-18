@@ -39,7 +39,9 @@ class CommandSuccessResult(BaseModel):
     text: str | None = None
     source_event_seq: int | None = Field(default=None, alias="sourceEventSeq", strict=True, ge=0, le=2**53 - 1)
 
-    @field_validator("text", "source_event_seq", mode="before")
+    created_session_id: str | None = Field(default=None, alias="createdSessionId", strict=True, pattern=r"\S")
+
+    @field_validator("text", "source_event_seq", "created_session_id", mode="before")
     @classmethod
     def _reject_null(cls, value: object) -> object:
         if value is None:

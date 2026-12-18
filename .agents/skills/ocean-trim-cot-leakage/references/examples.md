@@ -256,11 +256,11 @@ Deleting the future-marker alone turns a design illustration into a claim that t
 
 ### Deleting a true fact with the transcript around it
 
-**Original:** "The gate notice narrates the check order; the notice text is also what `verify-doc-typecheck` compiles against."
+**Original:** "The gate notice narrates the check order; the notice text is also what `doc-typecheck` compiles against."
 
 **Overcorrected:** "…" (whole sentence deleted as narration.)
 
-**Right:** "The notice text is what `verify-doc-typecheck` compiles against."
+**Right:** "The notice text is what `doc-typecheck` compiles against."
 
 Half the sentence was narration; the other half was a load-bearing coupling. Delete clauses, not sentences, when propositions share a line.
 

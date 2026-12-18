@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { Context } from '@deepseek-ai/cordis'
 import type { WslPreparation } from '../src/windows-host.ts'
 import type { NativeBuildSpec } from '../src/native-build.ts'
-import type { installCua } from '@ocean/ocean-cua'
+import type { installCua } from '@ocean/ocean-cua/provider'
 import { beforeEach, expect, it, onTestFinished, vi } from 'vitest'
 import { apply, Config } from '../src/index.ts'
 import { GUIDANCE } from '../src/guidance.ts'
@@ -21,8 +21,8 @@ vi.mock('../src/native-build.ts', async original => ({
   ...await original<typeof import('../src/native-build.ts')>(),
   prepareNativeExecutable: native.prepare, nativeHostArchitecture: native.architecture,
 }))
-vi.mock('@ocean/ocean-cua', async original => ({
-  ...await original<typeof import('@ocean/ocean-cua')>(), installCua: native.install,
+vi.mock('@ocean/ocean-cua/provider', async original => ({
+  ...await original<typeof import('@ocean/ocean-cua/provider')>(), installCua: native.install,
 }))
 vi.mock('../src/native-runtime.ts', () => ({ WindowsNativeRuntime: class {
   constructor(...args: unknown[]) { native.construct(...args) }

@@ -54,6 +54,18 @@
       - listitem:
         - button "Edit shortcut for Close current page or window"
         - text: Close current page or window ⌥ ⌘ W
+      - listitem:
+        - button "Edit shortcut for Command palette"
+        - text: Command palette ⇧ ⌘ P
+      - listitem:
+        - button "Edit shortcut for Stash or restore draft"
+        - text: Stash or restore draft No shortcut
+      - listitem:
+        - button "Edit shortcut for Edit last queued"
+        - text: Edit last queued ⇧ ⌘ E
+      - listitem:
+        - button "Edit shortcut for Send oldest queued now"
+        - text: Send oldest queued now ⇧ ⌘ R
   - region "Message input":
     - heading "Message input" [level=3]
     - list:

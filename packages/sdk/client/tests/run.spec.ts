@@ -2,6 +2,7 @@
 import { fileURLToPath } from 'node:url'
 import { expect, expectTypeOf, it, onTestFinished, vi } from 'vitest'
 import { createProcessDeepSeekHarness } from '../src/api.ts'
+import { queryInput } from '../src/client.ts'
 import * as sdk from '../src/index.ts'
 import { JsonRpcResponseError, RequestTimeoutError, SdkProtocolError, TransportClosedError } from '../src/index.ts'
 import type { SdkEncodedImageBlock, SdkPromptContentBlock } from '../src/index.ts'
@@ -259,6 +260,8 @@ it.each([
   { commandId: 'c', result: { kind: 'unknown' } },
   { commandId: 'c', result: { kind: 'success', text: 1 } },
   { commandId: 'c', result: { kind: 'success', text: null } },
+  { commandId: 'c', result: { kind: 'success', createdSessionId: null } },
+  { commandId: 'c', result: { kind: 'success', createdSessionId: ' ' } },
   { commandId: 'c', result: { kind: 'success', sourceEventSeq: -1 } },
   { commandId: 'c', result: { kind: 'success', sourceEventSeq: '1' } },
   { commandId: 'c', result: { kind: 'success', sourceEventSeq: null } },
@@ -267,6 +270,12 @@ it.each([
 ])('rejects an invalid native result through run: %j', async (execution) => {
   await expect(harnessWith({ QUERY_RESULT: JSON.stringify({ kind: 'command', execution }) }).session('main').run('/compact'))
     .rejects.toThrow(SdkProtocolError)
+})
+
+it('preserves the created Session id in the native command receipt', async () => {
+  const receipt = { kind: 'command', execution: { commandId: 'c', result: { kind: 'success', createdSessionId: 'child' } } }
+  const harness = harnessWith({ QUERY_RESULT: JSON.stringify(receipt) })
+  expect(await queryInput(harness.client, 'main', '/side question')).toEqual(receipt)
 })
 
 it('reports command timeout without cancelling the runtime operation', async () => {

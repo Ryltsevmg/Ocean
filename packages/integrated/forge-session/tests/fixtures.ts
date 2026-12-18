@@ -1,5 +1,6 @@
 import { Context } from '@deepseek-ai/cordis'
-import ForgeService, { changeRequestKey } from '@ocean/ocean-experimental-forge'
+import ForgeService from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeFailure, ForgeProvider, ForgeReadiness,
   ForgeRepository,
@@ -10,6 +11,14 @@ import type { Session } from '@ocean/ocean-session'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import ForgeSessionService from '../src/index.ts'
 import type { Config } from '../src/index.ts'
+import type { BindingRecord } from '../src/types.ts'
+
+// Earlier builds wrote each binding action as this plugin record; tests append it to cover the projection's legacy reader.
+declare module '@ocean/ocean-session/types' {
+  interface PluginRecordMap {
+    'plugin:forge-session/binding': BindingRecord
+  }
+}
 
 /** Repository served by {@link FakeProvider}. */
 export const demo: ForgeRepository = { forge: 'fake', host: 'fake.test', owner: 'octo', name: 'demo' }

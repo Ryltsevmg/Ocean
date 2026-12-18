@@ -16,7 +16,7 @@ import * as ForgeGitHub from '@ocean/ocean-experimental-forge-github'
 import LocalFileSystem from '@ocean/ocean-fs-local'
 import LlmRuntime, { createUserMessage, LlmAdapter, ToolCallId } from '@ocean/ocean-llm'
 import type { GenerateOptions, LlmResolvedModelInfo, StreamChunk } from '@ocean/ocean-llm'
-import SessionStore, { pluginRecordOf, SessionId } from '@ocean/ocean-session'
+import SessionStore, { SessionId } from '@ocean/ocean-session'
 import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import * as ShellEnv from '@ocean/ocean-shell-env'
 import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
@@ -224,15 +224,11 @@ async function observerFixture() {
     value: { kind: 'foreground', cwd: root, exitCode: 0, signal: null, timedOut: false, aborted: false },
   }
   const entry = [...ctx.loader.entries()].find(candidate => candidate.options.name === 'cordis:@ocean/ocean-experimental-forge-session')!
-  const records = () => handle.agent.session.snapshotEvents().flatMap((event) => {
-    const record = pluginRecordOf(event)
-    return record?.type === 'plugin:forge-session/binding' ? [record.data] : []
-  })
+  const records = () => handle.agent.session.snapshotEvents().flatMap(event => event.type === 'forge-session/binding' ? [event.data] : [])
   const query = Promise.withResolvers<ShellExecution>()
   const recorded = Promise.withResolvers<undefined>()
   ctx.on('session/event', (_session, event) => {
-    const record = pluginRecordOf(event)
-    if (record?.type === 'plugin:forge-session/binding') recorded.resolve(undefined)
+    if (event.type === 'forge-session/binding') recorded.resolve(undefined)
   })
   const execute = ctx.shell.execute.bind(ctx.shell)
   const executeSpy = vi.spyOn(ctx.shell, 'execute').mockImplementation(async (spec) => {
@@ -353,10 +349,7 @@ suite('forge-session through a real cordis.yml Loader composition', () => {
 
     expect(model.requests).toHaveLength(4)
     const github = (number: number) => ({ repository: { forge: 'github', host: 'github.com', owner: 'octo', name: 'demo' }, number })
-    const records = () => agent.session.snapshotEvents().flatMap((event) => {
-      const record = pluginRecordOf(event)
-      return record === undefined ? [] : [record.data]
-    })
+    const records = () => agent.session.snapshotEvents().flatMap(event => event.type === 'forge-session/binding' ? [event.data] : [])
     await vi.waitFor(() => { expect(records()).toEqual(expect.arrayContaining([
       { action: 'discover', url: 'https://github.com/octo/demo/pull/7' },
       { action: 'reference', url: 'https://github.com/octo/demo/pull/9' },

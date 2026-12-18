@@ -2,6 +2,8 @@
 import { copyFile, mkdir, mkdtemp, rm } from 'node:fs/promises'
 import { join, relative, resolve } from 'node:path'
 import type { SubprocessRuntime } from '@ocean/ocean-subprocess'
+import type { SandboxProvider, SandboxPolicy } from '@ocean/ocean-sandbox'
+import type { SessionId } from '@ocean/ocean-session'
 import { parseNumstat, type NumstatEntry } from './numstat.ts'
 import { canonicalPath, isInside, toPosix } from './paths.ts'
 
@@ -27,6 +29,20 @@ export interface GitRunOptions {
   /** In-memory stdout cap for this command, replacing the runner's `outputMaxBytes`. */
   maxBytes?: number | undefined
   signal: AbortSignal
+  /** Confine this command under one caller-session workspace and optional pinned administrative directory. */
+  sandbox?: GitSandboxScope | undefined
+}
+
+/** Scoped confinement for a git command that may touch a model-writable checkout. */
+export interface GitSandboxScope {
+  /** Session whose workspace policy grants the write root. */
+  readonly sessionId: SessionId
+  /** Workspace root the confinement permits; Team passes the administrative `.git` directory. */
+  readonly workspaceRoot: string
+  /** Pinned `GIT_DIR`; omission uses the repository's discovered directory. */
+  readonly administrativeDir?: string
+  /** Pinned `GIT_WORK_TREE`; omission uses `cwd`. */
+  readonly workTree?: string
 }
 
 /** Bounds every git command runs under. */
@@ -43,6 +59,7 @@ export class GitRunner {
     private readonly subprocess: SubprocessRuntime,
     private readonly executable: string,
     private readonly limits: GitLimits,
+    private readonly sandbox?: SandboxProvider,
   ) {}
 
   /**
@@ -55,9 +72,31 @@ export class GitRunner {
   async run(args: readonly string[], options: GitRunOptions): Promise<GitRunResult> {
     const timeout = AbortSignal.timeout(this.limits.timeoutMs)
     const signal = AbortSignal.any([options.signal, timeout])
+    const scope = options.sandbox
+    let argv = [this.executable, ...args]
+    let cwd = options.cwd
+    let scoped: Readonly<Record<string, string>> = {}
+    if (scope !== undefined) {
+      if (this.sandbox === undefined) throw new Error('git sandbox scope requires the sandbox capability')
+      const policy: SandboxPolicy = {
+        mode: 'workspace-write', workspaceRoot: scope.workspaceRoot, sessionId: scope.sessionId, checkTemporaryRoots: true,
+      }
+      const confined = await this.sandbox.confine(argv, policy, signal)
+      if (confined.enforcement !== 'full') throw new Error('git sandbox scope requires full confinement')
+      if (confined.workspaceOutsideTemp !== true) throw new Error('git sandbox scope requires a workspace outside temporary grants')
+      argv = confined.argv
+      cwd = scope.workTree ?? cwd
+      scoped = {
+        ...scope.administrativeDir === undefined ? {} : { GIT_DIR: scope.administrativeDir },
+        ...scope.workTree === undefined ? {} : { GIT_WORK_TREE: scope.workTree },
+        GIT_AUTHOR_NAME: 'Ocean', GIT_COMMITTER_NAME: 'Ocean',
+        GIT_AUTHOR_EMAIL: 'ocean@example.invalid', GIT_COMMITTER_EMAIL: 'ocean@example.invalid',
+        GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null',
+      }
+    }
     const handle = this.subprocess.spawn({
-      argv: [this.executable, ...args],
-      cwd: options.cwd,
+      argv,
+      cwd,
       stdio: {
         stdin: options.stdin === undefined ? 'ignore' : { data: options.stdin },
         stdout: { maxBytes: options.maxBytes ?? this.limits.outputMaxBytes },
@@ -66,7 +105,7 @@ export class GitRunner {
       graceMs: TERMINATE_GRACE_MS,
       signal,
       // The subprocess credential scrub removes ambient GIT_CONFIG_KEY_n entries.
-      env: { GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...options.env },
+      env: { GIT_CONFIG_COUNT: '0', GIT_TERMINAL_PROMPT: '0', GIT_OPTIONAL_LOCKS: '0', LC_ALL: 'C', ...scoped, ...options.env },
     })
     const outcome = await handle.done
     if (signal.aborted) {

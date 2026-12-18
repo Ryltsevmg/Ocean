@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-cua",
   "description": "Shared Computer Use application objects, authorization, and logged tool execution",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },
@@ -68,13 +68,17 @@
     "./guidance": {
       "types": "./lib/types/guidance.d.ts",
       "default": "./lib/guidance.js"
+    },
+    "./provider": {
+      "types": "./lib/types/provider.d.ts",
+      "default": "./lib/provider.js"
     }
   },
   "files": [
-    "assets/computer-use.md",
     "locale/*.json",
     "lib/index.js",
     "lib/client.js",
+    "assets/computer-use.md",
     "lib/remote-types.js",
     "lib/api.js",
     "lib/bridge.js",
@@ -84,48 +88,44 @@
     "lib/native-schema.js",
     "lib/native-build.js",
     "lib/guidance.js",
-    "lib/types/**/*.js",
+    "lib/provider.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
     "lib/**/*.js.map",
-    "src",
     "lib/typert.host.js",
     "lib/typert.host.d.ts",
     "lib/typert.remote-client.js",
     "lib/typert.remote-client.d.ts",
-    "lib/typert.remote-client.d.ts.map"
+    "lib/typert.remote-client.d.ts.map",
+    "src"
   ],
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
     "@ocean/ocean-error": "workspace:*",
     "@ocean/ocean-user-questions": "workspace:*",
-    "@ocean/ocean-attachment": "workspace:*",
     "@ocean/ocean-scope": "workspace:*",
-    "@ocean/ocean-ptc-runtime-node": "workspace:*",
-    "@ocean/ocean-tool-executor-ptc": "workspace:*",
-    "@ocean/ocean-typert-registry": "workspace:*",
-    "@ocean/ocean-skill": "workspace:*"
+    "@ocean/ocean-atomic-write": "workspace:*"
   },
   "dependencies": {
     "@deepseek-ai/schemastery": "workspace:~",
     "zod": "4.6.6",
-    "@ocean/ocean-atomic-write": "workspace:*",
     "@ocean/ocean-typert-protocol": "workspace:*",
     "@ocean/ocean-computer-use": "workspace:*",
-    "@ocean/ocean-storage-domain": "workspace:*"
+    "@ocean/ocean-storage-domain": "workspace:*",
+    "@ocean/ocean-ptc-runtime-node": "workspace:*",
+    "@ocean/ocean-tool-executor-ptc": "workspace:*",
+    "@ocean/ocean-attachment": "workspace:*"
   },
   "devDependencies": {
     "@ocean/ocean-working-directory": "workspace:*",
     "@ocean/ocean-tool-executor-native": "workspace:*",
-    "@ocean/ocean-tool-executor-ptc": "workspace:*",
     "@deepseek-ai/cordis": "workspace:~",
     "@deepseek-ai/cordis-plugin-include": "workspace:~",
     "@deepseek-ai/cordis-plugin-loader": "workspace:~",
     "@ocean/ocean-agent": "workspace:*",
     "@ocean/ocean-agent-loop": "workspace:*",
     "@ocean/ocean-agent-loop-testkit": "workspace:*",
-    "@ocean/ocean-attachment": "workspace:*",
     "@ocean/ocean-attachment-local": "workspace:*",
     "@ocean/ocean-error": "workspace:*",
     "@ocean/ocean-llm": "workspace:*",
@@ -137,7 +137,6 @@
     "@ocean/ocean-subprocess-local": "workspace:*",
     "@ocean/ocean-fs-local": "workspace:*",
     "@ocean/ocean-llm-deepseek": "workspace:*",
-    "@ocean/ocean-ptc-runtime-node": "workspace:*",
     "@ocean/ocean-sandbox-local": "workspace:*",
     "@ocean/ocean-sandbox-policy": "workspace:*",
     "sharp": "^0.35.3",
@@ -171,7 +170,9 @@
     "@ocean/ocean-client-ui-user-questions": "workspace:*",
     "@ocean/ocean-client-ui-approval": "workspace:*",
     "@ocean/ocean-client-ui-conversation": "workspace:*",
-    "@ocean/ocean-skill": "workspace:*"
+    "@ocean/ocean-skill": "workspace:*",
+    "@ocean/ocean-atomic-write": "workspace:*",
+    "@ocean/ocean-typert-registry": "workspace:*"
   },
   "ocean": {
     "client": {

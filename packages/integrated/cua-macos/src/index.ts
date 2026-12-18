@@ -3,7 +3,8 @@ import { isAbsolute, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Context } from '@deepseek-ai/cordis'
 import Schema from '@deepseek-ai/schemastery'
-import { installCua, type CuaConfig, type CuaStartupCapabilities } from '@ocean/ocean-cua'
+import type { CuaConfig, CuaStartupCapabilities } from '@ocean/ocean-cua'
+import { installCua } from '@ocean/ocean-cua/provider'
 import { CuaConfigFields } from '@ocean/ocean-cua/config'
 import { createPermissionParameters } from './permission-guide.ts'
 import { nativeHostArchitecture, prepareNativeExecutable, type SourceSigning } from './native-build.ts'
@@ -11,7 +12,6 @@ import { createSharedNativeChannel } from './shared-native.ts'
 import { installHeldKeys } from './held-keys.ts'
 import { AX_TRAVERSAL_MAX } from './ax-limits.ts'
 import { GUIDANCE, PROGRAM_GUIDANCE } from './guidance.ts'
-export { GUIDANCE } from './guidance.ts'
 
 const CAPABILITIES: CuaStartupCapabilities = {
   platform: 'macos', systemPointer: true,

@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-inbox",
   "description": "Cross-session attention inbox with per-device settled and snoozed state",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "type": "module",
   "main": "lib/index.js",
   "types": "lib/types/index.d.ts",

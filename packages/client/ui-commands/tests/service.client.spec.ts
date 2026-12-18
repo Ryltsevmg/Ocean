@@ -20,7 +20,7 @@ import type { ClientSessionContext, ConsumeTokenRequest, InputTriggerPick, Input
 import type { CommandContribution, CommandDecoration, PopupSelectSpec, SelectOption } from '../src/client/contract.ts'
 import type { CommandDescriptor } from '../src/client/directory.ts'
 import { CommandUiRuntime } from '../src/client/service.ts'
-import { en, zh, type CommandKey } from '../src/client/locales.ts'
+import { en, ru, zh, type CommandKey } from '../src/client/locales.ts'
 
 const sid = (k: string): SessionId => k as SessionId
 
@@ -879,6 +879,27 @@ describe('matchEnter envelope policy (images)', () => {
 })
 
 describe('execute payload', () => {
+  it.each(['/side', '/侧边聊天', '/чат'])('reports the canonical name and created Session for %s', async (token) => {
+    const result = { kind: 'success', createdSessionId: sid('child') } as const
+    const b = await bench({
+      commands: async () => ({ commands: [{
+        definitionId: CommandDefinitionId('@ocean/ocean-command-side'),
+        name: 'side', description: 'Side chat', input: { hint: '<question>' },
+      }] }),
+      translate: (_namespace, key) => ru[key as CommandKey],
+      execute: async () => ({ matched: true, result }),
+    })
+    await b.warm(proj('s1'))
+    const outcome = token === '/чат'
+      ? menuPick(b.source, 'side', proj('s1'))
+      : b.source.matchSpace!(proj('s1'), token)
+    if (outcome === undefined || outcome === 'handled' || !('claim' in outcome)) throw new Error('expected claim')
+    expect(outcome.claim.token).toBe(`${token} `)
+    await expect(outcome.claim.submit('why?', new Context(), [])).resolves.toEqual({ kind: 'success' })
+    expect(b.executeCalls).toEqual([{ sessionId: sid('s1'), line: '/side why?', images: [] }])
+    expect(b.executions).toEqual([{ sessionId: sid('s1'), name: 'side', result }])
+  })
+
   it('claim.submit addresses the session; admitted outcomes stay off the composer (flow card owns them)', async () => {
     const { source, warm, executeCalls, executions } = await bench({
       execute: () => Promise.resolve({ matched: true }),

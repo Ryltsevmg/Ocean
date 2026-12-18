@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Context } from '@deepseek-ai/cordis'
 import Include from '@deepseek-ai/cordis-plugin-include'
-import Loader from '@deepseek-ai/cordis-plugin-loader'
+import Loader, { EntryTree } from '@deepseek-ai/cordis-plugin-loader'
 import WebServer from '@ocean/ocean-host-webserver'
 import { HostConnectionService } from '@ocean/ocean-client-connection'
 import { composeEntries, loadOverlayPatches } from '@ocean/ocean-app-boot'
@@ -26,6 +26,7 @@ afterEach(async () => {
   context = undefined
   if (root !== undefined) await rm(root, { recursive: true, force: true })
   root = undefined
+  vi.restoreAllMocks()
   vi.clearAllMocks()
 })
 
@@ -60,13 +61,13 @@ describe('experimental Inspector through a real Loader composition', () => {
       ['fixture:connection', (ctx: Context) => { new HostConnectionService(ctx, [], {} as BrowserAuth) }],
       [inspector.name, Inspector],
     ])
-    context.loader.internal = {
-      version: 'v2',
-      async import(specifier: string) {
-        if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
-        return modules.get(specifier)
-      },
-    } as unknown as NonNullable<typeof context.loader.internal>
+    const originalImport = Object.getOwnPropertyDescriptor(EntryTree.prototype, 'import')?.value as
+      (...args: Parameters<EntryTree['import']>) => Promise<Record<string, unknown>>
+    vi.spyOn(EntryTree.prototype, 'import').mockImplementation(function (this: EntryTree, specifier, stack) {
+      if (specifier.startsWith('cordis:')) return originalImport.call(this, specifier, stack)
+      if (!modules.has(specifier)) throw new Error(`unexpected Loader import: ${specifier}`)
+      return modules.get(specifier)
+    })
     await context.loader.create({
       name: 'cordis:include',
       config: {

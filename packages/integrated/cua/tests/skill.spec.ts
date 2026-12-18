@@ -7,7 +7,8 @@ import ComputerUseRegistry from '@ocean/ocean-computer-use'
 import SkillRegistry from '@ocean/ocean-skill'
 import Subprocess from '@ocean/ocean-subprocess'
 import { expect, it, onTestFinished } from 'vitest'
-import * as Cua from '../src/index.ts'
+import { CuaConfig } from '../src/config.ts'
+import { installCua } from '../src/provider.ts'
 
 const SUMMARY = {
   name: 'computer-use',
@@ -20,9 +21,9 @@ const SUMMARY = {
 const provider = {
   name: 'test-cua-skill',
   inject: ['computerUse', 'subprocess', 'tools', 'systemPrompt', 'agents'],
-  Config: Cua.CuaConfig,
-  apply(ctx: Context, config: Cua.CuaConfig) {
-    Cua.installCua(ctx, config, {
+  Config: CuaConfig,
+  apply(ctx: Context, config: CuaConfig) {
+    installCua(ctx, config, {
       helperPath: resolve('unused-cua-helper'),
       createChannel() { throw new Error('Skill tests must not start a native helper') },
       permissionParameters: () => ({}),

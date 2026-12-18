@@ -287,14 +287,14 @@ export class ScheduleService extends TypertRemoteService {
     const webhookMaxBodyBytes = config.webhookMaxBodyBytes ?? 1_048_576
     if (webhookGate.rows.length > 0) {
       ctx.inject(['webserver'], (webCtx) => {
+        // The injection scope runs only once the service exists, so the lookup names its register method.
         const server = webCtx.get('webserver') as {
           register(route: {
             kind: 'prefix'
             path: string
             handler: (request: IncomingMessage, response: ServerResponse) => void
           }): () => void
-        } | undefined
-        if (server === undefined) return
+        }
         webCtx.effect(() => server.register({
           kind: 'prefix', path: '/hooks/schedule',
           handler: (request, response) => { void this.handleWebhook(request, response, webhookGate, webhookMaxBodyBytes) },
@@ -522,6 +522,19 @@ export class ScheduleService extends TypertRemoteService {
   private async handleWebhook(
     request: IncomingMessage, response: ServerResponse, gate: WebhookAdmissionGate, maxBodyBytes: number,
   ): Promise<void> {
+    try {
+      await this.admitWebhook(request, response, gate, maxBodyBytes)
+    } catch (error: unknown) {
+      // A malformed path, an aborted body, or a storage failure answers the caller instead of escaping the route.
+      this.ctx.logger.warn(`schedule: webhook admission failed: ${String(error)}`)
+      response.statusCode = error instanceof URIError ? 400 : 500
+      response.end()
+    }
+  }
+
+  private async admitWebhook(
+    request: IncomingMessage, response: ServerResponse, gate: WebhookAdmissionGate, maxBodyBytes: number,
+  ): Promise<void> {
     const url = new URL(request.url ?? '/', 'http://localhost')
     if (request.method !== 'POST') { response.statusCode = 405; response.end(); return }
     const id = decodeURIComponent(url.pathname.slice('/hooks/schedule/'.length))
@@ -562,15 +575,16 @@ export class ScheduleService extends TypertRemoteService {
       }
       await replays.put(`${id}\0${dedupe}`, { at: Date.now() })
     }
-    const admission = gate.admit(id, undefined)
-    if (admission === 'duplicate') { response.statusCode = 409; response.end(); return }
-    if (admission === 'rate-limited') { response.statusCode = 429; response.end(); return }
+    // The durable replay table above already answered repeated keys, so the gate only spends a rate slot here.
+    if (gate.admit(id, undefined) === 'rate-limited') { response.statusCode = 429; response.end(); return }
     try {
       const result = await this.run({ id: id as ScheduleRunRequest['id'] })
       response.statusCode = 'code' in result ? (result.code === 'schedule_not_found' ? 404 : 202) : 200
       response.setHeader('content-type', 'application/json')
       response.end(JSON.stringify(result))
-    } catch {
+    } catch (error: unknown) {
+      // The task run owns its own error records; the route reports the failure and keeps the token out of the log.
+      this.ctx.logger.warn(`schedule: webhook run for task "${id}" failed: ${String(error)}`)
       response.statusCode = 500
       response.end()
     }

@@ -53,3 +53,5 @@ button.header:disabled { cursor: progress; }
 
 .previewPath { flex: 1 1 auto; min-width: 0; overflow-x: auto; overflow-y: hidden; color: var(--dsw-alias-label-tertiary); font-family: var(--ds-font-family-code); font-size: 12px; line-height: 20px; white-space: nowrap; }
 .preview [data-diff-note='metadata'], .preview [data-diff-hunk-header] { display: none; }
+
+.origin { flex: none; padding: 1px 6px; border: 0.5px solid var(--dsw-alias-border-l2); border-radius: var(--dsw-radius-xs); color: var(--dsw-alias-label-secondary); font-size: 11px; line-height: 16px; }

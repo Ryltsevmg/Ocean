@@ -3,7 +3,7 @@ import { PassThrough } from 'node:stream'
 import { expect, it, vi } from 'vitest'
 import { createLinuxChannel } from '../src/channel.ts'
 import type { NativeClientConfig } from '@ocean/ocean-cua/native-client'
-import type { SubprocessRuntime } from '@ocean/ocean-subprocess'
+import type { SubprocessHandle, SubprocessRuntime } from '@ocean/ocean-subprocess'
 
 const config: NativeClientConfig = { helperPath: '/test/helper.py', cwd: '/', timeoutMs: 1000, connectTimeoutMs: 1000,
   screenshotTimeoutMs: 1000, axTimeoutMs: 1000, maxRequestBytes: 1024, maxResponseBytes: 4096,
@@ -13,8 +13,11 @@ function fixture(sessionId?: string, exited = true) {
   const stdin = new PassThrough(), stdout = new PassThrough()
   const terminate = vi.fn(() => { done.resolve({ exitCode: null, signal: 'SIGTERM' }) })
   const waitForExit = vi.fn(async () => exited)
-  const spawn = vi.fn((_spec: Parameters<SubprocessRuntime['spawn']>[0]) => ({ stdin, stdout, done: done.promise, terminate, waitForExit }))
-  const channel = createLinuxChannel('/usr/bin/python', sessionId)({ subprocess: { spawn } as unknown as Pick<SubprocessRuntime, 'spawn'> }, config)
+  const handle: SubprocessHandle = {
+    stdin, stdout, stderr: undefined, control: undefined, collected: {}, done: done.promise, terminate, waitForExit,
+  }
+  const spawn = vi.fn<SubprocessRuntime['spawn']>(() => handle)
+  const channel = createLinuxChannel('/usr/bin/python', sessionId)({ subprocess: { spawn } }, config)
   return { channel, spawn, terminate, done, stdin, waitForExit }
 }
 it('launches isolated system Python without a shell and bounds native output', async () => {

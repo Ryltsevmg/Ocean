@@ -637,7 +637,7 @@ const TOOL_PACKAGES: ToolPackage[] = [
     dir: 'tool-worktree',
     source: 'packages/integrated/tool-worktree/src/index.ts',
     requires: ['ctx.tools', 'ctx.worktrees', 'a calling Agent'],
-    writes: ['tool/call', 'working-directory/change', 'user context for directory changes', 'plugin:worktree/created', 'tool/result'],
+    writes: ['tool/call', 'working-directory/change', 'user context for directory changes', 'worktree/created', 'tool/result'],
     async mount(ctx) {
       await ctx.plugin(LocalSubprocessRuntime)
       await ctx.plugin(LocalSandboxProvider)

@@ -409,11 +409,19 @@ const SERVICE_ROLES: ServiceRole[] = [
     note: 'Serves stat, paged text, byte windows, directory listings, and the change feed for files inside a Session\'s workspace root, confined by lstat, containment, and a stat re-check.',
   },
   {
+    key: 'git',
+    pkg: 'workspace-changes',
+    title: 'Bounded Host Git operations',
+    mode: 'core',
+    consumers: ['agent-team'],
+    note: 'Runs Git for team worktrees with time and output limits and the configured sandbox.',
+  },
+  {
     key: 'workspaceChanges',
     pkg: 'workspace-changes',
     title: 'Host per-turn changed-file summaries',
     mode: 'core',
-    note: 'Serves the summary each workspace/changes event announced and each listed file\'s turn-start and turn-end comparison, by Session and event sequence, until that Session is disposed; the log carries only the turn.',
+    note: 'Serves per-turn summaries and comparisons by Session and event sequence. The log retains summaries and requested repository comparisons, not captured copies of ignored files.',
   },
   {
     key: 'terminalController',

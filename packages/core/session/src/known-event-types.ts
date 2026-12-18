@@ -37,6 +37,8 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'feedback/message-delete',
   'feedback/message-put',
   'feedback/record',
+  'forge-panel/worktree',
+  'forge-session/binding',
   'goal/change',
   'image/offload',
   'job/registered',
@@ -89,6 +91,8 @@ export const KNOWN_SESSION_EVENT_TYPES: ReadonlySet<string> = new Set([
   'web/deepseek-search-llm-request',
   'working-directory/change',
   'workspace/changes',
+  'workspace/diff',
+  'worktree/created',
 ])
 
 /** Event types whose model-visible effects require an explicit pure interpreter. */

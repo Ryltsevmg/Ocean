@@ -399,10 +399,11 @@ describe('web e2e: shortcut reference', () => {
   })
 
   it.each([
-    { platform: 'Win32', modifier: 'Control', defaultBinding: 'Control+Alt+B' },
-    { platform: 'MacIntel', modifier: 'Meta', defaultBinding: 'Alt+Meta+B' },
-    { platform: 'Linux x86_64', modifier: 'Control', defaultBinding: null },
-  ])('records, rejects conflicts, persists across reload, and synchronizes stale drafts between tabs on $platform', async ({ platform, modifier, defaultBinding }) => {
+    { platform: 'Win32', modifier: 'Control', defaultBinding: 'Control+Alt+B', chord: '.' },
+    { platform: 'MacIntel', modifier: 'Meta', defaultBinding: 'Alt+Meta+B', chord: '.' },
+    // The command palette owns Ctrl+Shift+. on Linux Web, so this case binds another free chord.
+    { platform: 'Linux x86_64', modifier: 'Control', defaultBinding: null, chord: ',' },
+  ])('records, rejects conflicts, persists across reload, and synchronizes stale drafts between tabs on $platform', async ({ platform, modifier, defaultBinding, chord }) => {
     const context = await browser.newContext({ locale: 'en-US', viewport: { width: 1440, height: 1000 } })
     try {
       await context.addInitScript((value) => { Object.defineProperty(navigator, 'platform', { value }) }, platform)
@@ -421,19 +422,19 @@ describe('web e2e: shortcut reference', () => {
       await page.keyboard.press(referenceKey)
       await page.getByRole('alert').filter({ hasText: 'Already used by “Open keyboard shortcuts”' }).waitFor()
       expect(await editor.getByRole('button', { name: 'Press a shortcut', exact: true }).getAttribute('aria-invalid')).toBe('true')
-      await page.keyboard.press(`${modifier}+Shift+.`)
+      const sidebarKey = `${modifier}+Shift+${chord}`
+      const sidebarAria = modifier === 'Meta' ? `Shift+Meta+${chord}` : `Control+Shift+${chord}`
+      await page.keyboard.press(sidebarKey)
       await editor.waitFor({ state: 'hidden' })
       await page.keyboard.press('Escape')
-      const sidebarKey = `${modifier}+Shift+.`
       expect(await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).getAttribute('aria-keyshortcuts'))
-        .toBe(modifier === 'Meta' ? 'Shift+Meta+.' : 'Control+Shift+.')
+        .toBe(sidebarAria)
       await page.keyboard.press(sidebarKey)
       await page.getByRole('button', { name: 'Open sidebar', exact: true }).waitFor()
       await page.reload({ waitUntil: 'load' })
       await page.getByRole('button', { name: 'Settings', exact: true }).waitFor()
       const toggleAfterReload = page.getByRole('button', { name: /^(Open|Collapse) sidebar$/ })
-      await expect.poll(() => toggleAfterReload.getAttribute('aria-keyshortcuts'))
-        .toBe(modifier === 'Meta' ? 'Shift+Meta+.' : 'Control+Shift+.')
+      await expect.poll(() => toggleAfterReload.getAttribute('aria-keyshortcuts')).toBe(sidebarAria)
       const wasOpen = await page.getByRole('button', { name: 'Collapse sidebar', exact: true }).isVisible()
       await page.keyboard.press(sidebarKey)
       await page.getByRole('button', { name: wasOpen ? 'Open sidebar' : 'Collapse sidebar', exact: true }).waitFor()

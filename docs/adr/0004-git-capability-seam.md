@@ -1,8 +1,8 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-16
 area: workspace
-decides: "Introduce one ctx.git capability seam for status, staging, commits, pushes, and hook facts, and make ctx.worktrees the only worktree owner; migrate the Team writer checkout and its private-index commit onto both."
+decides: "Introduce one ctx.git capability seam for status, staging, commits, pushes, hook facts, and Team ephemeral checkouts; keep ctx.worktrees for retained user-facing checkouts."
 supersedes: []
 superseded-by: []
 ---
@@ -19,19 +19,17 @@ The repository must stay outside a model Session's write reach without an explic
 
 One Host service, `ctx.git`, is the only consumer-facing Git capability. Its provider runs the resolved `git` executable through `ctx.subprocess` with bounded output, a per-command deadline, a scrubbed environment, and cancellation. The seam exposes `status`, `stage`, `unstage`, `commit`, `push`, and `hooksInfo`. Results distinguish an exit code from a transport failure; a nonzero command result is data, not an exception. `push` requires an explicit approval grant and is never implied by `commit`. `hooksInfo` reports the hooks that a commit or push would run so the caller can ask before enabling them; the default commit path disables hooks through `--no-verify`.
 
-`ctx.worktrees` is the only owner of checkout creation, restoration, path accounting, and archive cleanup. Team writer tasks use it instead of creating checkouts themselves. Their private-index commit becomes `ctx.git.commit` against the writer path with an explicit intent record, so the branch, staged paths, hook policy, and cleanup have one implementation.
+`ctx.worktrees` remains the owner of retained user-facing checkout creation, restoration, path accounting, and archive cleanup. Team writer and reviewer checkouts are ephemeral, need a branch compare-and-swap, and live under the repository's administrative directory; adding them to `ctx.worktrees` would make every profile mount an optional, archive-oriented service. `ctx.git` therefore owns those ephemeral checkouts through `addWorktree` and the private-index commit through `commitScratch`, `updateRef`, and `syncIndex`. Both paths use one bounded Git runner; Team keeps only its path, filter, symlink, and index validations.
 
-The first migration moves Team's writer checkout and commit caller; `workspace-changes` keeps its private snapshot runner until the seam exposes the tree-object and scratch-index operations it needs. That follow-up must preserve snapshot isolation: the seam never points the user's index or object store at a model-writable path.
+Team's writer and reviewer checkout callers and its commit caller now use `ctx.git`. `workspace-changes` keeps its private snapshot runner because turn snapshots need tree-object and scratch-index isolation rather than consumer-facing mutations; the seam never points the user's index or object store at a model-writable path.
 
 Approval is per operation: a worktree creation grant does not grant `.git` writes, a commit approval does not grant push, and a push approval names the remote and branch it may publish. Cancellation and Host shutdown stop child processes; cleanup remains non-force and retains a checkout whose removal Git refuses.
 
 ## Implementation status
 
-The `ctx.git` provider is implemented in `workspace-changes` with `status`, `stage`, `unstage`, `commit`, `push`, `hooksInfo`, and `worktrees`, plus a porcelain status parser. Its tests cover command construction, approval refusal, status parsing, worktree parsing, and hook lookup.
+`ctx.git` is provided from the base bundle by `workspace-changes/startup`. It exposes `status`, `stage`, `unstage`, `commit`, `push`, `hooksInfo`, `worktrees`, `addWorktree`, `removeWorktree`, and the `commitScratch`/`updateRef`/`syncIndex` primitives. A sandbox scope pins the Session, workspace root, administrative directory, and work tree, and refuses partial enforcement.
 
-The Team migration has not happened. `team-worktree.ts` still creates writer checkouts, pins `GIT_DIR` for a writer that may replace its `.git` file, rejects filters and partial indexes, and builds a private-index commit with branch compare-and-swap. `ctx.git` deliberately accepts no caller-provided environment, index, or object directory, so moving that flow requires explicit seam operations for a scoped administrative directory and a scratch index; exposing a caller-owned environment would defeat the scrub boundary. The review is also that `ctx.worktrees` is an optional experimental service, while Team must work in every profile that mounts the Team plugin.
-
-The ADR therefore remains proposed. The next migration slice is a seam-owned scratch-index commit that keeps the resolved executable, bounded output, cancellation, and hook policy, then Team's checkout creation moves to a provider that is mounted wherever Team is. Until both slices land, two Git implementations and two worktree owners remain.
+Team writer commits use the seam under that scope; Team writer and reviewer checkouts use `addWorktree`. The old private-index implementation and the direct `git worktree add` calls are gone. `ctx.worktrees` remains the retained-checkout owner for user-facing worktrees, as the decision records. `workspace-changes` keeps its private snapshot runner for turn diffs because that path writes isolated objects and does not move refs.
 
 ## Alternatives considered
 
@@ -42,7 +40,7 @@ The ADR therefore remains proposed. The next migration slice is a seam-owned scr
 
 ## Consequences
 
-Git callers depend on one service and one worktree owner. The provider must keep its approval, timeout, output, and environment rules stable; a caller cannot opt out of them. Team loses its private checkout implementation, and its commit flow gains an intent record and an approval boundary. `workspace-changes` remains a consumer of private Git runners until its snapshot-specific object operations are added, so the seam is not yet the only Git implementation in the process.
+Git callers depend on one service. The provider must keep its approval, timeout, output, and environment rules stable; a caller cannot opt out of them. Team loses its private checkout and commit implementations and gains the seam's intent and sandbox boundary. Retained user checkouts stay with `ctx.worktrees`; ephemeral Team checkouts stay with `ctx.git`. `workspace-changes` still owns the private snapshot runner, so the seam is not the only Git implementation in the process.
 
 ## References
 

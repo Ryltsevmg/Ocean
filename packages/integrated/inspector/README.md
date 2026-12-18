@@ -31,7 +31,7 @@ The [local Web profile](../../bundle/web-app/README.md) loads the Host inspector
 <a id="use-this-package"></a>
 ## Use this package
 
-For trusted local development, `pnpm run demo:inspector` explicitly mounts the source overlay through the normal Web profile. The Host prints a debugging URL; Chrome is required to inspect that target. Fetch capture includes secrets, and the local debugging endpoint permits arbitrary code execution.
+For trusted local development, build this package and start `ocean web --patch packages/integrated/inspector/cordis.patch.yml`; the overlay explicitly mounts the built package through the normal Web profile. The Host prints a debugging URL; Chrome is required to inspect that target. Fetch capture includes secrets, and the local debugging endpoint permits arbitrary code execution.
 
 The bundle sets `experimental-inspector` to `disabled: false` with `captureFetch: true`. The Host's optional `--inspect` argument hook only opens an external Chrome window; it does not control whether the Inspector runs.
 

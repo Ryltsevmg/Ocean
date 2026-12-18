@@ -41,6 +41,8 @@ interface WorkspaceChangedFile {
   binary?: true
   /** Present when a captured side exceeded the plugin's `maxFileBytes`; the file is listed without counts or comparison. */
   oversized?: true
+  /** Who produced the change: a file-tool edit by the agent, or anything outside those edits. */
+  origin?: 'agent' | 'external'
 }
 ```
 
@@ -119,7 +121,7 @@ interface WorkspaceChanges {
    * The summary announced by one `workspace/changes` event.
    * @param sessionId - the Session that appended the event.
    * @param seq - the event's sequence number.
-   * @returns the summary, or undefined once its Session was disposed or when this Host never recorded it.
+   * @returns the summary from the live recorder or the Session log, or undefined when this Host never recorded it.
    */
   summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
   /**
@@ -128,7 +130,8 @@ interface WorkspaceChanges {
    * @param seq - the event's sequence number.
    * @param index - the file's index in the summary's `files`.
    * @param signal - cancels the reads.
-   * @returns the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.
+   * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host
+   * never recorded it or no file has that index.
    * @throws when a snapshot read fails for a live Session.
    */
   diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>
@@ -151,7 +154,7 @@ Generated from source by `scripts/gen-cordis-catalog.ts` (verified fresh by `pnp
 
 ### `ctx.git` — `GitFacade`
 
-Status, staging, commit, push, and hook facts for one repository path.
+Status, staging, commits, pushes, worktrees, and hook facts for one repository path.
 
 ```ts cordis-catalog
 /**
@@ -161,6 +164,24 @@ Status, staging, commit, push, and hook facts for one repository path.
  * @returns parsed porcelain entries.
  */
 async status(cwd: string, signal: AbortSignal): Promise<GitStatusEntry[]>
+
+/**
+ * Create one linked worktree at a full commit.
+ * @param cwd - source repository working directory.
+ * @param request - checkout path, base commit, and optional new branch.
+ * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
+ */
+async addWorktree(cwd: string, request: GitWorktreeCreateRequest, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void>
+
+/**
+ * Remove one clean linked worktree without touching its branch.
+ * @param cwd - source repository working directory.
+ * @param path - checkout path.
+ * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
+ */
+async removeWorktree(cwd: string, path: string, signal: AbortSignal, sandbox?: GitSandboxScope): Promise<void>
 
 /**
  * List registered worktrees.
@@ -210,6 +231,36 @@ async push( cwd: string, request: { approved: boolean; remote?: string; branch?:
  * @returns the repository-relative or absolute hooks path.
  */
 async hooksInfo(cwd: string, signal: AbortSignal): Promise<{ path: string }>
+
+/**
+ * Build a commit in a temporary index without touching the repository index, work tree, or refs.
+ * @param cwd - repository or nested working directory.
+ * @param request - expected base, selected files, write scopes, and message.
+ * @param signal - caller lifetime.
+ * @returns the new commit and its tree before any ref moves.
+ */
+async commitScratch(cwd: string, request: GitScratchCommitRequest, signal: AbortSignal): Promise<GitScratchCommitResult>
+
+/**
+ * Move one ref with compare-and-swap.
+ * @param cwd - repository working directory.
+ * @param ref - full ref name.
+ * @param newSha - target commit.
+ * @param expectedSha - current commit the update expects.
+ * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
+ */
+async updateRef( cwd: string, ref: string, newSha: string, expectedSha: string, signal: AbortSignal, sandbox?: GitSandboxScope, ): Promise<void>
+
+/**
+ * Synchronize the repository index from one committed base to a new commit without touching the work tree.
+ * @param cwd - repository working directory.
+ * @param previous - previous commit.
+ * @param next - new commit.
+ * @param signal - caller lifetime.
+ * @param sandbox - optional caller-session confinement scope.
+ */
+async syncIndex( cwd: string, previous: string, next: string, signal: AbortSignal, sandbox?: GitSandboxScope, ): Promise<void>
 ```
 
 Source: [`packages/deliverables/workspace-changes/src/git-facade.ts`](../../packages/deliverables/workspace-changes/src/git-facade.ts)
@@ -225,7 +276,7 @@ Serves the summaries and file comparisons the recorder keeps for live Sessions.
  * The summary announced by one `workspace/changes` event.
  * @param sessionId - the Session that appended the event.
  * @param seq - the event's sequence number.
- * @returns the summary, or undefined once its Session was disposed or when this Host never recorded it.
+ * @returns the summary from the live recorder or the Session log, or undefined when this Host never recorded it.
  */
 summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
 
@@ -235,7 +286,8 @@ summary(sessionId: SessionId, seq: number): WorkspaceChangesSummary | undefined
  * @param seq - the event's sequence number.
  * @param index - the file's index in the summary's `files`.
  * @param signal - cancels the reads.
- * @returns the comparison, or undefined once its Session was disposed, when this Host never recorded it, or when no file has that index.
+ * @returns the comparison from the live recorder or a previously opened log event, or undefined when this Host
+ * never recorded it or no file has that index.
  * @throws when a snapshot read fails for a live Session.
  */
 diff(sessionId: SessionId, seq: number, index: number, signal: AbortSignal): Promise<WorkspaceFileDiff | undefined>

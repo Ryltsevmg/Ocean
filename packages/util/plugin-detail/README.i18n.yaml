@@ -5,42 +5,42 @@
 /:
   en: 505fd12717a89948
   zh: 2ad120714356f61b
-/ocean-plugin-detail:
-  en: 26bdd0fa0d0921a8
-  zh: cf0143081251783b
-/ocean-plugin-detail/summary:
+/ocean-ocean-plugin-detail:
+  en: 39a69a01ea9bbc37
+  zh: 9b3186d09933fb9a
+/ocean-ocean-plugin-detail/summary:
   en: e7918a0a493bf33f
   zh: 61f559f0dea8d746
-/ocean-plugin-detail/table-of-contents:
+/ocean-ocean-plugin-detail/table-of-contents:
   en: cd2a60a905c978d6
   zh: cc71d387d0cbd442
-/ocean-plugin-detail/use-this-package:
+/ocean-ocean-plugin-detail/use-this-package:
   en: ccdf3fdf80317f76
   zh: 023b893b30d1dd5b
-/ocean-plugin-detail/use-this-package/document-order:
+/ocean-ocean-plugin-detail/use-this-package/document-order:
   en: 24a8607dcbb0d01a
   zh: b96338a62340138d
-/ocean-plugin-detail/use-this-package/images:
+/ocean-ocean-plugin-detail/use-this-package/images:
   en: abeb7bb1f7695e5e
   zh: 59b87c9abea17dfb
-/ocean-plugin-detail/use-this-package/file-sources:
+/ocean-ocean-plugin-detail/use-this-package/file-sources:
   en: 9542401a7d104851
   zh: 99f80d2960b77bc8
-/ocean-plugin-detail/use-this-package/image-responses:
+/ocean-ocean-plugin-detail/use-this-package/image-responses:
   en: d6e7da207ee7f2fb
   zh: c7b6acaa4d2839a2
-/ocean-plugin-detail/api:
+/ocean-ocean-plugin-detail/api:
   en: 4786f02bd21f1c86
   zh: 91815dd8cce548e0
-/ocean-plugin-detail/model-experience:
+/ocean-ocean-plugin-detail/model-experience:
   en: 60eeeeff73bf48b4
   zh: cf3e6e1885719d6a
-/ocean-plugin-detail/model-experience/kv-cache-effect:
+/ocean-ocean-plugin-detail/model-experience/kv-cache-effect:
   en: 4f0eadf94828e66e
   zh: 4f8a6ec170ebbfb6
-/ocean-plugin-detail/known-limitations-and-deferred-work:
+/ocean-ocean-plugin-detail/known-limitations-and-deferred-work:
   en: 5d8abfbb06761f7f
   zh: 8515079f96e513bf
-/ocean-plugin-detail/known-limitations-and-deferred-work/dev-note:
+/ocean-ocean-plugin-detail/known-limitations-and-deferred-work/dev-note:
   en: e67f633dc6fe7773
   zh: 3bb0c20c93f16f98

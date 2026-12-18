@@ -5,7 +5,7 @@ import type { Context } from '@deepseek-ai/cordis'
 import AgentRegistry from '@ocean/ocean-agent'
 import AgentLoop from '@ocean/ocean-agent-loop'
 import LlmRuntime, { ToolCallId } from '@ocean/ocean-llm'
-import { pluginRecordOf, SessionId } from '@ocean/ocean-session'
+import { SessionId } from '@ocean/ocean-session'
 import ShellExecutor from '@ocean/ocean-shell'
 import type { ShellExecRequest, ShellExecSpec, ShellExecution, ShellRunResult } from '@ocean/ocean-shell'
 import * as ShellEnv from '@ocean/ocean-shell-env'
@@ -76,10 +76,7 @@ async function fixture() {
     isError: false, content: [{ type: 'text', text: '{"number":9}' }],
     value: { kind: 'foreground', cwd: process.cwd(), exitCode: 0, signal: null, timedOut: false, aborted: false },
   }
-  const records = () => agent.session.snapshotEvents().flatMap((event) => {
-    const record = pluginRecordOf(event)
-    return record?.type === 'plugin:forge-session/binding' ? [record.data] : []
-  })
+  const records = () => agent.session.snapshotEvents().flatMap(event => event.type === 'forge-session/binding' ? [event.data] : [])
   const execute = vi.spyOn(ctx.shell, 'execute')
   const warn = vi.spyOn(ctx.logger, 'warn').mockImplementation(() => {})
   const emit = (call: ToolExecution = exec, outcome: ToolExecutionResult = result) => { ctx.emit('tools/result', call, outcome) }

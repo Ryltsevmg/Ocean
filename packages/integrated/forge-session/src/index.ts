@@ -2,14 +2,12 @@
 
 import { Context, Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
 import type { ChangeRequestKey, ChangeRequestRef, ForgeRepository } from '@ocean/ocean-experimental-forge'
-import { appendPluginRecord, pluginRecordOf } from '@ocean/ocean-session'
 import type { Session, SessionEvent } from '@ocean/ocean-session'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import { deadline, MAX_TIMER_DELAY_MS } from '@ocean/ocean-timeout'
 import { sameChangeRequestUrl } from './commands.ts'
-import { BINDING_RECORD, forgeChangeRequestsProjection } from './projection.ts'
+import { forgeChangeRequestsProjection } from './projection.ts'
 import { observeReferences } from './reference-lookup.ts'
 import type { BindingState, Config, ForgeChangeRequestsState, SessionChangeRequest, SessionChangeRequestsListener } from './types.ts'
 
@@ -33,7 +31,7 @@ interface SessionWatch {
  * Session-scoped change request bindings. The `forgeChangeRequests`
  * projection derives them from `gh pr create`, `gh pr view`, `gh pr edit`,
  * `gh pr checkout`, and `git push` results and from
- * `plugin:forge-session/binding` records. After each push result, and when a
+ * `forge-session/binding` events. After each push result, and when a
  * caller reports the branch a Session works on, the service looks up open
  * change requests whose head is that branch and records the unbound ones as
  * discovered. Watching a Session polls its visible change requests through
@@ -79,8 +77,8 @@ export class ForgeSessionService extends Service {
 
   /**
    * Bind a change request to a Session by URL, or restore a dismissed binding.
-   * Appends a `track` record with the provider's canonical URL unless the
-   * change request is already visible.
+   * Appends a `forge-session/binding` event with action `track` and the
+   * provider's canonical URL unless the change request is already visible.
    * @param session - Session that receives the binding.
    * @param url - web URL of the change request.
    * @throws when no registered provider recognizes the URL.
@@ -90,7 +88,7 @@ export class ForgeSessionService extends Service {
     if (ref === undefined) throw new Error(`forge-session: no forge provider recognizes ${JSON.stringify(url)}`)
     const canonical = this.home.forge.changeRequestUrl(ref)
     const existing = this.state(session).bindings.find(binding => sameChangeRequestUrl(binding.url, canonical))
-    if (existing === undefined || existing.dismissed) appendPluginRecord(session, BINDING_RECORD, { action: 'track', url: canonical })
+    if (existing === undefined || existing.dismissed) session.append('forge-session/binding', { action: 'track', url: canonical })
   }
 
   /**
@@ -108,15 +106,15 @@ export class ForgeSessionService extends Service {
   }
 
   /**
-   * Hide a visible binding. Appends a `dismiss` record; a URL that is not
-   * visibly bound leaves the log unchanged. Discovery never restores a
-   * dismissed binding; `track` does.
+   * Hide a visible binding. Appends a `forge-session/binding` event with
+   * action `dismiss`; a URL that is not visibly bound leaves the log
+   * unchanged. Discovery never restores a dismissed binding; `track` does.
    * @param session - Session that owns the binding.
    * @param url - web URL of the change request.
    */
   dismiss(session: Session, url: string): void {
     const existing = this.state(session).bindings.find(binding => !binding.dismissed && sameChangeRequestUrl(binding.url, url))
-    if (existing !== undefined) appendPluginRecord(session, BINDING_RECORD, { action: 'dismiss', url: existing.url })
+    if (existing !== undefined) session.append('forge-session/binding', { action: 'dismiss', url: existing.url })
   }
 
   /**
@@ -159,7 +157,7 @@ export class ForgeSessionService extends Service {
     })
     observeReferences(this.home, this.discoveryTimeoutMs, (session, url) => {
       if (!this.state(session).bindings.some(binding => sameChangeRequestUrl(binding.url, url))) {
-        appendPluginRecord(session, BINDING_RECORD, { action: 'reference', url })
+        session.append('forge-session/binding', { action: 'reference', url })
       }
     })
     this.home.on('session/disposed', (session: Session) => {
@@ -192,7 +190,7 @@ export class ForgeSessionService extends Service {
 
   /** Discover change requests for this result's pushes and refresh watchers after binding changes. */
   private react(session: Session, event: SessionEvent): void {
-    if (event.type !== 'tool/result' && pluginRecordOf(event)?.type !== BINDING_RECORD) return
+    if (event.type !== 'tool/result' && event.type !== 'forge-session/binding') return
     const state = this.state(session)
     for (const push of state.pushes) {
       if (push.seq === event.seq) void this.discover(session, push.remote, push.branch)
@@ -208,7 +206,7 @@ export class ForgeSessionService extends Service {
   private sync(watch: SessionWatch): void {
     const wanted = new Map<ChangeRequestKey, ChangeRequestRef>()
     for (const entry of this.entries(watch.bindings)) {
-      if (entry.ref !== null) wanted.set(changeRequestKey(entry.ref), entry.ref)
+      if (entry.ref !== null) wanted.set(this.home.forge.changeRequestKey(entry.ref), entry.ref)
     }
     for (const [key, unwatch] of watch.forgeWatches) {
       if (wanted.has(key)) continue
@@ -256,7 +254,7 @@ export class ForgeSessionService extends Service {
       if (signal.aborted || this.home.sessions.get(session.id) !== session) return
       const url = this.home.forge.changeRequestUrl(ref)
       if (this.state(session).bindings.some(binding => sameChangeRequestUrl(binding.url, url))) continue
-      appendPluginRecord(session, BINDING_RECORD, { action: 'discover', url })
+      session.append('forge-session/binding', { action: 'discover', url })
     }
   }
 }

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createAssistantMessage, createToolResultMessage, ToolCallId } from '@ocean/ocean-llm'
 import { appendPluginRecord, Session, SessionId, SessionSeq } from '@ocean/ocean-session'
-import { forgeChangeRequestsProjection } from '../src/projection.ts'
+import { forgeChangeRequestsProjection, LEGACY_BINDING_RECORD } from '../src/projection.ts'
 import type { ForgeChangeRequestsState } from '../src/index.ts'
 import { pullUrl, pushOutput, shellTurn } from './fixtures.ts'
 
@@ -23,9 +23,14 @@ describe('forgeChangeRequests projection', () => {
     const session = Session.create(SessionId('client-view'))
     const { view, viewSchema } = forgeChangeRequestsProjection.wire
     shellTurn(session, [{ callId: 'create', command: 'gh pr create --fill', output: created(1) }])
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'track', url: pullUrl(2) })
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'dismiss', url: pullUrl(2) })
+    session.append('forge-session/binding', { action: 'track', url: pullUrl(2) })
+    session.append('forge-session/binding', { action: 'dismiss', url: pullUrl(2) })
     const bound = fold(session)
+    expect(session.snapshotEvents().find(event => event.type === 'forge-session/binding')).toMatchObject({
+      type: 'forge-session/binding', data: { action: 'track', url: pullUrl(2) },
+    })
+    // Required on read: a reader that does not know the event refuses the log instead of dropping a binding.
+    expect(session.snapshotEvents().find(event => event.type === 'forge-session/binding')?.ignorable).toBeUndefined()
     const seen = session.snapshotEvents().length
     shellTurn(session, [{ callId: 'push', command: 'git push -u origin feat', output: pushOutput('feat') }])
     // Folding only the new events on the earlier state mirrors the live drive, which compares views by reference.
@@ -40,14 +45,14 @@ describe('forgeChangeRequests projection', () => {
     expect(view(pushed)).toBe(view(bound))
   })
 
-  it('starts empty and keeps the state reference for unrelated events', () => {
+  it('starts empty and keeps the state reference for unrelated events, malformed legacy binding records included', () => {
     const session = Session.create(SessionId('unrelated'))
     shellTurn(session, [
       { callId: 'list', command: 'ls', output: 'README.md' },
       { callId: 'read', command: 'gh pr create', output: created(1), tool: 'read' },
     ])
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'bogus', url: pullUrl(2) } as never)
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'track', url: 'not a url' })
+    appendPluginRecord(session, LEGACY_BINDING_RECORD, { action: 'bogus', url: pullUrl(2) } as never)
+    appendPluginRecord(session, LEGACY_BINDING_RECORD, { action: 'track', url: 'not a url' })
 
     const state = fold(session)
 
@@ -160,7 +165,7 @@ describe('forgeChangeRequests projection', () => {
   it('keeps a dismissed change request hidden from later references, binds as created alongside a create, and binds nothing from a failed execution', () => {
     const session = Session.create(SessionId('referenced-rules'))
     shellTurn(session, [{ callId: 'view', command: `gh pr view ${pullUrl(1)}`, output: `url:\t${pullUrl(1)}` }])
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'dismiss', url: pullUrl(1) })
+    session.append('forge-session/binding', { action: 'dismiss', url: pullUrl(1) })
     shellTurn(session, [
       { callId: 'again', command: `gh pr view ${pullUrl(1)}`, output: `url:\t${pullUrl(1)}` },
       { callId: 'both', command: `gh pr create --fill && gh pr view ${pullUrl(2)}`, output: `${pullUrl(2)}\n${pullUrl(3)}` },
@@ -222,23 +227,23 @@ describe('forgeChangeRequests projection', () => {
     expect(closed.pushes).toBe(open.pushes)
   })
 
-  it('applies discover, track, and dismiss records by URL identity', () => {
-    const session = Session.create(SessionId('records'))
+  it('applies discover, track, and dismiss binding events by URL identity', () => {
+    const session = Session.create(SessionId('bindings'))
     shellTurn(session, [{ callId: 'create', command: 'gh pr create --fill', output: created(1) }])
-    const record = (action: 'track' | 'dismiss' | 'discover', url: string) => {
-      appendPluginRecord(session, 'plugin:forge-session/binding', { action, url })
+    const binding = (action: 'track' | 'dismiss' | 'discover', url: string) => {
+      session.append('forge-session/binding', { action, url })
       return fold(session)
     }
 
-    const discovered = record('discover', pullUrl(2))
-    expect(record('discover', pullUrl(2).toUpperCase().replace('HTTPS', 'https'))).toEqual(discovered)
-    expect(record('track', pullUrl(1))).toEqual(discovered)
-    expect(record('dismiss', `${pullUrl(1)}/`).bindings[0]).toEqual({ url: pullUrl(1), origin: 'created', dismissed: true })
-    expect(record('dismiss', pullUrl(1)).bindings[0]?.dismissed).toBe(true)
-    expect(record('discover', pullUrl(1)).bindings[0]?.dismissed).toBe(true)
-    expect(record('track', pullUrl(1)).bindings[0]).toEqual({ url: pullUrl(1), origin: 'created', dismissed: false })
-    expect(record('dismiss', pullUrl(7)).bindings).toHaveLength(2)
-    expect(record('track', pullUrl(5)).bindings).toEqual([
+    const discovered = binding('discover', pullUrl(2))
+    expect(binding('discover', pullUrl(2).toUpperCase().replace('HTTPS', 'https'))).toEqual(discovered)
+    expect(binding('track', pullUrl(1))).toEqual(discovered)
+    expect(binding('dismiss', `${pullUrl(1)}/`).bindings[0]).toEqual({ url: pullUrl(1), origin: 'created', dismissed: true })
+    expect(binding('dismiss', pullUrl(1)).bindings[0]?.dismissed).toBe(true)
+    expect(binding('discover', pullUrl(1)).bindings[0]?.dismissed).toBe(true)
+    expect(binding('track', pullUrl(1)).bindings[0]).toEqual({ url: pullUrl(1), origin: 'created', dismissed: false })
+    expect(binding('dismiss', pullUrl(7)).bindings).toHaveLength(2)
+    expect(binding('track', pullUrl(5)).bindings).toEqual([
       { url: pullUrl(1), origin: 'created', dismissed: false },
       { url: pullUrl(2), origin: 'discovered', dismissed: false },
       { url: pullUrl(5), origin: 'tracked', dismissed: false },
@@ -248,7 +253,7 @@ describe('forgeChangeRequests projection', () => {
   it('round-trips state through JSON and rejects malformed state', () => {
     const session = Session.create(SessionId('schema'))
     shellTurn(session, [{ callId: 'push', command: 'git push', output: pushOutput('feat') }])
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'track', url: pullUrl(1) })
+    session.append('forge-session/binding', { action: 'track', url: pullUrl(1) })
     const state = fold(session)
 
     expect(stateSchema.parse(JSON.parse(JSON.stringify(state)))).toEqual(state)
@@ -258,9 +263,18 @@ describe('forgeChangeRequests projection', () => {
 
   it('replays confirmed references without restoring hidden bindings or changing their first origin', () => {
     const session = Session.create(SessionId('confirmed-reference'))
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'reference', url: pullUrl(9) })
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'dismiss', url: pullUrl(9) })
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'reference', url: pullUrl(9) })
+    session.append('forge-session/binding', { action: 'reference', url: pullUrl(9) })
+    session.append('forge-session/binding', { action: 'dismiss', url: pullUrl(9) })
+    session.append('forge-session/binding', { action: 'reference', url: pullUrl(9) })
     expect(fold(session).bindings).toEqual([{ url: pullUrl(9), origin: 'referenced', dismissed: true }])
+  })
+
+  it('folds the legacy binding records earlier builds wrote like binding events, under the same URL identity', () => {
+    const session = Session.create(SessionId('legacy-records'))
+    appendPluginRecord(session, LEGACY_BINDING_RECORD, { action: 'discover', url: pullUrl(2) })
+    session.append('forge-session/binding', { action: 'dismiss', url: `${pullUrl(2)}/` })
+    appendPluginRecord(session, LEGACY_BINDING_RECORD, { action: 'track', url: pullUrl(2).toUpperCase().replace('HTTPS', 'https') })
+
+    expect(fold(session).bindings).toEqual([{ url: pullUrl(2), origin: 'discovered', dismissed: false }])
   })
 })

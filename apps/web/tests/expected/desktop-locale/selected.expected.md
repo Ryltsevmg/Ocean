@@ -36,8 +36,16 @@
   - text: Keyboard shortcuts
   - paragraph: View and edit available shortcuts and input actions
   - button "Edit shortcuts"
+  - text: Thread notifications Notify on this device when a Session needs you or finishes.
+  - combobox "Thread notifications":
+    - option "Off"
+    - option "Notifications"
+    - option "Sound"
+    - option "Notifications and sound" [selected]
   - text: Send behavior while busy What Enter and the Send button do while the agent is running; Cmd/Ctrl+Enter uses the other behavior
   - button "Queue"
   - text: Performance & usage Choose how much performance and usage information to show
   - button "Detailed"
+  - text: Clear cached reviews Remove summaries and comparisons saved in this browser.
+  - button "Clear cached reviews"
   - text: "Current version: {{version}}"

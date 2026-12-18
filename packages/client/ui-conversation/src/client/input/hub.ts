@@ -19,7 +19,7 @@ import type { ModelSelectionProjection } from '@ocean/ocean-agent/types'
 import type { ObservableSnapshot } from '@ocean/ocean-client-store'
 import type {
   DraftAttachmentId, DraftAttachmentSerializationResult, DraftInitializationOptions, DraftInitializationResult, InputTriggerController,
-  SessionInputResolver, SessionInput, SubmitOutcome,
+  QuoteInsert, SessionInputResolver, SessionInput, SubmitOutcome,
 } from '../contract/input.ts'
 import type { ComposerKeyboard } from '../contract/draft-editor.ts'
 import type { ComposerBlocks } from '../contract/composer-blocks.ts'
@@ -144,6 +144,19 @@ export class InputHub implements SessionInputResolver {
       throw new Error('conversation.input.requestDraftInitialization requires a retained Session binding')
     }
     return this.shellFor(binding).requestDraftInitialization(options)
+  }
+
+  /**
+   * Insert one quote as the next number of a labelled heading sequence in a
+   * Session's composer (SessionInputResolver face).
+   * @param sessionId - Session whose composer receives the quote.
+   * @param label - heading text between `## ` and its number, compared literally.
+   * @param quote - builds the quote from the next one-based number.
+   * @returns whether the composer accepted the quote; false without a retained Session.
+   */
+  insertNumberedQuote(sessionId: SessionId, label: string, quote: (index: number) => QuoteInsert): boolean {
+    const binding = this.sessions().binding(sessionId)
+    return binding !== undefined && this.shellFor(binding).insertNumberedQuote(label, quote)
   }
 
   /**
@@ -446,6 +459,17 @@ export class InputHub implements SessionInputResolver {
    * @param session - the addressed host session.
    * @param shell - the resident shell (notice outlet).
    */
+  /**
+   * Check whether a queue shortcut has a target before consuming the keystroke.
+   * @param sessionId - main Session addressed by the shortcut.
+   * @returns whether the current inbox contains a next-turn message.
+   */
+  hasQueuedMessage(sessionId: SessionId): boolean {
+    const binding = this.sessions().binding(sessionId)
+    const inbox = binding?.session.projections.faceOf('inbox').getSnapshot() as InboxState | undefined
+    return (inbox?.['next-turn'].length ?? 0) > 0
+  }
+
   /**
    * Steer the oldest queued message, matching the queue dock's first-row action.
    * @param sessionId - session whose queue is addressed.

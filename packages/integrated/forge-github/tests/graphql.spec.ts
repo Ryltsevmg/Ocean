@@ -1,4 +1,4 @@
-import { changeRequestKey } from '@ocean/ocean-experimental-forge'
+import { changeRequestKey } from '@ocean/ocean-experimental-forge/src/keys.ts'
 import type { ChangeRequestSnapshot, ForgeCheckId } from '@ocean/ocean-experimental-forge'
 import { describe, expect, it } from 'vitest'
 import {
@@ -20,7 +20,7 @@ const other = { ...demo, name: 'other' }
 /** Map one pull request node of a repository with `settings`, or without readable merge settings when it is null. */
 async function single(node: unknown, settings: Record<string, unknown> | null = repositorySettings()): Promise<ChangeRequestSnapshot> {
   const query = snapshotQuery([pull(1)], MAX_THREADS)
-  const results = await mapSnapshotResponse({ data: { r0: { ...settings, p0: node } } }, query, noMorePages)
+  const results = await mapSnapshotResponse({ data: { r0: { ...settings, p0: node } } }, query, noMorePages, changeRequestKey)
   const result = results.get(changeRequestKey(pull(1)))
   if (result === undefined || 'code' in result) throw new Error(`expected a snapshot, received ${JSON.stringify(result)}`)
   return result
@@ -295,7 +295,7 @@ describe('snapshot mapping', () => {
       ],
     }
 
-    const results = await mapSnapshotResponse(body, query, noMorePages)
+    const results = await mapSnapshotResponse(body, query, noMorePages, changeRequestKey)
 
     expect(results.get(changeRequestKey(pull(1)))).toMatchObject({ state: 'open' })
     expect(results.get(changeRequestKey(pull(2)))).toEqual({ code: 'not-found', message: 'Could not resolve to a PullRequest with the number of 2.' })
@@ -304,7 +304,7 @@ describe('snapshot mapping', () => {
 
   it('applies an error without a path to every unresolved change request', async () => {
     const query = snapshotQuery([pull(1), pull(2)], MAX_THREADS)
-    const results = (await mapSnapshotResponse({ data: null, errors: [{ message: 'API rate limit exceeded' }] }, query, noMorePages))
+    const results = (await mapSnapshotResponse({ data: null, errors: [{ message: 'API rate limit exceeded' }] }, query, noMorePages, changeRequestKey))
 
     expect([...results.values()]).toEqual([
       { code: 'unavailable', message: 'API rate limit exceeded' },
@@ -315,22 +315,23 @@ describe('snapshot mapping', () => {
   it('reports a query validation error whose path names a fragment instead of a response alias', async () => {
     const query = snapshotQuery([pull(1)], MAX_THREADS)
     const results = await mapSnapshotResponse({ errors: [{ path: ['fragment ChangeRequestFields', 'invalidField'],
-      message: 'Field invalidField does not exist' }] }, query, noMorePages)
+      message: 'Field invalidField does not exist' }] }, query, noMorePages, changeRequestKey)
     expect([...results.values()]).toEqual([{ code: 'unavailable', message: 'Field invalidField does not exist' }])
   })
 
   it('reports missing nodes, malformed nodes, and malformed bodies', async () => {
     const query = snapshotQuery([pull(1), pull(2)], MAX_THREADS)
 
-    expect([...(await mapSnapshotResponse({ data: { r0: { p0: null, p1: { title: 7 } } } }, query, noMorePages)).values()]).toEqual([
+    const response = { data: { r0: { p0: null, p1: { title: 7 } } } }
+    expect([...(await mapSnapshotResponse(response, query, noMorePages, changeRequestKey)).values()]).toEqual([
       { code: 'not-found', message: 'pull request not found' },
       { code: 'unavailable', message: 'unexpected pull request fields' },
     ])
-    expect([...(await mapSnapshotResponse({}, query, noMorePages)).values()]).toEqual([
+    expect([...(await mapSnapshotResponse({}, query, noMorePages, changeRequestKey)).values()]).toEqual([
       { code: 'unavailable', message: 'unexpected GitHub response' },
       { code: 'unavailable', message: 'unexpected GitHub response' },
     ])
-    expect([...(await mapSnapshotResponse('not json', query, noMorePages)).values()]).toEqual([
+    expect([...(await mapSnapshotResponse('not json', query, noMorePages, changeRequestKey)).values()]).toEqual([
       { code: 'unavailable', message: 'unexpected GitHub response' },
       { code: 'unavailable', message: 'unexpected GitHub response' },
     ])
@@ -351,7 +352,7 @@ describe('review thread counting', () => {
     }
     const query = snapshotQuery([pull(1)], max)
     const node = pullRequestNode(1, { reviewThreads: threadPage(first, rest.length > 0 ? 'page-1' : null) })
-    const results = await mapSnapshotResponse({ data: { r0: { ...repositorySettings(), p0: node } } }, query, { threads })
+    const results = await mapSnapshotResponse({ data: { r0: { ...repositorySettings(), p0: node } } }, query, { threads }, changeRequestKey)
     const result = results.get(changeRequestKey(pull(1)))
     return { result, reads, document: query.document }
   }
@@ -393,7 +394,7 @@ describe('review thread counting', () => {
     const query = snapshotQuery([pull(1), pull(2)], MAX_THREADS)
     const body = { data: { r0: { ...repositorySettings(), p0: pullRequestNode(1, { reviewThreads: threadPage(hundred(0), 'page-1') }), p1: pullRequestNode(2) } } }
 
-    const results = await mapSnapshotResponse(body, query, { threads: async () => page })
+    const results = await mapSnapshotResponse(body, query, { threads: async () => page }, changeRequestKey)
 
     expect(results.get(changeRequestKey(pull(1)))).toEqual({ code: 'unavailable', message })
     expect(results.get(changeRequestKey(pull(2)))).toMatchObject({ unresolvedThreads: 2, threadsTruncated: false })

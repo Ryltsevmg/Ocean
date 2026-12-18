@@ -433,6 +433,7 @@ describe('Web session model selection', () => {
     ctx.llm.registerAdapter(['plain'], new CatalogAdapter('Plain', [
       { provider: 'plain', id: 'plain-model', name: 'Plain Model' },
       { provider: 'plain', id: 'badged-model', name: 'Badged Model', badge: { text: { en: 'New', zh: '新' }, tone: 'info' } },
+      { provider: 'plain', id: 'priced-model', name: 'Priced Model', cost: { input: 0.5, output: 2 } },
     ]))
     ctx.llm.registerAdapter(['described-reasoning'], new CatalogAdapter('Described Reasoning', [
       { provider: 'described-reasoning', id: 'reasoning-model', name: 'Reasoning Model' },
@@ -455,6 +456,7 @@ describe('Web session model selection', () => {
       { id: 'plain', name: 'Plain', models: [
         { id: 'plain-model', name: 'Plain Model' },
         { id: 'badged-model', name: 'Badged Model', badge: { text: { en: 'New', zh: '新' }, tone: 'info' } },
+        { id: 'priced-model', name: 'Priced Model', cost: { input: 0.5, output: 2 } },
       ] },
       {
         id: 'described-reasoning',
@@ -807,6 +809,9 @@ describe('Web session model selection', () => {
     expect(currentSelection(ctx, sessionId)).toEqual({ provider: 'deleted-gateway', model: 'deleted-model' })
     expect(catalog.groups.flatMap(group => group.models.map(model => `${group.id}/${model.id}`)))
       .not.toContain('deleted-gateway/deleted-model')
+    // A caller's explicit selection is reported as the default instead of the deployment's.
+    expect((await buildModelCatalog(ctx, { provider: 'chosen', model: 'chosen-model' })).default)
+      .toEqual({ provider: 'chosen', model: 'chosen-model' })
     await ctx.fiber.dispose()
   })
 

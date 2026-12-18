@@ -54,6 +54,18 @@
       - listitem:
         - button "修改关闭当前页面／窗口快捷键"
         - text: 关闭当前页面／窗口 ⌥ ⌘ W
+      - listitem:
+        - button "修改命令面板快捷键"
+        - text: 命令面板 ⇧ ⌘ P
+      - listitem:
+        - button "修改暂存或恢复草稿快捷键"
+        - text: 暂存或恢复草稿 暂无快捷键
+      - listitem:
+        - button "修改编辑最后一条排队消息快捷键"
+        - text: 编辑最后一条排队消息 ⇧ ⌘ E
+      - listitem:
+        - button "修改立即发送最旧的排队消息快捷键"
+        - text: 立即发送最旧的排队消息 ⇧ ⌘ R
   - region "消息输入":
     - heading "消息输入" [level=3]
     - list:

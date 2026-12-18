@@ -3,7 +3,7 @@ description: "Client 代码界面与 Host read 卡片共享的唯一「扩展名
 kind: "package-library"
 ---
 
-# ocean-util-code-language
+# @ocean/ocean-util-code-language
 
 [English](README.md) | 中文
 

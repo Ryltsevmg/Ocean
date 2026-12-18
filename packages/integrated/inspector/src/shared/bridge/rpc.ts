@@ -1,7 +1,7 @@
 /** Shared Host/Client owner of correlated non-CDP query requests. */
 
 import { inspectorId, type InspectorSourceGeneration, type InspectorSourceId } from './ids.ts'
-import { jsonByteLength, type InspectorJsonValue } from '../json.ts'
+import { jsonByteLength } from '../json.ts'
 import { INSPECTOR_PROTOCOL_VERSION } from './version.ts'
 import type {
   InspectorQuery,
@@ -94,7 +94,7 @@ export class InspectorQueryConnection implements InspectorQueryRequester {
       requestId,
       query,
     }
-    if (jsonByteLength(frame as unknown as InspectorJsonValue) > this.options.maxFrameBytes) {
+    if (jsonByteLength(frame) > this.options.maxFrameBytes) {
       return Promise.reject(new Error(`Inspector query request exceeds ${String(this.options.maxFrameBytes)} bytes`))
     }
     const result = new Promise<InspectorQueryResult>((resolve, reject) => {
@@ -122,7 +122,7 @@ export class InspectorQueryConnection implements InspectorQueryRequester {
     let frame
     try {
       frame = parseInspectorQueryResponseFrame(value)
-      if (jsonByteLength(frame as unknown as InspectorJsonValue) > this.options.maxFrameBytes) {
+      if (jsonByteLength(frame) > this.options.maxFrameBytes) {
         throw new Error(`inspector protocol: query response exceeds ${String(this.options.maxFrameBytes)} bytes`)
       }
     } catch (error) {

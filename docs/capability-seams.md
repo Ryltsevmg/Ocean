@@ -108,6 +108,8 @@ flowchart LR
   pkg_api_workspace_files["api-workspace-files"]
   svc_workspaceFiles["ctx.workspaceFiles<br/>Host workspace file Remote service"]
   pkg_workspace_changes["workspace-changes"]
+  svc_git["ctx.git<br/>Bounded Host Git operations"]
+  pkg_agent_team["agent-team"]
   svc_workspaceChanges["ctx.workspaceChanges<br/>Host per-turn changed-file summaries"]
   pkg_api_terminal_controller["api-terminal-controller"]
   svc_terminalController["ctx.terminalController<br/>Session interactive terminal Remote controller"]
@@ -255,7 +257,6 @@ flowchart LR
   pkg_subagent_fork_in_process["subagent-fork-in-process"]
   pkg_subagent_ocean_sdk["subagent-ocean-sdk"]
   pkg_tool_subagent_control["tool-subagent-control"]
-  pkg_agent_team["agent-team"]
   svc_agentTeams["ctx.agentTeams<br/>Agent Teams coordination domain"]
   pkg_tool_agent_team["tool-agent-team"]
   pkg_jobs["jobs"]
@@ -446,6 +447,7 @@ flowchart LR
   pkg_workflow_ptc --> svc_workflowEngine
   pkg_working_directory --> svc_workingDirectory
   pkg_workspace --> svc_workspaceRegistry
+  pkg_workspace_changes --> svc_git
   pkg_workspace_changes --> svc_workspaceChanges
   svc_agentDefaultModel --> pkg_api_session_controller
   svc_agentDefaultModel --> pkg_headless
@@ -486,6 +488,7 @@ flowchart LR
   svc_forge --> pkg_experimental_forge_session
   svc_forgeSession --> pkg_experimental_client_ui_forge
   svc_fs --> pkg_tool_fs
+  svc_git --> pkg_agent_team
   svc_headlessStartup --> pkg_headless
   svc_hmr --> pkg_app_boot
   svc_jobs --> pkg_api_job_controller
@@ -636,7 +639,8 @@ flowchart LR
 | `ctx.modelOAuthController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | Exchanges login prompts and answers over a private stream and keeps provider grants on the Host. |
 | `ctx.settingsController` | `core` | [`api-settings-controller`](../packages/api/settings-controller) | - | - | - | Projects the user-settings seam onto the generated Remote namespace: the read is always redacted and every refusal is classified here, not on the seam Definition. |
 | `ctx.workspaceFiles` | `core` | [`api-workspace-files`](../packages/api/workspace-files) | - | - | - | Serves stat, paged text, byte windows, directory listings, and the change feed for files inside a Session's workspace root, confined by lstat, containment, and a stat re-check. |
-| `ctx.workspaceChanges` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | - | - | Serves the summary each workspace/changes event announced and each listed file's turn-start and turn-end comparison, by Session and event sequence, until that Session is disposed; the log carries only the turn. |
+| `ctx.git` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | [`agent-team`](../packages/team/agent-team) | - | Runs Git for team worktrees with time and output limits and the configured sandbox. |
+| `ctx.workspaceChanges` | `core` | [`workspace-changes`](../packages/deliverables/workspace-changes) | - | - | - | Serves per-turn summaries and comparisons by Session and event sequence. The log retains summaries and requested repository comparisons, not captured copies of ignored files. |
 | `ctx.terminalController` | `core` | [`api-terminal-controller`](../packages/api/terminal-controller) | - | - | - | Owns user terminal processes, default shell resolution and bounded screen recovery through the subprocess provider and typed Remote transport. |
 | `ctx.portForwardController` | `core` | [`api-port-forward-controller`](../packages/api/port-forward-controller) | - | - | - | Carries one TCP connection to a port on the Host's own loopback over one Remote stream per connection; the Client names a port, never an address. |
 | `ctx.workspaceController` | `core` | [`api-workspace-controller`](../packages/api/workspace-controller) | - | - | - | Owns Workspace commands and reconnect-safe Workspace state delivery through the generated Remote namespace. |

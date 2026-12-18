@@ -77,8 +77,12 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     expect(names.slice(0, 4)).toEqual(['Pin session', 'Rename', 'Fork session', 'Copy Session ID'])
     expect(names).not.toContain('Open in')
     expect(names.at(-1)).toBe('Archive session')
-    expect(await menu.getByRole('menuitem').evaluateAll(rows => rows.every(row => row.querySelector('svg[data-icon]')))).toBe(true)
-    expect(await menu.getByRole('separator').count()).toBe(2)
+    // The thread notifications row ships without an icon; every other Session row carries one.
+    expect(await menu.getByRole('menuitem', { name: 'Mute session notifications', exact: true }).count()).toBe(1)
+    expect(await menu.getByRole('menuitem').evaluateAll(rows => rows
+      .filter(row => !row.textContent?.includes('session notifications'))
+      .every(row => row.querySelector('svg[data-icon]')))).toBe(true)
+    expect(await menu.getByRole('separator').count()).toBe(3)
     expect(await menu.getByRole('menuitem', { name: 'Archive session', exact: true }).evaluate(row =>
       getComputedStyle(row.parentElement!.parentElement!).borderTopWidth)).toBe('0px')
     const alignedSeparators = async () => {
@@ -122,6 +126,7 @@ describe.each(['MacIntel', 'Win32', 'Linux x86_64'])('web context menus on %s', 
     try {
       await other.goto(scaffold.authenticatedUrl)
       await other.getByRole('button', { name: 'Search sessions', exact: true }).waitFor()
+      await page.bringToFront()
       const background = page.locator('[data-row-key="session:context-menu-other"]')
       await background.click({ button: 'right' })
       const item = page.getByRole('menuitem', { name: 'Rename', exact: true })

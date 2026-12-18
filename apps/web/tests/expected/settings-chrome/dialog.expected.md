@@ -36,8 +36,16 @@
   - text: 快捷键
   - paragraph: 查看和编辑当前可用的快捷键和输入操作
   - button "编辑快捷键"
+  - text: 会话通知 当会话需要你或已完成时，在此设备上提醒。
+  - combobox "会话通知":
+    - option "关闭"
+    - option "通知"
+    - option "声音"
+    - option "通知和声音" [selected]
   - text: 繁忙时的发送行为 智能体运行时 Enter 键和发送按钮的行为；Cmd/Ctrl+Enter 使用另一行为
   - button "排队发送"
   - text: 性能与用量 选择性能与用量信息展示的详细程度
   - button "详细"
+  - text: 清除缓存的评审 删除此浏览器中保存的摘要和对比。
+  - button "清除缓存的评审"
   - text: 当前版本：{{version}}

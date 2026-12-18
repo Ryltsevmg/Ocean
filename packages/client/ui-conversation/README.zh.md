@@ -63,7 +63,7 @@ Queue 预览启用空白折叠和文档边缘 trim，保留 emoji，并使用 CS
 
 [Message quotes](../../session/message-quotes/README.zh.md) 通过相同的 UserText 扩展点注册引用匹配与渲染。 每个用户文本容器和草稿编辑器各自拥有独立的悬停卡片分组，其中的 quote 原文弹层会立即互相替换。
 
-现有语义 `DraftSnapshot` 在 references 旁保留 quote 文本及 clipboard 坐标范围。存储接受较早的字符串和仅含 reference 的草稿；Session 切换和 Workspace 转移通过现有编辑器 runtime 保留原子 quote，发送失败时它们留在编辑器中。`inputActions.insertQuote(text, summary?)` 仅在输入框处于 plain 模式时插入非空选区；可选的 `QuoteSummary` 在输入框中替代文本显示并随草稿保存，发送的消息仍携带该文本。提交产出普通 Markdown 文本；待发送回显、队列行、steering 行和持久消息使用同一文本匹配器。
+现有语义 `DraftSnapshot` 在 references 旁保留 quote 文本及 clipboard 坐标范围。存储接受较早的字符串和仅含 reference 的草稿；Session 切换和 Workspace 转移通过现有编辑器 runtime 保留原子 quote，发送失败时它们留在编辑器中。`inputActions.insertQuote(text, summary?)` 仅在输入框处于 plain 模式时插入非空选区；可选的 `QuoteSummary` 在输入框中替代文本显示并随草稿保存，发送的消息仍携带该文本。`conversation.input.insertNumberedQuote(sessionId, label, build)` 在同样的守卫下插入 `build(index)` 返回的 `{ text, summary? }` quote，其中 `index` 比草稿中位于行首或 blockquote 内的最高的 `## <label> N` 标题大一，因此同一来源的重复插入延续同一个编号序列；没有已保留 binding 的 Session 返回 false。提交产出普通 Markdown 文本；待发送回显、队列行、steering 行和持久消息使用同一文本匹配器。
 
 `UiConversation.interactions` 拥有插件对文本选择和右键手势的注册。每个注册项提供同步处理函数，其 ID 选择对应的 keyed Slot 组件；插件通过 Slot injection 机制渲染。处理函数调用 `open()` 展示，需要替代浏览器默认行为时单独调用 `preventDefault()`。Chat 提供 DOM 选区和区域内布局；机制不从 DOM 位置推断原始来源数据或 Markdown 偏移。
 
@@ -148,7 +148,7 @@ Session 首次绑定或缓存的 Session 成为 current 时，shell 会在渲染
 
 每个已挂载的 composer（包括在右侧栏打开的子代理对话）都加入同一条文档级粘贴路由。焦点不在任何输入框、文本区域或可编辑元素内时，剪贴板带有文件的粘贴会进入最近一次获得焦点的 composer；在其他 composer 获得焦点之前，或最近聚焦的 composer 当前无法接收文件时，则进入主 Conversation 的 composer。已聚焦编辑器内的粘贴仍由该编辑器处理，不含文件的剪贴板文字不会经此插入。位于隐藏或 inert 子树中的 composer（例如折叠的侧栏或未选中的标签页）不会成为目标；打开模态对话框或菜单时，只有其中的 composer 可以成为目标。没有可作为目标的 composer 能接收文件时，粘贴保留浏览器的默认处理。
 
-`Mod+S` 将主 Session 的非空草稿暂存并清空输入框；在空输入框中再次按下会恢复最新的暂存草稿，包括文字、引用胶囊、quote、命令和仍有效的附件 id。栈最多保存 100 份草稿（新的在后），持久化在浏览器存储中，并在 composer dock 显示可点击恢复的计数徽标。暂存只属于当前浏览器源：不会跨浏览器同步，附件 id 仅在其浏览器文件仍存在时有效。Web 上该快捷键覆盖浏览器的“保存页面”。
+在桌面端，`Mod+S` 将主 Session 的非空草稿暂存并清空输入框；在空输入框中再次按下会恢复最新的暂存草稿，包括文字、引用胶囊、quote、命令和仍有效的附件 id。栈最多保存 100 份草稿（新的在后），持久化在浏览器存储中，并在 composer dock 显示可点击恢复的计数徽标。暂存只属于当前浏览器源：不会跨浏览器同步，附件 id 仅在其浏览器文件仍存在时有效。在 Web 端，可通过命令面板暂存或恢复草稿。该命令没有默认快捷键。
 
 排队提交的本地回显在禁用的编辑、删除、插话按钮旁显示“发送中…”；折叠后的队列在标题栏保留发送状态。匹配的 Host 队列行替换回显后，各操作按原有的纯文本内容和运行状态要求启用。仅收到提示词确认不会启用队列操作。`Mod+Shift+R` 不展开队列条即可将最旧的排队消息插话发送；`Mod+Shift+E` 打开最后一条排队消息的编辑器。两者都是窗口命令，也会出现在命令面板中。Linux Web 默认不绑定。最后一行只有附件而没有文本时，编辑快捷键不执行。被拒绝或失败的提交不会公开回显，草稿留在 composer 中并显示错误提示。Agent 接纳阶段的拒绝（`session/prompt-rejected`）显示它自带的文字；若 `presented` 表明拒绝它的插件会在自己的界面里说明，composer 不再提示。
 

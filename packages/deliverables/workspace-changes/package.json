@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-workspace-changes",
   "description": "Per-turn workspace file changes recorded from git working-tree snapshots and whole-file captures, with per-file comparisons, for the Ocean",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },
@@ -23,6 +23,10 @@
       "default": "./lib/types/types.js"
     },
     "./src/*": "./src/*",
+    "./startup": {
+      "types": "./lib/types/startup.d.ts",
+      "default": "./lib/startup.js"
+    },
     "./package.json": "./package.json",
     "./locale/*.json": "./locale/*.json"
   },
@@ -30,6 +34,8 @@
   "files": [
     "locale/*.json",
     "lib/index.js",
+    "lib/startup.js",
+    "lib/git-facade-*.js",
     "lib/types/**/*.js",
     "lib/types/**/*.d.ts",
     "lib/types/**/*.d.ts.map",
@@ -46,7 +52,9 @@
     "@ocean/ocean-session": "workspace:*",
     "@ocean/ocean-subprocess": "workspace:*",
     "@ocean/ocean-tools": "workspace:*",
-    "@ocean/ocean-fs": "workspace:*"
+    "@ocean/ocean-fs": "workspace:*",
+    "@ocean/ocean-sandbox": "workspace:*",
+    "@ocean/ocean-session-query": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -60,6 +68,7 @@
     "@ocean/ocean-llm": "workspace:*",
     "@ocean/ocean-fs": "workspace:*",
     "@ocean/ocean-fs-local": "workspace:*",
+    "@ocean/ocean-sandbox": "workspace:*",
     "@ocean/ocean-agent-loop-testkit": "workspace:*",
     "@ocean/ocean-agent-loop": "workspace:*",
     "@ocean/ocean-working-directory": "workspace:*",
@@ -68,6 +77,7 @@
     "@ocean/ocean-tool-testkit": "workspace:*",
     "@ocean/ocean-tool-str-replace-editor": "workspace:*",
     "@ocean/ocean-fs-observation-policy": "workspace:*",
-    "@ocean/ocean-system-prompt": "workspace:*"
+    "@ocean/ocean-system-prompt": "workspace:*",
+    "@ocean/ocean-session-query": "workspace:*"
   }
 }

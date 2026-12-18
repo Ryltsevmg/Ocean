@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
-import ForgeService, { changeRequestKey } from '../src/index.ts'
+import ForgeService from '../src/index.ts'
+import { changeRequestKey } from '../src/keys.ts'
 import type { Config } from '../src/index.ts'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ForgeActionFailure, ForgeFailure, ForgeProvider, ForgeReadiness,

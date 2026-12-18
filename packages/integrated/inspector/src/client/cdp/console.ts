@@ -131,7 +131,7 @@ export class ClientConsoleObserver {
   }
 
   private readonly onUnhandledRejection = (event: Event): void => {
-    this.captureException(Reflect.get(event, 'reason') as unknown)
+    this.captureException(Reflect.get(event, 'reason'))
   }
 
   private captureConsole(type: RuntimeConsoleType, values: readonly unknown[]): void {

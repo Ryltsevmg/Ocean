@@ -11,6 +11,7 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import type { DraftSnapshot } from '../src/client/contract/draft-editor.ts'
 import type { InputTriggerController } from '../src/client/contract/input.ts'
 import { ReferenceChipNode } from '../src/client/input/editor/chip-node.tsx'
+import { QuoteNode } from '../src/client/input/editor/QuoteNode.tsx'
 import { TextRefNode } from '../src/client/input/editor/text-ref.ts'
 import { SessionInputShell } from '../src/client/input/facade.ts'
 import { InputHub } from '../src/client/input/hub.ts'
@@ -57,7 +58,9 @@ it('steers only the oldest queued row and converges silent queue failures', asyn
   const notify = vi.spyOn(shell, 'notify')
   const updateQueue = vi.spyOn(binding.session, 'updateQueue')
   const projections = binding.session.projections as typeof binding.session.projections & { set: (key: string, value: unknown) => void }
+  expect(hub.hasQueuedMessage(SessionId('missing'))).toBe(false)
   projections.set('inbox', { 'next-turn': [{ id: 'first' }, { id: 'second' }] })
+  expect(hub.hasQueuedMessage(id)).toBe(true)
   updateQueue.mockResolvedValue({ ok: true, value: { accepted: true } })
   await hub.steerOldest(id)
   expect(updateQueue).toHaveBeenCalledExactlyOnceWith('first', { kind: 'steer' })
@@ -73,6 +76,7 @@ it('steers only the oldest queued row and converges silent queue failures', asyn
 
   await hub.steerOldest(SessionId('missing'))
   projections.set('inbox', { 'next-turn': [] })
+  expect(hub.hasQueuedMessage(id)).toBe(false)
   updateQueue.mockClear()
   await hub.steerOldest(id)
   expect(updateQueue).not.toHaveBeenCalled()
@@ -334,4 +338,20 @@ it('unsubscribes the lexicon and refuses the old binding after Session disposal'
   expect(b.shell.draftSnapshot).toBe(draft)
   expect(b.shell.requestDraftInitialization({ prompt: 'late edit', clearPreviousDraft: true })).toBe('blocked')
   expect(() => b.hub.requestDraftInitialization(b.binding, { prompt: 'late edit' })).toThrow('retained Session binding')
+})
+
+it('numbers a quote after the headings of a retained Session draft and refuses one without a binding', async () => {
+  const b = await fixture('## Terminal 1\nShell: zsh\n> ## Terminal 3\n## User Comment 9')
+  // The shell's quote guard reads the composer-block registry through the conversation service.
+  b.ctx.provide('conversation', { blocks: { storeFor: () => createSnapshotStore(undefined) } })
+  const summary = { label: 'bash 4', title: 'bash', body: 'npm test' }
+  const build = vi.fn((index: number) => ({ text: `## Terminal ${index}\nShell: bash`, summary }))
+  expect(b.hub.insertNumberedQuote(b.id, 'Terminal', build)).toBe(true)
+  expect(build).toHaveBeenCalledExactlyOnceWith(4)
+  expect(b.shell.snapshot.draft).toContain('> ## Terminal 4\n> Shell: bash')
+  b.shell.editor.getEditorState().read(() => {
+    expect($nodesOfType(QuoteNode).map(node => node.getQuoteSummary())).toEqual([summary])
+  })
+  expect(b.hub.insertNumberedQuote(SessionId('missing'), 'Terminal', build)).toBe(false)
+  expect(build).toHaveBeenCalledOnce()
 })

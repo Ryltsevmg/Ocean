@@ -167,7 +167,7 @@ export class InspectorEndpoint {
     this.cdpSessions.set(socket, session)
     socket.on('message', (data) => {
       try {
-        session.receive(JSON.parse(rawText(data)) as unknown)
+        session.receive(JSON.parse(rawText(data)))
       } catch {
         socket.close(1008, 'CDP frame must be JSON')
       }

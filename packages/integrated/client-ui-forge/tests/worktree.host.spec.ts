@@ -3,7 +3,6 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { AgentCancelCause } from '@ocean/ocean-agent'
-import { CREATED_RECORD } from '@ocean/ocean-experimental-worktree'
 import type {} from '@ocean/ocean-experimental-forge-session'
 import SessionStore, { appendPluginRecord, SessionId } from '@ocean/ocean-session'
 import type { Session } from '@ocean/ocean-session'
@@ -11,7 +10,7 @@ import SessionProjectionRegistry from '@ocean/ocean-session-projection'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import type {} from '@ocean/ocean-working-directory'
 import type { ForgeSessionWorktree, ForgeWorktreeCreation, ForgeWorktreeState } from '../src/index.ts'
-import { CreationFailure, forgeWorktreeProjection, WORKTREE_RECORD, WorktreeCreations } from '../src/worktree.ts'
+import { CreationFailure, forgeWorktreeProjection, LEGACY_CREATED_RECORD, LEGACY_WORKTREE_RECORD, WorktreeCreations } from '../src/worktree.ts'
 import {
   branches, commitAt, git, hold, notice, plainSession, prompt, proposeStep, rejectionOf, repository, runtime, scratch, startStep, startTurn,
 } from './harness.ts'
@@ -44,15 +43,15 @@ async function folded(): Promise<{ ctx: Context; session: Session; state: () => 
 }
 
 describe('forgeWorktree projection', () => {
-  it('ignores a service creation record without an open request and after the first step', async () => {
+  it('ignores a service creation event without an open request and after the first step', async () => {
     const { session, state } = await folded()
     const created = {
       path: WORKTREE.path, branch: WORKTREE.branch, baseCommit: WORKTREE.baseCommit, repositoryRoot: WORKTREE.repositoryRoot,
     }
-    appendPluginRecord(session, CREATED_RECORD, created)
+    session.append('worktree/created', created)
     expect(state().created).toBeNull()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
-    appendPluginRecord(session, CREATED_RECORD, created)
+    session.append('forge-panel/worktree', { action: 'request', from: 'main' })
+    session.append('worktree/created', created)
     expect(state().created).toEqual({ ...created, from: 'main' })
   })
 
@@ -61,9 +60,9 @@ describe('forgeWorktree projection', () => {
     const published: unknown[] = []
     ctx.sessionProjections.onChanged((_session, key, value) => { if (key === 'forgeWorktree') published.push(value) })
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
+    session.append('forge-panel/worktree', { action: 'request', from: 'main' })
     session.append('working-directory/change', { cwd: WORKTREE.path })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: WORKTREE })
+    session.append('forge-panel/worktree', { action: 'created', worktree: WORKTREE })
     startTurn(session, 1)
     startStep(session, 1)
     session.append('working-directory/change', { cwd: join(WORKTREE.path, 'packages') })
@@ -90,19 +89,19 @@ describe('forgeWorktree projection', () => {
 
   it('replays incomplete restoration until an explicit successful completion', async () => {
     const { session, state } = await folded()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restoring' })
+    session.append('forge-panel/worktree', { action: 'restoring' })
     expect(state().restoring).toBe(false)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: WORKTREE })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restoring' })
+    session.append('forge-panel/worktree', { action: 'request', from: null })
+    session.append('forge-panel/worktree', { action: 'created', worktree: WORKTREE })
+    session.append('forge-panel/worktree', { action: 'restoring' })
     expect(state().restoring).toBe(true)
     const checkpoint = state()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restoring' })
+    session.append('forge-panel/worktree', { action: 'restoring' })
     expect(state()).toBe(checkpoint)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restored' })
+    session.append('forge-panel/worktree', { action: 'restored' })
     expect(state().restoring).toBe(false)
     const restored = state()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'restored' })
+    session.append('forge-panel/worktree', { action: 'restored' })
     expect(state()).toBe(restored)
   })
 
@@ -115,34 +114,34 @@ describe('forgeWorktree projection', () => {
   it('opens, replaces, and withdraws the request until the first turn starts', async () => {
     const { session, state } = await folded()
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
+    session.append('forge-panel/worktree', { action: 'request', from: null })
     expect(state()?.request).toEqual({ from: null })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
+    session.append('forge-panel/worktree', { action: 'request', from: 'main' })
     expect(state()?.request).toEqual({ from: 'main' })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
+    session.append('forge-panel/worktree', { action: 'cancel' })
     const withdrawn = state()
     expect(withdrawn).toEqual(EMPTY)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
+    session.append('forge-panel/worktree', { action: 'cancel' })
     expect(state()).toBe(withdrawn)
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'feat' })
+    session.append('forge-panel/worktree', { action: 'request', from: 'feat' })
     startTurn(session, 1)
     const locked = state()
     expect(locked).toEqual({ ...EMPTY, request: { from: 'feat' }, locked: true })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
+    session.append('forge-panel/worktree', { action: 'request', from: 'main' })
+    session.append('forge-panel/worktree', { action: 'cancel' })
     expect(state()).toBe(locked)
   })
 
   it('applies the first created worktree of an open request, after which requests, withdrawals, and creations change nothing', async () => {
     const { session, state } = await folded()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
+    session.append('forge-panel/worktree', { action: 'request', from: 'main' })
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: { ...WORKTREE, from: 'main' } })
+    session.append('forge-panel/worktree', { action: 'created', worktree: { ...WORKTREE, from: 'main' } })
     const created = state()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: { ...WORKTREE, branch: 'dsh/ffffffff' } })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
+    session.append('forge-panel/worktree', { action: 'created', worktree: { ...WORKTREE, branch: 'dsh/ffffffff' } })
+    session.append('forge-panel/worktree', { action: 'request', from: null })
+    session.append('forge-panel/worktree', { action: 'cancel' })
 
     expect(created).toEqual({ ...EMPTY, request: { from: 'main' }, created: { ...WORKTREE, from: 'main' } })
     expect(state()).toBe(created)
@@ -150,10 +149,10 @@ describe('forgeWorktree projection', () => {
 
   it('applies a created worktree after the first turn starts, until the first step starts', async () => {
     const { session, state } = await folded()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
+    session.append('forge-panel/worktree', { action: 'request', from: null })
     startTurn(session, 1)
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: WORKTREE })
+    session.append('forge-panel/worktree', { action: 'created', worktree: WORKTREE })
     const created = state()
     startStep(session, 1)
 
@@ -164,20 +163,20 @@ describe('forgeWorktree projection', () => {
   it('ignores a created worktree without an open request or after the first step starts', async () => {
     const { session, state } = await folded()
     const initial = state()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: WORKTREE })
+    session.append('forge-panel/worktree', { action: 'created', worktree: WORKTREE })
     expect(state()).toBe(initial)
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'cancel' })
+    session.append('forge-panel/worktree', { action: 'request', from: null })
+    session.append('forge-panel/worktree', { action: 'cancel' })
     const withdrawn = state()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: WORKTREE })
+    session.append('forge-panel/worktree', { action: 'created', worktree: WORKTREE })
     expect(state()).toBe(withdrawn)
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: null })
+    session.append('forge-panel/worktree', { action: 'request', from: null })
     startTurn(session, 1)
     startStep(session, 1)
     const stepped = state()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: WORKTREE })
+    session.append('forge-panel/worktree', { action: 'created', worktree: WORKTREE })
 
     expect(stepped).toEqual({ ...EMPTY, request: { from: null }, locked: true, stepped: true })
     expect(state()).toBe(stepped)
@@ -200,17 +199,33 @@ describe('forgeWorktree projection', () => {
     expect(state()).toBe(stepped)
   })
 
-  it('ignores malformed worktree records, other plugin records, and other events', async () => {
+  it('folds the legacy records earlier builds wrote like their events, under the same request and restoration rules', async () => {
     const { session, state } = await folded()
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: 'main' })
+    const created = {
+      path: WORKTREE.path, branch: WORKTREE.branch, baseCommit: WORKTREE.baseCommit, repositoryRoot: WORKTREE.repositoryRoot,
+    }
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, { action: 'request', from: 'main' })
+    appendPluginRecord(session, LEGACY_CREATED_RECORD, created)
+    expect(state().created).toEqual({ ...created, from: 'main' })
+    session.append('forge-panel/worktree', { action: 'restoring' })
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, { action: 'restored' })
+    expect(state()).toEqual({ ...EMPTY, request: { from: 'main' }, created: { ...created, from: 'main' }, restoring: false })
+    session.append('forge-panel/worktree', { action: 'restoring' })
+    expect(state().restoring).toBe(true)
+  })
+
+  it('ignores malformed legacy worktree records, other plugin records, and other events', async () => {
+    const { session, state } = await folded()
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, { action: 'request', from: 'main' })
     const requested = state()
     const cancelWithReason = { action: 'cancel' as const, reason: 'stale' }
 
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'request', from: '' })
-    appendPluginRecord(session, WORKTREE_RECORD, cancelWithReason)
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: { ...WORKTREE, path: '' } })
-    appendPluginRecord(session, WORKTREE_RECORD, { action: 'created', worktree: { ...WORKTREE, repositoryRoot: '' } })
-    appendPluginRecord(session, 'plugin:forge-session/binding', { action: 'track', url: 'https://fake.test/octo/demo/pull/1' })
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, { action: 'request', from: '' })
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, cancelWithReason)
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, { action: 'created', worktree: { ...WORKTREE, path: '' } })
+    appendPluginRecord(session, LEGACY_WORKTREE_RECORD, { action: 'created', worktree: { ...WORKTREE, repositoryRoot: '' } })
+    appendPluginRecord(session, LEGACY_CREATED_RECORD, { path: '', branch: 'dsh/0a1b2c3d', baseCommit: 'c'.repeat(40), repositoryRoot: '/work/repo' })
+    appendPluginRecord(session, 'plugin:test/other', { action: 'track', url: 'https://fake.test/octo/demo/pull/1' })
     session.append('step/end', { turn: 1, step: 1 })
 
     expect(state()).toBe(requested)
@@ -261,7 +276,7 @@ const GENERATED_BRANCH: unknown = expect.stringMatching(/^dsh-[0-9a-f]{8}$/)
 const MISSING_BASE: unknown = expect.stringMatching(/^worktree command failed \(128\): fatal: /)
 
 function request(opened: Runtime, from: string | null): void {
-  appendPluginRecord(opened.session, WORKTREE_RECORD, { action: 'request', from })
+  opened.session.append('forge-panel/worktree', { action: 'request', from })
 }
 
 function stateOf(opened: Creating): ForgeWorktreeState {

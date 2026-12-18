@@ -159,7 +159,7 @@ export class InspectorSourceBuffer {
   }
 
   private enqueue(record: InspectorRecordInput): void {
-    const bytes = jsonByteLength(record as unknown as InspectorJsonValue)
+    const bytes = jsonByteLength(record)
     const sequence = this.nextSequence++
     if (bytes + SOURCE_FRAME_OVERHEAD_BYTES > this.options.maxFrameBytes) {
       return
@@ -173,7 +173,7 @@ export class InspectorSourceBuffer {
   }
 
   private stateFits(): boolean {
-    return jsonByteLength([...this.state.values()] as unknown as InspectorJsonValue) + SOURCE_FRAME_OVERHEAD_BYTES
+    return jsonByteLength([...this.state.values()]) + SOURCE_FRAME_OVERHEAD_BYTES
       <= this.options.maxFrameBytes
   }
 }

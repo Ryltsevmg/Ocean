@@ -8,6 +8,7 @@
  */
 import type { Context } from '@deepseek-ai/cordis'
 import type { SessionBinding } from '@ocean/ocean-api-session-controller/client'
+import type { SessionId } from '@ocean/ocean-session/types'
 import type { InboxState } from '@ocean/ocean-agent/types'
 import type { ObservableSnapshot, SnapshotStore } from '@ocean/ocean-client-store'
 import type { Branded } from '@ocean/ocean-brand'
@@ -233,6 +234,14 @@ export interface SessionInput extends InputTarget {
   readonly state: SnapshotStore<InputState>
 }
 
+/** One quote to insert: the text the sent message carries and its composer display. */
+export interface QuoteInsert {
+  /** Nonblank quote text; the sent message carries it as a Markdown blockquote. */
+  readonly text: string
+  /** Readable display shown in the composer instead of `text`. */
+  readonly summary?: QuoteSummary
+}
+
 /** Session-addressed access to the per-session input facade. */
 export interface SessionInputResolver {
   /** Resolve the facade for one session-scope ctx. */
@@ -245,6 +254,17 @@ export interface SessionInputResolver {
    * @throws when binding is not the currently retained Session generation.
    */
   requestDraftInitialization(binding: SessionBinding, options: DraftInitializationOptions): DraftInitializationResult
+  /**
+   * Insert one quote as the next number of a labelled heading sequence in a
+   * Session's composer, under the guards of {@link SessionInput.insertQuote}.
+   * The next number is one above the highest `## <label> N` heading at a line
+   * start or inside a blockquote in the draft.
+   * @param sessionId - Session whose composer receives the quote.
+   * @param label - heading text between `## ` and its number, compared literally.
+   * @param quote - builds the quote from the next one-based number.
+   * @returns whether the composer accepted the quote; false without a retained Session.
+   */
+  insertNumberedQuote(sessionId: SessionId, label: string, quote: (index: number) => QuoteInsert): boolean
 }
 
 /** Initial text for a target Session; attachments remain under their existing owner. */

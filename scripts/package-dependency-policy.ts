@@ -53,10 +53,23 @@ const DUPLICATE_SAFE_PACKAGES: readonly string[] = [
 const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@ocean/ocean-credentials': ['credentialKey'],
   '@ocean/ocean-deque': ['Deque'],
+  // Reviewed with the 1.4.1 release: brand constructors, validators, configuration schemas, and
+  // factories that hold no state across copies; NodePtcRuntime is instantiated by its importer only.
+  '@ocean/ocean-attachment': ['admitEncodedImages'],
+  '@ocean/ocean-browser-use/brand': ['BrowserUseProviderName'],
+  '@ocean/ocean-computer-use/brand': ['ComputerUseProviderName'],
+  '@ocean/ocean-mcp-client': ['createMcpToolDefinition'],
+  '@ocean/ocean-ptc-runtime-node': ['default'],
+  '@ocean/ocean-ptc-runtime-node/configuration': ['resolvePersistentExecution'],
+  '@ocean/ocean-session': ['pluginRecordOf'],
+  '@ocean/ocean-storage-domain': ['defineDomain'],
+  '@ocean/ocean-timeout': ['MAX_TIMER_DELAY_MS', 'deadline'],
+  '@ocean/ocean-tool-executor-ptc/run-code': ['RunCodeConfig', 'createRunCodeTool'],
+  // Reviewed with the 1.4.1 release: the stateless checkout record schema that both the writer and its readers validate with.
+  '@ocean/ocean-experimental-worktree/records': ['createdWorktreeSchema'],
   // Builds a dispatcher from the resolved proxy policy; the caller owns and closes it.
   '@ocean/ocean-llm': ['callConfigEquals'],
   '@ocean/ocean-session-format': ['sessionFormatLogFilename'],
-  '@ocean/ocean-timeout': ['MAX_TIMER_DELAY_MS'],
   // Both operate only on the caller's subprocess service and handle; the module memoizes only the binary path.
   '@ocean/ocean-util-ripgrep': ['readRipgrepLines', 'spawnRipgrep'],
   '@deepseek-ai/schemastery': ['default'],
@@ -70,6 +83,10 @@ const PEER_REQUIRED_HOST_EXPORTS = {
   // appendPluginRecord writes through the Session class's private log; pluginRecordOf is stateless.
   '@ocean/ocean-session': ['SESSION_FORMAT_VERSION'],
   '@ocean/ocean-session-persistence': ['SessionPersistenceNotFoundError'],
+  // Reviewed with the 1.4.1 release: error classes checked with `instanceof`, and the in-process file lock.
+  '@ocean/ocean-atomic-write': ['withFileLock'],
+  '@ocean/ocean-fs': ['FsError'],
+  '@ocean/ocean-user-questions': ['UserQuestionError'],
 } as const satisfies HostDependencyExports
 
 /** Exact import specifier to reviewed runtime exports. */

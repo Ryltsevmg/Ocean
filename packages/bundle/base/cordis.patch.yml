@@ -24,6 +24,9 @@
     - id: timer
       name: '@deepseek-ai/cordis-plugin-timer'
 
+    - id: git
+      name: '@ocean/ocean-workspace-changes/startup'
+
     # Profile configuration reloads by default; module roots are opt-in.
     - id: hmr
       name: '@ocean/ocean-hmr'
@@ -326,6 +329,9 @@
 
     - id: command-feedback
       name: '@ocean/ocean-command-feedback'
+
+    - id: command-side
+      name: '@ocean/ocean-command-side'
 
     - id: goal
       name: '@ocean/ocean-goal'

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { SessionId } from '@ocean/ocean-session/types'
 import { changesDiffUrl, type ChangesDiff } from '../src/changes.ts'
 import { ChangesDiffStore } from '../src/client/changes-diff.ts'
+import { cacheDiff } from '../src/client/turn-cache.ts'
 
 afterEach(() => { vi.unstubAllGlobals() })
 
@@ -59,5 +60,18 @@ describe('ChangesDiffStore', () => {
     expect(store.state.getSnapshot()[URL_]).toBe('loading')
     await store.load(SESSION, 6, 0)
     expect(store.state.getSnapshot()[changesDiffUrl(SESSION, 6, 0)]).toBeUndefined()
+  })
+
+  it('serves the cached comparison when the Host no longer has it or fails to read it', async () => {
+    const fetcher = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>()
+    vi.stubGlobal('fetch', fetcher)
+    const store = new ChangesDiffStore()
+    for (const [index, status] of [[1, 404], [2, 500]] as const) {
+      const url = changesDiffUrl(SESSION, 5, index)
+      cacheDiff(localStorage, url, text)
+      fetcher.mockResolvedValueOnce(new Response(null, { status }))
+      await store.load(SESSION, 5, index)
+      expect(store.state.getSnapshot()[url]).toEqual(text)
+    }
   })
 })

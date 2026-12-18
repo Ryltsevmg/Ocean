@@ -16,14 +16,14 @@ vi.mock('react', async (importOriginal) => {
   const actual = await importOriginal<typeof import('react')>()
   return {
     ...actual,
-    useRef: <T,>(initial: T): { current: T } => {
+    useRef: (initial: unknown): { current: unknown } => {
       if (refState.mode === 'normal') return actual.useRef(initial)
       const index = refState.count++ % 2
       if (index === 0 || refState.mode === 'fresh') return { current: initial }
       const aborted = refState.aborted!
       return {
-        get current() { return aborted as unknown as T },
-        set current(_value: T) { /* keep the aborted controller in place */ },
+        get current() { return aborted },
+        set current(_value: unknown) { /* keep the aborted controller in place */ },
       }
     },
   }
@@ -44,11 +44,11 @@ describe('ModelOAuth controller guards', () => {
     refState.count = 0
     const login = vi.fn()
     const busy = vi.fn()
-    const api = {
+    const api: Api = {
       status: async () => ({ ok: true, value: 'signed-out' }),
       signOut: async () => ({ ok: true, value: undefined }),
       login,
-    } as unknown as Api
+    }
     render(<ModelOAuth provider="openai" api={api} t={t} disabled={false}
       keyOverrides={false} onBusyChange={busy} />)
     fireEvent.click(await screen.findByRole('button', { name: en.oauthSignIn }))
@@ -64,11 +64,11 @@ describe('ModelOAuth controller guards', () => {
     refState.aborted = aborted
     const login = vi.fn()
     const busy = vi.fn()
-    const api = {
+    const api: Api = {
       status: async () => ({ ok: true, value: 'signed-out' }),
       signOut: async () => ({ ok: true, value: undefined }),
       login,
-    } as unknown as Api
+    }
     render(<ModelOAuth provider="openai" api={api} t={t} disabled={false}
       keyOverrides={false} onBusyChange={busy} />)
     fireEvent.click(await screen.findByRole('button', { name: en.oauthSignIn }))

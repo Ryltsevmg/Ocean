@@ -1,6 +1,6 @@
 /** Keyboard-driven command palette over the shortcut catalog. */
 import { useLayoutEffect, useRef, type ReactNode } from 'react'
-import { IconCloseOutlineRegular, Modal, ShortcutKeys, rankByName } from '@ocean/ocean-client-ui-primitives'
+import { IconCloseOutlineRegular, MenuSurface, Modal, ShortcutKeys, rankByName } from '@ocean/ocean-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime, PropsStore } from '@ocean/ocean-client-ui-slots'
 import type { ObservableSnapshot } from '@ocean/ocean-client-store'
 import type { ShortcutCatalogEntry, Shortcuts } from '@ocean/ocean-client-shortcuts/client'
@@ -61,15 +61,17 @@ export function CommandPalette({
           <IconCloseOutlineRegular size={14} />
         </button>
       </header>
-      <ul className={css.list} role="listbox" aria-label={t('palette.title')}>
-        {matches.map((row, index) => <li key={row.id} role="option" aria-selected={index === selected}>
-          <button type="button" className={css.row} data-active={index === selected}
-            onClick={() => { run(index) }}>
-            <span className={css.label}>{row.label}</span>
-            {row.keys.length > 0 && <ShortcutKeys keys={row.keys} className={css.keys} />}
-          </button>
-        </li>)}
-      </ul>
+      <MenuSurface>
+        <ul className={css.list} role="listbox" aria-label={t('palette.title')}>
+          {matches.map((row, index) => <li key={row.id} role="option" aria-selected={index === selected}>
+            <button type="button" className={css.row} data-active={index === selected}
+              onClick={() => { run(index) }}>
+              <span className={css.label}>{row.label}</span>
+              {row.keys.length > 0 && <ShortcutKeys keys={row.keys} className={css.keys} />}
+            </button>
+          </li>)}
+        </ul>
+      </MenuSurface>
       {matches.length === 0 && <p className={css.empty} role="status">{t('palette.empty')}</p>}
       <p className={css.hint}>{t('palette.hint')}</p>
     </div>

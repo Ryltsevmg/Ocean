@@ -61,10 +61,13 @@ it.each(['write', 'edit', 'str_replace_editor'] as const)('captures the resolved
   if (name !== 'str_replace_editor') expect(result).toMatchObject({ data: { meta: { path: join(current, 'witness.txt') } } })
   const announcement = events.findLast(event => event.type === 'workspace/changes')
   expect(announcement).toBeDefined()
+  expect(announcement!.data).toMatchObject({ turn: 1, summary: { cwd: origin, total: 1, files: [{ origin: 'agent' }] } })
   const summary = ctx.workspaceChanges.summary(agent.id, announcement!.seq)
   expect(summary).toMatchObject({ cwd: origin, total: 1, files: [{ path: 'current/witness.txt', added: 1, deleted: 1 }] })
   expect(summary!.snapshot).toBeUndefined()
   expect(await ctx.workspaceChanges.diff(agent.id, announcement!.seq, 0, new AbortController().signal)).toMatchObject({ kind: 'text', hunks: [{ lines: ['-before', '+after'] }] })
+  // Without a repository every comparison is a capture, and a capture's content never enters the Session log.
+  expect(agent.session.snapshotEvents().some(event => event.type === 'workspace/diff')).toBe(false)
 })
 
 it('delegates filesystem intents without a recorded tool actor and preserves a rejecting policy', async () => {

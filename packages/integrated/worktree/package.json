@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-experimental-worktree",
   "description": "Creates a named Git worktree and changes the calling Session working directory",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },
@@ -16,6 +16,10 @@
     "./types": {
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
+    },
+    "./records": {
+      "types": "./lib/types/records.d.ts",
+      "default": "./lib/types/records.js"
     },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",

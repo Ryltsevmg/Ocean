@@ -35,6 +35,18 @@ describe('V4 framing and restoration', () => {
     expect(restoreReleasedV4Artifact(artifact, types)).toBe(artifact)
   })
 
+  it('holds the side-chat origin beside the released V2 header codec', () => {
+    const sideChat = { ...header, origin: 'side-chat' as const, parentSession: 'source' }
+    const subagent = { ...header, origin: 'subagent' as const, parentSession: 'source' }
+    const physical = releasedV4SessionFormatCodec.encodeHeader(sideChat, 0)
+    expect(physical).toEqual({ type: 'session', ...sideChat })
+    expect(releasedV4SessionFormatCodec.decodeHeader(physical)).toEqual(sideChat)
+    expect(releasedV4SessionFormatCodec.decodeHeader(releasedV4SessionFormatCodec.encodeHeader(subagent, 0))).toEqual(subagent)
+    expect(releasedV4SessionFormatCodec.decodeHeader(releasedV4SessionFormatCodec.encodeHeader(header, 0))).toEqual(header)
+    const artifact = { header: sideChat, events: [], inheritedEventCount: 0 }
+    expect(restoreReleasedV4Artifact(artifact, types)).toBe(artifact)
+  })
+
   it('rejects mismatched versions and malformed logical and physical metadata', () => {
     expect(() => { assertReleasedV4Header({ ...header, version: 3 }) }).toThrow('v4 header')
     expect(() => { assertReleasedV4Header({ ...header, createdAt: -1 }) }).toThrow('createdAt')

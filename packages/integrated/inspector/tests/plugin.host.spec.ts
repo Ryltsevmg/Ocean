@@ -8,7 +8,8 @@ import type { BrowserAuth } from '@ocean/ocean-client-connection/src/browser-aut
 import open from 'open'
 import WebSocket, { type RawData } from 'ws'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { apply, Config, inject, name, startInspector } from '../src/index.ts'
+import { apply, Config, inject, name } from '../src/index.ts'
+import { startInspector } from '../src/host/bridge/controller.ts'
 import { isPlainObject } from '../src/shared/json.ts'
 import { INSPECTOR_BOOTSTRAP_PATH } from '../src/shared/web.ts'
 

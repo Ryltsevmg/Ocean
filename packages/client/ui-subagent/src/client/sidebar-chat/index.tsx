@@ -1,11 +1,12 @@
 /** Right-Sidebar presentation of an existing subagent Conversation. */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { IconNewChatOutlineRegular } from '@ocean/ocean-client-ui-primitives'
 import type { Context } from '@deepseek-ai/cordis'
 import type {
   ISessions, SessionReference,
 } from '@ocean/ocean-api-session-controller/client'
 import type { ResourceProvider } from '@ocean/ocean-client-resources/client'
+import type {} from '@ocean/ocean-client-ui-commands/client'
 import type { ConversationViewsProps } from '@ocean/ocean-client-ui-conversation/client'
 import type { SidebarRightTabDefinition } from '@ocean/ocean-client-ui-sidebar-right/client'
 import type {
@@ -15,10 +16,16 @@ import type { SessionId } from '@ocean/ocean-session/types'
 import { SUBAGENT_CHAT_ADDRESS, subagentChatAddress } from '@ocean/ocean-subagent/client'
 import type { SubagentAddress } from '@ocean/ocean-subagent/client'
 import { NS } from '../locales.ts'
+import { SideChatHeaderAction, type SideChatHeaderInjected } from './SideChatHeaderAction.tsx'
+import { SideChatSelectionAction } from './SideChatSelectionAction.tsx'
+import { setPendingQuote, takePendingQuote } from './pending-quote.ts'
 import css from './SidebarChat.module.css'
 
 /** Stable implementation identity for the Sidebar tab body. */
 export const SUBAGENT_CHAT_ID = '@ocean/ocean-client-ui-subagent'
+
+/** Keyed text-interaction identity: the gesture handler and its selection surface share it. */
+export const SIDE_CHAT_INTERACTION = '@ocean/ocean-client-ui-subagent/side-chat'
 
 /** Value retained by one live chat resource occurrence. */
 export interface SubagentChatResource {
@@ -119,7 +126,7 @@ export type ConversationSlotPanelProps = PropsRuntime<'sidebar.chat.conversation
 
 /** Render the shared Conversation content for one explicitly provided child Session. */
 export function ConversationSlotPanel({
-  sessionId, useSession, useConversation, useSessions, renderFactorySlot,
+  sessionId, useSession, useConversation, useSessions, inputActions, renderFactorySlot,
 }: ConversationSlotPanelProps) {
   const session = useSession(value => value)
   const conversation = useConversation(value => value)
@@ -128,6 +135,10 @@ export function ConversationSlotPanel({
     || session.running
   const shellPhase = active ? 'active' : session.promptAttempted ? 'engaging' : 'blank'
   const summaryBlank = useSessions(state => state.byId[sessionId]?.blank)
+  useEffect(() => {
+    const quote = takePendingQuote(sessionId)
+    if (quote !== undefined) inputActions.insertQuote(`## Side chat\n\n${quote}`)
+  }, [sessionId, inputActions])
   const settling = (shellPhase === 'blank' && session.openState === 'loading' && summaryBlank !== true)
   const hero = shellPhase === 'blank' && (session.openState === 'open' || summaryBlank === true)
   const phase = settling ? 'settling' : hero ? 'hero' : 'active'
@@ -138,14 +149,35 @@ export function ConversationSlotPanel({
 
 /** Props supplied to the parent-Session Sidebar tab body. */
 export type SidebarChatTabProps =
-  PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderSlots<'sidebar.chat.conversation'>
+  PropsRuntime<'sidebar.right.pane.tab'> & PropsRenderSlots<'sidebar.chat.conversation'> & PropsLocale<typeof NS>
+  & { childQuote?: (sessionId: SessionId) => string | undefined }
 
 /** Bind a chat resource's child reference around its Conversation slot. */
-export function SidebarChatTab({ useResource, useTabInfo, SessionProvider, renderSlot }: SidebarChatTabProps) {
+function latestAssistantText(ctx: Context, sessionId: SessionId): string | undefined {
+  const entries = ctx.sessions.binding(sessionId)?.eventSource.getSnapshot().entries ?? []
+  for (let index = entries.length - 1; index >= 0; index -= 1) {
+    const entry = entries[index]
+    if (entry?.type !== 'event' || entry.event.type !== 'assistant/message') continue
+    const content = (entry.event.data as { message?: { content?: readonly { type?: string; text?: string }[] } }).message?.content ?? []
+    const text = content.filter(part => part.type === 'text').map(part => part.text ?? '').join('\n').trim()
+    if (text !== '') return text
+  }
+  return undefined
+}
+
+export function SidebarChatTab({
+  useResource, useTabInfo, SessionProvider, renderSlot, childQuote, inputActions, t,
+}: SidebarChatTabProps) {
+
   const { tab } = useTabInfo()
   const resource = useResource<'subagentchat' | 'forkchat'>(tab.contentId)
+  const quote = resource.value === undefined ? undefined : childQuote?.(resource.value.reference.sessionId)
   return (
     <div className={css.root} data-sidebar-chat="">
+      {quote === undefined ? null : <div className={css.addBar}>
+        <button type="button" className={css.addButton}
+          onClick={() => { inputActions.insertQuote(`## Side chat\n\n${quote}`) }}>{t('sidebar.addToParent')}</button>
+      </div>}
       {resource.value === undefined
         ? null
         : (
@@ -262,9 +294,44 @@ export function registerSidebarChat(ctx: Context, t: TranslateNS<typeof NS>): vo
         : ctx.sessions.list.getSnapshot().byId[child]?.projectionValues?.subagent?.label ?? child
     },
   } satisfies SidebarRightTabDefinition), 'ui-subagent: Sidebar chat type')
+  const reveal = (parent: SessionId, child: SessionId): void => {
+    ctx.sidebarRight.openResource(`${FORK_PREFIX}${encodeURIComponent(child)}?parent=${encodeURIComponent(parent)}`)
+  }
+  ctx.on('command/executed', (parent, name, result) => {
+    if (name === 'side' && result.kind === 'success' && result.createdSessionId !== undefined) {
+      reveal(parent, result.createdSessionId)
+    }
+  })
+  const openSideChat = async (parent: SessionId, quote: string | undefined): Promise<void> => {
+    const child = await ctx.sessions.fork({ sessionId: parent, allowMigration: false, origin: 'side-chat' })
+    if (quote !== undefined) setPendingQuote(child, quote)
+    reveal(parent, child)
+  }
+  ctx.effect(() => ctx.slots.inject('conversation.session.header.actions', () => ctx.slots.register({
+    name: 'conversation.session.header.actions',
+    id: 'side-chat',
+    order: 11,
+    locale: NS,
+    inject: (): SideChatHeaderInjected => ({ open: openSideChat, openChat: reveal }),
+  }, SideChatHeaderAction)), 'ui-subagent: side chat header action')
+  // Selecting text in a conversation offers it as a side chat's first draft; the context-menu gesture leaves the surface closed.
+  ctx.effect(() => ctx.uiConversation.interactions.register({
+    id: SIDE_CHAT_INTERACTION,
+    onInteraction: ({ trigger, hasSelection, open }) => {
+      if (trigger === 'selection' && hasSelection) open()
+    },
+  }), 'ui-subagent: side chat selection gesture')
+  ctx.effect(() => ctx.slots.inject('conversation.chat.text-interaction', () => ctx.slots.register({
+    name: 'conversation.chat.text-interaction',
+    key: SIDE_CHAT_INTERACTION,
+    locale: NS,
+    inject: () => ({ open: openSideChat }),
+  }, SideChatSelectionAction)), 'ui-subagent: side chat selection action')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register({
     name: 'sidebar.right.pane.tab',
     key: SUBAGENT_CHAT_ID,
+    locale: NS,
+    inject: () => ({ childQuote: (sessionId: SessionId) => latestAssistantText(ctx, sessionId) }),
     children: { 'sidebar.chat.conversation': { kind: 'single', scope: 'session' } },
   }, SidebarChatTab)), 'ui-subagent: Sidebar chat body')
   ctx.effect(() => ctx.slots.inject('sidebar.chat.conversation', () => ctx.slots.register({

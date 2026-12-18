@@ -444,6 +444,7 @@ Every package below exports a Cordis plugin that a bundle patch can name in a Lo
 
 | Package | Config | Description |
 |---|---|---|
+| `@ocean/ocean-command-side` | no | Start a side chat from the current Session with /side. |
 | `@ocean/ocean-subagent` | yes | Abstract subagent seam (ctx.subagents): named-provider registry for delegating to child agents |
 | `@ocean/ocean-subagent-acp` | yes | Out-of-process ACP subagent backend: drives a child agent in a spawned subprocess over the Agent Client Protocol |
 | `@ocean/ocean-subagent-claude-code` | yes | One-shot Claude Code subagent provider over the official Agent SDK |

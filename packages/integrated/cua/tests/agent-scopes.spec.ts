@@ -13,7 +13,8 @@ import SandboxPolicy from '@ocean/ocean-sandbox-policy'
 import WorkingDirectory from '@ocean/ocean-working-directory'
 import { SessionId } from '@ocean/ocean-session'
 import { expect, it, onTestFinished, vi } from 'vitest'
-import { CuaConfig, installCua } from '../src/index.ts'
+import { CuaConfig } from '../src/config.ts'
+import { installCua } from '../src/provider.ts'
 
 const programPrompt = 'Fixture CUA program guidance\n\nAX read defaults: maxElements=2000, maxDepth=25.\n\nMaximum click holdMs: 5000 ms.'
 

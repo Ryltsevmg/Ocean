@@ -633,13 +633,15 @@ export function isRecord(value: unknown): value is Record<string, unknown> {
 function commandExecution(value: unknown): CommandExecution {
   if (isRecord(value) && typeof value.commandId === 'string' && value.commandId.length > 0 && isRecord(value.result)) {
     const commandId = value.commandId as CommandExecution['commandId']
-    const { kind, text, sourceEventSeq } = value.result
+    const { kind, text, sourceEventSeq, createdSessionId } = value.result
     if (kind === 'success' && (text === undefined || typeof text === 'string')
+      && (createdSessionId === undefined || (typeof createdSessionId === 'string' && createdSessionId.trim().length > 0))
       && (sourceEventSeq === undefined || (typeof sourceEventSeq === 'number'
         && Number.isSafeInteger(sourceEventSeq) && sourceEventSeq >= 0))) {
       return { commandId, result: {
         kind,
         ...text === undefined ? {} : { text },
+        ...createdSessionId === undefined ? {} : { createdSessionId: SessionId(createdSessionId) },
         ...sourceEventSeq === undefined ? {} : { sourceEventSeq: SessionSeq(sourceEventSeq) },
       } }
     }

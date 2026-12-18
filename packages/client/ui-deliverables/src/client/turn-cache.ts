@@ -47,6 +47,10 @@ export function readTurnCache(storage: Pick<Storage, 'getItem'> | undefined, now
   }
 }
 
+/**
+ * Remove all cached turn summaries and comparisons from this browser.
+ * @param storage - browser storage, or undefined when unavailable.
+ */
 export function clearTurnCache(storage: Pick<Storage, 'removeItem'> | undefined): void {
   storage?.removeItem(KEY)
 }

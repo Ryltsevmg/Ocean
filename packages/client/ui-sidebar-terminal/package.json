@@ -1,7 +1,7 @@
 {
   "name": "@ocean/ocean-client-ui-sidebar-terminal",
   "description": "Interactive shell tabs for the right Sidebar",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "publishConfig": {
     "access": "public"
   },
@@ -71,7 +71,8 @@
     "@ocean/ocean-client-ui-layout": "workspace:*",
     "@ocean/ocean-client-ui-conversation": "workspace:*",
     "@ocean/ocean-client-ui-theme": "workspace:*",
-    "@ocean/ocean-client-shortcuts": "workspace:*"
+    "@ocean/ocean-client-shortcuts": "workspace:*",
+    "@ocean/ocean-api-session-controller": "workspace:*"
   },
   "files": [
     "locale/*.json",

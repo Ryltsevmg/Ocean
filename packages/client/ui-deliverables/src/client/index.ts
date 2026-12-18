@@ -94,18 +94,8 @@ export function apply(ctx: ClientContext): void {
       clear: () => { clearTurnCache(typeof localStorage === 'undefined' ? undefined : localStorage) },
     }),
   }, ClearCacheRow))
-  const addToInput: ReviewInjected['addToInput'] = (sessionId, quote, summary) => {
-    const sessions = ctx.get('sessions')
-    if (sessions === undefined) return false
-    const scope = sessions.scope(sessionId)
-    const conversation = scope?.get('conversation')
-    if (scope === undefined || conversation === undefined) return false
-    const input = conversation.input.for(scope)
-    const numbers = Array.from(input.state.getSnapshot().draft.matchAll(/(?:^|\n)(?:> )?## User Comment (\d+)/g), match => Number(match[1]))
-    if (!input.insertQuote(quote(Math.max(0, ...numbers) + 1), summary)) return false
-    input.focus()
-    return true
-  }
+  const addToInput: ReviewInjected['addToInput'] = (sessionId, quote, summary) =>
+    ctx.get('conversation')?.input.insertNumberedQuote(sessionId, 'User Comment', index => ({ text: quote(index), summary })) ?? false
   ctx.effect(() => ctx.sidebarRightTabs.register(changesReviewDefinition(t)), 'ui-deliverables: changes-review type')
   ctx.effect(() => ctx.slots.inject('sidebar.right.pane.tab', () => ctx.slots.register(
     {

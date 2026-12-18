@@ -300,25 +300,15 @@ describe('full fetch observer', () => {
 
   it('cancels an active clone reader when the observer stops', async () => {
     const records: InspectorRecordInput[] = []
-    let settleRead: ((value: ReadableStreamReadResult<Uint8Array>) => void) | undefined
     const reader = {
-      read: vi.fn(async () => await new Promise<ReadableStreamReadResult<Uint8Array>>((resolve) => {
-        settleRead = resolve
-      })),
-      cancel: vi.fn(() => {
-        settleRead?.({ done: true, value: undefined })
-        return Promise.reject(new Error('cancel already observed'))
-      }),
-      releaseLock: vi.fn(),
+      cancel: vi.fn(() => Promise.reject(new Error('cancel already observed'))),
     }
     Object.defineProperty(globalThis, 'fetch', {
       value: vi.fn(() => Promise.resolve(new Response('caller response'))),
       writable: true,
       configurable: true,
     })
-    vi.spyOn(Response.prototype, 'clone').mockReturnValueOnce({
-      body: { getReader: () => reader },
-    } as unknown as Response)
+    vi.spyOn(Response.prototype, 'clone').mockReturnValueOnce(new Response(new ReadableStream<Uint8Array>(reader)))
     observer = installFetchObserver({
       publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
         records.push({ topic, payload, monotonicMs })
@@ -336,20 +326,17 @@ describe('full fetch observer', () => {
   it('contains a rejected reader cancellation after reaching the body limit', async () => {
     const records: InspectorRecordInput[] = []
     const reader = {
-      read: vi.fn()
-        .mockResolvedValueOnce({ done: false, value: Buffer.from('oversized') })
-        .mockResolvedValue({ done: true, value: undefined }),
+      start(controller: ReadableStreamDefaultController<Uint8Array>) {
+        controller.enqueue(Buffer.from('oversized'))
+      },
       cancel: vi.fn(() => Promise.reject(new Error('cancel failed'))),
-      releaseLock: vi.fn(),
     }
     Object.defineProperty(globalThis, 'fetch', {
       value: vi.fn(() => Promise.resolve(new Response('caller response'))),
       writable: true,
       configurable: true,
     })
-    vi.spyOn(Response.prototype, 'clone').mockReturnValueOnce({
-      body: { getReader: () => reader },
-    } as unknown as Response)
+    vi.spyOn(Response.prototype, 'clone').mockReturnValueOnce(new Response(new ReadableStream<Uint8Array>(reader)))
     observer = installFetchObserver({
       publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
         records.push({ topic, payload, monotonicMs })
@@ -411,11 +398,9 @@ describe('full fetch observer', () => {
   it('reports request clone read errors and non-abort DOM failures', async () => {
     const records: InspectorRecordInput[] = []
     const requestReadFailure: unknown = 'request read failed'
-    const reader = {
-      read: vi.fn(async () => { throw requestReadFailure }),
-      cancel: vi.fn(() => Promise.resolve()),
-      releaseLock: vi.fn(),
-    }
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) { controller.error(requestReadFailure) },
+    })
     Object.defineProperty(globalThis, 'fetch', {
       value: vi.fn()
         .mockResolvedValueOnce(new Response(null, { status: 204 }))
@@ -423,9 +408,8 @@ describe('full fetch observer', () => {
       writable: true,
       configurable: true,
     })
-    vi.spyOn(Request.prototype, 'clone').mockReturnValueOnce({
-      body: { getReader: () => reader },
-    } as unknown as Request)
+    const init = { method: 'POST', body, duplex: 'half' } as const
+    vi.spyOn(Request.prototype, 'clone').mockReturnValueOnce(new Request('https://example.test/request-read-failure', init))
     observer = installFetchObserver({
       publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
         records.push({ topic, payload, monotonicMs })
@@ -438,6 +422,31 @@ describe('full fetch observer', () => {
     await expect(fetch('https://example.test/network-failure')).rejects.toThrow('network failed')
     expect(records.filter(record => record.topic === 'fetch/error').at(-1)?.payload)
       .toMatchObject({ canceled: false })
+  })
+
+  it('reports a stopped observer for a response that arrives later, even when its clone refuses cancellation', async () => {
+    const records: InspectorRecordInput[] = []
+    let respond: (response: Response) => void = () => {}
+    Object.defineProperty(globalThis, 'fetch', {
+      value: vi.fn(() => new Promise<Response>((resolve) => { respond = resolve })),
+      writable: true,
+      configurable: true,
+    })
+    const reader = { cancel: vi.fn(() => Promise.reject(new Error('cancel failed'))) }
+    vi.spyOn(Response.prototype, 'clone').mockReturnValueOnce(new Response(new ReadableStream<Uint8Array>(reader)))
+    observer = installFetchObserver({
+      publish(topic: string, payload: InspectorJsonValue, monotonicMs = performance.now()) {
+        records.push({ topic, payload, monotonicMs })
+      },
+    }, { maxRequestBodyBytes: 1_024, maxResponseBodyBytes: 1_024, maxChunkBytes: 4 })
+
+    const pending = fetch('https://example.test/late-response')
+    await observer.stop()
+    respond(new Response('caller response'))
+    expect(await (await pending).text()).toBe('caller response')
+    await vi.waitFor(() => { expect(records.some(record => record.topic === 'fetch/end')).toBe(true) })
+    expect(reader.cancel).toHaveBeenCalled()
+    expect(payload(records, 'fetch/end')).toMatchObject({ responseCaptureError: 'inspector stopped during body capture' })
   })
 })
 

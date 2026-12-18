@@ -8,6 +8,7 @@ import type {} from '@ocean/ocean-agent'
 import SessionStore, { SessionId, type Session } from '@ocean/ocean-session'
 import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
 import LocalFileSystem from '@ocean/ocean-fs-local'
+import { SessionQueryEngine } from '@ocean/ocean-session-query'
 import * as WorkspaceChanges from '../src/index.ts'
 import { changes, endTurn, git, mutate, scratchDir, settle, startTurn, toolCall } from './support.ts'
 
@@ -85,13 +86,13 @@ describe('workspace-changes in a repository', () => {
     await settle(ctx, session)
 
     const events = session.snapshotEvents().filter(event => event.type === 'workspace/changes')
-    expect(events.map(event => event.data)).toEqual([{ turn: 1 }])
+    expect(events.map(event => event.data)).toMatchObject([{ turn: 1 }])
     const [recorded, ...rest] = changes(ctx, session)
     expect(rest).toEqual([])
     expect(recorded).toMatchObject({ turn: 1, cwd, total: 5, added: 7, deleted: 1 })
     expect(recorded!.snapshot!.before).toMatch(/^[0-9a-f]{40,64}$/)
     expect(recorded!.snapshot!.after).toMatch(/^[0-9a-f]{40,64}$/)
-    expect(recorded!.files).toEqual([
+    expect(recorded!.files).toMatchObject([
       { path: '.env', display: '.env', added: 2, deleted: 0 },
       { path: 'a.txt', display: 'a.txt', added: 2, deleted: 1 },
       { path: 'bin.dat', display: 'bin.dat', added: 0, deleted: 0, binary: true },
@@ -103,7 +104,6 @@ describe('workspace-changes in a repository', () => {
     ])
     // Snapshot objects live in the recorder's temporary directory; the repository's own store is untouched.
     expect(looseObjects(cwd)).toBe(repositoryObjects)
-    // Summaries are served by session and event sequence only while the Session lives.
     const seq = events[0]!.seq
     expect(ctx.workspaceChanges.summary(session.id, seq)).toBe(recorded)
     expect(ctx.workspaceChanges.summary(session.id, seq + 1)).toBeUndefined()
@@ -153,6 +153,11 @@ describe('workspace-changes in a repository', () => {
     expect(await diff(7)).toBeUndefined()
     expect(await ctx.workspaceChanges.diff(session.id, seq + 1, 0, signal)).toBeUndefined()
     expect(await ctx.workspaceChanges.diff(SessionId('elsewhere'), seq, 0, signal)).toBeUndefined()
+    // Only repository-carried content enters the Session log: the git-ignored `.env` comparison stays on the Host,
+    // the tracked `a.txt` comparison is retained.
+    const retained = () => session.snapshotEvents().flatMap(event => event.type === 'workspace/diff' ? [event.data.index] : [])
+    expect(retained()).toContain(1)
+    expect(retained()).not.toContain(0)
     // A caller's abort fails the read while the Session lives; disposal under a running read answers undefined.
     const aborted = AbortSignal.abort()
     await expect(ctx.workspaceChanges.diff(session.id, seq, 0, aborted)).rejects.toThrow()
@@ -195,7 +200,7 @@ describe('workspace-changes in a repository', () => {
     endTurn(session, 1, 'blocked')
     await settle(ctx, session)
     const [recorded] = changes(ctx, session)
-    expect(recorded!.files).toEqual([
+    expect(recorded!.files).toMatchObject([
       { path: join(await realpath(root), 'a.txt'), display: '../a.txt', added: 1, deleted: 3 },
       { path: 'inner.txt', display: 'inner.txt', added: 1, deleted: 0 },
       { path: join(await realpath(outside), 'note.txt'), display: `~/${outside.slice(homedir().length + 1)}/note.txt`, added: 3, deleted: 0 },
@@ -330,6 +335,48 @@ describe('workspace-changes in a repository', () => {
   })
 })
 
+/** A query engine that only reads the live log, as the Host does for an open Session. */
+class LiveLogQuery extends SessionQueryEngine {
+  async searchSessions(): Promise<never> { throw new Error('not used') }
+  async searchEvents(): Promise<never> { throw new Error('not used') }
+}
+
+describe('workspace-changes comparisons after the recorder is gone', () => {
+  it('serves a retained comparison from the Session log once the Session is disposed', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    await ctx.plugin(LiveLogQuery)
+    const session = ctx.sessions.create(SessionId('retained'), { meta: { cwd } })
+    startTurn(session, 1)
+    await settle(ctx, session)
+    await writeFile(join(cwd, 'a.txt'), 'l1\nl2 model\nl3\n')
+    toolCall(session, 1, 'bash', { command: 'x' })
+    endTurn(session, 1)
+    await settle(ctx, session)
+    const seq = announcedSeq(session)
+    const live = await ctx.workspaceChanges.diff(session.id, seq, 0, signal)
+    expect(live).toMatchObject({ kind: 'text', path: 'a.txt', hunks: [{ lines: [' l1', '-l2', '+l2 model', ' l3'] }] })
+    // A repeated comparison of the same retained file is answered again and logged once.
+    expect(await ctx.workspaceChanges.diff(session.id, seq, 0, signal)).toEqual(live)
+    expect(session.snapshotEvents().filter(event => event.type === 'workspace/diff')).toHaveLength(1)
+    ctx.emit('session/disposed', session)
+    await vi.waitFor(async () => { expect(ctx.workspaceChanges.summary(session.id, seq)).toBeUndefined() })
+    expect(await ctx.workspaceChanges.diff(session.id, seq, 0, signal)).toEqual(live)
+    // A comparison never served while the recorder lived is unknown afterwards.
+    expect(await ctx.workspaceChanges.diff(session.id, seq, 1, signal)).toBeUndefined()
+  })
+
+  it('answers unknown for a Session the log does not carry once its recorder is gone', async () => {
+    const cwd = await repository()
+    const { ctx } = await boot()
+    await ctx.plugin(LiveLogQuery)
+    const session = ctx.sessions.create(SessionId('unknown-seq'), { meta: { cwd } })
+    ctx.emit('session/disposed', session)
+    await settle(ctx, session)
+    expect(await ctx.workspaceChanges.diff(session.id, 0, 0, signal)).toBeUndefined()
+  })
+})
+
 describe('workspace-changes without a repository', () => {
   it('summarizes file-tool edits only for a working directory outside any git repository', async () => {
     const cwd = await scratchDir('ocean-workspace-changes-plain-', cleanups)
@@ -356,7 +403,7 @@ describe('workspace-changes without a repository', () => {
     toolCall(session, 1, 'bash', { command: 'x' })
     endTurn(session, 1)
     await settle(ctx, session)
-    expect(changes(ctx, session)).toEqual([{
+    expect(changes(ctx, session)).toMatchObject([{
       turn: 1, cwd, total: 3, added: 7, deleted: 1,
       files: [
         { path: 'existing.txt', display: 'existing.txt', added: 3, deleted: 1 },
@@ -408,7 +455,7 @@ describe('workspace-changes without a repository', () => {
     endTurn(session, 1)
     await settle(ctx, session)
     const [recorded] = changes(ctx, session)
-    expect(recorded!.files).toEqual([
+    expect(recorded!.files).toMatchObject([
       { path: 'bin.dat', display: 'bin.dat', added: 0, deleted: 0, binary: true },
       { path: 'grows.txt', display: 'grows.txt', added: 0, deleted: 0, oversized: true },
       { path: 'huge.txt', display: 'huge.txt', added: 0, deleted: 0, oversized: true },
@@ -497,7 +544,7 @@ describe('workspace-changes without git', () => {
       endTurn(session, turn)
       await settle(ctx, session)
     }
-    expect(changes(ctx, session)).toEqual([{ turn: 2, cwd, total: 1, added: 1, deleted: 0, files: [{ path: 'w.txt', display: 'w.txt', added: 1, deleted: 0 }] }])
+    expect(changes(ctx, session)).toMatchObject([{ turn: 2, cwd, total: 1, added: 1, deleted: 0, files: [{ path: 'w.txt', display: 'w.txt', added: 1, deleted: 0 }] }])
     expect(await ctx.workspaceChanges.diff(session.id, announcedSeq(session), 0, signal)).toMatchObject({ kind: 'text', before: false, after: true, hunks: [{ lines: ['+w'] }] })
     expect(info).toHaveBeenCalledTimes(1)
     expect(info.mock.calls[0]![0]).toContain('git is unavailable')

@@ -11,7 +11,7 @@ import { AsyncLocalStorage } from 'node:async_hooks'
 import { isPromise } from 'node:util/types'
 import { scopeTarget } from '@ocean/ocean-scope'
 import type { Scoped } from '@ocean/ocean-scope'
-import type { Session, SessionEvent, SessionId, SessionLogOffset } from '@ocean/ocean-session'
+import type { Session, SessionEvent, SessionId, SessionLogOffset, SessionOrigin } from '@ocean/ocean-session'
 import type { ProjectionHandle } from '@ocean/ocean-session-projection'
 import { installTurnArchiveAdmission } from './archive-admission.ts'
 import type { Agent, TurnBoundaryProjection } from './types.ts'
@@ -82,7 +82,7 @@ export interface CreateAgentOptions {
     readonly cwd?: string
     readonly parentSession?: SessionId
     readonly isSeeded?: boolean
-    readonly origin?: 'subagent'
+    readonly origin?: SessionOrigin
     readonly delegationDepth?: number
     readonly agentPreset?: string
   }

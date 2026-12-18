@@ -12,6 +12,7 @@ import type { SessionId, SessionSeq, SessionSeqCursor } from '@ocean/ocean-sessi
 import type { SessionProjectionMap, SessionProjectionSummaryExcluded, SessionProjectionSummaryValues } from '@ocean/ocean-session-projection/types'
 import type { Principal } from '@ocean/ocean-typert-protocol'
 import type { JsonValue } from '@ocean/ocean-util-values'
+import type {} from '@ocean/ocean-workspace/types'
 import type { WorkspaceId } from '@ocean/ocean-workspace/types'
 
 declare module '@ocean/ocean-session-projection/types' {
@@ -188,7 +189,7 @@ export interface SessionSummary {
   readonly running: boolean
   readonly blank: boolean
   readonly parentSessionId?: SessionId
-  readonly origin?: 'subagent'
+  readonly origin?: 'subagent' | 'side-chat'
   readonly cwd?: string
   readonly projections?: SessionProjectionHints
 }
@@ -347,6 +348,12 @@ export interface SessionForkRequest {
   readonly atSeq?: number
   /** False asks the Host to check for required migration before forking. Defaults to true. */
   readonly allowMigration?: boolean
+  /**
+   * `side-chat` marks the child as a side chat of the source: its header
+   * records `origin: 'side-chat'` and `parentSession` naming the source, so
+   * the source's header can list it and the archive gate can follow it.
+   */
+  readonly origin?: 'side-chat'
 }
 
 /** Identity of a newly forked Session. */
@@ -476,7 +483,7 @@ export interface SessionWireHeader {
   readonly parentSession?: SessionId
   /** Whether the Session contains a fork-inherited prefix. */
   readonly isSeeded: boolean
-  readonly origin?: 'subagent'
+  readonly origin?: 'subagent' | 'side-chat'
   readonly delegationDepth?: number
   readonly agentPreset?: string
 }
@@ -755,3 +762,13 @@ export type SessionProjectionValue = JsonValue
 
 /** Application metadata returned by the serving desktop for one file. */
 export type SessionWorkspacePathApplication = NativeFileApplication
+
+/**
+ * Activity family the controller reports for a Session about to be archived.
+ */
+declare module '@ocean/ocean-workspace/types' {
+  interface SessionActivityKindMap {
+    /** A side chat forked from this Session, at any side-chat depth, is inside a turn. */
+    'side-chat': true
+  }
+}

@@ -1,5 +1,11 @@
 /** JSON values admitted by every Inspector cross-realm message. */
 
+import type { InspectorRecordInput, SourceToWorkerFrame, WorkerToSourceFrame } from './bridge/messages/observation.ts'
+import type { InspectorQueryRequestFrame, InspectorQueryResponseFrame } from './bridge/messages/query/frames.ts'
+
+type InspectorWireValue = InspectorJsonValue | InspectorRecordInput | readonly InspectorRecordInput[]
+  | SourceToWorkerFrame | WorkerToSourceFrame | InspectorQueryRequestFrame | InspectorQueryResponseFrame
+
 /** JSON scalar accepted by Inspector transports. */
 export type InspectorJsonPrimitive = null | boolean | number | string
 
@@ -41,7 +47,7 @@ export function requireJsonObject(value: unknown, label: string): InspectorJsonO
  * @param value - Validated JSON value.
  * @returns Its encoded byte length.
  */
-export function jsonByteLength(value: InspectorJsonValue): number {
+export function jsonByteLength(value: InspectorWireValue): number {
   return new TextEncoder().encode(JSON.stringify(value)).byteLength
 }
 

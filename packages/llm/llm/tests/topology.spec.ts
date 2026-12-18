@@ -320,6 +320,31 @@ describe('model discovery registry', () => {
     await ctx.fiber.dispose()
   })
 
+  it('names the endpoint of a listing failure and carries a structured provider failure', async () => {
+    const signal = new AbortController().signal
+    const endpoint = { provider: 'known-route', baseURL: 'https://gateway.example/v1' } as const
+    const rejected = (ctx: Context, reason: unknown): Promise<unknown> => {
+      ctx.llm.registerModelDiscovery('llm-example', vi.fn(() => Promise.resolve([])).mockRejectedValue(reason))
+      return ctx.llm.remoteDiscoverModels('llm-example', endpoint, signal)
+        .then(() => { throw new Error('expected the discovery to fail') }, (error: unknown) => error)
+    }
+    const first = await setup()
+    expect(await rejected(first, 'endpoint exploded')).toMatchObject({
+      code: 'llm/model-discovery-rejected', message: 'endpoint exploded',
+      details: { settingsNs: 'llm-example', baseURL: endpoint.baseURL },
+    })
+    const second = await setup()
+    const structured = await rejected(second, new LlmError('provider refused', 'RATE_LIMIT', { status: 429 }))
+    expect(structured).toMatchObject({
+      message: 'provider refused', details: { settingsNs: 'llm-example', baseURL: endpoint.baseURL, reason: 'RATE_LIMIT', status: 429 },
+    })
+    const third = await setup()
+    const unstatused = await rejected(third, new LlmError('provider refused', 'RATE_LIMIT'))
+    expect(unstatused).toMatchObject({ message: 'provider refused', details: { settingsNs: 'llm-example', baseURL: endpoint.baseURL, reason: 'RATE_LIMIT' } })
+    expect(unstatused).not.toHaveProperty('details.status')
+    for (const ctx of [first, second, third]) await ctx.fiber.dispose()
+  })
+
   it('refuses a namespace nothing serves and a draft with no endpoint', async () => {
     const ctx = await setup()
     ctx.llm.registerModelDiscovery('llm-example', () => Promise.resolve([]))

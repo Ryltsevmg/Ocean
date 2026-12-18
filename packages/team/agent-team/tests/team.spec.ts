@@ -5,6 +5,7 @@ import { SandboxProvider, type ConfinedArgv, type SandboxMode, type SandboxPolic
 import { LocalSandboxProvider } from '@ocean/ocean-sandbox-local'
 import SandboxPolicyService from '@ocean/ocean-sandbox-policy'
 import LocalSubprocessRuntime from '@ocean/ocean-subprocess-local'
+import * as WorkspaceGit from '@ocean/ocean-workspace-changes/startup'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Context, Service } from '@deepseek-ai/cordis'
@@ -2405,6 +2406,7 @@ describe('Team writer checkout', { timeout: 90_000 }, () => {
   async function writer(mode: SandboxMode = 'workspace-write') {
     const fixture = await writerFixture(mode)
     await fixture.ctx.plugin(RecordingSandbox)
+    await fixture.ctx.plugin(WorkspaceGit, { timeoutMs: 30_000, outputMaxBytes: 8 * 1024 * 1024 })
     return { ...fixture, sandbox: fixture.ctx.sandbox as RecordingSandbox }
   }
 

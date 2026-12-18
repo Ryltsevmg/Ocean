@@ -6,4 +6,6 @@
   - menuitem "Copy Session ID"
   - menuitem "Open in"
   - separator
+  - menuitem "Mute session notifications"
+  - separator
   - menuitem "Archive session"

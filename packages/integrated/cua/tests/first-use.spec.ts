@@ -18,7 +18,8 @@ import { expect, it, onTestFinished, vi } from 'vitest'
 import { ApplicationAccess, ApplicationAuthorizationResult } from '../src/application-access.ts'
 import type { CuaApplicationGrant } from '../src/application-types.ts'
 import { CUA_FIRST_USE_MACOS_DETAIL, CUA_FIRST_USE_QUESTION, CUA_FIRST_USE_QUESTION_ID } from '../src/first-use.ts'
-import * as Cua from '../src/index.ts'
+import { CuaConfig } from '../src/config.ts'
+import { installCua } from '../src/provider.ts'
 import type { NativeChannel } from '../src/native-client.ts'
 import { permissionFixture } from './permission-fixture.ts'
 
@@ -347,9 +348,9 @@ it('emits first-use notice on getApp before the native request and disables the 
   await ctx.plugin({
     name: 'test-cua-first-use-provider',
     inject: ['computerUse', 'subprocess', 'tools', 'systemPrompt', 'agents'],
-    Config: Cua.CuaConfig,
-    apply(owner: Context, config: Cua.CuaConfig) {
-      Cua.installCua(owner, config, {
+    Config: CuaConfig,
+    apply(owner: Context, config: CuaConfig) {
+      installCua(owner, config, {
         helperPath: resolve('unused-cua-helper'),
         createChannel: () => createFakeChannel((method) => {
           events.push(`native:${method}`)

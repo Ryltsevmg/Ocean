@@ -1,6 +1,7 @@
 import { Context } from '@deepseek-ai/cordis'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import ForgeService, { changeRequestKey } from '../src/index.ts'
+import ForgeService from '../src/index.ts'
+import { changeRequestKey } from '../src/keys.ts'
 import type {
   ChangeRequestKey, ChangeRequestRef, ChangeRequestSnapshot, ChangeRequestUpdate, ForgeFailure, ForgeProvider, ForgeRepository,
   ForgeReviewData, ForgeReviewWrite, ForgeReviewWriteResult, ForgeThreadId,

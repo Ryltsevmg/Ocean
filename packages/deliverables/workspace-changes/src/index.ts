@@ -8,31 +8,28 @@
  * service until the Session is disposed. Outside a git repository, or without
  * git, the summary lists file-tool edits only.
  */
-import { homedir, tmpdir } from 'node:os'
+import { tmpdir } from 'node:os'
 import type { Context } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import type {} from '@ocean/ocean-agent'
 import type { Session, SessionId } from '@ocean/ocean-session'
 import type {} from '@ocean/ocean-subprocess'
+import type {} from '@ocean/ocean-sandbox'
+import type {} from '@ocean/ocean-session-query'
 import type {} from '@ocean/ocean-tools'
 import type { FsTarget } from '@ocean/ocean-fs'
 import { GitRunner } from './git.ts'
-import { GitFacade } from './git-facade.ts'
+import { resolveGit } from './provider.ts'
 import { TurnRecorder } from './recorder.ts'
-import type { WorkspaceChanges } from './types.ts'
+import type { WorkspaceChanges, WorkspaceFileDiff } from './types.ts'
 
 export type {
   WorkspaceChangedFile, WorkspaceChanges, WorkspaceChangesSummary, WorkspaceDiffHunk, WorkspaceFileDiff,
 } from './types.ts'
-export { GitCommandError, GitFacade, GitPushApprovalError, parseGitStatus, parseGitWorktrees } from './git-facade.ts'
-export type { GitStatusEntry, GitWorktreeInfo } from './git-facade.ts'
-
-declare module '@deepseek-ai/cordis' {
-  interface Context {
-    /** Bounded Git capability used by repository-aware Host plugins. */
-    git: GitFacade
-  }
-}
+export { GitCommandError, GitPushApprovalError } from './git-facade.ts'
+export type {
+  GitFacade, GitScratchCommitRequest, GitScratchCommitResult, GitStatusEntry, GitWorktreeCreateRequest, GitWorktreeInfo,
+} from './git-facade.ts'
 
 /** Stable Loader identity. */
 export const name = 'workspace-changes'
@@ -71,28 +68,17 @@ function eligible(session: Session): string | undefined {
   return origin === 'subagent' || (delegationDepth ?? 0) > 0 ? undefined : cwd
 }
 
-/**
- * Resolve the git executable once. On macOS the Xcode stub at `/usr/bin/git`
- * opens an installer dialog instead of running, so it counts as absent until
- * developer tools are selected.
- * @param ctx - subprocess capability.
- * @param signal - plugin lifetime.
- * @returns the executable path, or null when git is unavailable.
- */
-async function resolveGit(ctx: Context, signal: AbortSignal): Promise<string | null> {
-  let executable: string
-  try {
-    executable = await ctx.subprocess.resolveExecutable('git', undefined, signal)
-  } catch {
-    return null
-  }
-  if (process.platform !== 'darwin' || executable !== '/usr/bin/git') return executable
-  const probe = ctx.subprocess.spawn({
-    argv: ['/usr/bin/xcode-select', '-p'], cwd: homedir(),
-    stdio: { stdin: 'ignore', stdout: { maxBytes: 4096 }, stderr: { maxBytes: 4096 } }, graceMs: 1_000, signal,
+async function persistedDiff(ctx: Context, sessionId: SessionId, seq: number, index: number): Promise<WorkspaceFileDiff | undefined> {
+  const query = ctx.get('sessionQuery')
+  if (query === undefined) return undefined
+  const snapshot = await query.readSession(sessionId)
+  const event = snapshot.events.findLast((row) => {
+    if (row.type !== 'workspace/diff') return false
+    const data = row.data as { seq?: number; index?: number }
+    return data.seq === seq && data.index === index
   })
-  const outcome = await probe.done.catch(() => ({ exitCode: null }))
-  return outcome.exitCode === 0 ? executable : null
+  if (event?.type !== 'workspace/diff') return undefined
+  return (event.data as { diff?: WorkspaceFileDiff }).diff
 }
 
 /**
@@ -125,12 +111,16 @@ export function apply(ctx: Context, config: Config): void {
   })
   const service: WorkspaceChanges = {
     summary: (sessionId, seq) => byId.get(sessionId)?.summary(seq),
-    diff: (sessionId, seq, index, signal) => byId.get(sessionId)?.diff(seq, index, signal) ?? Promise.resolve(undefined),
+    diff: async (sessionId, seq, index, signal) => {
+      const live = await byId.get(sessionId)?.diff(seq, index, signal)
+      return live ?? await persistedDiff(ctx, sessionId, seq, index)
+    },
   }
   ctx.provide('workspaceChanges', service)
   // Taken while the context is active: the cached git runner promise can settle after the plugin's disposal.
   const logger = ctx.logger
   const subprocess = ctx.subprocess
+  const sandbox = ctx.get('sandbox')
   let runner: Promise<GitRunner | null> | undefined
   const gitRunner = (): Promise<GitRunner | null> => {
     runner ??= resolveGit(ctx, lifetime.signal).then((executable) => {
@@ -138,12 +128,10 @@ export function apply(ctx: Context, config: Config): void {
         logger.info('workspace-changes: git is unavailable; only file-tool edits are summarized')
         return null
       }
-      return new GitRunner(subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes })
+      return new GitRunner(subprocess, executable, { timeoutMs: config.timeoutMs, outputMaxBytes: config.outputMaxBytes }, sandbox)
     })
     return runner
   }
-  const git = new GitFacade(gitRunner)
-  ctx.provide('git', git)
   const recorderFor = (session: Session, cwd: string): TurnRecorder => {
     let recorder = recorders.get(session)
     if (recorder === undefined) {

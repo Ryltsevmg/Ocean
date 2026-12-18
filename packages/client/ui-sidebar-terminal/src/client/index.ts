@@ -79,26 +79,12 @@ export function apply(ctx: Context): void {
     ctx.webTerminals.close(sessionId, tab.id, tab.contentId, terminalId(sessionId, tab.id))
   }), 'ui-sidebar-terminal.close')
   const quoteSelection = (sessionId: SessionId, text: string, title: string): boolean => {
-    const sessions = ctx.get('sessions')
-    if (sessions === undefined) return false
-    const scope = sessions.scope(sessionId)
-    const conversation = scope?.get('conversation')
-    if (scope === undefined || conversation === undefined) return false
-    const input = conversation.input.for(scope)
-    const draft = input.state.getSnapshot().draft
-    const numbers = Array.from(draft.matchAll(/(?:^|\n)(?:> )?## Terminal (\d+)/g), match => Number(match[1]))
-    const index = Math.max(0, ...numbers) + 1
     const lines = text.split('\n').length
     const fence = '`'.repeat(Math.max(3, ...Array.from(text.matchAll(/`+/g), match => match[0].length + 1)))
-    const summary = {
-      label: t('quoteLabel', { index }),
-      title,
-      detail: t('quoteDetail', { count: lines }),
-      body: text,
-    }
-    if (!input.insertQuote(`## Terminal ${index}\nShell: ${title}\nSelection:\n${fence}\n${text}\n${fence}`, summary)) return false
-    input.focus()
-    return true
+    return ctx.get('conversation')?.input.insertNumberedQuote(sessionId, 'Terminal', index => ({
+      text: `## Terminal ${index}\nShell: ${title}\nSelection:\n${fence}\n${text}\n${fence}`,
+      summary: { label: t('quoteLabel', { index }), title, detail: t('quoteDetail', { count: lines }), body: text },
+    })) ?? false
   }
   const inject = (sessionId: SessionId): TerminalInjected => ({
     view: key => view(sessionId, key),

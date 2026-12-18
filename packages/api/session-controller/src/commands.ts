@@ -350,6 +350,7 @@ export class SessionCommandController {
         meta: {
           ...(source.header.cwd === undefined ? {} : { cwd: source.header.cwd }),
           isSeeded: true,
+          ...(request.origin === undefined ? {} : { origin: request.origin, parentSession: request.sessionId }),
           ...(composition.agentPreset === undefined
             ? {}
             : { agentPreset: composition.agentPreset }),

@@ -18,12 +18,17 @@ afterEach(async () => {
   cleanups.length = 0
 })
 
-async function runner(limits = { timeoutMs: 30_000, outputMaxBytes: 1024 * 1024 }, executable = 'git') {
+async function runner(
+  limits = { timeoutMs: 30_000, outputMaxBytes: 1024 * 1024 }, executable = 'git', sandbox?: ConstructorParameters<typeof GitRunner>[3],
+) {
   const ctx = new Context()
   cleanups.push(() => ctx.fiber.dispose())
   await ctx.plugin(SessionStore)
   await ctx.plugin(LocalSubprocessRuntime)
-  return { ctx, git: new GitRunner(ctx.subprocess, await ctx.subprocess.resolveExecutable(executable).catch(() => executable), limits) }
+  return {
+    ctx,
+    git: new GitRunner(ctx.subprocess, await ctx.subprocess.resolveExecutable(executable).catch(() => executable), limits, sandbox),
+  }
 }
 
 const signal = new AbortController().signal
@@ -43,6 +48,78 @@ describe('GitRunner', () => {
     } finally {
       vi.unstubAllEnvs()
     }
+  })
+
+  it('confines a scoped command and pins its administrative directory', async () => {
+    const cwd = await scratchDir('ocean-git-sandbox-', cleanups)
+    git(cwd, 'init', '-q')
+    const confine = vi.fn(async (argv: readonly string[], _policy: unknown) => ({
+      argv: [...argv], enforcement: 'full' as const, workspaceOutsideTemp: true, denialSignatures: [],
+      runnerFailures: [],
+    }))
+    const ctx = new Context()
+    cleanups.push(() => ctx.fiber.dispose())
+    await ctx.plugin(SessionStore)
+    await ctx.plugin(LocalSubprocessRuntime)
+    const scoped = new GitRunner(
+      ctx.subprocess, await ctx.subprocess.resolveExecutable('git'), { timeoutMs: 30_000, outputMaxBytes: 1024 },
+      { confine } as never,
+    )
+    const result = await scoped.run(['--version'], {
+      cwd, signal,
+      sandbox: { sessionId: SessionId('s'), workspaceRoot: cwd, administrativeDir: join(cwd, '.git'), workTree: cwd },
+    })
+    expect(result.exitCode, result.stderr).toBe(0)
+    expect(confine).toHaveBeenCalledOnce()
+    expect(confine.mock.calls[0]?.[1]).toMatchObject({ mode: 'workspace-write', workspaceRoot: cwd, sessionId: 's' })
+    confine.mockClear()
+    // A scope that names neither an administrative directory nor a work tree passes no Git directory variables.
+    const bare = await scoped.run(['--version'], { cwd, signal, sandbox: { sessionId: SessionId('s'), workspaceRoot: cwd } })
+    expect(bare.exitCode, bare.stderr).toBe(0)
+    expect(confine).toHaveBeenCalledOnce()
+  })
+
+  it('spawns the confined argv with pinned identity, administrative directory, and no global configuration', async () => {
+    const home = await scratchDir('ocean-git-home-', cleanups)
+    await writeFile(join(home, '.gitconfig'), '[user]\n\tname = Ambient\n\temail = ambient@example.invalid\n')
+    vi.stubEnv('HOME', home)
+    try {
+      const cwd = await scratchDir('ocean-git-scoped-', cleanups)
+      const confined = (argv: readonly string[]) => [...argv.slice(0, 1), '-c', 'init.defaultBranch=confined', ...argv.slice(1)]
+      const sandbox = {
+        confine: async (argv: readonly string[]) => ({
+          argv: confined(argv), enforcement: 'full' as const, workspaceOutsideTemp: true, denialSignatures: [], runnerFailures: [],
+        }),
+      }
+      const scope = { sessionId: SessionId('s'), workspaceRoot: cwd, administrativeDir: join(cwd, 'admin'), workTree: cwd }
+      const { git: scoped } = await runner(undefined, 'git', sandbox as never)
+      await scoped.run(['init', '-q'], { cwd, signal, sandbox: scope })
+      // The confined argv, not the caller's, is what ran: the branch carries the injected configuration.
+      expect((await scoped.run(['symbolic-ref', '--short', 'HEAD'], { cwd, signal, sandbox: scope })).stdout.trim()).toBe('confined')
+      const gitDir = (await scoped.run(['rev-parse', '--absolute-git-dir'], { cwd, signal, sandbox: scope })).stdout.trim()
+      expect(await realpath(gitDir)).toBe(await realpath(join(cwd, 'admin')))
+      expect((await scoped.run(['var', 'GIT_COMMITTER_IDENT'], { cwd, signal, sandbox: scope })).stdout)
+        .toContain('Ocean <ocean@example.invalid>')
+      // The ambient global configuration is reachable without a scope and disabled under one.
+      const { git: unscoped } = await runner()
+      expect((await unscoped.run(['config', '--global', 'user.name'], { cwd: join(cwd, 'admin'), signal })).stdout.trim()).toBe('Ambient')
+      expect((await scoped.run(['config', '--global', 'user.name'], { cwd, signal, sandbox: scope })).exitCode).toBe(1)
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('refuses a scope without the sandbox capability, partial confinement, or a temporary workspace', async () => {
+    const cwd = await scratchDir('ocean-git-refused-', cleanups)
+    const scope = { sessionId: SessionId('s'), workspaceRoot: cwd }
+    const { git: plain } = await runner()
+    await expect(plain.run(['--version'], { cwd, signal, sandbox: scope })).rejects.toThrow('requires the sandbox capability')
+    const partial = { confine: async (argv: readonly string[]) => ({ argv, enforcement: 'partial', workspaceOutsideTemp: true, denialSignatures: [], runnerFailures: [] }) }
+    const { git: partly } = await runner(undefined, 'git', partial as never)
+    await expect(partly.run(['--version'], { cwd, signal, sandbox: scope })).rejects.toThrow('requires full confinement')
+    const temporary = { confine: async (argv: readonly string[]) => ({ argv, enforcement: 'full', workspaceOutsideTemp: false, denialSignatures: [], runnerFailures: [] }) }
+    const { git: inTemp } = await runner(undefined, 'git', temporary as never)
+    await expect(inTemp.run(['--version'], { cwd, signal, sandbox: scope })).rejects.toThrow('requires a workspace outside temporary grants')
   })
 
   it('reports timeouts and external aborts as failures', async () => {

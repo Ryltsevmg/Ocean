@@ -3,7 +3,7 @@ description: "Strict instant and zone parsing, millisecond spans, and bounded Cr
 kind: "package-library"
 ---
 
-# ocean-util-time
+# @ocean/ocean-util-time
 
 English | [中文](README.zh.md)
 

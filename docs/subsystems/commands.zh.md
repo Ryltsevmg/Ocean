@@ -86,6 +86,8 @@ type CommandResult =
     readonly text?: string
     /** Earlier authoritative domain event that owns a richer presentation. */
     readonly sourceEventSeq?: SessionSeq
+    /** Session created by this command. Returned to the caller only, not recorded in `command/done`. */
+    readonly createdSessionId?: SessionId
   }
   | { readonly kind: 'error'; readonly text: string }
 ```

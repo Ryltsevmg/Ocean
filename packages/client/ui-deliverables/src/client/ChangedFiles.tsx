@@ -85,6 +85,7 @@ export function ChangedFiles({ changes, cwd, openReview, t, sessionId, useChange
               aria-describedby={`${pathDescriptionId}-${index}`}
               onClick={() => { openReview(index) }}>
               <span className={css.path}>{file.display}</span>
+              {file.origin !== undefined && <span className={css.origin} data-origin={file.origin}>{t(`changes.origin.${file.origin}`)}</span>}
               <span className={css.counts}>
                 {file.binary === true ? t('changes.binary')
                   : file.oversized === true ? t('changes.oversized')

@@ -105,7 +105,7 @@ describe('Inspector Network domain', () => {
     }))
     expect(liveSend.mock.calls
       .filter(call => call[0] === 'Network.eventSourceMessageReceived')
-      .map(call => call[1] as unknown))
+      .map((call): unknown => call[1]))
       .toEqual([
         expect.objectContaining({ eventName: 'message', eventId: '1', data: 'first' }),
         expect.objectContaining({ eventName: 'update', eventId: '2', data: 'second\nline' }),
@@ -127,7 +127,7 @@ describe('Inspector Network domain', () => {
     }))
     expect(replay.mock.calls
       .filter(call => call[0] === 'Network.eventSourceMessageReceived')
-      .map(call => call[1] as unknown))
+      .map((call): unknown => call[1]))
       .toEqual([
         expect.objectContaining({ timestamp: 0.003, eventName: 'message', eventId: '1', data: 'first' }),
         expect.objectContaining({ timestamp: 0.004, eventName: 'update', eventId: '2', data: 'second\nline' }),

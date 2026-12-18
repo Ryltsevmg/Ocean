@@ -1,0 +1,16 @@
+# Bilingual-pair consistency record for guide.md (docs/i18n/README.md): per heading
+# section, a hash of its English and Chinese blocks outside code blocks and generated regions.
+# After editing either side, bring the other along and re-record with:
+#   pnpm run verify-translation-pairing --write docs/upgrade-guide/v1.4.1/forge-session-events/guide.md
+/:
+  en: a214143507aafbdb
+  zh: 377cb79132d3d1bc
+/forge-worktree-and-binding-actions-are-required-session-events:
+  en: 830a94724568bf84
+  zh: 6ceffe8e9423410e
+/forge-worktree-and-binding-actions-are-required-session-events/change:
+  en: 37f0c0c59d4a6a3d
+  zh: 078051463825185a
+/forge-worktree-and-binding-actions-are-required-session-events/migration:
+  en: be29680791c31c1d
+  zh: 50566b517d5fe55e
