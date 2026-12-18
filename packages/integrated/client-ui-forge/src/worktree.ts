@@ -4,6 +4,7 @@ import { isAbsolute, relative, sep } from 'node:path'
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent, PreStepDecision } from '@ocean/ocean-agent'
 import type { CreatedWorktree, CreateWorktreePhase } from '@ocean/ocean-experimental-worktree'
+import { createdWorktreeSchema } from '@ocean/ocean-experimental-worktree/records'
 import { pluginRecordOf } from '@ocean/ocean-session'
 import type { Session, SessionEvent } from '@ocean/ocean-session'
 import type { ProjectionDefinition, ProjectionHandle } from '@ocean/ocean-session-projection'
@@ -30,17 +31,10 @@ export const LEGACY_CREATED_RECORD = 'plugin:worktree/created'
 
 const EMPTY: Omit<ForgeWorktreeState, 'cwd'> = { request: null, created: null, locked: false, stepped: false, restoring: false }
 
-const checkoutSchema = z.object({
-  path: z.string().min(1),
-  branch: z.string().min(1),
-  baseCommit: z.string().min(1),
-  repositoryRoot: z.string().min(1),
-}).strict()
-
-const worktreeSchema: z.ZodType<ForgeSessionWorktree> = checkoutSchema.extend({ from: z.string().min(1).nullable() }).strict()
+const worktreeSchema: z.ZodType<ForgeSessionWorktree> = createdWorktreeSchema.extend({ from: z.string().min(1).nullable() }).strict()
 
 /** Validates the payload of a legacy creation record, whose data is unknown on read. */
-const legacyCreatedSchema: z.ZodType<CreatedWorktree> = checkoutSchema
+const legacyCreatedSchema: z.ZodType<CreatedWorktree> = createdWorktreeSchema
 
 /** Validates the payload of a legacy worktree record, whose data is unknown on read. */
 const legacyRecordSchema: z.ZodType<WorktreeRecord> = z.discriminatedUnion('action', [

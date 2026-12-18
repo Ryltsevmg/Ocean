@@ -17,6 +17,10 @@
       "types": "./lib/types/types.d.ts",
       "default": "./lib/types/types.js"
     },
+    "./records": {
+      "types": "./lib/types/records.d.ts",
+      "default": "./lib/types/records.js"
+    },
     "./src/*": "./src/*",
     "./locale/*.json": "./locale/*.json",
     "./package.json": "./package.json"

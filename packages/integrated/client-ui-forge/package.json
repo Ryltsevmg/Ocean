@@ -51,7 +51,8 @@
     "@ocean/ocean-storage-domain": "workspace:*",
     "picomatch": "^4.0.7",
     "@ocean/ocean-session": "workspace:*",
-    "@ocean/ocean-timeout": "workspace:*"
+    "@ocean/ocean-timeout": "workspace:*",
+    "@ocean/ocean-experimental-worktree": "workspace:*"
   },
   "devDependencies": {
     "@deepseek-ai/cordis": "workspace:~",
@@ -74,7 +75,6 @@
     "@ocean/ocean-client-ui-workspace": "workspace:*",
     "@ocean/ocean-experimental-forge": "workspace:*",
     "@ocean/ocean-experimental-forge-session": "workspace:*",
-    "@ocean/ocean-experimental-worktree": "workspace:*",
     "@ocean/ocean-fs": "workspace:*",
     "@ocean/ocean-fs-local": "workspace:*",
     "@ocean/ocean-llm": "workspace:*",

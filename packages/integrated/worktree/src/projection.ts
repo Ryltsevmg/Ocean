@@ -4,6 +4,7 @@ import { pluginRecordOf, SessionSeq } from '@ocean/ocean-session'
 import type { SessionEvent } from '@ocean/ocean-session'
 import type { ProjectionDefinition } from '@ocean/ocean-session-projection'
 import { z } from 'zod'
+import { createdWorktreeSchema } from './records.ts'
 import type { CreatedWorktree, WorktreeCreation } from './types.ts'
 
 /**
@@ -37,14 +38,6 @@ export interface WorktreeProjectionState {
   readonly created: readonly WorktreeCreation[]
   readonly inheritedEventCount: number
 }
-
-/** Validates a `worktree/created` payload, as stored in a legacy record; a reader of that record applies it before trusting the data. */
-export const createdWorktreeSchema: z.ZodType<CreatedWorktree> = z.object({
-  path: z.string().min(1),
-  branch: z.string().min(1),
-  baseCommit: z.string().min(1),
-  repositoryRoot: z.string().min(1),
-}).strict()
 
 const creationSchema: z.ZodType<WorktreeCreation> = z.object({
   worktree: createdWorktreeSchema,

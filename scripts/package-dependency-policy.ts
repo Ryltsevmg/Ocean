@@ -65,6 +65,8 @@ const SAFE_HOST_DEPENDENCY_EXPORTS = {
   '@ocean/ocean-storage-domain': ['defineDomain'],
   '@ocean/ocean-timeout': ['MAX_TIMER_DELAY_MS', 'deadline'],
   '@ocean/ocean-tool-executor-ptc/run-code': ['RunCodeConfig', 'createRunCodeTool'],
+  // Reviewed with the 1.4.1 release: the stateless checkout record schema that both the writer and its readers validate with.
+  '@ocean/ocean-experimental-worktree/records': ['createdWorktreeSchema'],
   // Builds a dispatcher from the resolved proxy policy; the caller owns and closes it.
   '@ocean/ocean-llm': ['callConfigEquals'],
   '@ocean/ocean-session-format': ['sessionFormatLogFilename'],

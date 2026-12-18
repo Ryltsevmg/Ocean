@@ -9860,6 +9860,9 @@ importers:
       '@deepseek-ai/schemastery':
         specifier: link:../../../vendor/schemastery
         version: link:../../../vendor/schemastery
+      '@ocean/ocean-experimental-worktree':
+        specifier: workspace:*
+        version: link:../worktree
       '@ocean/ocean-session':
         specifier: workspace:*
         version: link:../../core/session
@@ -9948,9 +9951,6 @@ importers:
       '@ocean/ocean-experimental-forge-session':
         specifier: workspace:*
         version: link:../forge-session
-      '@ocean/ocean-experimental-worktree':
-        specifier: workspace:*
-        version: link:../worktree
       '@ocean/ocean-fs':
         specifier: workspace:*
         version: link:../../fs/fs

@@ -382,6 +382,7 @@
       "@ocean/ocean-experimental-tool-worktree": ["./packages/integrated/tool-worktree/src/index.ts"],
       "@ocean/ocean-experimental-worktree": ["./packages/integrated/worktree/src/index.ts"],
       "@ocean/ocean-experimental-worktree/types": ["./packages/integrated/worktree/src/types.ts"],
+      "@ocean/ocean-experimental-worktree/records": ["./packages/integrated/worktree/src/records.ts"],
       // BEGIN generated package aliases — pnpm run gen-tsconfig-paths
       "@ocean/ocean-acp": ["./packages/acp/acp/src"],
       "@ocean/ocean-acp-app": ["./packages/bundle/acp-app/src"],

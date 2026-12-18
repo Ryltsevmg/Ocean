@@ -1523,7 +1523,7 @@ export type SessionEvent<T extends SessionEventType = SessionEventType> = {
 'worktree/created': CreatedWorktree
 ```
 
-来源：[`packages/integrated/worktree/src/projection.ts:24`](../packages/integrated/worktree/src/projection.ts)
+来源：[`packages/integrated/worktree/src/projection.ts:25`](../packages/integrated/worktree/src/projection.ts)
 
 ## 已解析的持久化类型
 

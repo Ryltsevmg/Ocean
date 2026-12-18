@@ -1521,7 +1521,7 @@ Source: [`packages/deliverables/workspace-changes/src/types.ts:111`](../packages
 'worktree/created': CreatedWorktree
 ```
 
-Source: [`packages/integrated/worktree/src/projection.ts:24`](../packages/integrated/worktree/src/projection.ts)
+Source: [`packages/integrated/worktree/src/projection.ts:25`](../packages/integrated/worktree/src/projection.ts)
 
 ## Resolved persistence types
 
