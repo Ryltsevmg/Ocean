@@ -18,7 +18,7 @@ import type { QuoteSummary } from '@ocean/ocean-client-ui-primitives'
 import type {
   CommandClaim, ConsumeTokenRequest, DraftAttachmentId, DraftInitializationOptions, DraftInitializationResult,
   InputActions, InputEffect, InputNotice, InputState, InputTriggerController, PickOutcome,
-  SessionInput, SubmitAttempt, SubmitAttachment, SubmitOutcome,
+  QuoteInsert, SessionInput, SubmitAttempt, SubmitAttachment, SubmitOutcome,
 } from '../contract/input.ts'
 import type {
   ArbitrateKey, ArbitrateOutcome, ComposerKeyboard, DraftInput, DraftSnapshot, ReferenceInsert, TokenSpan,
@@ -131,6 +131,9 @@ const EMPTY_QUEUE: InboxState['next-turn'] = []
 
 /** Unavailable catalogs contain no named text references. */
 const EMPTY_LEXICON: ReadonlyMap<'/' | '@', readonly string[]> = new Map()
+
+/** Markdown heading at a line start, optionally inside a blockquote, ending in a space and a number. */
+const NUMBERED_HEADING = /^(?:> )?## (.+) (\d+)/gm
 
 /**
  * The per-session input facade: scoped-event application verbs +
@@ -277,6 +280,20 @@ export class SessionInputShell implements SessionInput {
     const inserted = this.draftEditor.insertQuote(text.replace(/\r\n?/gu, '\n'), { remove: this.deps.quoteRemoveLabel?.() ?? '' }, summary)
     if (inserted) this.focus()
     return inserted
+  }
+
+  /**
+   * Insert one quote as the next number of a labelled heading sequence: one
+   * above the highest `## <label> N` heading at a line start or inside a
+   * blockquote in the draft, through {@link insertQuote}.
+   * @param label - heading text between `## ` and its number, compared literally.
+   * @param quote - builds the quote from the next one-based number.
+   * @returns whether the editable draft accepted the quote.
+   */
+  insertNumberedQuote(label: string, quote: (index: number) => QuoteInsert): boolean {
+    const numbers = Array.from(this.snapshot.draft.matchAll(NUMBERED_HEADING), match => match[1] === label ? Number(match[2]) : 0)
+    const built = quote(Math.max(0, ...numbers) + 1)
+    return this.insertQuote(built.text, built.summary)
   }
 
   /**

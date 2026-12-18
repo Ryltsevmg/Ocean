@@ -19,7 +19,7 @@ import {
 import type {
   ConversationLocationDataSource, ConversationLocationDataStore, ConversationMatch, ConversationNodeDefinition,
   ConversationStartMatch, ConversationTimelineSnapshot, ConversationTurnDataMap, ConversationViewDefinition,
-  ConversationViewNode, TurnLocation,
+  ConversationViewNode, SessionInputResolver, TurnLocation,
 } from '@ocean/ocean-client-ui-conversation/client'
 import { SlotRegistry } from '@ocean/ocean-client-ui-renderer/client'
 import type { GlobalStandardProps, SessionStandardProps } from '@ocean/ocean-client-ui-slots'
@@ -922,6 +922,8 @@ describe('plugin registration', () => {
     } as never)
     ctx.provide('remote.session', session as never)
     ctx.provide('configForms', { developerTools: { enabled: createSnapshotStore(true) }, get: () => stubConfigForm().scope } as never)
+    const insertNumberedQuote = vi.fn<SessionInputResolver['insertNumberedQuote']>(() => true)
+    ctx.provide('conversation', { input: { insertNumberedQuote } })
     await ctx.plugin({ inject: localeInject, apply: applyLocale }).await()
 
     const fiber = ctx.plugin({ inject: [...inject], apply })
@@ -997,7 +999,12 @@ describe('plugin registration', () => {
     expect(openResource).toHaveBeenCalledWith('dsh-resource://changes-review/session/child-session/5/3', { params: { index: 1 } })
     expect((registered as { title(address: string): string }).title('dsh-resource://changes-review/session/child-session/5/3')).toBe('Review · turn 3')
     const tabFace: ReviewInjected = tabEntry!.inject!(SessionId('child-session') as never) as Record<string, unknown> & ReviewInjected
-    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', { label: 'x', title: 'x', detail: 'x', body: 'x' })).toBe(false)
+    const comment = { label: 'x', title: 'x', detail: 'x', body: 'x' }
+    expect(tabFace.addToInput(SessionId('child-session'), index => `## User Comment ${index}`, comment)).toBe(true)
+    expect(insertNumberedQuote).toHaveBeenCalledExactlyOnceWith('child-session', 'User Comment', expect.any(Function))
+    expect(insertNumberedQuote.mock.calls[0]![2](3)).toEqual({ text: '## User Comment 3', summary: comment })
+    insertNumberedQuote.mockReturnValueOnce(false)
+    expect(tabFace.addToInput(SessionId('child-session'), () => 'quote', comment)).toBe(false)
     fetcher.mockResolvedValueOnce(Response.json({ turn: 3, files: [], total: 0, added: 0, deleted: 0 }))
     await tabFace.loadChangesSummary(SessionId('child-session'), 6)
     expect(tabFace.hooks.changesSummary.getSnapshot()['api/changes.summary?sessionId=child-session&seq=6']).toEqual({ turn: 3, files: [], total: 0, added: 0, deleted: 0 })

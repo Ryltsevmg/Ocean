@@ -48,6 +48,30 @@ describe('QuoteNode composer lifecycle', () => {
     expect(shell.insertQuote(quote)).toBe(true)
   })
 
+  it('numbers a labelled heading quote after the highest one in the draft and refuses it under the quote guard', () => {
+    const summary = { label: 'main.ts R12', title: 'src/main.ts', detail: 'R12', body: 'keep this' }
+    const build = vi.fn((index: number) => ({ text: `## User Comment ${index}\nComment: keep this`, summary }))
+    const { shell } = bench()
+    shell.setDraft('## User Comment 2\nFile: a\n> ## User Comment 3\n## Terminal 7\n## User Comment Extra 9\nUser Comment 20')
+    expect(shell.insertNumberedQuote('User Comment', build)).toBe(true)
+    expect(build).toHaveBeenCalledExactlyOnceWith(4)
+    expect(shell.snapshot.draft).toContain('> ## User Comment 4\n> Comment: keep this')
+    shell.editor.getEditorState().read(() => {
+      expect($nodesOfType(QuoteNode).map(node => node.getQuoteSummary())).toEqual([summary])
+    })
+    // Each label numbers its own sequence; a heading quoted on its own line counts.
+    shell.setDraft('> ## Terminal 7\n')
+    expect(shell.insertNumberedQuote('Terminal', index => ({ text: `## Terminal ${index}` }))).toBe(true)
+    expect(shell.snapshot.draft).toContain('> ## Terminal 8')
+
+    const guarded = bench(() => false).shell
+    guarded.setDraft('## Terminal 1')
+    const before = guarded.draftSnapshot
+    expect(guarded.insertNumberedQuote('Terminal', build)).toBe(false)
+    expect(build).toHaveBeenLastCalledWith(2)
+    expect(guarded.draftSnapshot).toBe(before)
+  })
+
   it('renders quote text as a non-interactive container and keeps close accessible', () => {
     const dispatchCommand = vi.fn((_command: unknown, _payload: unknown) => true)
     const parentKeyDown = vi.fn()
