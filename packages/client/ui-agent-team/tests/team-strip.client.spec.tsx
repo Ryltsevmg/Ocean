@@ -120,7 +120,7 @@ describe('TeamDelegationStrip', () => {
     enqueue.mockRejectedValueOnce(new Error('offline'))
     render(<TeamDelegationStrip {...b.props} />)
     fireEvent.click(screen.getByRole('button', { name: zh['queue.add'] }))
-    const save = screen.getByRole('button', { name: zh['queue.save'] }) as HTMLButtonElement
+    const save = screen.getByRole<HTMLButtonElement>('button', { name: zh['queue.save'] })
     expect(save.disabled).toBe(true)
     fireEvent.change(screen.getByLabelText(zh['queue.goal']), { target: { value: 'Compare' } })
     fireEvent.change(screen.getByLabelText(zh['queue.criteria']), { target: { value: 'Include delivery' } })
@@ -158,7 +158,7 @@ describe('TeamDelegationStrip', () => {
     fireEvent.click(screen.getByText(zh['teamStop.confirm']))
     expect(b.actions.stopTeam).toHaveBeenCalledTimes(1)
     setProjection(b.sessions, { ...team, paused: true, stopPhase: 'stopping' })
-    const resume = screen.getByRole('button', { name: zh['pause.resume'] }) as HTMLButtonElement
+    const resume = screen.getByRole<HTMLButtonElement>('button', { name: zh['pause.resume'] })
     expect(resume.disabled).toBe(true)
     setProjection(b.sessions, { ...team, paused: true, stopPhase: 'stopped' })
     await vi.waitFor(() => { expect(resume.disabled).toBe(false) })

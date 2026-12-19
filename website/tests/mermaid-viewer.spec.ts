@@ -86,7 +86,7 @@ function render(viewBox = '0 0 2000 3000'): SVGSVGElement {
 
 function open(): HTMLDialogElement {
   getByRole(document.body, 'button', { name: 'View diagram fullscreen' }).click()
-  return getByRole(document.body, 'dialog', { name: 'Diagram viewer' }) as HTMLDialogElement
+  return getByRole<HTMLDialogElement>(document.body, 'dialog', { name: 'Diagram viewer' })
 }
 
 describe('documentation Mermaid viewer', () => {

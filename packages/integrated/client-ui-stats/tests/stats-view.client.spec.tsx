@@ -37,7 +37,7 @@ function say(key: keyof typeof zh, params?: Record<string, unknown>): string {
 
 /** One button by accessible name, typed for its disabled state. */
 function button(name: string): HTMLButtonElement {
-  return screen.getByRole('button', { name }) as HTMLButtonElement
+  return screen.getByRole<HTMLButtonElement>('button', { name })
 }
 
 /** Fixed epoch every fixture timestamp derives from. */

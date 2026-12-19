@@ -307,7 +307,7 @@ describe('PopupSelectView', () => {
     await act(async () => { fireEvent.click(screen.getByRole('option', { name: 'Full access' })) })
     expect(screen.queryByLabelText('/theme 选项')).toBeNull()
     expect(screen.getByRole('dialog', { name: 'Enable Full access?' })).toBeTruthy()
-    const enable = screen.getByRole('button', { name: 'Enable Full access' }) as HTMLButtonElement
+    const enable = screen.getByRole<HTMLButtonElement>('button', { name: 'Enable Full access' })
     expect(enable.disabled).toBe(true)
     expect(onSelect).not.toHaveBeenCalled()
 

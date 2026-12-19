@@ -181,7 +181,7 @@ describe('TeamBoard pull requests', () => {
     fireEvent.click(screen.getByText(zh['pr.publish']))
     expect((await screen.findByRole('alert')).textContent).toContain('repository not found')
     fireEvent.click(screen.getByText(zh['pr.prepare']))
-    const input = screen.getByLabelText(zh['pr.repository']) as HTMLInputElement
+    const input = screen.getByLabelText<HTMLInputElement>(zh['pr.repository'])
     expect(input.value).toBe('org/wrong')
     fireEvent.change(input, { target: { value: 'org/project' } })
     expect(b.actions.pullRequest).toHaveBeenCalledOnce()
@@ -528,7 +528,7 @@ describe('TeamBoard card actions', () => {
     render(<TeamBoard {...b.props} />)
     expand()
     fireEvent.click(screen.getByText(zh['criterion.edit']))
-    const editor = screen.getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
+    const editor = screen.getByLabelText<HTMLTextAreaElement>(zh['criterion.label'])
     fireEvent.change(editor, { target: { value: 'mine' } })
     act(() => { revise(b.sessions) })
     expect(screen.getByText('theirs')).toBeTruthy()
@@ -587,7 +587,7 @@ describe('TeamBoard card actions', () => {
     render(<TeamBoard {...b.props} />)
     expand()
     fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.edit'] }))
-    const editor = within(details()).getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
+    const editor = within(details()).getByLabelText<HTMLTextAreaElement>(zh['criterion.label'])
     expect(editor.value).toBe(task.description)
     fireEvent.change(editor, { target: { value: 'Tighter criterion' } })
     fireEvent.keyDown(editor, { key: 'Enter' })
@@ -595,7 +595,7 @@ describe('TeamBoard card actions', () => {
       expect(screen.getByRole('alert').textContent).toBe(b.props.t('criterion.failed', { message: 'stale revision' }))
     })
     expect(b.actions.editTaskCriterion).toHaveBeenCalledWith(TASK_1, 'Tighter criterion', task.revision)
-    const reopened = within(details()).getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
+    const reopened = within(details()).getByLabelText<HTMLTextAreaElement>(zh['criterion.label'])
     expect(reopened.value).toBe('Tighter criterion')
     fireEvent.keyDown(reopened, { key: 'Escape' })
     expect(within(details()).queryByLabelText(zh['criterion.label'])).toBeNull()
@@ -664,7 +664,7 @@ describe('TeamBoard card actions', () => {
     render(<TeamBoard {...b.props} />)
     expand()
     fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.edit'] }))
-    const editor = within(details()).getByLabelText(zh['criterion.label']) as HTMLTextAreaElement
+    const editor = within(details()).getByLabelText<HTMLTextAreaElement>(zh['criterion.label'])
     fireEvent.change(editor, { target: { value: 'Edited criterion' } })
     fireEvent.click(within(details()).getByRole('button', { name: zh['criterion.save'] }))
     await vi.waitFor(() => {
