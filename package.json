@@ -220,7 +220,7 @@
     "verify-product-use": "tsx scripts/verify-product-use.ts"
   },
   "devDependencies": {
-    "@electron-internal/extract-zip": "1.0.5",
+    "@electron-internal/extract-zip": "1.0.8",
     "@ocean/ocean-agent": "workspace:*",
     "@ocean/ocean-browser-use": "workspace:*",
     "@ocean/ocean-computer-use": "workspace:*",

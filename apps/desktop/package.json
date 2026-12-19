@@ -64,7 +64,7 @@
   },
   "devDependencies": {
     "@deepseek-ai/node-addon-system": "workspace:~",
-    "@electron-internal/extract-zip": "1.0.5",
+    "@electron-internal/extract-zip": "1.0.8",
     "@electron/get": "^5.1.0",
     "@electron/notarize": "2.5.0",
     "@ocean/ocean-api-port-forward-controller": "workspace:*",
