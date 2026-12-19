@@ -53,6 +53,6 @@
     "@ocean/ocean-experimental-speech-to-text": "workspace:*",
     "@ocean/ocean-subprocess": "workspace:*",
     "@ocean/ocean-subprocess-local": "workspace:*",
-    "tsx": "^4.23.13"
+    "tsx": "^4.23.15"
   }
 }
