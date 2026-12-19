@@ -72,7 +72,7 @@
     "@ocean/ocean-client-connection": "workspace:*",
     "@types/ws": "^8.18.1",
     "playwright": "^1.49.0",
-    "tsx": "^4.23.13",
+    "tsx": "^4.23.15",
     "@ocean/ocean-brand": "workspace:*",
     "@ocean/ocean-client-modules": "workspace:*"
   },
