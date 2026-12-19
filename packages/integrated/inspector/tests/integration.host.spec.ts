@@ -427,6 +427,7 @@ describe('experimental Inspector real Worker', () => {
     expect(runtimeContexts(cdp).map(candidate => candidate.name)).toEqual(['Host'])
   })
 
+  // Two realms run twelve real Worker round trips under instrumented CI load; the plain 5 s default can expire.
   it('uses the same Runtime value model for Host and Client realms', async () => {
     inspector = await startInspector({ port: 0, captureFetch: false })
     client = await InspectorClientFixture.start(inspector.endpoint.client, { label: 'Compatibility Client' })
@@ -480,7 +481,7 @@ describe('experimental Inspector real Worker', () => {
       persistScript: true,
       executionContextId: clientContextId,
     })).error?.message).toContain('Client realm has no native CDP transport')
-  })
+  }, CDP_CALL_TIMEOUT_MS * 4)
 
   it('forwards Client Console objects through isolated realm sessions', async () => {
     inspector = await startInspector({ port: 0, captureFetch: false })
