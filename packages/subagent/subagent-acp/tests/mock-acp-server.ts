@@ -167,7 +167,7 @@ function makeAgent() {
             { optionId: 'yes', name: 'Allow', kind: 'allow_once' as const },
             { optionId: 'no', name: 'Reject', kind: 'reject_once' as const },
           ]
-        const decision = await conn.request(methods.client.session.requestPermission, {
+        const decision = await conn.request<RequestPermissionResponse>(methods.client.session.requestPermission, {
           sessionId: params.sessionId,
           toolCall: {
             toolCallId: 'mock-call',
@@ -175,7 +175,7 @@ function makeAgent() {
             ...(TOOL_KIND === undefined ? {} : { kind: TOOL_KIND }),
           },
           options,
-        }) as RequestPermissionResponse
+        })
         if (decision.outcome.outcome === 'cancelled' && !IGNORE_PERMISSION_DECISION) {
           return { stopReason: 'cancelled' }
         }

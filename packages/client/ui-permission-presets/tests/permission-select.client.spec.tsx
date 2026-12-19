@@ -57,7 +57,7 @@ function setup(options: {
 }
 
 function trigger(): HTMLButtonElement {
-  return screen.getByRole('button', { name: /^访问模式/ }) as HTMLButtonElement
+  return screen.getByRole<HTMLButtonElement>('button', { name: /^访问模式/ })
 }
 
 describe('PermissionSelect', () => {

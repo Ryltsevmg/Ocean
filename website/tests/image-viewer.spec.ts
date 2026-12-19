@@ -111,7 +111,7 @@ function entry(): HTMLElement {
 
 function open(): HTMLDialogElement {
   entry().click()
-  return getByRole(document.body, 'dialog', { name: 'DeepSeek API settings' }) as HTMLDialogElement
+  return getByRole<HTMLDialogElement>(document.body, 'dialog', { name: 'DeepSeek API settings' })
 }
 
 function enlarged(dialog: HTMLElement): HTMLImageElement {

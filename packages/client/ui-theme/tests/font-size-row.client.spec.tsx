@@ -69,7 +69,7 @@ function mount(fontSize = 14, role: FontRole = 'text') {
 }
 
 const arrow = (name: string): HTMLButtonElement =>
-  screen.getByRole('button', { name }) as HTMLButtonElement
+  screen.getByRole<HTMLButtonElement>('button', { name })
 
 describe('FontSizeRow', () => {
   it('renders the title and the current size with both arrows enabled mid-range', () => {

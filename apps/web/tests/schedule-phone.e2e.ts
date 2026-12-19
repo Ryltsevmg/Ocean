@@ -72,7 +72,7 @@ async function expectEditorAlignment(title: Locator): Promise<void> {
     const mismatched = Object.fromEntries(Object.entries(offsets).filter(([, offset]) => offset > 1))
     if (Object.keys(mismatched).length > 0) {
       // Embed the raw geometry so a host-specific failure identifies the owner in the CI log.
-      const scroller = pane.querySelector('[class*="_detailScroll"]') as HTMLElement | null
+      const scroller = pane.querySelector<HTMLElement>('[class*="_detailScroll"]')
       return {
         ...mismatched,
         name: [name.left, name.right],

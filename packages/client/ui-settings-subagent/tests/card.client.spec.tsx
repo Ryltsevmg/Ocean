@@ -171,7 +171,7 @@ describe('Subagent model selection fields', () => {
 
     cleanup()
     const actions = renderSubagentModelSelection({ writable: false })
-    const control = screen.getByRole('switch') as HTMLButtonElement
+    const control = screen.getByRole<HTMLButtonElement>('switch')
     expect(control.disabled).toBe(true)
     fireEvent.click(control)
     expect(actions.toggleEnabled).not.toHaveBeenCalled()

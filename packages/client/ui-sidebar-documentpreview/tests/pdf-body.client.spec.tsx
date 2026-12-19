@@ -279,7 +279,7 @@ describe('PDF body', () => {
     const h = harness()
     const view = render(<h.View />)
     await act(async () => { loads[0]!.deferred.resolve(documentOf(1)) })
-    const canvas = screen.getByRole('img') as HTMLCanvasElement
+    const canvas = screen.getByRole<HTMLCanvasElement>('img')
     const obsolete = Promise.withResolvers<{ width: number; height: number }>()
     const latest = Promise.withResolvers<{ width: number; height: number }>()
     engine.render.mockImplementationOnce((_document, _page, buffer) => {
@@ -438,7 +438,7 @@ describe('PDF body', () => {
     const h = harness()
     render(<h.View />)
     await act(async () => { loads[0]!.deferred.resolve(documentOf(1)) })
-    const canvas = screen.getByRole('img') as HTMLCanvasElement
+    const canvas = screen.getByRole<HTMLCanvasElement>('img')
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValueOnce(null)
     await act(async () => { h.instance.actions.zoom(h.tabId, { kind: 'fixed', scale: 2 }) })
     expect(canvas.width).toBe(100)
