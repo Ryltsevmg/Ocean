@@ -13,7 +13,9 @@ const windows = {
 
 describe('Microsoft Store packaging', () => {
   it('uses the reserved package identity and produces only an x64 AppX', () => {
+    expect(store.productName).toBe('Ocean')
     expect(store.appx).toMatchObject({
+      displayName: 'oceanharness',
       identityName: 'RMGSoftware.oceanharness',
       publisher: 'CN=78CF6652-2933-4046-9EE6-A0931E27E1CA',
       publisherDisplayName: 'RMG Software',

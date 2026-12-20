@@ -13,6 +13,8 @@ export default {
     signExecutable: false,
   },
   appx: {
+    // The Store reservation differs from the desktop product name.
+    displayName: 'oceanharness',
     identityName: 'RMGSoftware.oceanharness',
     publisher: 'CN=78CF6652-2933-4046-9EE6-A0931E27E1CA',
     publisherDisplayName: 'RMG Software',
